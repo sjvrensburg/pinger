@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b5c58f33cd942a524ede982d355b92ec20153b3d59743f61dff0577110030bfa # shrinks to req = Act { pilot: None, ui: [SetSetting { key: ".", value: Number(-452.70937137322437) }] }
