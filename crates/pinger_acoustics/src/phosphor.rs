@@ -18,7 +18,8 @@
 //! The state is one [`PhosphorTexel`] `(green, amber, pending, reveal_in)` per
 //! cell, in toroidal storage order like the `WaveGrid` buffers
 //! (`CellCoord::toroidal_index(n)`, ADR 0003). On the GPU it is one `vec4<f32>`
-//! texel (`r, g, b, a` in that order). Only `green` and `amber` are displayed;
+//! storage-buffer element (`x, y, z, w` in that order); the shader also copies
+//! `green` and `amber` into a display texture. Only those two are displayed;
 //! `pending` and `reveal_in` belong to the `echo_delayed_reveal` experiment.
 //!
 //! # Per-frame coefficients ([`PhosphorParams::build`])
@@ -298,7 +299,7 @@ impl PhosphorParams {
     }
 }
 
-/// One cell's phosphor state; one `vec4<f32>` texel on the GPU (`r, g, b, a`).
+/// One cell's phosphor state; one `vec4<f32>` on the GPU (`x, y, z, w`).
 ///
 /// WGSL twin: `vec4<f32>(green, amber, pending, reveal_in)`.
 #[repr(C)]

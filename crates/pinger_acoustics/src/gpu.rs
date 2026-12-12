@@ -1,7 +1,8 @@
 //! Byte layouts shared between the CPU reference solver and the WGSL kernels.
 //!
 //! Every struct here is `#[repr(C)]` + [`Pod`] and mirrors a WGSL struct in
-//! `assets/shaders/fdtd_wave_step.wgsl` (written in P1-05) field for field.
+//! `assets/shaders/fdtd_wave_step.wgsl` (and, for [`ClearRect`], also
+//! `phosphor_display.wgsl`) field for field.
 //! The tests at the bottom pin each size and field offset; if one fails, the
 //! WGSL twin must change in the same commit.
 //!
@@ -14,9 +15,9 @@
 //! same bits.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec2, Vec2};
+use glam::{IVec2, UVec2, Vec2};
 use pinger_core::units::SOLID_DENSITY_THRESHOLD;
-use pinger_core::{Cell, MaterialPalette};
+use pinger_core::{Cell, CellCoord, MaterialPalette};
 
 /// Number of palette slots uploaded to the GPU. The 5 materials are padded to 8,
 /// and a cell's material byte selects slot `material & (PALETTE_SLOTS - 1)`
@@ -44,6 +45,81 @@ pub fn solid_density_min() -> u8 {
 #[inline]
 pub fn is_solid(cell: Cell, solid_min: u8) -> bool {
     cell.density >= solid_min
+}
+
+/// A cell as the shaders' `material: array<u32>` stores it:
+/// `material | density << 8`. The WGSL twins are `palette_slot(c) = c & 7u` and
+/// `is_solid(c) = ((c >> 8u) & 0xffu) >= solid_density_min`.
+#[inline]
+pub fn pack_cell(cell: Cell) -> u32 {
+    u32::from(cell.material) | (u32::from(cell.density) << 8)
+}
+
+/// A rectangle of world cells whose field / phosphor state the GPU zeroes
+/// (the `clear_rect` entry points; a uniform in bind group 1).
+///
+/// Strips that scroll into the window must start at rest and dark, like
+/// [`crate::fdtd::WaveGrid::scroll_to`] and
+/// [`crate::phosphor::PhosphorGrid::scroll_to`] do on the CPU;
+/// [`ClearRect::scroll_strips`] lists the rectangles.
+///
+/// WGSL twin (in both shaders):
+/// ```wgsl
+/// struct ClearRect {
+///     origin: vec2<i32>,  // offset  0, world cell of the first corner
+///     size: vec2<u32>,    // offset  8, width and height in cells
+///     grid_size: u32,     // offset 16
+///     _pad0: u32,         // offset 20
+///     _pad1: u32,         // offset 24
+///     _pad2: u32,         // offset 28
+/// }                       // size 32
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Pod, Zeroable)]
+pub struct ClearRect {
+    /// World cell of the rectangle's minimum corner (any world cell; the
+    /// shader wraps it toroidally).
+    pub origin: IVec2,
+    /// Width and height in cells, each at most `grid_size`.
+    pub size: UVec2,
+    /// Window side `n` in cells.
+    pub grid_size: u32,
+    /// Padding to a 16-byte multiple.
+    pub _pad: [u32; 3],
+}
+
+impl ClearRect {
+    /// The rectangles of world cells that enter an `n`-cell window when its
+    /// origin moves from `old` to `new` (at most two: the new columns over the
+    /// full height, the new rows over the full width; a jump of `n` or more is
+    /// the whole window). Empty if the origin did not move.
+    ///
+    /// Matches the cells [`crate::fdtd::WaveGrid::scroll_to`] refills and
+    /// [`crate::phosphor::PhosphorGrid::scroll_to`] darkens.
+    pub fn scroll_strips(old: CellCoord, new: CellCoord, n: u32) -> Vec<ClearRect> {
+        let rect = |origin: IVec2, w: i32, h: i32| ClearRect {
+            origin,
+            size: UVec2::new(w as u32, h as u32),
+            grid_size: n,
+            _pad: [0; 3],
+        };
+        let ni = n as i32;
+        let d = new.0 - old.0;
+        if d.x.abs() >= ni || d.y.abs() >= ni {
+            return vec![rect(new.0, ni, ni)];
+        }
+        let mut out = Vec::with_capacity(2);
+        if d.x != 0 {
+            // Logical columns (n - dx)..n for dx > 0, 0..-dx for dx < 0.
+            let lx = if d.x > 0 { ni - d.x } else { 0 };
+            out.push(rect(new.0 + IVec2::new(lx, 0), d.x.abs(), ni));
+        }
+        if d.y != 0 {
+            let ly = if d.y > 0 { ni - d.y } else { 0 };
+            out.push(rect(new.0 + IVec2::new(0, ly), ni, d.y.abs()));
+        }
+        out
+    }
 }
 
 /// Per-dispatch simulation parameters (a uniform).
@@ -282,6 +358,80 @@ mod tests {
         assert_eq!(offset_of!(SimParams, frame), 32);
         assert_eq!(offset_of!(SimParams, substep), 36);
         assert_eq!(offset_of!(SimParams, _pad), 40);
+    }
+
+    #[test]
+    fn clear_rect_layout() {
+        assert_eq!(size_of::<ClearRect>(), 32);
+        assert_eq!(offset_of!(ClearRect, origin), 0);
+        assert_eq!(offset_of!(ClearRect, size), 8);
+        assert_eq!(offset_of!(ClearRect, grid_size), 16);
+        assert_eq!(offset_of!(ClearRect, _pad), 20);
+    }
+
+    #[test]
+    fn pack_cell_matches_the_wgsl_decoding() {
+        let min = u32::from(solid_density_min());
+        for material in [0u8, 1, 4, 7, 9, 255] {
+            for density in [0u8, 1, 127, 128, 200, 255] {
+                let cell = Cell { material, density };
+                let packed = pack_cell(cell);
+                assert_eq!((packed & 7) as usize, palette_slot(material));
+                assert_eq!(
+                    ((packed >> 8) & 0xff) >= min,
+                    is_solid(cell, solid_density_min())
+                );
+            }
+        }
+    }
+
+    /// The scroll rectangles cover exactly the cells `PhosphorGrid::scroll_to`
+    /// darkens, for shifts in every direction (and full-window jumps).
+    #[test]
+    fn scroll_strips_match_cpu_scroll() {
+        use crate::phosphor::{PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTuning};
+        use crate::timing::WaveTiming;
+        let n = 12u32;
+        let len = (n * n) as usize;
+        let old = CellCoord::new(-5, 7);
+        for dx in -13..=13 {
+            for dy in [-13, -4, -1, 0, 1, 3, 12] {
+                let new = CellCoord::new(old.0.x + dx, old.0.y + dy);
+                // Light every cell (dt = 0: no decay), then scroll on the CPU.
+                let mut grid = PhosphorGrid::new(n, old);
+                let params = PhosphorParams::build(
+                    &PhosphorTuning::default(),
+                    &MaterialPalette::default(),
+                    &WaveTiming::default(),
+                    0.0,
+                    Vec2::ZERO,
+                    old,
+                    n,
+                );
+                grid.update(
+                    PhosphorInput {
+                        envelope: &vec![1.0; len],
+                        material: &vec![Cell::WATER; len],
+                        ghost: None,
+                    },
+                    &params,
+                );
+                grid.scroll_to(new);
+                let dark: Vec<bool> = grid.texels().iter().map(|t| t.green == 0.0).collect();
+                // Clear the same buffer layout with the rectangles.
+                let mut cleared = vec![false; len];
+                for r in ClearRect::scroll_strips(old, new, n) {
+                    assert!(r.size.x <= n && r.size.y <= n);
+                    for y in 0..r.size.y as i32 {
+                        for x in 0..r.size.x as i32 {
+                            let at = CellCoord::new(r.origin.x + x, r.origin.y + y);
+                            cleared[at.toroidal_index(n)] = true;
+                        }
+                    }
+                }
+                assert_eq!(cleared, dark, "shift ({dx}, {dy})");
+            }
+        }
     }
 
     #[test]

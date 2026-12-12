@@ -4,7 +4,153 @@
   `crates/pinger_acoustics/tests/wgsl_validate.rs` can validate every file offline with naga 30
   (the version Bevy 0.20.1's wgpu uses).
 - Structs shared with Rust: the Rust side is `#[repr(C)]` + `Pod`, with a layout test, and both sides carry a
-  `keep in sync with ...` comment.
-- The CPU reference in `pinger_acoustics` is canonical. Compute shaders port it operation for operation
-  (P1-05), and `gpu_fdtd_matches_cpu` (P1-09) checks parity.
-- `smoke.wgsl` only exists so the validation test has something to check. Delete it in P1-05.
+  `keep in sync with ...` comment. `crates/pinger_acoustics/tests/wgsl_layout.rs` also asks naga for the WGSL
+  layout of every shared struct and compares it with `size_of` / `offset_of!` of the Rust twin. It also pins
+  the bindings below, the entry points, the workgroup size (16 × 16 × 1), and the shared toroidal block.
+- The CPU reference in `pinger_acoustics` is canonical. The compute shaders port it operation for operation,
+  and `gpu_fdtd_matches_cpu` (P1-09) checks parity.
+- **Toroidal addressing** (ADR 0003): every per-cell buffer is `n × n`, indexed
+  `storage = wrap(world.y) * n + wrap(world.x)` (`CellCoord::toroidal_index`). The helpers live in one block,
+  `// ---- BEGIN SHARED toroidal` … `// ---- END SHARED toroidal`, copied verbatim into both shaders (a test
+  checks that the two copies are identical). The sponge is needed only by the FDTD, so it lives only in
+  `fdtd_wave_step.wgsl` (`sponge`, `sponge_depth`).
+- Cells are packed one per `u32`: `material | density << 8` (`pinger_acoustics::gpu::pack_cell`).
+
+## `fdtd_wave_step.wgsl`: one FDTD substep
+
+A port of `pinger_acoustics::fdtd::WaveGrid::step`. The floating-point operation order is the one in the
+`fdtd.rs` module docs.
+
+| Group | Binding | Name | WGSL type | Rust twin / contents |
+|---|---|---|---|---|
+| 0 | 0 | `params` | `var<uniform> SimParams` (48 B) | `gpu::SimParams` (from `WaveGrid::sim_params`), one per substep: use a dynamic offset (256 B aligned slots) or one buffer per substep |
+| 0 | 1 | `palette` | `var<uniform> GpuPalette` (256 B) | `gpu::GpuPalette` (`WaveGrid::gpu_palette`, rebuilt when the Courant number changes) |
+| 0 | 2 | `state_in` | `var<storage, read> array<vec2<f32>>` | `(p, p_prev)` per cell, `n²` |
+| 0 | 3 | `state_out` | `var<storage, read_write> array<vec2<f32>>` | `(p_next, p)` per cell, `n²` |
+| 0 | 4 | `material` | `var<storage, read> array<u32>` | `gpu::pack_cell(Cell)`, `n²` |
+| 0 | 5 | `envelope` | `var<storage, read_write> array<f32>` | max `|p|` over the frame, `n²`; zero it at frame start (`WaveGrid::begin_frame`) |
+| 0 | 6 | `emitters` | `var<storage, read> array<GpuEmitter>` (16 B each) | `gpu::GpuEmitter`, laid out `[substep][emitter]`, `emitter_count` per row; bind at least one element |
+| 1 | 0 | `clear` | `var<uniform> ClearRect` (32 B) | `gpu::ClearRect` (only `clear_rect` uses group 1) |
+
+Entry points (both `@workgroup_size(16, 16, 1)`):
+
+- `wave_step`: dispatch `ceil(n/16) × ceil(n/16) × 1`. Run it N times per fixed tick. Two group-0 bind
+  groups ping-pong the two state buffers (A: `in = s0, out = s1`; B: `in = s1, out = s0`), and
+  `params.substep` selects the emitter row.
+- `clear_rect`: dispatch `ceil(size.x/16) × ceil(size.y/16) × 1`. Zeroes `(p, p_prev)` and the envelope in a
+  rectangle of world cells. Bind the group-0 bind group whose `state_out` is the *current* state buffer (the
+  one the next `wave_step` reads as `state_in`). Its pipeline layout is `[group 0, group 1]`, and
+  `wave_step`'s is `[group 0]`.
+
+Line map (also in the shader header):
+
+| CPU (`pinger_acoustics`) | WGSL |
+|---|---|
+| `pinger_core::CellCoord::toroidal_index` | `toroidal_index` |
+| `i32::rem_euclid(n)` | `wrap_i` |
+| `WaveGrid::neighbours`, the wrap in `Kernel::row` (`ys`, `yn`, edge columns) | `neighbour_indices` |
+| `WaveGrid::world_of`, the `wy` in `Kernel::apply_sources` | `world_of_storage` |
+| `WaveGrid::sponge` (logical position, `depth` closure, ramp) | `logical_of_storage`, `sponge_depth`, `sponge` |
+| `gpu::palette_slot`, `gpu::is_solid` | `palette_slot`, `is_solid` |
+| `WaveGrid::rebuild_coefficient` (neighbour loop: wall count `k`, `wall`) | `stencil_walls` (STENCIL block) |
+| `fdtd::update` (`lap`), the W/E/S/N gather in `Kernel::row` | `laplacian` (STENCIL block) |
+| `WaveGrid::rebuild_coefficient` (`sigma`, `damp`, `inv`) | `coefficients` |
+| `fdtd::update` (`p_next`) | `pressure_update` |
+| `Kernel::apply_sources` | `apply_sources` |
+| `Kernel::row` (envelope loop), the `finish_step` swap | the tail of `wave_step` (`state_out = (p_next, p)`) |
+| `WaveGrid::step` | `wave_step` |
+| `WaveGrid::scroll_to` / `refill_logical` (the field part) | `clear_rect` |
+
+**Stencil block.** Everything that depends on the neighbour set sits between
+`// ---- BEGIN STENCIL` and `// ---- END STENCIL`: `stencil_walls`, which returns the `k` coefficient and the
+summed `wall_loss` of the solid neighbours, and `laplacian`, which gathers the neighbours and sums them.
+Switching to another stencil (P1-15: the isotropic 9-point
+`(4·(N+S+E+W) + (NE+NW+SE+SW) − 20·p) / 6`, with rigid-mirror diagonals) means editing those two functions
+to match the new `fdtd.rs`, plus diagonal indices next to `neighbour_indices`. No binding or layout changes.
+
+Deliberate differences: the GPU recomputes `(k, damp, inv)` every substep (the CPU caches them per cell),
+in the same operation order. It never skips a substep, because it has no quiescence test. Solid cells write
+exactly `0.0`. It evaluates every emitter at every water cell (the CPU visits only nearby columns, and the
+cells it skips have `wgt <= 0`).
+
+## `phosphor_display.wgsl`: one display frame of phosphor persistence
+
+A port of `pinger_acoustics::phosphor::phosphor_cell` / `PhosphorGrid::update`. The floating-point
+operation order is the one in the `phosphor.rs` module docs. The decay factors are precomputed on the CPU
+(`PhosphorParams::build`, deterministic `f64`), so the shader has no `pow`.
+
+| Group | Binding | Name | WGSL type | Rust twin / contents |
+|---|---|---|---|---|
+| 0 | 0 | `params` | `var<uniform> PhosphorParams` (176 B) | `phosphor::PhosphorParams`, rebuilt every frame |
+| 0 | 1 | `envelope` | `var<storage, read> array<f32>` | the FDTD `envelope` buffer (binding 5 above) |
+| 0 | 2 | `material` | `var<storage, read> array<u32>` | the FDTD `material` buffer |
+| 0 | 3 | `ghost` | `var<storage, read> array<f32>` | amber input (ghost contours, P2-10); bind an `n²` zero buffer until then |
+| 0 | 4 | `state` | `var<storage, read_write> array<vec4<f32>>` | `phosphor::PhosphorTexel` `(green, amber, pending, reveal_in)`, `n²`; **canonical state**, updated in place |
+| 0 | 5 | `display` | `texture_storage_2d<rgba16float, write>` | `n × n` display copy for the CRT composite: `r = green`, `g = amber`, `b = 0`, `a = 1`; texel `(x, y)` is storage cell `(x, y)` (toroidal; storage `y` grows north) |
+| 1 | 0 | `clear` | `var<uniform> ClearRect` (32 B) | `gpu::ClearRect` (only `clear_rect` uses group 1) |
+
+Entry points (both `@workgroup_size(16, 16, 1)`):
+
+- `phosphor_update`: dispatch `ceil(n/16) × ceil(n/16) × 1`, once per frame after the frame's FDTD substeps.
+- `clear_rect`: dispatch `ceil(size.x/16) × ceil(size.y/16) × 1`. Darkens the state and the display texel of
+  a rectangle of world cells.
+
+Line map (also in the shader header):
+
+| CPU (`pinger_acoustics`) | WGSL |
+|---|---|
+| `pinger_core::CellCoord::toroidal_index` | `toroidal_index` |
+| `i32::rem_euclid(n)` | `wrap_i` |
+| `PhosphorGrid::update` (`xw`, `xe`, `ys`, `yn`) | `neighbour_indices` |
+| `PhosphorGrid::update` (`wx`, `wy`) | `world_of_storage` |
+| `gpu::palette_slot` | `palette_slot` |
+| `u32::from(c.density) >= solid_density_min` | `is_solid` |
+| `phosphor::edge_slot` (`None` = `NO_EDGE`) | `edge_slot` |
+| `phosphor::echo_delay` | `echo_delay` |
+| `phosphor::phosphor_cell` | `phosphor_cell` |
+| `PhosphorGrid::update` | `phosphor_update` |
+| `PhosphorGrid::scroll_to` / `clear` | `clear_rect` |
+
+### Departure: buffer state plus a display texture (P1-05, approved)
+
+The plan has the phosphor write an `rgba16float` storage texture. The P1-04 state, however, is four `f32`
+per cell (`green, amber, pending, reveal_in`), and storing it as `f16` would break parity with the CPU
+(`reveal_in` counts down seconds, and persistence decays over many frames). So the canonical state is an
+`array<vec4<f32>>` storage buffer. The shader *also* writes the displayed `(green, amber)` into an
+`rgba16float` write-only storage texture for the CRT composite (P1-07). `rgba16float` with write-only
+access is a core WebGPU storage format, and wgpu guarantees `STORAGE_BINDING` for it, so no feature is
+needed. Create the texture with `STORAGE_BINDING | TEXTURE_BINDING`. The state is updated in place rather
+than ping-ponged: a cell reads only its own previous texel (neighbours contribute material only), so there
+is no race. Recorded in `docs/design/open-questions.md` (Decided).
+
+## Scrolling: strips that enter the window (for P1-06)
+
+When the window origin moves from `old` to `new`, the CPU (`WaveGrid::scroll_to`,
+`PhosphorGrid::scroll_to`) keeps every cell that stays inside, refills the material of the cells that enter,
+and puts them at rest and dark. Each frame on the GPU, **before** the FDTD substeps:
+
+1. `gpu::ClearRect::scroll_strips(old, new, n)` lists the rectangles of world cells that entered: at most
+   two (the new columns over the full height and the new rows over the full width), or the whole window
+   for a jump of `n` or more. A test checks that they match `PhosphorGrid::scroll_to` exactly.
+2. For each rectangle, write the `ClearRect` uniform and dispatch `clear_rect` of both shaders. In the
+   FDTD, bind the group whose `state_out` is the current state buffer.
+3. Upload the new material of those cells into `material` (P1-06 owns this, for example a strided
+   `write_buffer` per row segment). The sponge and the wall coefficients need no upload, because the FDTD
+   recomputes them every substep from the window origin and the material.
+
+## Parity with the CPU (for P1-09)
+
+`+`, `-` and `*` are correctly rounded in WGSL, but the shader compiler may contract `a * b + c` into an
+FMA. `/` is accurate to 2.5 ULP and `sqrt` to about 2.5 ULP. GPUs may also flush subnormals to zero.
+Operations affected:
+
+- FDTD: `k * p` in `lap`, `2.0 * p - damp * prev`, `+ c2 * lap` (FMA candidates); `inv = 1.0 / (1.0 + sigma)`
+  and the sponge's `f32(d) / f32(w)` (division); the source weight's `sqrt` and `dist / radius`, and
+  `p_next + amplitude * wgt`.
+- Phosphor: only `echo_delay` (`dx * dx + dy * dy`, `sqrt`, `/`), and only with `echo_delayed_reveal` on.
+  Otherwise the update is exact for identical inputs (only `*` and `max`).
+
+Each substep adds a few ULP of relative error, and the scheme does not amplify it, so after 300 steps the
+expected error is about `1e-5`–`1e-4 · peak |p|`. The plan's `1e-3 · peak` leaves a margin of at least 10×.
+Compare only while the CPU is not skipping: the CPU's quiescence skip freezes a field that the GPU keeps
+evolving below `quiet_epsilon`.
