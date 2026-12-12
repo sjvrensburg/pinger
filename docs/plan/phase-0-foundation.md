@@ -18,7 +18,7 @@ prints a world checksum, and two runs print the same checksum.
 | P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | todo |
 | P0-07 | Headless test harness helpers | P0-01 | — | in progress (p0/P0-07-headless-harness) |
 | P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | in progress (p0/P0-08-runtime-modes) |
-| P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | todo |
+| P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | in progress (p0/P0-09-command-stream) |
 | P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | todo |
 | P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | todo |
 

@@ -22,7 +22,7 @@ pub struct PingerCorePlugin;
 
 impl Plugin for PingerCorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::sim::SimClockPlugin)
+        app.add_plugins((crate::sim::SimClockPlugin, crate::command::CommandPlugin))
             .init_state::<AppState>()
             .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));
     }

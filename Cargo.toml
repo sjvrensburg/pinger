@@ -17,6 +17,7 @@ pinger_acoustics = { path = "crates/pinger_acoustics" }
 pinger_trench = { path = "crates/pinger_trench" }
 pinger_vessel = { path = "crates/pinger_vessel" }
 pinger_procgen = { path = "crates/pinger_procgen" }
+pinger_agent_protocol = { path = "crates/pinger_agent_protocol" }
 
 # --- engine (only the `pinger` crate may depend on these) ---
 # No default features: we take 2D + UI and leave out 3D and bevy_audio

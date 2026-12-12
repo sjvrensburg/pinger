@@ -15,13 +15,13 @@ crates/
 ├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
 ├── pinger_procgen     pure   generation pipeline + `trenchgen` CLI
+├── pinger_agent_protocol pure  PilotCommand/UiCommand, RLE CommandLog (P0-09); observations, codec, .pingrec (P0-11)
 └── pinger             Bevy   the game: plugins adapting the pure crates; runtime modes; agent session
 ```
 
 Planned (ADR 0008, headless agent play):
 
 ```
-├── pinger_agent_protocol  pure   versioned Observation/Command/Request schemas, JSON-lines codec, .pingrec (P0-11)
 ├── pinger_bots            pure   scripted policies over the protocol: waypoint_pilot, cautious, reckless, completionist
 └── pinger_playtest        pure   bins `pinger-playtest` (batch matrix + reports) and `pinger-mcp` (MCP server)
 ```
@@ -45,7 +45,7 @@ pinger_procgen │            │             │
 | `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
 | `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu), `build_app(&LaunchOptions)`, `HeadlessRunner`. Add window/render plugins only when `RuntimeMode::renders()` |
 | `sim` | P0-07 | `SimTick` and the 60 Hz fixed clock |
-| `command` | P0-09 | `PilotCommand`/`UiCommand` stream: the **only** input to the rules; command log |
+| `command` | P0-09 | `PendingCommands` (human/agent write) → latched in `FixedPreUpdate` (`CommandSystems::Latch`) → `CurrentCommands` (rules read) + `RecordedCommands` (RLE log); `CommandSource` Human/Agent/Replay. Types live in `pinger_agent_protocol::command` |
 | `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen` |
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |
 | `presentation` | 0 | cameras, placeholder screens |

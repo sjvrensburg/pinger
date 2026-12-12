@@ -12,6 +12,7 @@
 //! `dive` (phase 6).
 
 pub mod cli;
+pub mod command;
 pub mod palette;
 pub mod presentation;
 pub mod runtime;

@@ -19,6 +19,7 @@ pinger_core.workspace = true
 pinger_acoustics.workspace = true
 pinger_trench.workspace = true
 pinger_vessel.workspace = true
+pinger_agent_protocol.workspace = true
 bevy.workspace = true
 thiserror.workspace = true
 
