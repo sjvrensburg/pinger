@@ -20,7 +20,8 @@
 //!    cell goes into [`ListenerSamples`] (synchronously, this tick).
 //! 3. **Phosphor.** One `PhosphorGrid::update` (`update_par` when parallel,
 //!    bit-identical) with [`WaveTickInput::phosphor_params`] (the tick's
-//!    `sim_dt`, substeps and ping fronts), into [`PhosphorField`].
+//!    `sim_dt`, substeps and ping fronts) and, while diving, the tick's
+//!    ghost slices for the amber ghost contours (P2-10), into [`PhosphorField`].
 //!
 //! # Quiescence
 //!
@@ -251,11 +252,12 @@ impl CpuWave {
             self.stats.phosphor_skipped += 1;
         } else {
             let params = t.phosphor_params(tunables.phosphor, tunables.palette);
+            let ghost = streamed.and_then(|s| s.ghost_input());
             match &pool {
-                Parallelism::Serial => phosphor.update_from_wave(grid, None, &params),
-                Parallelism::Global => phosphor.update_from_wave_par(grid, None, &params),
+                Parallelism::Serial => phosphor.update_from_wave(grid, ghost, &params),
+                Parallelism::Global => phosphor.update_from_wave_par(grid, ghost, &params),
                 Parallelism::Pool(p) => {
-                    p.install(|| phosphor.update_from_wave_par(grid, None, &params));
+                    p.install(|| phosphor.update_from_wave_par(grid, ghost, &params));
                 }
             }
             self.stats.phosphor_updates += 1;

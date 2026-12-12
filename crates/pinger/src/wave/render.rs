@@ -5,9 +5,9 @@
 //! | main `FixedUpdate` ([`WaveSystems::Backend`], [`WaveBackend::Gpu`](super::WaveBackend) only) | `queue_gpu_tick` | [`WaveTick`](super::WaveTick) → [`GpuTick`] in [`WaveGpuQueue`] |
 //! | `ExtractSchedule` | `extract_wave` | drains [`WaveGpuQueue`] into the render-world [`WaveBacklog`]; copies the world source and the display image handle |
 //! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the five compute pipelines, all buffers |
-//! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters and material strips |
+//! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters, material strips and the ghost slices' changed rectangles (P2-10) |
 //! | `Render` / `PrepareBindGroups` | `prepare_wave_bind_groups` | the two ping-pong FDTD groups, the clear-rect group, the phosphor group |
-//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material copies, `clear_rect`s, `zero_solid` after a trench depth resample (P2-09), envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
+//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material and ghost copies, `clear_rect`s, `zero_solid` after a trench depth resample (P2-09), envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
 //!
 //! Uniforms that change within a frame (one `SimParams` per substep, one
 //! `PhosphorParams` per tick, one `ClearRect` per strip) live in one buffer
@@ -337,6 +337,7 @@ pub struct WaveBuffers {
     phosphor_params: GrowBuffer,
     emitters: GrowBuffer,
     material_staging: GrowBuffer,
+    ghost_staging: GrowBuffer,
     /// State buffer holding the current field (0 or 1).
     current: u8,
 }
@@ -347,7 +348,7 @@ impl WaveBuffers {
         let storage = BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC;
         let uniform = BufferUsages::UNIFORM | BufferUsages::COPY_DST;
         // One slot holds any of our uniforms (the largest is `PhosphorParams`,
-        // 336 B) at a legal dynamic offset.
+        // 368 B) at a legal dynamic offset.
         let min_align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(1);
         let largest = [
             std::mem::size_of::<SimParams>(),
@@ -367,7 +368,13 @@ impl WaveBuffers {
             ],
             material: create_buffer(device, "wave_material", storage, cells * 4),
             envelope: create_buffer(device, "wave_envelope", storage, cells * 4),
-            ghost: create_buffer(device, "wave_ghost", storage, cells * 4),
+            // One packed ghost cell per u32, `(n / 2)²` (P2-10).
+            ghost: create_buffer(
+                device,
+                "wave_ghost",
+                storage,
+                (u64::from(n / 2).pow(2) * 4).max(4),
+            ),
             phosphor_state: create_buffer(
                 device,
                 "wave_phosphor_state",
@@ -394,6 +401,12 @@ impl WaveBuffers {
                 "wave_material_staging",
                 BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
                 cells * 4,
+            ),
+            ghost_staging: GrowBuffer::new(
+                device,
+                "wave_ghost_staging",
+                BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+                cells,
             ),
             current: 0,
         }
@@ -512,6 +525,11 @@ fn prepare_wave(
         let bytes: &[u8] = bytemuck::cast_slice(&packed.material);
         b.material_staging.ensure(&device, bytes.len() as u64);
         queue.write_buffer(&b.material_staging.buffer, 0, bytes);
+    }
+    if !packed.ghost.is_empty() {
+        let bytes: &[u8] = bytemuck::cast_slice(&packed.ghost);
+        b.ghost_staging.ensure(&device, bytes.len() as u64);
+        queue.write_buffer(&b.ghost_staging.buffer, 0, bytes);
     }
     frame.0 = packed;
 }
@@ -644,6 +662,18 @@ fn dispatch_wave(
                 }
                 i += 1;
             }
+            WaveOp::CopyGhost { first, count } => {
+                for c in &frame.ghost_copies[first as usize..(first + count) as usize] {
+                    encoder.copy_buffer_to_buffer(
+                        &b.ghost_staging.buffer,
+                        u64::from(c.src) * 4,
+                        &b.ghost,
+                        u64::from(c.dst) * 4,
+                        u64::from(c.len) * 4,
+                    );
+                }
+                i += 1;
+            }
             WaveOp::ClearEnvelope => {
                 encoder.clear_buffer(&b.envelope, 0, None);
                 i += 1;
@@ -696,7 +726,9 @@ fn dispatch_wave(
                             pass.dispatch_workgroups(full, full, 1);
                             span.end(&mut pass);
                         }
-                        WaveOp::CopyMaterial { .. } | WaveOp::ClearEnvelope => break,
+                        WaveOp::CopyMaterial { .. }
+                        | WaveOp::CopyGhost { .. }
+                        | WaveOp::ClearEnvelope => break,
                     }
                     i += 1;
                 }

@@ -424,6 +424,7 @@ fn perf_slice_streaming() {
         streamed: Some(pinger::wave::StreamedMaterial {
             window: Arc::new(b),
             resampled: true,
+            ghosts: None,
         }),
         ..Default::default()
     };

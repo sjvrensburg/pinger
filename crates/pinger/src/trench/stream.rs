@@ -28,9 +28,10 @@
 //! The ghost slices ([`GhostSlices`], `n / 2` cells, i.e.
 //! [`GHOST_WINDOW_CELLS`](pinger_core::units::GHOST_WINDOW_CELLS) for the
 //! default window) follow the same triggers in ghost coordinates
-//! ([`ghost_coord`]). They are CPU data only: P2-10 (ghost contours) owns
-//! their GPU upload and drawing, using [`GhostSlices::changed`] to upload only
-//! what changed.
+//! ([`ghost_coord`]). They travel with the tick in
+//! [`StreamedMaterial::ghosts`]: the CPU phosphor reads them whole, and the
+//! GPU backend uploads only [`GhostSlices::changed`] (ghost contours, P2-10,
+//! `pinger_acoustics::ghost`).
 //!
 //! # Determinism and cost
 //!
@@ -433,6 +434,7 @@ fn stream_slices(
             .clone()
             .expect("advance samples the active window"),
         resampled: step == StreamStep::Resampled,
+        ghosts: stream.ghosts.clone(),
     };
     match streamed {
         Some(mut s) => *s = material,

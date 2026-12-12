@@ -59,7 +59,8 @@ impl CpuReference {
             samples.push(r.grid.pressure(listener));
         }
         let params = t.phosphor_params(tuning, palette);
-        r.phosphor.update_from_wave(&r.grid, None, &params);
+        let ghost = t.streamed.as_ref().and_then(|s| s.ghost_input());
+        r.phosphor.update_from_wave(&r.grid, ghost, &params);
         samples
     }
 }

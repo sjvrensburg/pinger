@@ -280,7 +280,7 @@ fn phosphor_structs_match_rust_twins() {
             ("reflection", offset_of!(PhosphorSlot, reflection)),
             ("lifetime", offset_of!(PhosphorSlot, lifetime)),
             ("inv_lifetime", offset_of!(PhosphorSlot, inv_lifetime)),
-            ("decay_amber", offset_of!(PhosphorSlot, decay_amber)),
+            ("_pad0", offset_of!(PhosphorSlot, _pad)),
         ],
     );
     assert_struct(
@@ -309,7 +309,10 @@ fn phosphor_structs_match_rust_twins() {
             ),
             ("water_gain", offset_of!(PhosphorParams, water_gain)),
             ("edge_gain", offset_of!(PhosphorParams, edge_gain)),
-            ("amber_gain", offset_of!(PhosphorParams, amber_gain)),
+            (
+                "amber_intensity",
+                offset_of!(PhosphorParams, amber_intensity),
+            ),
             ("dt", offset_of!(PhosphorParams, dt)),
             (
                 "sound_speed_mps",
@@ -324,9 +327,17 @@ fn phosphor_structs_match_rust_twins() {
             ("lock_after_m", offset_of!(PhosphorParams, lock_after_m)),
             ("lock_min_peak", offset_of!(PhosphorParams, lock_min_peak)),
             ("frame_travel_m", offset_of!(PhosphorParams, frame_travel_m)),
+            ("ghost_size", offset_of!(PhosphorParams, ghost_size)),
+            ("ghost_origin", offset_of!(PhosphorParams, ghost_origin)),
+            (
+                "ghost_threshold",
+                offset_of!(PhosphorParams, ghost_threshold),
+            ),
+            ("amber_step", offset_of!(PhosphorParams, amber_step)),
+            ("dash_above", offset_of!(PhosphorParams, dash_above)),
+            ("dash_below", offset_of!(PhosphorParams, dash_below)),
             ("_pad0", offset_of!(PhosphorParams, _pad)),
             ("_pad1", offset_of!(PhosphorParams, _pad) + 4),
-            ("_pad2", offset_of!(PhosphorParams, _pad) + 8),
         ],
     );
     assert_struct(
@@ -359,7 +370,8 @@ fn phosphor_structs_match_rust_twins() {
     assert_eq!(size_of::<PhosphorTexel>(), 8 * size_of::<f32>());
     assert_eq!(array_stride(&m, "envelope") as usize, size_of::<f32>());
     assert_eq!(array_stride(&m, "material") as usize, size_of::<u32>());
-    assert_eq!(array_stride(&m, "ghost") as usize, size_of::<f32>());
+    // One packed ghost cell (`ghost::pack_ghost`) per u32.
+    assert_eq!(array_stride(&m, "ghost") as usize, size_of::<u32>());
 }
 
 #[test]
@@ -516,6 +528,17 @@ fn shader_constants_match_rust() {
         f32_constant(&m, "MIN_RETURN").to_bits(),
         MIN_RETURN.to_bits()
     );
+    // Ghost layer bits (P2-10).
+    assert_eq!(
+        u32_constant(&m, "GHOST_ABOVE") as usize,
+        pinger_acoustics::ghost::GHOST_ABOVE
+    );
+    assert_eq!(
+        u32_constant(&m, "GHOST_BELOW") as usize,
+        pinger_acoustics::ghost::GHOST_BELOW
+    );
+    // The shader halves world cells with `>> 1`: ghost cells are 2 x 2.
+    assert_eq!(pinger_acoustics::ghost::GHOST_SCALE, 2);
 }
 
 /// The FDTD stencil (neighbour set, walls, Laplacian; the 9-point one since

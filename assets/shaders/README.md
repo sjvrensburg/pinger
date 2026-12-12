@@ -95,18 +95,20 @@ emitter at every water cell (the CPU visits only nearby columns, and the cells i
 A port of `pinger_acoustics::phosphor::phosphor_cell` / `PhosphorGrid::update`. The floating-point
 operation order is the one in the `phosphor.rs` module docs. Since P1-16 a green glow lives a **fixed
 lifetime** after the **first arrival of each ping** (a ping arms a cell when its front passes it; the cell
-locks once the first arrival has passed, so reverberation never relights it). The per-slot lifetimes and
-their inverses, the amber decay factors (deterministic `f64`) and each recent ping's integer arming radius
-are precomputed on the CPU (`PhosphorParams::build`), so the shader has no `pow` and no division. The
-arming test is integer arithmetic, and no float expression has the `a * b + c` shape a GPU may fuse into
+locks once the first arrival has passed, so reverberation never relights it). Since P2-10 the amber channel
+draws the **ghost contours** (`pinger_acoustics::ghost`): the edges of the slices 15 m above and below, as
+dashes anchored to world cells, lit by a rising first arrival whose envelope reaches `ghost_threshold`, then
+fading linearly over `amber_lifetime_s`. The per-slot lifetimes and their inverses, the amber fade step and
+each recent ping's integer arming radius are precomputed on the CPU (`PhosphorParams::build`), so the shader
+has no `pow` and no division. The arming and ghost contour tests are integer arithmetic, and no float expression has the `a * b + c` shape a GPU may fuse into
 an FMA, so with `echo_delayed_reveal` off the kernel is bit-exact with the CPU (P1-09).
 
 | Group | Binding | Name | WGSL type | Rust twin / contents |
 |---|---|---|---|---|
-| 0 | 0 | `params` | `var<uniform> PhosphorParams` (336 B) | `phosphor::PhosphorParams` (with `PhosphorSlot[8]` and the newest pings, `PhosphorPing[8]`), rebuilt every frame |
+| 0 | 0 | `params` | `var<uniform> PhosphorParams` (368 B) | `phosphor::PhosphorParams` (with `PhosphorSlot[8]` and the newest pings, `PhosphorPing[8]`), rebuilt every frame |
 | 0 | 1 | `envelope` | `var<storage, read> array<f32>` | the FDTD `envelope` buffer (binding 5 above) |
 | 0 | 2 | `material` | `var<storage, read> array<u32>` | the FDTD `material` buffer |
-| 0 | 3 | `ghost` | `var<storage, read> array<f32>` | amber input (ghost contours, P2-10); bind an `n²` zero buffer until then |
+| 0 | 3 | `ghost` | `var<storage, read> array<u32>` | the ghost slices (P2-10): `ghost_size²` packed ghost cells (`ghost::pack_ghost`: above `material \| density << 8` in the low 16 bits, below in the high 16), toroidal order on ghost coordinates (world `div_euclid(2)`); only the changed rectangles are uploaded each tick |
 | 0 | 4 | `state` | `var<storage, read_write> array<PhosphorTexel>` (stride 32) | `phosphor::PhosphorTexel` `(green, amber, peak, age, arm_peak, ping, quiet_m, locked)`, `n²`; **canonical state**, updated in place |
 | 0 | 5 | `display` | `texture_storage_2d<rgba16float, write>` | `n × n` display copy for the CRT composite: `r = green`, `g = amber`, `b = 0`, `a = 1`; texel `(x, y)` is storage cell `(x, y)` (toroidal; storage `y` grows north) |
 | 1 | 0 | `clear` | `var<uniform> ClearRect` (32 B) | `gpu::ClearRect` (only `clear_rect` uses group 1) |
@@ -131,6 +133,8 @@ Line map (also in the shader header):
 | `phosphor::echo_delay` | `echo_delay` |
 | `phosphor::arming_ping` (`None` = 0) | `arming_ping` |
 | `phosphor::glow` | `glow` |
+| `ghost::dash_lit` | `dash_lit` |
+| `ghost::ghost_contour` (its `solid` / `water` closures) | `ghost_contour` (`ghost_solid`, `ghost_water`) |
 | `phosphor::phosphor_cell` | `phosphor_cell` |
 | `PhosphorGrid::update` | `phosphor_update` |
 | `PhosphorGrid::scroll_to` / `clear` | `clear_rect` |
@@ -204,7 +208,8 @@ Operations affected:
   and the sponge's `f32(d) / f32(w)` (division); the source weight's `sqrt` and `dist / radius`, and
   `p_next + amplitude * wgt`.
 - Phosphor: only `echo_delay` (`dx * dx + dy * dy`, `sqrt`, `/`), and only with `echo_delayed_reveal` on.
-  Otherwise the update is exact for identical inputs (only `*` and `max`).
+  Otherwise the update is exact for identical inputs (only `*`, `-` and `max`; the ghost contour test is
+  integer).
 
 Each substep adds a few ULP of relative error, and the scheme does not amplify it, so after 300 steps the
 expected error is about `1e-5`–`1e-4 · peak |p|`. The plan's `1e-3 · peak` leaves a margin of at least 10×.

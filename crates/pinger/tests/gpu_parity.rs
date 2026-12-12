@@ -15,9 +15,10 @@
 //!   Pulses, the second re-arming the cells) through `PhosphorGrid::update`
 //!   and `phosphor_update`, with `echo_delayed_reveal` off (bit-exact up to
 //!   subnormals flushed to zero) and on (within tolerance), including a scroll
-//!   (`PhosphorGrid::scroll_to` against the phosphor `clear_rect`); the
-//!   `rgba16float` display texture must hold the CPU's green and amber within
-//!   `f16` precision.
+//!   (`PhosphorGrid::scroll_to` against the phosphor `clear_rect`), with
+//!   world-anchored ghost slices above and below (ghost contours, P2-10: the
+//!   amber channel is bit-exact too); the `rgba16float` display texture must
+//!   hold the CPU's green and amber within `f16` precision.
 //!
 //! Both are `#[ignore]`d: run them with `PINGER_GPU_TESTS=1 scripts/check.sh`
 //! or `cargo test -p pinger --test gpu_parity -- --ignored --nocapture`.
@@ -32,6 +33,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use bevy::math::{IVec2, Vec2};
 use pinger_acoustics::fdtd::{FdtdParams, StepOutcome, WaveGrid};
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
+use pinger_acoustics::ghost::{GhostInput, GhostWindow, pack_ghost};
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams, pack_cell};
 use pinger_acoustics::phosphor::{
     PhosphorFrame, PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTexel, PhosphorTuning,
@@ -64,8 +66,6 @@ const PHOSPHOR_SCROLL_FRAME: u32 = 75;
 const SECOND_PING_FRAME: u32 = 60;
 /// Frames whose state buffer is read back and compared.
 const PHOSPHOR_CHECKPOINTS: [u32; 4] = [20, 74, 75, PHOSPHOR_FRAMES - 1];
-/// Ghost (amber) input is on for frames `0..GHOST_FRAMES`, then off (decay).
-const GHOST_FRAMES: u32 = 30;
 
 // ---------------------------------------------------------------------------
 // Device setup and buffer helpers
@@ -685,7 +685,7 @@ impl GpuPhosphor {
         let params = gpu.zeroed("phosphor_params", params_size, UNIFORM);
         let envelope = gpu.zeroed("envelope", cells * 4, STORAGE_RW);
         let material = gpu.zeroed("material", cells * 4, STORAGE_RW);
-        let ghost = gpu.zeroed("ghost", cells * 4, STORAGE_RW);
+        let ghost = gpu.zeroed("ghost", cells, STORAGE_RW);
         let state = gpu.zeroed(
             "phosphor_state",
             cells * std::mem::size_of::<PhosphorTexel>() as u64,
@@ -787,9 +787,15 @@ impl GpuPhosphor {
             .write_buffer(&self.envelope, 0, bytemuck::cast_slice(input.envelope));
         gpu.queue
             .write_buffer(&self.material, 0, bytemuck::cast_slice(&packed));
-        let ghost = input.ghost.expect("the test always passes a ghost input");
+        let ghost = input.ghost.expect("the test always passes ghost slices");
+        let packed: Vec<u32> = ghost
+            .above
+            .iter()
+            .zip(ghost.below)
+            .map(|(&a, &b)| pack_ghost(a, b))
+            .collect();
         gpu.queue
-            .write_buffer(&self.ghost, 0, bytemuck::cast_slice(ghost));
+            .write_buffer(&self.ghost, 0, bytemuck::cast_slice(&packed));
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -951,22 +957,35 @@ fn compare_phosphor(gpu: &[PhosphorTexel], cpu: &[PhosphorTexel], label: &str) -
     d
 }
 
-/// Deterministic ghost (amber) input: a hashed pattern on frames
-/// `0..GHOST_FRAMES`, then zero so the amber decays.
-fn ghost_input(frame: u32, len: usize) -> Vec<f32> {
-    if frame >= GHOST_FRAMES {
-        return vec![0.0; len];
-    }
-    (0..len as u32)
-        .map(|i| {
-            let h = i.wrapping_mul(2_654_435_761) ^ frame.wrapping_mul(40_503);
-            if h.is_multiple_of(7) {
-                f32::from((h >> 16) as u16) / 65535.0 * 0.3
-            } else {
-                0.0
+/// World-anchored ghost slices for a window at `origin` (`N / 2` ghost
+/// cells, toroidal order): blocks above, diagonal bands below, so the
+/// contours run along x, along y and in staircases.
+fn ghost_slices(origin: CellCoord) -> (GhostWindow, Vec<Cell>, Vec<Cell>) {
+    let m = N / 2;
+    let g0 = CellCoord::new(origin.0.x.div_euclid(2), origin.0.y.div_euclid(2));
+    let mut above = vec![Cell::WATER; (m * m) as usize];
+    let mut below = above.clone();
+    for y in 0..m as i32 {
+        for x in 0..m as i32 {
+            let g = CellCoord::new(g0.0.x + x, g0.0.y + y);
+            let (gx, gy) = (g.0.x, g.0.y);
+            let i = g.toroidal_index(m);
+            if gx.rem_euclid(23) < 9 && gy.rem_euclid(17) < 6 {
+                above[i] = Cell::solid(pinger_core::MaterialId::Rock);
             }
-        })
-        .collect()
+            if (gx + 2 * gy).rem_euclid(31) < 8 {
+                below[i] = Cell::solid(pinger_core::MaterialId::Metal);
+            }
+        }
+    }
+    (
+        GhostWindow {
+            origin: g0,
+            size: m,
+        },
+        above,
+        below,
+    )
 }
 
 /// Runs the CPU solver frame by frame (`SUBSTEPS_PER_FRAME` substeps, the
@@ -1017,10 +1036,10 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
     ];
     let gpu_phos = GpuPhosphor::new(gpu, N);
     let frame_dt = SUBSTEPS_PER_FRAME as f32 * timing.substep_dt();
-    let len = (N * N) as usize;
     let mut worst = PhosphorDiff::default();
     let mut final_state = None;
     let mut substep = 0u64;
+    let (mut ghost_window, mut above, mut below) = ghost_slices(wave.origin());
     for frame in 0..PHOSPHOR_FRAMES {
         if frame == PHOSPHOR_SCROLL_FRAME {
             let old = wave.origin();
@@ -1030,6 +1049,9 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
             for r in ClearRect::scroll_strips(old, new, N) {
                 gpu_phos.clear(gpu, &r);
             }
+            // The ghost slices follow the window (the shift is odd: the ghost
+            // origin moves by half a ghost cell's worth of rounding).
+            (ghost_window, above, below) = ghost_slices(new);
         }
         wave.begin_frame();
         for _ in 0..SUBSTEPS_PER_FRAME {
@@ -1060,13 +1082,16 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
                 window_origin: wave.origin(),
                 grid_size: N,
                 pings: &fronts,
+                ghost: Some(ghost_window),
             },
         );
-        let ghost = ghost_input(frame, len);
         let input = PhosphorInput {
             envelope: wave.envelope(),
             material: wave.material(),
-            ghost: Some(&ghost),
+            ghost: Some(GhostInput {
+                above: &above,
+                below: &below,
+            }),
         };
         cpu.update(input, &params);
         gpu_phos.frame(gpu, &params, input);

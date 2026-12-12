@@ -1,13 +1,14 @@
 // phosphor_display.wgsl: one display frame of CRT phosphor persistence (P1-05,
-// fixed lifetime and first arrival per ping since P1-16).
+// fixed lifetime and first arrival per ping since P1-16, ghost contours in
+// amber since P2-10).
 //
 // A literal port of `pinger_acoustics::phosphor::phosphor_cell` /
 // `PhosphorGrid::update`. The CPU reference is canonical: read the
 // `phosphor.rs` module docs before changing anything here, and keep the
 // floating-point operation order exactly as written there. Lifetimes, their
-// inverses, amber decay factors and the ping arming radii are precomputed on
+// inverses, the amber fade step and the ping arming radii are precomputed on
 // the CPU (`PhosphorParams::build`), so there is no `pow` and no division
-// here. `gpu_phosphor_matches_cpu` (P1-09) checks parity.
+// here. The ghost contour test is a port of `pinger_acoustics::ghost`. `gpu_phosphor_matches_cpu` (P1-09) checks parity.
 //
 // Bindings, entry points and dispatch sizes: `assets/shaders/README.md`.
 //
@@ -23,6 +24,8 @@
 //   phosphor::echo_delay                           -> echo_delay
 //   phosphor::arming_ping                          -> arming_ping
 //   phosphor::glow                                 -> glow
+//   ghost::dash_lit                                -> dash_lit
+//   ghost::ghost_contour (solid / water closures)  -> ghost_contour (ghost_solid, ghost_water)
 //   phosphor::phosphor_cell                        -> phosphor_cell
 //   PhosphorGrid::update                           -> phosphor_update
 //   PhosphorGrid::scroll_to / clear                -> clear_rect
@@ -34,9 +37,14 @@
 //   output only.
 // * The state is updated in place: a cell reads only its own previous texel
 //   (neighbours contribute material only), so no ping-pong is needed.
-// * The ghost (amber) input is a buffer; the host binds zeros until P2-10.
-// * The arming test is integer arithmetic and no float expression has the
-//   `a * b + c` shape a GPU may fuse into an FMA, so with
+// * The ghost slices are one buffer of packed ghost cells
+//   (`ghost::pack_ghost`: above in the low 16 bits, below in the high 16),
+//   `ghost_size²` of them in toroidal order on ghost coordinates; the CPU
+//   reads two `Cell` slices. `ghost_contour` is only evaluated when its
+//   result can matter (armed, unlocked, envelope at the threshold), which
+//   changes nothing: it is a pure function of the inputs.
+// * The arming and ghost contour tests are integer arithmetic and no float
+//   expression has the `a * b + c` shape a GPU may fuse into an FMA, so with
 //   `echo_delayed_reveal` off the update is exact for identical inputs. Only
 //   `echo_delay` uses `sqrt` and `/`, which need not be correctly rounded.
 
@@ -45,7 +53,7 @@ struct PhosphorSlot {
     reflection: f32,    // offset  0
     lifetime: f32,      // offset  4
     inv_lifetime: f32,  // offset  8
-    decay_amber: f32,   // offset 12
+    _pad0: u32,         // offset 12
 }                       // size 16 (uniform array stride 16)
 
 // keep in sync with pinger_acoustics::phosphor::PhosphorPing
@@ -65,7 +73,7 @@ struct PhosphorParams {
     solid_density_min: u32,         // offset 276
     water_gain: f32,                // offset 280
     edge_gain: f32,                 // offset 284
-    amber_gain: f32,                // offset 288
+    amber_intensity: f32,           // offset 288
     dt: f32,                        // offset 292
     sound_speed_mps: f32,           // offset 296
     echo_delayed_reveal: u32,       // offset 300
@@ -74,10 +82,15 @@ struct PhosphorParams {
     lock_after_m: f32,              // offset 312
     lock_min_peak: f32,             // offset 316
     frame_travel_m: f32,            // offset 320
-    _pad0: u32,                     // offset 324
-    _pad1: u32,                     // offset 328
-    _pad2: u32,                     // offset 332
-}                                   // size 336
+    ghost_size: u32,                // offset 324, 0: no ghost slices
+    ghost_origin: vec2<i32>,        // offset 328, lowest ghost cell
+    ghost_threshold: f32,           // offset 336
+    amber_step: f32,                // offset 340
+    dash_above: vec2<u32>,          // offset 344, (on, period) world cells
+    dash_below: vec2<u32>,          // offset 352
+    _pad0: u32,                     // offset 360
+    _pad1: u32,                     // offset 364
+}                                   // size 368
 
 // keep in sync with pinger_acoustics::phosphor::PhosphorTexel
 struct PhosphorTexel {
@@ -109,14 +122,18 @@ const PHOSPHOR_PINGS: u32 = 8u;
 const MIN_RETURN: f32 = 1e-20;
 // `edge_slot` result for "no solid neighbour" (the CPU's `None`).
 const NO_EDGE: u32 = 0xffffffffu;
+// keep in sync with pinger_acoustics::ghost::GHOST_ABOVE / GHOST_BELOW
+const GHOST_ABOVE: u32 = 0u;
+const GHOST_BELOW: u32 = 1u;
 
 @group(0) @binding(0) var<uniform> params: PhosphorParams;
 // The frame's envelope (fdtd_wave_step.wgsl binding 5), toroidal storage order.
 @group(0) @binding(1) var<storage, read> envelope: array<f32>;
 // One cell per u32: `material | density << 8` (gpu::pack_cell).
 @group(0) @binding(2) var<storage, read> material: array<u32>;
-// Ghost-contour energy for the amber channel (P2-10); zeros until then.
-@group(0) @binding(3) var<storage, read> ghost: array<f32>;
+// The ghost slices (P2-10): one packed ghost cell per u32
+// (`ghost::pack_ghost`), `ghost_size²`, toroidal order on ghost coordinates.
+@group(0) @binding(3) var<storage, read> ghost: array<u32>;
 // Canonical state, one PhosphorTexel per cell.
 @group(0) @binding(4) var<storage, read_write> state: array<PhosphorTexel>;
 // Display copy for the CRT composite, toroidally addressed like `state`:
@@ -221,8 +238,67 @@ fn glow(peak: f32, age: f32, d: u32) -> f32 {
     return peak * ((params.slots[d].lifetime - age) * params.slots[d].inv_lifetime);
 }
 
+// keep in sync with pinger_acoustics::ghost::dash_lit
+// Whether position `t` along an edge is inside a dash of (on, period) `dash`.
+fn dash_lit(t: i32, dash: vec2<u32>) -> bool {
+    return u32(wrap_i(t, i32(dash.y))) < dash.x;
+}
+
+// Layer `layer` of packed ghost cell `packed`, in `pack_cell` form.
+fn ghost_layer(packed: u32, layer: u32) -> u32 {
+    return (packed >> (16u * layer)) & 0xffffu;
+}
+
+// keep in sync with pinger_acoustics::ghost::ghost_contour (`solid`)
+// Ghost cell at window position `l` (inside the window) of `layer` is solid.
+fn ghost_solid(l: vec2<i32>, layer: u32) -> bool {
+    let g = params.ghost_origin + l;
+    return is_solid(ghost_layer(ghost[toroidal_index(g, params.ghost_size)], layer));
+}
+
+// keep in sync with pinger_acoustics::ghost::ghost_contour (`water`)
+// Inside the ghost window and not solid (outside: unknown, not water).
+fn ghost_water(l: vec2<i32>, layer: u32) -> bool {
+    let m = i32(params.ghost_size);
+    if l.x < 0 || l.y < 0 || l.x >= m || l.y >= m {
+        return false;
+    }
+    return !ghost_solid(l, layer);
+}
+
+// keep in sync with pinger_acoustics::ghost::ghost_contour
+// Bit GHOST_ABOVE / GHOST_BELOW: that layer's dashed contour covers `world`.
+fn ghost_contour(world: vec2<i32>) -> u32 {
+    let m = i32(params.ghost_size);
+    if m == 0 {
+        return 0u;
+    }
+    // Arithmetic shift: `div_euclid(2)`.
+    let l = (world >> vec2<u32>(1u)) - params.ghost_origin;
+    if l.x < 0 || l.y < 0 || l.x >= m || l.y >= m {
+        return 0u;
+    }
+    var mask = 0u;
+    for (var layer = GHOST_ABOVE; layer <= GHOST_BELOW; layer = layer + 1u) {
+        if !ghost_solid(l, layer) {
+            continue;
+        }
+        let along_x = ghost_water(l + vec2<i32>(0, -1), layer) || ghost_water(l + vec2<i32>(0, 1), layer);
+        let along_y = ghost_water(l + vec2<i32>(-1, 0), layer) || ghost_water(l + vec2<i32>(1, 0), layer);
+        if !(along_x || along_y) {
+            continue;
+        }
+        let t = select(world.y, world.x, along_x);
+        let dash = select(params.dash_below, params.dash_above, layer == GHOST_ABOVE);
+        if dash_lit(t, dash) {
+            mask = mask | (1u << layer);
+        }
+    }
+    return mask;
+}
+
 // keep in sync with pinger_acoustics::phosphor::phosphor_cell
-fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, ghost_in: f32, prev: PhosphorTexel) -> PhosphorTexel {
+fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: PhosphorTexel) -> PhosphorTexel {
     var out = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u);
     if is_solid(cell) {
         return out;
@@ -241,8 +317,7 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, ghost_in:
     if !(ret >= MIN_RETURN) {
         ret = 0.0;
     }
-    let ghost_v = ghost_in * params.amber_gain;
-    let amber = max(prev.amber * params.slots[d].decay_amber, ghost_v);
+    var amber = max(prev.amber - params.amber_step, 0.0);
     let delayed = params.echo_delayed_reveal != 0u && edge != NO_EDGE;
     let life = params.slots[d].lifetime;
 
@@ -268,6 +343,13 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, ghost_in:
         arm_peak = 0.0;
         quiet_m = 0.0;
         locked = 0u;
+    }
+
+    // 2b. Ghost contours: lit by a rising first arrival of a ping.
+    if ping != 0u && locked == 0u && ret > arm_peak && env >= params.ghost_threshold && params.ghost_size > 0u {
+        if ghost_contour(world) != 0u {
+            amber = params.amber_intensity;
+        }
     }
 
     // 3. Follow the first arrival.
@@ -321,7 +403,6 @@ fn phosphor_update(@builtin(global_invocation_id) gid: vec3<u32>) {
         neighbour_indices(s, n),
         world_of_storage(s, params.window_origin, n),
         envelope[i],
-        ghost[i],
         state[i],
     );
     state[i] = out;

@@ -424,6 +424,7 @@ mod tests {
                             origin: Vec2::ZERO,
                             front_m: 1.0e6,
                         }],
+                        ghost: None,
                     },
                 );
                 grid.update(

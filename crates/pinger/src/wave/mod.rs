@@ -155,6 +155,10 @@ impl WaveTickInput {
                 window_origin: self.window_origin,
                 grid_size: self.grid_size,
                 pings: &self.pings,
+                ghost: self
+                    .streamed
+                    .as_ref()
+                    .and_then(StreamedMaterial::ghost_window),
             },
         )
     }

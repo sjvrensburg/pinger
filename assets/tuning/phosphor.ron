@@ -25,10 +25,23 @@
     // Only a visible first arrival locks; a dimmer one keeps waiting for a
     // reflection (walls lit only by reflections still light up).
     lock_min_peak: 0.02,
-    // Gain of the ghost-contour input (amber channel, arrives in P2-10).
-    amber_gain: 1.0,
-    // Share of the amber glow left after 1 s at hold 1.0 (exponential).
-    amber_decay_per_s: 0.2,
+    // Ghost contours (P2-10): the outlines of the slices 15 m above and below
+    // the sub, drawn as dashed amber lines where a ping's front passes (only
+    // between the front's arrival and the cell's lock, like the green glow).
+    ghost: (
+        // Wave envelope at which a passing front lights a contour cell (the
+        // reach of the reveal; same units as the open-water return / 0.35).
+        threshold: 0.03,
+        // Brightness of a lit contour, in persistence units (green walls are
+        // around 0.5-3 near the sub).
+        amber_intensity: 0.6,
+        // Seconds a lit contour takes to fade linearly to dark.
+        amber_lifetime_s: 1.5,
+        // Dashes in world cells (1 m), anchored to the world so they never
+        // crawl: long dashes for the slice above, dots for the slice below.
+        dash_above: (on_cells: 6, period_cells: 10),
+        dash_below: (on_cells: 2, period_cells: 6),
+    ),
     // Experiment (A/B in P1-11): show a wall's glow only once its echo could
     // have travelled back to the sub (distance / sound speed later).
     echo_delayed_reveal: false,

@@ -48,6 +48,7 @@ fn params_with(
             window_origin: grid.origin(),
             grid_size: grid.n(),
             pings,
+            ghost: None,
         },
     )
 }
@@ -113,14 +114,14 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorSlot, reflection), 0);
     assert_eq!(offset_of!(PhosphorSlot, lifetime), 4);
     assert_eq!(offset_of!(PhosphorSlot, inv_lifetime), 8);
-    assert_eq!(offset_of!(PhosphorSlot, decay_amber), 12);
+    assert_eq!(offset_of!(PhosphorSlot, _pad), 12);
 
     assert_eq!(size_of::<PhosphorPing>(), 16);
     assert_eq!(offset_of!(PhosphorPing, cell), 0);
     assert_eq!(offset_of!(PhosphorPing, reach_sq), 8);
     assert_eq!(offset_of!(PhosphorPing, id), 12);
 
-    assert_eq!(size_of::<PhosphorParams>(), 336);
+    assert_eq!(size_of::<PhosphorParams>(), 368);
     assert_eq!(size_of::<PhosphorParams>() % 16, 0);
     assert_eq!(offset_of!(PhosphorParams, slots), 0);
     assert_eq!(offset_of!(PhosphorParams, pings), 128);
@@ -130,7 +131,7 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorParams, solid_density_min), 276);
     assert_eq!(offset_of!(PhosphorParams, water_gain), 280);
     assert_eq!(offset_of!(PhosphorParams, edge_gain), 284);
-    assert_eq!(offset_of!(PhosphorParams, amber_gain), 288);
+    assert_eq!(offset_of!(PhosphorParams, amber_intensity), 288);
     assert_eq!(offset_of!(PhosphorParams, dt), 292);
     assert_eq!(offset_of!(PhosphorParams, sound_speed_mps), 296);
     assert_eq!(offset_of!(PhosphorParams, echo_delayed_reveal), 300);
@@ -139,7 +140,13 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorParams, lock_after_m), 312);
     assert_eq!(offset_of!(PhosphorParams, lock_min_peak), 316);
     assert_eq!(offset_of!(PhosphorParams, frame_travel_m), 320);
-    assert_eq!(offset_of!(PhosphorParams, _pad), 324);
+    assert_eq!(offset_of!(PhosphorParams, ghost_size), 324);
+    assert_eq!(offset_of!(PhosphorParams, ghost_origin), 328);
+    assert_eq!(offset_of!(PhosphorParams, ghost_threshold), 336);
+    assert_eq!(offset_of!(PhosphorParams, amber_step), 340);
+    assert_eq!(offset_of!(PhosphorParams, dash_above), 344);
+    assert_eq!(offset_of!(PhosphorParams, dash_below), 352);
+    assert_eq!(offset_of!(PhosphorParams, _pad), 360);
 
     assert_eq!(size_of::<PhosphorTexel>(), 32);
     assert_eq!(offset_of!(PhosphorTexel, green), 0);
@@ -176,7 +183,10 @@ fn tuning_rejects_bad_values() {
             ..tuning()
         },
         PhosphorTuning {
-            amber_gain: f32::INFINITY,
+            ghost: GhostTuning {
+                threshold: 0.0,
+                ..Default::default()
+            },
             ..tuning()
         },
         PhosphorTuning {
@@ -200,11 +210,10 @@ fn tuning_rejects_bad_values() {
             ..tuning()
         },
         PhosphorTuning {
-            amber_decay_per_s: 1.5,
-            ..tuning()
-        },
-        PhosphorTuning {
-            amber_decay_per_s: 0.0,
+            ghost: GhostTuning {
+                amber_lifetime_s: -1.0,
+                ..Default::default()
+            },
             ..tuning()
         },
     ];
@@ -243,6 +252,7 @@ fn build_fills_slots_and_pings() {
             window_origin: CellCoord::new(-5, 7),
             grid_size: 32,
             pings: &fronts,
+            ghost: None,
         },
     );
     for id in MaterialId::ALL {
@@ -251,10 +261,7 @@ fn build_fills_slots_and_pings() {
         assert_eq!(s.reflection, m.reflection);
         assert_eq!(s.lifetime, t.glow_lifetime_s * m.phosphor_hold);
         assert_eq!(s.inv_lifetime, 1.0 / s.lifetime);
-        assert_eq!(
-            s.decay_amber,
-            frame_decay(t.amber_decay_per_s, 0.25, m.phosphor_hold)
-        );
+        assert_eq!(s._pad, 0);
     }
     for slot in MaterialId::COUNT..PALETTE_SLOTS {
         assert_eq!(p.slots[slot], PhosphorSlot::default());
@@ -276,7 +283,21 @@ fn build_fills_slots_and_pings() {
         (p.lock_fraction, p.lock_after_m, p.lock_min_peak),
         (t.lock_fraction, t.lock_after_m, t.lock_min_peak)
     );
-    assert_eq!(bytemuck::bytes_of(&p).len(), 336);
+    assert_eq!(
+        (p.amber_intensity, p.ghost_threshold, p.amber_step),
+        (
+            t.ghost.amber_intensity,
+            t.ghost.threshold,
+            t.ghost.amber_step(0.25)
+        )
+    );
+    assert_eq!(
+        (p.dash_above, p.dash_below),
+        (t.ghost.dash_above.gpu(), t.ghost.dash_below.gpu())
+    );
+    // No ghost window: no contours.
+    assert_eq!((p.ghost_size, p.ghost_origin), (0, IVec2::ZERO));
+    assert_eq!(bytemuck::bytes_of(&p).len(), 368);
     // No lifetime: every slot is dark at once.
     let none = PhosphorParams::build(
         &PhosphorTuning {
@@ -292,6 +313,7 @@ fn build_fills_slots_and_pings() {
             window_origin: CellCoord::new(0, 0),
             grid_size: 32,
             pings: &[],
+            ghost: None,
         },
     );
     assert!(
@@ -370,42 +392,6 @@ fn arming_picks_the_newest_ping_that_reached_the_cell() {
     assert_eq!(arming_ping(&p, CellCoord::new(1, 2)), Some(8));
     assert_eq!(arming_ping(&p, CellCoord::new(20, 20)), None);
     assert_eq!(arming_ping(&p, CellCoord::new(i32::MIN, i32::MAX)), None);
-}
-
-// ---------------------------------------------------------------------------
-// Deterministic power
-// ---------------------------------------------------------------------------
-
-#[test]
-fn deterministic_log_and_exp_match_std() {
-    for i in 1..=400 {
-        let x = f64::from(i) * 0.0123;
-        assert_relative_eq!(ln_det(x), x.ln(), max_relative = 1e-14, epsilon = 1e-15);
-        let y = -f64::from(i) * 0.087;
-        assert_relative_eq!(exp_det(y), y.exp(), max_relative = 1e-14);
-        assert_relative_eq!(exp_det(-y), (-y).exp(), max_relative = 1e-14);
-    }
-    assert_eq!(ln_det(1.0), 0.0);
-    assert_eq!(exp_det(0.0), 1.0);
-    assert_eq!(exp_det(-1000.0), 0.0);
-}
-
-#[test]
-fn frame_decay_matches_pow_and_handles_limits() {
-    for decay in [0.05f32, 0.2, 0.5, 0.9, 0.999, 1.0] {
-        for dt in [1.0f32 / 144.0, 1.0 / 30.0, 0.5, 2.0, 10.0] {
-            for hold in [0.6f32, 1.0, 1.8] {
-                let want = f64::from(decay).powf(f64::from(dt) / f64::from(hold)) as f32;
-                let got = frame_decay(decay, dt, hold);
-                assert_relative_eq!(got, want, max_relative = 2.0 * f32::EPSILON);
-            }
-        }
-    }
-    assert_eq!(frame_decay(0.5, 0.1, 0.0), 0.0);
-    assert_eq!(frame_decay(0.5, 0.1, -1.0), 0.0);
-    assert_eq!(frame_decay(0.5, 0.0, 1.0), 1.0);
-    assert_eq!(frame_decay(1.0, 0.1, 1.0), 1.0);
-    assert_eq!(frame_decay(0.0, 0.1, 1.0), 0.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -613,35 +599,179 @@ fn a_cell_that_turns_solid_goes_dark() {
     assert_eq!(texel(&g, 4, 4), PhosphorTexel::DARK);
 }
 
-#[test]
-fn amber_has_its_own_gain_and_decay() {
-    let t = PhosphorTuning {
-        amber_gain: 2.0,
-        echo_delayed_reveal: true,
-        ..tuning()
-    };
-    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
-    let mat = vec![Cell::WATER; 64];
-    let env = vec![0.0; 64];
-    let mut ghost = vec![0.0; 64];
-    let at = CellCoord::new(3, 5);
-    ghost[at.toroidal_index(8)] = 0.5;
-    let dt = 1.0 / 60.0;
-    let p = params_for(&g, &t, &WaveTiming::default(), dt, Vec2::ZERO);
-    let input = |ghost| PhosphorInput {
-        envelope: &env,
-        material: &mat,
-        ghost,
-    };
-    g.update(input(Some(&ghost)), &p);
-    assert_eq!(g.amber_at(at), 1.0);
-    assert_eq!(g.green_at(at), 0.0);
-    for _ in 0..60 {
-        g.update(input(None), &p);
+/// Ghost slices of `size` ghost cells at ghost `origin`, solid where
+/// `above` / `below` say (ghost coordinates).
+pub(super) fn ghost_slices(
+    origin: IVec2,
+    size: u32,
+    above: impl Fn(IVec2) -> bool,
+    below: impl Fn(IVec2) -> bool,
+) -> (Vec<Cell>, Vec<Cell>) {
+    let mut a = vec![Cell::WATER; (size * size) as usize];
+    let mut b = a.clone();
+    for y in 0..size as i32 {
+        for x in 0..size as i32 {
+            let g = origin + IVec2::new(x, y);
+            let i = CellCoord(g).toroidal_index(size);
+            if above(g) {
+                a[i] = Cell::solid(MaterialId::Rock);
+            }
+            if below(g) {
+                b[i] = Cell::solid(MaterialId::Metal);
+            }
+        }
     }
-    // One second later: amber_decay_per_s left (water hold 1), not the
-    // green lifetime.
-    assert_relative_eq!(g.amber_at(at), t.amber_decay_per_s, max_relative = 1e-4);
+    (a, b)
+}
+
+/// A 16² water window with a ghost shelf above (ghost rows `>= 4`, world rows
+/// `>= 8`) and a ghost wall below (ghost columns `>= 6`, world columns `>= 12`).
+struct GhostScene {
+    grid: PhosphorGrid,
+    mat: Vec<Cell>,
+    above: Vec<Cell>,
+    below: Vec<Cell>,
+}
+
+impl GhostScene {
+    fn new() -> Self {
+        let grid = PhosphorGrid::new(16, CellCoord::new(0, 0));
+        let (above, below) = ghost_slices(IVec2::ZERO, 8, |g| g.y >= 4, |g| g.x >= 6);
+        Self {
+            grid,
+            mat: vec![Cell::WATER; 256],
+            above,
+            below,
+        }
+    }
+
+    fn params(&self, pings: &[PingFront]) -> PhosphorParams {
+        PhosphorParams::build(
+            &tuning(),
+            &MaterialPalette::default(),
+            &WaveTiming::default(),
+            &PhosphorFrame {
+                dt: 1.0 / 60.0,
+                substeps: 2,
+                listener_pos: Vec2::ZERO,
+                window_origin: self.grid.origin(),
+                grid_size: 16,
+                pings,
+                ghost: Some(GhostWindow {
+                    origin: CellCoord::new(0, 0),
+                    size: 8,
+                }),
+            },
+        )
+    }
+
+    fn frame(&mut self, env: f32, p: &PhosphorParams) {
+        let envelope = vec![env; 256];
+        self.grid.update(
+            PhosphorInput {
+                envelope: &envelope,
+                material: &self.mat,
+                ghost: Some(GhostInput {
+                    above: &self.above,
+                    below: &self.below,
+                }),
+            },
+            p,
+        );
+    }
+
+    fn amber(&self, x: i32, y: i32) -> f32 {
+        self.grid.amber_at(CellCoord::new(x, y))
+    }
+}
+
+/// Nothing is amber before a ping or below the threshold; a ping's front
+/// lights the dashed contour cells (and only those) at `amber_intensity`.
+#[test]
+fn ghost_contours_light_only_when_a_ping_front_passes() {
+    let t = tuning().ghost;
+    let mut s = GhostScene::new();
+    let unarmed = s.params(&[]);
+    s.frame(1.0, &unarmed);
+    assert!(
+        s.grid.texels().iter().all(|x| x.amber == 0.0),
+        "no ping yet"
+    );
+    let p = s.params(&[everywhere(1)]);
+    s.frame(0.5 * t.threshold, &p);
+    assert!(
+        s.grid.texels().iter().all(|x| x.amber == 0.0),
+        "below the threshold"
+    );
+    s.frame(t.threshold, &p);
+    let a = t.amber_intensity;
+    // Above: world rows 8, 9, dashed along x (6 on, 4 off) up to the wall
+    // below's corner; the shelf's inside (row 10) and the water (row 7) stay dark.
+    for x in 0..12 {
+        let want = if x % 10 < 6 { a } else { 0.0 };
+        assert_eq!((s.amber(x, 8), s.amber(x, 9)), (want, want), "x {x}");
+        assert_eq!((s.amber(x, 7), s.amber(x, 10)), (0.0, 0.0), "x {x}");
+    }
+    // Below: world columns 12, 13 dashed along y (2 on, 4 off), rows the
+    // shelf above does not light.
+    for y in 0..8 {
+        let want = if y % 6 < 2 { a } else { 0.0 };
+        assert_eq!((s.amber(12, y), s.amber(13, y)), (want, want), "y {y}");
+        assert_eq!((s.amber(11, y), s.amber(14, y)), (0.0, 0.0), "y {y}");
+    }
+    // Different patterns: a long dash above at x 2..6, dots below at y 0..2.
+    assert!(s.amber(4, 8) > 0.0 && s.amber(12, 3) == 0.0);
+}
+
+/// The amber fades linearly to dark over `amber_lifetime_s`, a ping's
+/// reverberation cannot relight a locked contour, and a newer ping can.
+#[test]
+fn ghost_amber_fades_over_its_lifetime_and_rearms_per_ping() {
+    let t = tuning().ghost;
+    let mut s = GhostScene::new();
+    let p = s.params(&[everywhere(1)]);
+    s.frame(1.0, &p);
+    assert_eq!(s.amber(2, 8), t.amber_intensity);
+    let frames = (t.amber_lifetime_s * 60.0).round() as usize;
+    for _ in 0..frames / 2 {
+        s.frame(0.0, &p);
+    }
+    assert_relative_eq!(s.amber(2, 8), 0.5 * t.amber_intensity, max_relative = 1e-4);
+    assert!(s.texel_locked(2, 8), "the quiet frames lock the cell");
+    // Reverb of the same ping: no relight.
+    s.frame(1.0, &p);
+    assert!(s.amber(2, 8) < 0.5 * t.amber_intensity);
+    for _ in 0..frames {
+        s.frame(0.0, &p);
+    }
+    assert_eq!(s.amber(2, 8), 0.0);
+    assert!(s.grid.is_idle());
+    // A newer ping re-arms and relights it.
+    let p2 = s.params(&[everywhere(2), everywhere(1)]);
+    s.frame(1.0, &p2);
+    assert_eq!(s.amber(2, 8), t.amber_intensity);
+}
+
+/// Solid cells of the active slice show no contour (as no green), and the
+/// update insists on ghost slices when the parameters name a ghost window.
+#[test]
+fn ghost_amber_is_not_drawn_over_rock_and_needs_its_slices() {
+    let mut s = GhostScene::new();
+    s.mat[CellCoord::new(2, 8).toroidal_index(16)] = Cell::solid(MaterialId::Rock);
+    let p = s.params(&[everywhere(1)]);
+    s.frame(1.0, &p);
+    assert_eq!(texel(&s.grid, 2, 8), PhosphorTexel::DARK);
+    assert!(s.amber(3, 8) > 0.0);
+    let mut g = s.grid.clone();
+    let mat = s.mat.clone();
+    let r = std::panic::catch_unwind(move || frame(&mut g, &mat, 1.0, &p));
+    assert!(r.is_err(), "ghost window without ghost slices");
+}
+
+impl GhostScene {
+    fn texel_locked(&self, x: i32, y: i32) -> bool {
+        texel(&self.grid, x, y).locked == 1
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +916,7 @@ fn frames_without_substeps_never_lock() {
             window_origin: g.origin(),
             grid_size: 8,
             pings: &ping,
+            ghost: None,
         },
     );
     let running = params_for(&g, &tuning(), &timing, 0.1, Vec2::ZERO);
@@ -945,6 +1076,7 @@ fn cavern_pulse_in(field: &Field, fps: f32, seconds: f32) -> PulseRun {
                 window_origin: wave.origin(),
                 grid_size: 512,
                 pings: &fronts,
+                ghost: None,
             },
         );
         phos.update_from_wave_par(&wave, None, &params);
@@ -1236,7 +1368,7 @@ fn a_rising_strike_restarts_the_wait_and_turning_off_shows_it() {
 // ---------------------------------------------------------------------------
 
 /// A Ricker ping in a rock box with a metal block and a silt patch, displayed
-/// at `fps` for `seconds`; returns the phosphor (optionally with a ghost input
+/// at `fps` for `seconds`; returns the phosphor (optionally with ghost slices
 /// and the echo experiment on).
 fn solver_run(fps: f32, seconds: f32, tuning: &PhosphorTuning, ghost: bool) -> PhosphorGrid {
     let box_world = fixtures::closed_box(
@@ -1268,11 +1400,21 @@ fn solver_run(fps: f32, seconds: f32, tuning: &PhosphorTuning, ghost: bool) -> P
     let fp = timing.courant / lambda;
     let delay = 1.5 / fp;
     let dur = (2.0 * delay).ceil() as u32;
-    let ghost_buf: Vec<f32> = (0..64 * 64).map(|i| ((i % 7) as f32) * 0.1).collect();
+    // Ghost slices: a disc above the source, a wall below on the east side.
+    let ghost_window = GhostWindow {
+        origin: CellCoord::new(-16, -16),
+        size: 32,
+    };
+    let (above, below) = ghost_slices(
+        ghost_window.origin.0,
+        32,
+        |g| (g - IVec2::new(-3, 1)).length_squared() <= 9,
+        |g| g.x >= 3,
+    );
     let dt = 1.0 / fps;
     let mut acc = 0.0;
     let mut substep = 0u32;
-    for f in 0..(seconds * fps).round() as u32 {
+    for _ in 0..(seconds * fps).round() as u32 {
         wave.begin_frame();
         let substeps = timing.substeps_for_frame(dt, &mut acc);
         for _ in 0..substeps {
@@ -1306,10 +1448,13 @@ fn solver_run(fps: f32, seconds: f32, tuning: &PhosphorTuning, ghost: bool) -> P
                 window_origin: wave.origin(),
                 grid_size: wave.n(),
                 pings: &fronts,
+                ghost: ghost.then_some(ghost_window),
             },
         );
-        // Ghost input only for the first few frames, so amber decays afterwards.
-        let g = (ghost && f < 5).then_some(ghost_buf.as_slice());
+        let g = ghost.then_some(GhostInput {
+            above: &above,
+            below: &below,
+        });
         phos.update_from_wave(&wave, g, &p);
     }
     phos
@@ -1463,13 +1608,31 @@ fn update_par_is_bit_identical() {
             },
             everywhere(1),
         ];
-        let p = params_with(
-            &serial,
+        // Scattered ghost rocks; the window origin is odd in x, so the last
+        // column falls outside the ghost window.
+        let ghost_window = GhostWindow {
+            origin: CellCoord::new(-15, 5),
+            size: n / 2,
+        };
+        let (above, below) = ghost_slices(
+            ghost_window.origin.0,
+            n / 2,
+            |g| (g.x * 7 + g.y * 3).rem_euclid(11) < 4,
+            |g| (g.x * 5 - g.y * 2).rem_euclid(9) < 3,
+        );
+        let p = PhosphorParams::build(
             &t,
+            &MaterialPalette::default(),
             &timing,
-            1.0 / 60.0,
-            Vec2::new(3.0, 40.0),
-            &fronts,
+            &PhosphorFrame {
+                dt: 1.0 / 60.0,
+                substeps: 2,
+                listener_pos: Vec2::new(3.0, 40.0),
+                window_origin: serial.origin(),
+                grid_size: n,
+                pings: &fronts,
+                ghost: Some(ghost_window),
+            },
         );
         for f in 0..40u32 {
             let env: Vec<f32> = (0..n * n)
@@ -1478,11 +1641,13 @@ fn update_par_is_bit_identical() {
                 })
                 .map(|v| if f % 3 == 0 { v } else { 0.0 })
                 .collect();
-            let ghost: Vec<f32> = (0..n * n).map(|i| ((i + f) % 11) as f32 * 0.01).collect();
             let input = PhosphorInput {
                 envelope: &env,
                 material: &mat,
-                ghost: (f < 10).then_some(ghost.as_slice()),
+                ghost: Some(GhostInput {
+                    above: &above,
+                    below: &below,
+                }),
             };
             serial.update(input, &p);
             par.update_par(input, &p);
@@ -1495,6 +1660,7 @@ fn update_par_is_bit_identical() {
             assert_eq!(serial.is_idle(), par.is_idle());
         }
         assert!(serial.peak() > 0.0);
+        assert!(serial.texels().iter().any(|x| x.amber > 0.0));
     }
 }
 

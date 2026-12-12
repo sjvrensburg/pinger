@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger_acoustics::fixtures::test_cavern;
+use pinger_acoustics::ghost::{GhostInput, GhostWindow};
 use pinger_acoustics::gpu::ClearRect;
 use pinger_core::{Cell, CellCoord, StableHasher};
 
 use super::WaveSimSettings;
+use crate::trench::GhostSlices;
 
 /// The entity the wave window centres on and pings fire from: the sub (phase 2),
 /// or the sandbox camera (P1-08b). At most one should exist.
@@ -185,6 +187,9 @@ impl WaveWorldSource {
 /// GPU). Whoever inserts or removes it must call
 /// [`WaveWorldSource::invalidate`] in the same tick, before
 /// [`super::WaveSystems::Window`], so the whole window is refilled.
+///
+/// It also carries the tick's ghost slices (P2-10): the CPU phosphor reads
+/// them whole, the GPU uploads only their [`GhostSlices::changed`] rectangles.
 #[derive(Resource, Clone, PartialEq)]
 pub struct StreamedMaterial {
     /// The material of the whole window at this tick's origin, `n * n`, in
@@ -193,6 +198,9 @@ pub struct StreamedMaterial {
     pub window: Arc<Vec<Cell>>,
     /// The material changed in place this tick (beyond the entered strips).
     pub resampled: bool,
+    /// The ghost slices above and below for the ghost contours (P2-10), as
+    /// sampled this tick (`None`: no contours).
+    pub ghosts: Option<GhostSlices>,
 }
 
 impl std::fmt::Debug for StreamedMaterial {
@@ -200,6 +208,13 @@ impl std::fmt::Debug for StreamedMaterial {
         f.debug_struct("StreamedMaterial")
             .field("cells", &self.window.len())
             .field("resampled", &self.resampled)
+            .field(
+                "ghosts",
+                &self
+                    .ghosts
+                    .as_ref()
+                    .map(|g| (g.origin, g.size, g.generation)),
+            )
             .finish()
     }
 }
@@ -209,6 +224,22 @@ impl StreamedMaterial {
     /// `n` this material was sampled for.
     pub fn cell(&self, at: CellCoord, n: u32) -> Cell {
         self.window[at.toroidal_index(n)]
+    }
+
+    /// Where the ghost slices are, for the phosphor parameters.
+    pub fn ghost_window(&self) -> Option<GhostWindow> {
+        self.ghosts.as_ref().map(|g| GhostWindow {
+            origin: g.origin,
+            size: g.size,
+        })
+    }
+
+    /// The ghost slices as the CPU phosphor reads them.
+    pub fn ghost_input(&self) -> Option<GhostInput<'_>> {
+        self.ghosts.as_ref().map(|g| GhostInput {
+            above: &g.above,
+            below: &g.below,
+        })
     }
 }
 

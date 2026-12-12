@@ -9,18 +9,22 @@
 //!   plus an ordered list of [`WaveOp`]s for the `RenderGraph` system.
 //!
 //! Each tick is self-contained on the GPU: scrolled-in strips are cleared and
-//! refilled, the envelope is zeroed, the tick's substeps run, and the
-//! phosphor runs **once per tick** with the tick's simulated seconds. So the
+//! refilled, the ghost slices' changed rectangles are uploaded (P2-10), the
+//! envelope is zeroed, the tick's substeps run, and the phosphor runs **once
+//! per tick** with the tick's simulated seconds. So the
 //! display does not depend on the render frame rate, and it matches what the
 //! CPU backend (P1-12) computes per tick.
 
 use pinger_acoustics::fdtd::FdtdParams;
+use pinger_acoustics::ghost::pack_ghost;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams, pack_cell};
 use pinger_acoustics::phosphor::{PhosphorParams, PhosphorTuning};
 use pinger_core::{Cell, CellCoord, MaterialPalette};
+use pinger_trench::window::CellRect;
 
 use super::WaveTickInput;
 use super::window::{StreamedMaterial, WaveWorldSource};
+use crate::trench::GhostSlices;
 
 /// One fixed tick, ready for the GPU.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +39,8 @@ pub struct GpuTick {
     pub entered: Vec<ClearRect>,
     /// Material streamed by the trench ([`WaveTickInput::streamed`]): the
     /// entered strips come from it instead of the world source, and a
-    /// resample uploads the whole window and runs `zero_solid`.
+    /// resample uploads the whole window and runs `zero_solid`. Its ghost
+    /// slices' changed rectangles are uploaded before the phosphor update.
     pub streamed: Option<StreamedMaterial>,
     /// The `SimParams` the `zero_solid` dispatch of a resample reads
     /// (`grid_size`, `solid_density_min`): substep 0's, without emitters.
@@ -86,7 +91,8 @@ impl GpuTick {
     }
 
     /// A whole-window refill at this tick's origin, replacing its strips (used
-    /// when earlier ticks had to be dropped).
+    /// when earlier ticks had to be dropped), and a whole upload of its ghost
+    /// slices (the dropped ticks' changes are lost).
     pub fn refill_whole_window(&mut self) {
         self.entered = vec![ClearRect {
             origin: self.window_origin.0,
@@ -94,11 +100,14 @@ impl GpuTick {
             grid_size: self.grid_size,
             _pad: [0; 3],
         }];
+        if let Some(g) = self.streamed.as_mut().and_then(|s| s.ghosts.as_mut()) {
+            g.changed = vec![CellRect::window(g.origin, g.size)];
+        }
     }
 }
 
-/// A contiguous run of cells copied from the material staging buffer into
-/// the material buffer (both in cells, i.e. `u32`s).
+/// A contiguous run of cells copied from a staging buffer into the material
+/// (or ghost) buffer (both in cells, i.e. `u32`s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaterialCopy {
     /// First cell in [`PackedFrame::material`].
@@ -115,6 +124,14 @@ pub enum WaveOp {
     /// Copy `count` [`MaterialCopy`]s starting at `first` (outside a compute pass).
     CopyMaterial {
         /// First entry of [`PackedFrame::material_copies`].
+        first: u32,
+        /// Number of entries.
+        count: u32,
+    },
+    /// Copy `count` ghost-slice runs starting at `first` from the ghost
+    /// staging buffer into the ghost buffer (outside a compute pass, P2-10).
+    CopyGhost {
+        /// First entry of [`PackedFrame::ghost_copies`].
         first: u32,
         /// Number of entries.
         count: u32,
@@ -180,6 +197,12 @@ pub struct PackedFrame {
     pub material: Vec<u32>,
     /// Where each run of [`Self::material`] goes.
     pub material_copies: Vec<MaterialCopy>,
+    /// Packed ghost cells (`ghost::pack_ghost`) of every changed ghost
+    /// rectangle, row-major within each (P2-10).
+    pub ghost: Vec<u32>,
+    /// Where each run of [`Self::ghost`] goes in the ghost buffer
+    /// (`ghost_size²` cells, toroidal order on ghost coordinates).
+    pub ghost_copies: Vec<MaterialCopy>,
     /// One phosphor uniform per tick.
     pub phosphor: Vec<PhosphorParams>,
     /// The work, in order.
@@ -228,6 +251,16 @@ impl PackedFrame {
                     first: first_copy,
                     count: copies,
                 });
+            }
+            if let Some(g) = tick.streamed.as_ref().and_then(|s| s.ghosts.as_ref()) {
+                let first = frame.ghost_copies.len() as u32;
+                for rect in &g.changed {
+                    frame.push_ghost(rect, g);
+                }
+                let count = frame.ghost_copies.len() as u32 - first;
+                if count > 0 {
+                    frame.ops.push(WaveOp::CopyGhost { first, count });
+                }
             }
             for rect in first_rect..frame.rects.len() as u32 {
                 frame.ops.push(WaveOp::ClearField { rect, current });
@@ -281,43 +314,80 @@ impl PackedFrame {
     fn push_window(&mut self, window: &[Cell]) {
         let src = self.material.len() as u32;
         self.material.extend(window.iter().map(|&c| pack_cell(c)));
-        self.push_copy(src, 0, window.len() as u32);
+        push_copy(&mut self.material_copies, src, 0, window.len() as u32);
     }
 
     fn push_material(&mut self, rect: &ClearRect, cell: impl Fn(CellCoord) -> Cell) {
-        let n = rect.grid_size as i32;
-        let (w, h) = (rect.size.x as i32, rect.size.y as i32);
-        for y in 0..h {
-            let wy = rect.origin.y + y;
-            let src_row = self.material.len() as u32;
-            self.material
-                .extend((0..w).map(|x| pack_cell(cell(CellCoord::new(rect.origin.x + x, wy)))));
-            let sy = wy.rem_euclid(n);
-            let sx = rect.origin.x.rem_euclid(n);
-            let first = w.min(n - sx);
-            self.push_copy(src_row, (sy * n + sx) as u32, first as u32);
-            if first < w {
-                self.push_copy(src_row + first as u32, (sy * n) as u32, (w - first) as u32);
-            }
-        }
+        push_rect(
+            &mut self.material,
+            &mut self.material_copies,
+            CellRect::new(CellCoord(rect.origin), rect.size.x, rect.size.y),
+            rect.grid_size,
+            |c| pack_cell(cell(c)),
+        );
     }
 
-    /// Append a copy, merging it into the previous one when both runs continue.
-    fn push_copy(&mut self, src: u32, dst: u32, len: u32) {
-        if let Some(last) = self.material_copies.last_mut()
-            && last.src + last.len == src
-            && last.dst + last.len == dst
-        {
-            last.len += len;
-            return;
-        }
-        self.material_copies.push(MaterialCopy { src, dst, len });
+    /// The ghost cells of `rect` (ghost coordinates, inside the window).
+    fn push_ghost(&mut self, rect: &CellRect, g: &GhostSlices) {
+        push_rect(
+            &mut self.ghost,
+            &mut self.ghost_copies,
+            *rect,
+            g.size,
+            |c| {
+                let i = c.toroidal_index(g.size);
+                pack_ghost(g.above[i], g.below[i])
+            },
+        );
     }
 
     /// Whether the frame has nothing to do.
     pub fn is_empty(&self) -> bool {
         self.ops.is_empty()
     }
+}
+
+/// Stage the cells of `rect` (row-major) into `staging` and the copies that
+/// put each row at its toroidal storage indices of an `n x n` buffer.
+fn push_rect(
+    staging: &mut Vec<u32>,
+    copies: &mut Vec<MaterialCopy>,
+    rect: CellRect,
+    n: u32,
+    cell: impl Fn(CellCoord) -> u32,
+) {
+    let n = n as i32;
+    let (w, h) = (rect.width as i32, rect.height as i32);
+    let o = rect.min.0;
+    for y in 0..h {
+        let wy = o.y + y;
+        let src_row = staging.len() as u32;
+        staging.extend((0..w).map(|x| cell(CellCoord::new(o.x + x, wy))));
+        let sy = wy.rem_euclid(n);
+        let sx = o.x.rem_euclid(n);
+        let first = w.min(n - sx);
+        push_copy(copies, src_row, (sy * n + sx) as u32, first as u32);
+        if first < w {
+            push_copy(
+                copies,
+                src_row + first as u32,
+                (sy * n) as u32,
+                (w - first) as u32,
+            );
+        }
+    }
+}
+
+/// Append a copy, merging it into the previous one when both runs continue.
+fn push_copy(copies: &mut Vec<MaterialCopy>, src: u32, dst: u32, len: u32) {
+    if let Some(last) = copies.last_mut()
+        && last.src + last.len == src
+        && last.dst + last.len == dst
+    {
+        last.len += len;
+        return;
+    }
+    copies.push(MaterialCopy { src, dst, len });
 }
 
 #[cfg(test)]
@@ -488,6 +558,7 @@ mod tests {
         let streamed = |resampled| StreamedMaterial {
             window: Arc::new(snapshot.clone()),
             resampled,
+            ghosts: None,
         };
         // A scroll strip from the snapshot.
         let strip = rect(IVec2::new(origin.0.x + 15, origin.0.y), UVec2::new(1, n), n);
@@ -558,6 +629,92 @@ mod tests {
         assert_eq!(frame.emitters.len(), 3);
         assert!(!frame.emitters[0].is_active());
         assert_eq!(frame.emitters[1..], t.emitters[..]);
+    }
+
+    /// Ghost slices (P2-10): only the changed rectangles are uploaded, each
+    /// cell at its toroidal ghost index as `pack_ghost(above, below)`, before
+    /// the tick's phosphor update; a refill after dropped ticks uploads all.
+    #[test]
+    fn ghost_rects_land_at_toroidal_ghost_indices() {
+        use std::sync::Arc;
+        let n = 16u32;
+        let m = n / 2;
+        let g0 = CellCoord::new(-3, 5);
+        let cell = |i: usize, salt: u8| Cell {
+            material: (i % 5) as u8,
+            density: (i as u8).wrapping_mul(7).wrapping_add(salt),
+        };
+        let above: Vec<Cell> = (0..(m * m) as usize).map(|i| cell(i, 0)).collect();
+        let below: Vec<Cell> = (0..(m * m) as usize).map(|i| cell(i, 101)).collect();
+        // A scroll's strips: one column wrapping the storage edge, one row.
+        let changed = vec![
+            CellRect::new(CellCoord::new(g0.0.x + 7, g0.0.y), 1, m),
+            CellRect::new(CellCoord::new(g0.0.x, g0.0.y + 2), m, 1),
+        ];
+        let ghosts = GhostSlices {
+            size: m,
+            origin: g0,
+            depth: 3080.0,
+            above: Arc::new(above.clone()),
+            below: Arc::new(below.clone()),
+            changed: changed.clone(),
+            generation: 4,
+        };
+        let mut t = tick(n, 1, 0, vec![]);
+        t.streamed = Some(StreamedMaterial {
+            window: Arc::new(vec![Cell::WATER; (n * n) as usize]),
+            resampled: false,
+            ghosts: Some(ghosts),
+        });
+        let apply = |frame: &PackedFrame| {
+            let mut buf = vec![u32::MAX; (m * m) as usize];
+            for c in &frame.ghost_copies {
+                let src = &frame.ghost[c.src as usize..(c.src + c.len) as usize];
+                buf[c.dst as usize..(c.dst + c.len) as usize].copy_from_slice(src);
+            }
+            buf
+        };
+        let (frame, _) = PackedFrame::pack(std::slice::from_ref(&t), &coded_world(), 0);
+        let buf = apply(&frame);
+        let mut want = vec![u32::MAX; (m * m) as usize];
+        for r in &changed {
+            for y in 0..r.height as i32 {
+                for x in 0..r.width as i32 {
+                    let i = CellCoord::new(r.min.0.x + x, r.min.0.y + y).toroidal_index(m);
+                    want[i] = pack_ghost(above[i], below[i]);
+                }
+            }
+        }
+        assert_eq!(buf, want);
+        use WaveOp::*;
+        assert_eq!(
+            frame.ops,
+            vec![
+                CopyGhost {
+                    first: 0,
+                    count: frame.ghost_copies.len() as u32
+                },
+                ClearEnvelope,
+                Step { slot: 0, src: 0 },
+                Phosphor { slot: 0 },
+            ]
+        );
+        // Dropped ticks: the refill uploads the whole ghost window.
+        t.refill_whole_window();
+        let (frame, _) = PackedFrame::pack(std::slice::from_ref(&t), &coded_world(), 0);
+        let all: Vec<u32> = above
+            .iter()
+            .zip(&below)
+            .map(|(&a, &b)| pack_ghost(a, b))
+            .collect();
+        assert_eq!(apply(&frame), all);
+        // Nothing changed: nothing uploaded.
+        if let Some(g) = t.streamed.as_mut().and_then(|s| s.ghosts.as_mut()) {
+            g.changed.clear();
+        }
+        t.entered.clear();
+        let (frame, _) = PackedFrame::pack(std::slice::from_ref(&t), &coded_world(), 0);
+        assert!(frame.ghost_copies.is_empty() && frame.ghost.is_empty());
     }
 
     #[test]

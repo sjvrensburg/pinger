@@ -39,7 +39,8 @@
 //! * the frame's **envelope** (max `|p|` over the frame's substeps,
 //!   [`WaveGrid::envelope`]; review A4.1: instantaneous `|p|` flickers),
 //! * the **material window** ([`WaveGrid::material`]),
-//! * an optional **ghost** input for the amber channel (ghost contours, P2-10),
+//! * the two **ghost slices** for the amber channel (ghost contours, P2-10,
+//!   [`crate::ghost`]), when the trench streams them,
 //! * a per-frame [`PhosphorParams`] built from the tunables, the palette, the
 //!   current [`WaveTiming`] and a [`PhosphorFrame`] (frame time, substeps run,
 //!   listener, window, and the [`PingFront`]s of the newest pings).
@@ -58,12 +59,14 @@
 //! reflection   = palette[s].reflection                          (0 for padding slots)
 //! lifetime     = glow_lifetime_s * palette[s].phosphor_hold     (0 if hold <= 0)
 //! inv_lifetime = 1 / lifetime                                   (0 if lifetime is 0)
-//! decay_amber  = amber_decay_per_s ^ (dt / palette[s].phosphor_hold)
 //! ```
-//! The amber power is evaluated in `f64` with only `+ - * /` and exact
-//! power-of-two scaling ([`frame_decay`]), then rounded to `f32`, so every
-//! platform gets the same bits. A slot with `phosphor_hold <= 0` (the padding
-//! slots) is dark at once; `dt <= 0` gives an amber factor of 1.
+//! A slot with `phosphor_hold <= 0` (the padding slots) is dark at once.
+//!
+//! The amber channel (ghost contours, [`crate::ghost`]): `amber_intensity`,
+//! `ghost_threshold` and the dash patterns come from [`GhostTuning`],
+//! `amber_step = amber_intensity * dt / amber_lifetime_s` (0 when `dt <= 0`),
+//! and `ghost_origin` / `ghost_size` from [`PhosphorFrame::ghost`]
+//! (`ghost_size` 0: no ghost slices, no contours).
 //!
 //! Per frame: `frame_travel_m = substeps * courant * CELL_SIZE_M` (how far
 //! sound travelled during the frame's substeps; 0 while paused), and for each
@@ -91,8 +94,7 @@
 //!   else            { gain = water_gain;                         d = slot(i) }
 //!   ret = env * gain
 //!   if !(ret >= MIN_RETURN) { ret = 0.0 }
-//!   ghost = ghost_in * amber_gain
-//!   amber = max(prev.amber * slots[d].decay_amber, ghost)
+//!   amber = max(prev.amber - amber_step, 0.0)
 //!   delayed = echo_delayed_reveal != 0 && edge != NONE
 //!   life = slots[d].lifetime; inv = slots[d].inv_lifetime
 //!   // 1. Age the glow.
@@ -108,6 +110,9 @@
 //!           id = pings[k].id
 //!           if id != 0 && id != ping { ping = id; arm_peak = 0.0; quiet_m = 0.0; locked = 0 }
 //!           break
+//!   // 2b. Ghost contours (amber): a rising first arrival on a contour cell.
+//!   if ping != 0 && locked == 0 && ret > arm_peak && env >= ghost_threshold && ghost_contour(i) != 0:
+//!       amber = amber_intensity
 //!   // 3. Follow the first arrival.
 //!   if ping != 0 && locked == 0:
 //!       if ret > arm_peak:
@@ -126,6 +131,7 @@
 //!   cx = ((wx as f32) + 0.5) * CELL_SIZE_M;  cy likewise
 //!   dx = cx - listener_pos.x;  dy = cy - listener_pos.y
 //!   echo_delay = sqrt(dx * dx + dy * dy) / sound_speed_mps
+//! ghost_contour(i): crate::ghost::ghost_contour at the world cell of i (integer only)
 //! ```
 //! `MIN_RETURN` ([`MIN_RETURN`], `1e-20`) drops returns far below anything
 //! visible, so no decision ever depends on a subnormal (GPUs may flush those
@@ -165,10 +171,13 @@
 //! * **Solid cells show nothing** and their texel is held at zero. The lit
 //!   outline is the row of water cells along the wall (one cell, 1 m, thick).
 //!   A cell that turns solid loses its glow at once.
-//! * **Amber** uses the same slot as green (so a ghost contour over metal
-//!   lingers like metal), its own gain and its own per-second exponential
-//!   decay (ghost contours, P2-10, are not pings). It ignores the near-wall
-//!   rule and the first-arrival logic, and it is never delayed.
+//! * **Amber** (ghost contours, P2-10) shares the green glow's arming: a
+//!   contour cell lights only on a rising strike of a ping's first arrival
+//!   (the same `ret > arm_peak` test, before the cell locks) whose envelope
+//!   reaches `ghost_threshold`. It shows a fixed `amber_intensity` and fades
+//!   linearly over `amber_lifetime_s` (one lifetime for every material; the
+//!   contour belongs to another slice), and it is never delayed. See
+//!   [`crate::ghost`].
 //! * **`echo_delayed_reveal`** (experiment, off by default): the glow of an edge
 //!   cell appears only once the echo has had time to travel from the cell back
 //!   to the listener (`dist / c`, `c` read from the [`WaveTiming`] passed in each
@@ -193,8 +202,8 @@
 //!
 //! # Skipping updates
 //!
-//! [`PhosphorGrid::is_idle`] says when an update with a zero envelope and no
-//! ghost input would change nothing a viewer can see: no glow, no waiting
+//! [`PhosphorGrid::is_idle`] says when an update with a zero envelope
+//! would change nothing a viewer can see: no glow, no waiting
 //! strike, no amber, and no unlocked cell that a quiet frame could lock. The
 //! only state such an update could still change is the arming (a front
 //! passing a dark cell), and re-arming is recomputed from the ping record on
@@ -202,12 +211,13 @@
 //! in the record when updates resume.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec2, Vec2};
+use glam::{IVec2, UVec2, Vec2};
 use pinger_core::units::CELL_SIZE_M;
 use pinger_core::{Cell, CellCoord, MaterialPalette};
 use serde::{Deserialize, Serialize};
 
 use crate::fdtd::WaveGrid;
+use crate::ghost::{GhostContourParams, GhostInput, GhostTuning, GhostWindow, ghost_contour};
 use crate::gpu::{PALETTE_SLOTS, palette_slot, solid_density_min};
 use crate::timing::WaveTiming;
 
@@ -245,10 +255,8 @@ pub struct PhosphorTuning {
     /// it, the cell keeps waiting for a brighter return (a wall lit only by a
     /// reflection).
     pub lock_min_peak: f32,
-    /// Gain of the ghost (amber) input.
-    pub amber_gain: f32,
-    /// Fraction of the amber glow left after one second at `phosphor_hold` 1.
-    pub amber_decay_per_s: f32,
+    /// The ghost contours (amber channel, P2-10).
+    pub ghost: GhostTuning,
     /// Experiment: show a wall's glow only once its echo could have reached the
     /// listener (`dist / c` after the strike). See the [module docs](self).
     pub echo_delayed_reveal: bool,
@@ -257,9 +265,8 @@ pub struct PhosphorTuning {
 impl Default for PhosphorTuning {
     fn default() -> Self {
         // P1-16 (after the M1 playtest, P1-11): a short, fixed glow per ping;
-        // darkness between pings is the point. Amber decays to ~0.20 per
-        // second. Edge gain makes a rock wall (R 0.92) ~8x brighter than the
-        // water it borders.
+        // darkness between pings is the point. Edge gain makes a rock wall
+        // (R 0.92) ~8x brighter than the water it borders.
         Self {
             water_gain: 0.35,
             edge_gain: 3.0,
@@ -268,8 +275,7 @@ impl Default for PhosphorTuning {
             lock_fraction: 0.5,
             lock_after_m: 6.0,
             lock_min_peak: 0.02,
-            amber_gain: 1.0,
-            amber_decay_per_s: 0.2,
+            ghost: GhostTuning::default(),
             echo_delayed_reveal: false,
         }
     }
@@ -278,12 +284,11 @@ impl Default for PhosphorTuning {
 impl PhosphorTuning {
     /// Reject values the display cannot run with: gains, the lifetime and the
     /// distances must be finite and non-negative, `lock_fraction` in `[0, 1]`,
-    /// the amber decay in `(0, 1]`.
+    /// and the ghost tunables valid ([`GhostTuning::validate`]).
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
             ("water_gain", self.water_gain),
             ("edge_gain", self.edge_gain),
-            ("amber_gain", self.amber_gain),
             ("glow_lifetime_s", self.glow_lifetime_s),
             ("arm_lead_m", self.arm_lead_m),
             ("lock_after_m", self.lock_after_m),
@@ -299,11 +304,7 @@ impl PhosphorTuning {
                 self.lock_fraction
             ));
         }
-        let decay = self.amber_decay_per_s;
-        if !(decay > 0.0 && decay <= 1.0) {
-            return Err(format!("amber_decay_per_s {decay} must be in (0, 1]"));
-        }
-        Ok(())
+        self.ghost.validate()
     }
 }
 
@@ -315,7 +316,7 @@ impl PhosphorTuning {
 ///     reflection: f32,    // offset  0
 ///     lifetime: f32,      // offset  4
 ///     inv_lifetime: f32,  // offset  8
-///     decay_amber: f32,   // offset 12
+///     _pad0: u32,         // offset 12
 /// }                       // size 16 (uniform array stride 16)
 /// ```
 #[repr(C)]
@@ -328,8 +329,8 @@ pub struct PhosphorSlot {
     pub lifetime: f32,
     /// `1 / lifetime` (0 when `lifetime` is 0).
     pub inv_lifetime: f32,
-    /// Amber multiplier for this frame: `amber_decay_per_s ^ (dt / hold)`.
-    pub decay_amber: f32,
+    /// Padding to 16 bytes (the uniform array stride).
+    pub _pad: u32,
 }
 
 /// One recent ping as the phosphor sees it this frame (WGSL twin
@@ -423,6 +424,8 @@ pub struct PhosphorFrame<'a> {
     /// The newest pings, **newest first**; only the first [`PHOSPHOR_PINGS`]
     /// are used.
     pub pings: &'a [PingFront],
+    /// Where the ghost slices are (`None`: no ghost contours this frame).
+    pub ghost: Option<GhostWindow>,
 }
 
 /// Everything one phosphor frame needs (a uniform), rebuilt every frame by
@@ -439,7 +442,7 @@ pub struct PhosphorFrame<'a> {
 ///     solid_density_min: u32,         // offset 276
 ///     water_gain: f32,                // offset 280
 ///     edge_gain: f32,                 // offset 284
-///     amber_gain: f32,                // offset 288
+///     amber_intensity: f32,           // offset 288
 ///     dt: f32,                        // offset 292
 ///     sound_speed_mps: f32,           // offset 296
 ///     echo_delayed_reveal: u32,       // offset 300
@@ -448,10 +451,15 @@ pub struct PhosphorFrame<'a> {
 ///     lock_after_m: f32,              // offset 312
 ///     lock_min_peak: f32,             // offset 316
 ///     frame_travel_m: f32,            // offset 320
-///     _pad0: u32,                     // offset 324
-///     _pad1: u32,                     // offset 328
-///     _pad2: u32,                     // offset 332
-/// }                                   // size 336
+///     ghost_size: u32,                // offset 324, 0: no ghost slices
+///     ghost_origin: vec2<i32>,        // offset 328, lowest ghost cell
+///     ghost_threshold: f32,           // offset 336
+///     amber_step: f32,                // offset 340
+///     dash_above: vec2<u32>,          // offset 344, (on, period) cells
+///     dash_below: vec2<u32>,          // offset 352
+///     _pad0: u32,                     // offset 360
+///     _pad1: u32,                     // offset 364
+/// }                                   // size 368
 /// ```
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
@@ -472,8 +480,8 @@ pub struct PhosphorParams {
     pub water_gain: f32,
     /// Wall return gain (times the wall's reflection).
     pub edge_gain: f32,
-    /// Ghost (amber) input gain.
-    pub amber_gain: f32,
+    /// Amber a lit ghost contour cell shows ([`GhostTuning::amber_intensity`]).
+    pub amber_intensity: f32,
     /// Seconds since the last phosphor frame.
     pub dt: f32,
     /// Game sound speed this frame (from [`WaveTiming`], never cached).
@@ -490,8 +498,20 @@ pub struct PhosphorParams {
     pub lock_min_peak: f32,
     /// Metres sound travelled during this frame's substeps.
     pub frame_travel_m: f32,
+    /// Side of the ghost slices in ghost cells (0: none this frame).
+    pub ghost_size: u32,
+    /// Lowest ghost cell of the ghost slices.
+    pub ghost_origin: IVec2,
+    /// Envelope at or above which a front lights a ghost contour cell.
+    pub ghost_threshold: f32,
+    /// Amber lost per frame: `amber_intensity * dt / amber_lifetime_s`.
+    pub amber_step: f32,
+    /// `(on, period)` of the upper slice's dashes, world cells.
+    pub dash_above: UVec2,
+    /// `(on, period)` of the lower slice's dashes, world cells.
+    pub dash_below: UVec2,
     /// Padding to a 16-byte multiple.
-    pub _pad: [u32; 3],
+    pub _pad: [u32; 2],
 }
 
 impl PhosphorParams {
@@ -515,7 +535,7 @@ impl PhosphorParams {
                 reflection: m.reflection,
                 lifetime,
                 inv_lifetime: if lifetime > 0.0 { 1.0 / lifetime } else { 0.0 },
-                decay_amber: frame_decay(tuning.amber_decay_per_s, frame.dt, m.phosphor_hold),
+                _pad: 0,
             };
         }
         let mut pings = [PhosphorPing::default(); PHOSPHOR_PINGS];
@@ -532,7 +552,7 @@ impl PhosphorParams {
             solid_density_min: u32::from(solid_density_min()),
             water_gain: tuning.water_gain,
             edge_gain: tuning.edge_gain,
-            amber_gain: tuning.amber_gain,
+            amber_intensity: tuning.ghost.amber_intensity,
             dt: frame.dt,
             sound_speed_mps: timing.sound_speed_mps,
             echo_delayed_reveal: u32::from(tuning.echo_delayed_reveal),
@@ -541,7 +561,23 @@ impl PhosphorParams {
             lock_after_m: tuning.lock_after_m,
             lock_min_peak: tuning.lock_min_peak,
             frame_travel_m: frame.substeps as f32 * timing.courant * CELL_SIZE_M,
-            _pad: [0; 3],
+            ghost_size: frame.ghost.map_or(0, |g| g.size),
+            ghost_origin: frame.ghost.map_or(IVec2::ZERO, |g| g.origin.0),
+            ghost_threshold: tuning.ghost.threshold,
+            amber_step: tuning.ghost.amber_step(frame.dt),
+            dash_above: tuning.ghost.dash_above.gpu(),
+            dash_below: tuning.ghost.dash_below.gpu(),
+            _pad: [0; 2],
+        }
+    }
+
+    /// The part of these parameters the ghost contour test reads.
+    pub fn ghost_contour_params(&self) -> GhostContourParams {
+        GhostContourParams {
+            origin: self.ghost_origin,
+            size: self.ghost_size,
+            solid_density_min: self.solid_density_min,
+            dash: [self.dash_above, self.dash_below],
         }
     }
 }
@@ -600,82 +636,6 @@ impl PhosphorTexel {
     }
 }
 
-/// One frame's multiplier `decay_per_s ^ (dt / hold)`, computed in `f64` with
-/// only `+ - * /`, rounding and exact power-of-two scaling, so it is the same
-/// on every platform (no libm). `hold <= 0` (or non-finite) gives 0,
-/// `dt <= 0` gives 1, `decay_per_s <= 0` gives 0.
-pub fn frame_decay(decay_per_s: f32, dt: f32, hold: f32) -> f32 {
-    if !(hold.is_finite() && hold > 0.0) || decay_per_s <= 0.0 || decay_per_s.is_nan() {
-        return 0.0;
-    }
-    if dt.is_nan() || dt <= 0.0 {
-        return 1.0;
-    }
-    let e = f64::from(dt) / f64::from(hold);
-    pow_det(f64::from(decay_per_s), e) as f32
-}
-
-/// `base ^ e` for `base > 0`, finite `e`: `exp(e * ln(base))`.
-fn pow_det(base: f64, e: f64) -> f64 {
-    exp_det(e * ln_det(base))
-}
-
-/// Natural log for finite `x > 0` (series; no libm). Subnormals give `-inf`.
-fn ln_det(x: f64) -> f64 {
-    if x < f64::MIN_POSITIVE {
-        return f64::NEG_INFINITY;
-    }
-    if x.is_infinite() {
-        return f64::INFINITY;
-    }
-    // x = m * 2^k with m in [sqrt(1/2), sqrt(2)): both steps are exact.
-    let bits = x.to_bits();
-    let mut k = ((bits >> 52) & 0x7ff) as i64 - 1023;
-    let mut m = f64::from_bits((bits & ((1u64 << 52) - 1)) | (1023u64 << 52));
-    if m > std::f64::consts::SQRT_2 {
-        m *= 0.5;
-        k += 1;
-    }
-    // ln(m) = 2 atanh(s), |s| <= 0.172: 20 odd terms reach far below f64 epsilon.
-    let s = (m - 1.0) / (m + 1.0);
-    let s2 = s * s;
-    let mut power = s;
-    let mut sum = 0.0;
-    for j in 0..20 {
-        sum += power / f64::from(2 * j + 1);
-        power *= s2;
-    }
-    2.0 * sum + (k as f64) * std::f64::consts::LN_2
-}
-
-/// `e^y` (Taylor series after exact range reduction by powers of two; no libm).
-fn exp_det(y: f64) -> f64 {
-    if y.is_nan() {
-        return f64::NAN;
-    }
-    if y < -745.0 {
-        return 0.0;
-    }
-    if y > 709.0 {
-        return f64::INFINITY;
-    }
-    // y = k ln2 + r, |r| <= ln2 / 2.
-    let k = (y / std::f64::consts::LN_2).round();
-    let r = y - k * std::f64::consts::LN_2;
-    let mut term = 1.0;
-    let mut sum = 1.0;
-    for j in 1..24 {
-        term *= r / f64::from(j);
-        sum += term;
-    }
-    let k = k as i64;
-    if k < -1022 {
-        // Below the normal range: far under anything an f32 can hold.
-        return 0.0;
-    }
-    sum * f64::from_bits(((k + 1023) as u64) << 52)
-}
-
 /// Strongest solid reflector among the 4-neighbours `[W, E, S, N]`: its palette
 /// slot, or `None` if no neighbour is solid. Ties go to the first in that order.
 #[inline]
@@ -726,7 +686,8 @@ fn glow(peak: f32, age: f32, slot: &PhosphorSlot) -> f32 {
 
 /// The per-cell update, in the documented operation order (see the
 /// [module docs](self)). `neighbours` is `[W, E, S, N]`, `at` the cell's world
-/// coordinate, `env` its envelope this frame, `ghost_in` its amber input.
+/// coordinate, `env` its envelope this frame, `ghost` the frame's ghost
+/// slices (only read when `params.ghost_size` is not 0).
 #[inline]
 pub fn phosphor_cell(
     params: &PhosphorParams,
@@ -734,7 +695,7 @@ pub fn phosphor_cell(
     neighbours: [Cell; 4],
     at: CellCoord,
     env: f32,
-    ghost_in: f32,
+    ghost: Option<&GhostInput<'_>>,
     prev: PhosphorTexel,
 ) -> PhosphorTexel {
     if u32::from(cell.density) >= params.solid_density_min {
@@ -750,9 +711,8 @@ pub fn phosphor_cell(
     if ret.is_nan() || ret < MIN_RETURN {
         ret = 0.0;
     }
-    let ghost = ghost_in * params.amber_gain;
     let slot = &params.slots[d];
-    let amber = (prev.amber * slot.decay_amber).max(ghost);
+    let mut amber = (prev.amber - params.amber_step).max(0.0);
     let delayed = params.echo_delayed_reveal != 0 && edge.is_some();
 
     // 1. Age the glow.
@@ -780,6 +740,18 @@ pub fn phosphor_cell(
         arm_peak = 0.0;
         quiet_m = 0.0;
         locked = 0;
+    }
+
+    // 2b. Ghost contours: lit by a rising first arrival of a ping.
+    if ping != 0
+        && locked == 0
+        && ret > arm_peak
+        && env >= params.ghost_threshold
+        && params.ghost_size > 0
+        && let Some(g) = ghost
+        && ghost_contour(&params.ghost_contour_params(), g, at) != 0
+    {
+        amber = params.amber_intensity;
     }
 
     // 3. Follow the first arrival.
@@ -836,8 +808,10 @@ pub struct PhosphorInput<'a> {
     pub envelope: &'a [f32],
     /// The material window ([`WaveGrid::material`]).
     pub material: &'a [Cell],
-    /// Ghost-contour energy for the amber channel (P2-10); `None` means zero.
-    pub ghost: Option<&'a [f32]>,
+    /// The ghost slices for the amber channel (P2-10, [`crate::ghost`]),
+    /// `ghost_size²` cells each; required when `ghost_size` is not 0, ignored
+    /// otherwise.
+    pub ghost: Option<GhostInput<'a>>,
 }
 
 /// Phosphor persistence of one wave window. See the [module docs](self).
@@ -902,7 +876,7 @@ impl PhosphorGrid {
         self.peak
     }
 
-    /// Whether an update with a zero envelope and no ghost input would change
+    /// Whether an update with a zero envelope would change
     /// nothing a viewer can see, so a caller may skip it (the headless CPU
     /// backend, P1-12, does): nothing glows ([`PhosphorGrid::peak`] is 0) and
     /// no texel could lock on a quiet frame. See the
@@ -1021,8 +995,13 @@ impl PhosphorGrid {
         let len = n * n;
         assert_eq!(input.envelope.len(), len, "envelope size");
         assert_eq!(input.material.len(), len, "material size");
-        if let Some(g) = input.ghost {
-            assert_eq!(g.len(), len, "ghost size");
+        let m = params.ghost_size as usize;
+        if m > 0 {
+            let g = input
+                .ghost
+                .expect("params name ghost slices but the input has none");
+            assert_eq!(g.above.len(), m * m, "ghost slice above size");
+            assert_eq!(g.below.len(), m * m, "ghost slice below size");
         }
         assert_eq!(
             params.grid_size as usize, n,
@@ -1041,7 +1020,7 @@ impl PhosphorGrid {
     pub fn update_from_wave(
         &mut self,
         wave: &WaveGrid,
-        ghost: Option<&[f32]>,
+        ghost: Option<GhostInput<'_>>,
         params: &PhosphorParams,
     ) {
         assert_eq!(wave.n() as usize, self.n, "wave window size");
@@ -1064,7 +1043,7 @@ impl PhosphorGrid {
     pub fn update_from_wave_par(
         &mut self,
         wave: &WaveGrid,
-        ghost: Option<&[f32]>,
+        ghost: Option<GhostInput<'_>>,
         params: &PhosphorParams,
     ) {
         assert_eq!(wave.n() as usize, self.n, "wave window size");
@@ -1113,6 +1092,7 @@ fn update_row(
     let ys = if y == 0 { n - 1 } else { y - 1 };
     let yn = if y + 1 == n { 0 } else { y + 1 };
     let wy = o.y + (y as i32 - o.y).rem_euclid(ni);
+    let ghost = input.ghost.as_ref();
     let mut sum = RowSummary::default();
     for (x, texel) in row.iter_mut().enumerate() {
         let xw = if x == 0 { n - 1 } else { x - 1 };
@@ -1125,7 +1105,6 @@ fn update_row(
             mat[ys * n + x],
             mat[yn * n + x],
         ];
-        let ghost = input.ghost.map_or(0.0, |g| g[i]);
         let t = phosphor_cell(
             params,
             mat[i],
