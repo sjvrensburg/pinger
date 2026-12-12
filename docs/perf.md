@@ -102,7 +102,7 @@ the GPU idles in the same way.
 | FDTD 512², up to 8 substeps + envelope: ≤ 2.0 ms | ≤ 1.0 ms | 8 substeps: 0.33 quiet, 0.36 pinging | **met** (about 3× headroom) |
 | (the 16-substep cap, same budget) | ≤ 1.0 ms | 16 substeps: 0.64 quiet, 0.71 pinging | met |
 | Phosphor + CRT composite at 1600×900: ≤ 1.0 ms | ≤ 0.5 ms | phosphor only: 0.11 | phosphor met. The composite (P1-07) is not measured yet: it gets the remaining ~0.4 ms |
-| Listener sampling + readback: ≤ 0.2 ms | ≤ 0.1 ms | not implemented on the GPU yet (phase 3) | — |
+| Listener sampling + readback: ≤ 0.2 ms | ≤ 0.1 ms | 64 listeners (P3-02, `gpu_perf_listener_cost`, medians, back to back): +0.004 ms per frame at the default ~2 substeps, +0.029 ms at 16 substeps (≈ 2 µs per sample dispatch); the 2 KB bank copy is Bevy's readback, outside the span | **met** |
 
 All measured items are within half the budget, so **no follow-up task is needed**. With clocks up, the
 hardware has about 4× more headroom. When P1-07 lands, add the CRT composite's pass to the same
@@ -134,3 +134,16 @@ and bookkeeping dominate there. On the GPU the cost per substep is unchanged (~0
 above), so the default's FDTD work is about 0.07 ms per tick: 6 % less than 60 m/s at Courant 0.5 (2
 substeps) and 38 % less than 90 m/s at 0.5 (3). The bench's fixed N = 3 / 8 / 16 configurations do not
 depend on the default.
+
+## Wave-field listener sampling (P3-02)
+
+`cargo test --release -p pinger --test listeners -- --ignored perf_ gpu_perf --nocapture`.
+
+| Measure | Value | How |
+|---|---|---|
+| GPU, 64 listeners, default timing (~2 substeps per tick) | +0.004 ms per frame (wave frame 0.084 → 0.087 ms) | `gpu_perf_listener_cost`: `wave/gpu_ms` (timestamp queries) with 64 listeners minus without, alternating blocks of 120 ticks, medians, ticks back to back |
+| GPU, 64 listeners, 16 substeps per tick | +0.029 ms per frame (0.222 → 0.251 ms), ≈ 2 µs per dispatch | same |
+| GPU readback latency | 2 frames: the hearing of tick `T` is on the entities when update `T + 2` returns | `gpu_listeners_match_cpu_two_frames_late`, every one of 150 hearings |
+| CPU, 64 listeners | 0.09 µs per substep (1.4 ns per listener) | `perf_listener_bank_cost` |
+
+Acceptance (≤ 0.2 ms GPU, ≤ 2 frames) **met**.

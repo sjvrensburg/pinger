@@ -182,6 +182,37 @@ and computes nothing of its own. `crates/pinger/tests/fathometer_render.rs` pins
 | 1 | 0 | `params` | `var<uniform> FathometerParams` (400 B) | `pinger::fathometer::FathometerParams` (`#[repr(C)]` + `Pod` + `ShaderType`): scale, caret, `v_z`, crush line, thermoclines, blips, warnings, frame |
 | 1 | 1 | `trace` | `texture_2d<f32>` (`Rgba32Float`, `1024 × 1`) | trace samples newest first: `(ceiling, floor, sub depth, age_s)` in metres; open = `∓1e9` (read with `textureLoad`) |
 
+## `sample_listeners.wgsl`: wave-field listener sampling (P3-02)
+
+A port of `pinger_acoustics::listener::ListenerBank::record` (the operation order is in the `listener.rs`
+module docs). **Diagnostic only** (open question Q30): the result feeds debug overlays, presentation and
+the ledger calibration, never gameplay. After every FDTD substep of a tick that has listeners, one
+workgroup of 64 threads samples the field the substep just wrote: thread `i` updates listener slot `i`
+(peak `|p|` of the bilinear pressure, the absolute substep of the peak, the gradient there), thread 0
+also the bank header (which ticks and substeps the bank covers). The host zeroes the bank with
+`clear_buffer` before the frame's first sample, so the bank read back after a frame holds that frame's
+peaks; it is read back with `Readback::buffer` (ADR 0002). The listener sites (four toroidal storage
+indices and the bilinear weights) are resolved on the CPU with `CellCoord::toroidal_index` (ADR 0003), so
+the kernel only gathers and has no toroidal block.
+
+| Group | Binding | Name | WGSL type | Rust twin / contents |
+|---|---|---|---|---|
+| 0 | 0 | `params` | `var<uniform> ListenerStep` (32 B) | `listener::ListenerStep`, one per sampled substep (dynamic offset, 256 B aligned slots): this tick's first site, the site count, the absolute substep and the tick (`u64`s as low/high words) |
+| 0 | 1 | `field` | `var<storage, read> array<vec2<f32>>` | the FDTD state buffer the substep wrote (`state_out`): `(p, p_prev)` per cell |
+| 0 | 2 | `listeners` | `var<storage, read> array<GpuListener>` (32 B each) | `listener::GpuListener`: every site of the frame's ticks |
+| 0 | 3 | `bank` | `var<storage, read_write> ListenerBank` (2080 B) | `listener::ListenerBank`: header + 64 `ListenerSlot`s; a Bevy `ShaderBuffer`, read back whole |
+
+Entry point: `sample_listeners`, `@workgroup_size(64, 1, 1)`, dispatch `1 × 1 × 1` (the only kernel not
+16 × 16). Measured cost: about 2 µs per dispatch (`gpu_perf_listener_cost`, `docs/perf.md`).
+
+Line map:
+
+| CPU (`pinger_acoustics::listener`) | WGSL |
+|---|---|
+| `GpuListener::sample` | `bilinear` |
+| `record_slot` | `sample_listeners` (each thread) |
+| `ListenerBank::record` (the header) | `sample_listeners` (thread 0) |
+
 ## Scrolling: strips that enter the window (for P1-06)
 
 When the window origin moves from `old` to `new`, the CPU (`WaveGrid::scroll_to`,

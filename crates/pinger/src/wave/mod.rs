@@ -11,8 +11,8 @@
 //! | `Window` | `follow_focus` | [`WaveWindow`] follows the focus; records the strips that entered ([`ClearRect::scroll_strips`]) |
 //! | (after `Window`) | `trench::stream_slices` (only while diving) | samples the trench into [`StreamedMaterial`] (P2-09, [`crate::trench`]) |
 //! | `Clock` | `advance_clock` | [`WaveClock`]: N substeps for this tick from `Res<Tuned<WaveTiming>>`, read every tick |
-//! | `Emit` | `emit_tick` | builds this tick's [`WaveTickInput`] into [`WaveTick`]; retires finished pings |
-//! | `Backend` | GPU: `queue_gpu_tick`; CPU: `run_cpu_tick` ([`cpu`]); only the one [`WaveBackend`] names | consume [`WaveTick`] |
+//! | `Emit` | `emit_tick`, then `listeners::collect_listeners` | builds this tick's [`WaveTickInput`] into [`WaveTick`]; retires finished pings; resolves the [`WaveListener`]s' sampling sites ([`listeners`], P3-02) |
+//! | `Backend` | GPU: `queue_gpu_tick`; CPU: `run_cpu_tick` ([`cpu`]), then `listeners::publish_cpu_hearing`; only the one [`WaveBackend`] names | consume [`WaveTick`]; the CPU writes [`WaveHearing`] |
 //!
 //! [`WaveTickInput`] is the **backend seam**: everything a backend needs for
 //! one tick (window origin and entered strips, N, the `[substep][emitter]`
@@ -20,6 +20,13 @@
 //! backend is picked per runtime mode ([`backend`]); the CPU backend ([`cpu`])
 //! applies it to a `WaveGrid` and writes the backend-agnostic outputs
 //! [`PhosphorField`] and [`ListenerSamples`] synchronously.
+//!
+//! Wave-field listener sampling ([`listeners`], P3-02) gives every
+//! [`WaveListener`] a [`WaveHearing`] (peak envelope, its substep, the
+//! gradient there) on both backends: synchronously on the CPU, two frames
+//! late through a `Readback` on the GPU. It is **diagnostic only** (open
+//! question Q30): overlays, presentation and ledger calibration, never
+//! gameplay or the checksum.
 //!
 //! The clock, window, world generation, pending pings and the record of recent
 //! pings (which arms the phosphor, P1-16) are hashed into the
@@ -41,12 +48,14 @@ pub mod cpu;
 pub mod diagnostics;
 pub mod emission;
 pub mod frame;
+pub mod listeners;
 pub mod render;
 pub mod window;
 
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, SimParams, solid_density_min};
+use pinger_acoustics::listener::GpuListener;
 use pinger_acoustics::phosphor::{PhosphorFrame, PhosphorParams, PhosphorTuning, PingFront};
 use pinger_acoustics::timing::{WaveTiming, damping_per_substep};
 use pinger_core::{CellCoord, MaterialPalette};
@@ -59,6 +68,10 @@ pub use emission::{
     acoustic_kind, aimed_heading, in_slice, ping_id,
 };
 pub use frame::{GpuTick, PackedFrame, WaveOp};
+pub use listeners::{
+    CpuListenerBank, LISTENER_SLICE_TOLERANCE_M, ListenerEnvelope, MAX_WAVE_LISTENERS, WaveHearing,
+    WaveListener, WaveListenerBank,
+};
 pub use window::{CellFn, StreamedMaterial, WaveFocus, WaveWindow, WaveWorldSource};
 
 use crate::determinism::{DeterminismSystems, StateHash};
@@ -126,6 +139,9 @@ pub struct WaveTickInput {
     /// The newest pings' fronts at the end of this tick's substeps, newest
     /// first ([`RecentPings::fronts`]): they arm the phosphor (P1-16).
     pub pings: Vec<PingFront>,
+    /// The [`WaveListener`]s' sampling sites this tick, sorted by id, at most
+    /// 64 ([`listeners`]; diagnostic only, Q30). Empty without listeners.
+    pub listeners: Vec<GpuListener>,
 }
 
 impl WaveTickInput {
@@ -231,6 +247,7 @@ impl Plugin for WavePlugin {
             .init_resource::<ListenerSamples>()
             .init_resource::<CpuWave>()
             .init_resource::<CpuWaveSettings>()
+            .init_resource::<CpuListenerBank>()
             .add_message::<PingRequest>()
             .add_message::<crate::emission::SoundEmitted>()
             .configure_sets(
@@ -256,8 +273,11 @@ impl Plugin for WavePlugin {
                         .in_set(WaveSystems::Commands),
                     window::follow_focus.in_set(WaveSystems::Window),
                     clock::advance_clock.in_set(WaveSystems::Clock),
-                    emit_tick.in_set(WaveSystems::Emit),
-                    cpu::run_cpu_tick
+                    (emit_tick, listeners::collect_listeners)
+                        .chain()
+                        .in_set(WaveSystems::Emit),
+                    (cpu::run_cpu_tick, listeners::publish_cpu_hearing)
+                        .chain()
                         .in_set(WaveSystems::Backend)
                         .run_if(cpu::cpu_backend),
                 ),
@@ -315,6 +335,8 @@ fn emit_tick(
         pings: pending
             .recent
             .fronts(step.first_substep + u64::from(step.substeps), &timing),
+        // Filled in by `listeners::collect_listeners`, next in the set.
+        listeners: Vec::new(),
     };
     pending.retire(clock.substep, &timing);
     out.0 = input;

@@ -44,12 +44,22 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
   `Readback::buffer` (Bevy 0.20, ADR 0002). The `ReadbackComplete` observer writes a `GpuHearing` component
   on the listener entities. Listeners outside the window or more than 5 m from the active slice get `None`.
 - **Acceptance:** latency ≤ 2 frames, measured. 64 listeners cost ≤ 0.2 ms GPU.
+- **As built (Q30):** **diagnostic only**. Both backends sample (the CPU backend synchronously, with the
+  CPU reference `pinger_acoustics::listener`), and the component is `WaveHearing` (not `GpuHearing`), on
+  entities with a `WaveListener { id, pos, depth }`; listeners in the sponge are `None` too. The peak
+  resets per readback window: one tick on the CPU, one rendered frame on the GPU. Measured: 2 frames
+  latency, +0.004 ms GPU per frame for 64 listeners at the default timing (+0.029 ms at 16 substeps),
+  0.09 µs CPU per substep (`docs/perf.md`). The ledger-calibration table is
+  `calibration_test_sector_tl_table` (`crates/pinger/tests/listeners.rs`).
 
 ### P3-03 · Perception fusion
 - **Paths:** `crates/pinger/src/ai/perception.rs` (glue), `crates/pinger_fauna/src/perception.rs` (pure math)
-- **Spec:** For each listener and each emission, the ledger result is authoritative (ADR 0006). If `GpuHearing`
-  is present, scale the RL by the ratio of GPU-observed to free-field-expected envelope (clamped to ±12 dB), which
-  captures occlusion and reverberation in the slice. Output `Heard { emission_kind, origin_estimate, level_db,
+- **Spec:** For each listener and each emission, the ledger result is authoritative (ADR 0006) and is the
+  **only** gameplay input (open question Q30, decided). The ratio of the wave-field envelope (`WaveHearing`,
+  P3-02) to the free-field expectation (clamped to ±12 dB) is a **calibration and diagnostic path, not a
+  gameplay input**: it is shown by the debug overlays (P3-08) and used offline to tune the ledger's
+  occlusion and reverberation constants against `test_sector`, but it never changes an RL that
+  `FixedUpdate` acts on (GPU readbacks arrive a variable number of frames late; replays would diverge). Output `Heard { emission_kind, origin_estimate, level_db,
   snr_db, t_arrival }`. `origin_estimate = true_origin + noise` with σ = `k / snr_linear` metres (seeded RNG).
 - **Acceptance:** the estimate error shrinks as SNR rises (statistical test over 1000 samples).
 

@@ -4,10 +4,11 @@
 //! |---|---|---|
 //! | main `FixedUpdate` ([`WaveSystems::Backend`], [`WaveBackend::Gpu`](super::WaveBackend) only) | `queue_gpu_tick` | [`WaveTick`](super::WaveTick) → [`GpuTick`] in [`WaveGpuQueue`] |
 //! | `ExtractSchedule` | `extract_wave` | drains [`WaveGpuQueue`] into the render-world [`WaveBacklog`]; copies the world source and the display image handle |
-//! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the five compute pipelines, all buffers |
+//! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the six compute pipelines, all buffers |
 //! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters, material strips and the ghost slices' changed rectangles (P2-10) |
 //! | `Render` / `PrepareBindGroups` | `prepare_wave_bind_groups` | the two ping-pong FDTD groups, the clear-rect group, the phosphor group |
-//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material and ghost copies, `clear_rect`s, `zero_solid` after a trench depth resample (P2-09), envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
+//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material and ghost copies, `clear_rect`s, `zero_solid` after a trench depth resample (P2-09), envelope clear, N × `wave_step` (each followed by `sample_listeners` when the tick has listeners, after one bank clear per frame, P3-02), `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]; the listener dispatches fall inside the FDTD span) |
+//! | main `Update` (GPU backend) | `manage_listener_readback` | a `Readback::buffer` of the listener bank ([`WaveListenerBank`]) while listeners exist; its observer writes [`WaveHearing`](super::WaveHearing) ([`super::listeners`]) |
 //!
 //! Uniforms that change within a frame (one `SimParams` per substep, one
 //! `PhosphorParams` per tick, one `ClearRect` per strip) live in one buffer
@@ -34,20 +35,26 @@ use bevy::render::render_resource::binding_types::{
 };
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderGraph, RenderQueue};
+use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::render::texture::GpuImage;
 use bevy::render::{ExtractSchedule, MainWorld, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderCacheError;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams};
+use pinger_acoustics::listener::{ListenerBank, ListenerStep, MAX_LISTENERS};
 use pinger_acoustics::phosphor::{PhosphorParams, PhosphorTexel};
 
 use super::diagnostics::{SPAN_FDTD, SPAN_PHOSPHOR, SPAN_WAVE};
 use super::frame::{GpuTick, PackedFrame, WaveOp};
+use super::listeners::{WaveListenerBank, listener_bank_buffer, manage_listener_readback};
 use super::{WaveGpuQueue, WavePhosphorImage, WaveSimSettings, WaveSystems, WaveWorldSource};
 
 /// The FDTD kernel (`wave_step`, `clear_rect`).
 pub const FDTD_SHADER: &str = "shaders/fdtd_wave_step.wgsl";
 /// The phosphor kernel (`phosphor_update`, `clear_rect`).
 pub const PHOSPHOR_SHADER: &str = "shaders/phosphor_display.wgsl";
+/// The listener kernel (`sample_listeners`, P3-02): one workgroup of
+/// `MAX_LISTENERS` threads per substep.
+pub const LISTENER_SHADER: &str = "shaders/sample_listeners.wgsl";
 /// Workgroup side of every entry point (`@workgroup_size(16, 16, 1)`).
 pub const WORKGROUP: u32 = 16;
 /// Ticks the render world holds while its pipelines compile (10 s at 60 Hz).
@@ -85,7 +92,10 @@ impl Plugin for WaveRenderPlugin {
             // With `--wave-backend cpu` the display texture shows the CPU field.
             .add_systems(
                 Update,
-                super::cpu::upload_cpu_phosphor.run_if(super::cpu::cpu_backend),
+                (
+                    super::cpu::upload_cpu_phosphor.run_if(super::cpu::cpu_backend),
+                    manage_listener_readback.run_if(super::gpu_backend),
+                ),
             );
     }
 
@@ -98,6 +108,10 @@ impl Plugin for WaveRenderPlugin {
         let image = display_image(settings.grid_size);
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.insert_resource(WavePhosphorImage(handle));
+        if let Some(mut buffers) = app.world_mut().get_resource_mut::<Assets<ShaderBuffer>>() {
+            let bank = buffers.add(listener_bank_buffer());
+            app.insert_resource(WaveListenerBank(bank));
+        }
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app.insert_resource(settings);
         }
@@ -135,6 +149,7 @@ pub struct WaveBacklog {
     ticks: Vec<GpuTick>,
     source: Option<WaveWorldSource>,
     image: Option<Handle<Image>>,
+    listener_bank: Option<Handle<ShaderBuffer>>,
 }
 
 /// Render world: this frame's packed work (empty when there is nothing to do).
@@ -158,6 +173,7 @@ fn extract_wave(mut main: ResMut<MainWorld>, mut backlog: ResMut<WaveBacklog>) {
     backlog.image = main
         .get_resource::<WavePhosphorImage>()
         .map(|i| i.0.clone());
+    backlog.listener_bank = main.get_resource::<WaveListenerBank>().map(|b| b.0.clone());
 }
 
 /// Bind group layouts and pipelines.
@@ -166,23 +182,26 @@ pub struct WavePipelines {
     fdtd_layout: BindGroupLayoutDescriptor,
     clear_layout: BindGroupLayoutDescriptor,
     phosphor_layout: BindGroupLayoutDescriptor,
+    listener_layout: BindGroupLayoutDescriptor,
     step: CachedComputePipelineId,
     fdtd_clear: CachedComputePipelineId,
     zero_solid: CachedComputePipelineId,
     phosphor: CachedComputePipelineId,
     phosphor_clear: CachedComputePipelineId,
+    listeners: CachedComputePipelineId,
     failed: bool,
     announced: bool,
 }
 
 impl WavePipelines {
-    fn ids(&self) -> [CachedComputePipelineId; 5] {
+    fn ids(&self) -> [CachedComputePipelineId; 6] {
         [
             self.step,
             self.fdtd_clear,
             self.zero_solid,
             self.phosphor,
             self.phosphor_clear,
+            self.listeners,
         ]
     }
 }
@@ -235,8 +254,21 @@ fn init_wave_gpu(
             ),
         ),
     );
+    let listener_layout = BindGroupLayoutDescriptor::new(
+        "wave_listeners",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                uniform_buffer_sized(true, size_of::<ListenerStep>()),
+                storage_buffer_read_only_sized(false, None),
+                storage_buffer_read_only_sized(false, None),
+                storage_buffer_sized(false, size_of::<ListenerBank>()),
+            ),
+        ),
+    );
     let fdtd = asset_server.load(FDTD_SHADER);
     let phosphor = asset_server.load(PHOSPHOR_SHADER);
+    let listeners = asset_server.load(LISTENER_SHADER);
     let pipeline = |label: &'static str,
                     layout: Vec<BindGroupLayoutDescriptor>,
                     shader: &Handle<Shader>,
@@ -275,9 +307,16 @@ fn init_wave_gpu(
             &phosphor,
             "clear_rect",
         ),
+        listeners: pipeline(
+            "sample_listeners",
+            vec![listener_layout.clone()],
+            &listeners,
+            "sample_listeners",
+        ),
         fdtd_layout,
         clear_layout,
         phosphor_layout,
+        listener_layout,
         failed: false,
         announced: false,
     });
@@ -338,6 +377,10 @@ pub struct WaveBuffers {
     emitters: GrowBuffer,
     material_staging: GrowBuffer,
     ghost_staging: GrowBuffer,
+    /// One `ListenerStep` slot per sampled substep (P3-02).
+    listener_steps: GrowBuffer,
+    /// The frame's listener sites.
+    listener_sites: GrowBuffer,
     /// State buffer holding the current field (0 or 1).
     current: u8,
 }
@@ -354,6 +397,7 @@ impl WaveBuffers {
             std::mem::size_of::<SimParams>(),
             std::mem::size_of::<ClearRect>(),
             std::mem::size_of::<PhosphorParams>(),
+            std::mem::size_of::<ListenerStep>(),
         ]
         .into_iter()
         .max()
@@ -407,6 +451,14 @@ impl WaveBuffers {
                 "wave_ghost_staging",
                 BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
                 cells,
+            ),
+            listener_steps: GrowBuffer::new(device, "wave_listener_steps", uniform, 4 * align),
+            listener_sites: GrowBuffer::new(
+                device,
+                "wave_listener_sites",
+                BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                (MAX_LISTENERS * std::mem::size_of::<pinger_acoustics::listener::GpuListener>())
+                    as u64,
             ),
             current: 0,
         }
@@ -515,6 +567,18 @@ fn prepare_wave(
         &queue,
         &packed.phosphor,
     );
+    WaveBuffers::write_slots(
+        align,
+        &mut b.listener_steps,
+        &device,
+        &queue,
+        &packed.listener_steps,
+    );
+    if !packed.listeners.is_empty() {
+        let bytes: &[u8] = bytemuck::cast_slice(&packed.listeners);
+        b.listener_sites.ensure(&device, bytes.len() as u64);
+        queue.write_buffer(&b.listener_sites.buffer, 0, bytes);
+    }
     queue.write_buffer(&b.palette, 0, bytemuck::bytes_of(&packed.palette));
     if !packed.emitters.is_empty() {
         let bytes: &[u8] = bytemuck::cast_slice(&packed.emitters);
@@ -541,6 +605,9 @@ pub struct WaveBindGroups {
     fdtd: [BindGroup; 2],
     clear: BindGroup,
     phosphor: BindGroup,
+    /// `[k]` samples state buffer `k`; and the bank buffer (P3-02). `None`
+    /// until the bank's GPU buffer exists (its ops are skipped meanwhile).
+    listeners: Option<([BindGroup; 2], Buffer)>,
 }
 
 fn prepare_wave_bind_groups(
@@ -550,6 +617,7 @@ fn prepare_wave_bind_groups(
     buffers: Option<Res<WaveBuffers>>,
     backlog: Res<WaveBacklog>,
     images: Res<RenderAssets<GpuImage>>,
+    storage: Res<RenderAssets<GpuShaderBuffer>>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
 ) {
@@ -596,10 +664,32 @@ fn prepare_wave_bind_groups(
             &display.texture_view,
         )),
     );
+    let listeners = backlog
+        .listener_bank
+        .as_ref()
+        .and_then(|h| storage.get(h))
+        .filter(|bank| bank.buffer.size() >= ListenerBank::SIZE as u64)
+        .map(|bank| {
+            let layout = cache.get_bind_group_layout(&pipelines.listener_layout);
+            let group = |k: usize| {
+                device.create_bind_group(
+                    "wave_listeners",
+                    &layout,
+                    &BindGroupEntries::sequential((
+                        uniform_slot(&b.listener_steps.buffer, size_of::<ListenerStep>()),
+                        b.state[k].as_entire_buffer_binding(),
+                        b.listener_sites.buffer.as_entire_buffer_binding(),
+                        bank.buffer.as_entire_buffer_binding(),
+                    )),
+                )
+            };
+            ([group(0), group(1)], bank.buffer.clone())
+        });
     commands.insert_resource(WaveBindGroups {
         fdtd,
         clear,
         phosphor,
+        listeners,
     });
 }
 
@@ -631,13 +721,22 @@ fn dispatch_wave(
     let (Some(pipelines), Some(b), Some(bg)) = (pipelines, buffers, bind_groups) else {
         return;
     };
-    let (Some(step), Some(fdtd_clear), Some(zero_solid), Some(phosphor), Some(phosphor_clear)) = (
+    let (
+        Some(step),
+        Some(fdtd_clear),
+        Some(zero_solid),
+        Some(phosphor),
+        Some(phosphor_clear),
+        Some(sample_listeners),
+    ) = (
         cache.get_compute_pipeline(pipelines.step),
         cache.get_compute_pipeline(pipelines.fdtd_clear),
         cache.get_compute_pipeline(pipelines.zero_solid),
         cache.get_compute_pipeline(pipelines.phosphor),
         cache.get_compute_pipeline(pipelines.phosphor_clear),
-    ) else {
+        cache.get_compute_pipeline(pipelines.listeners),
+    )
+    else {
         return;
     };
     let full = groups(frame.grid_size);
@@ -676,6 +775,12 @@ fn dispatch_wave(
             }
             WaveOp::ClearEnvelope => {
                 encoder.clear_buffer(&b.envelope, 0, None);
+                i += 1;
+            }
+            WaveOp::ClearListeners => {
+                if let Some((_, bank)) = &bg.listeners {
+                    encoder.clear_buffer(bank, 0, None);
+                }
                 i += 1;
             }
             _ => {
@@ -726,9 +831,17 @@ fn dispatch_wave(
                             pass.dispatch_workgroups(full, full, 1);
                             span.end(&mut pass);
                         }
+                        WaveOp::SampleListeners { slot, field } => {
+                            if let Some((groups, _)) = &bg.listeners {
+                                pass.set_pipeline(sample_listeners);
+                                pass.set_bind_group(0, &groups[field as usize], &[b.slot(slot)]);
+                                pass.dispatch_workgroups(1, 1, 1);
+                            }
+                        }
                         WaveOp::CopyMaterial { .. }
                         | WaveOp::CopyGhost { .. }
-                        | WaveOp::ClearEnvelope => break,
+                        | WaveOp::ClearEnvelope
+                        | WaveOp::ClearListeners => break,
                     }
                     i += 1;
                 }

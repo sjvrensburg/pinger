@@ -10,14 +10,17 @@
 //!
 //! Each tick is self-contained on the GPU: scrolled-in strips are cleared and
 //! refilled, the ghost slices' changed rectangles are uploaded (P2-10), the
-//! envelope is zeroed, the tick's substeps run, and the phosphor runs **once
-//! per tick** with the tick's simulated seconds. So the
+//! envelope is zeroed, the tick's substeps run (each followed by a listener
+//! sample when the tick has [`GpuTick::listeners`], P3-02), and the phosphor
+//! runs **once per tick** with the tick's simulated seconds. The listener
+//! bank is cleared once per frame, so it holds the frame's peaks. So the
 //! display does not depend on the render frame rate, and it matches what the
 //! CPU backend (P1-12) computes per tick.
 
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::ghost::pack_ghost;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams, pack_cell};
+use pinger_acoustics::listener::{GpuListener, ListenerStep, MAX_LISTENERS};
 use pinger_acoustics::phosphor::{PhosphorParams, PhosphorTuning};
 use pinger_core::{Cell, CellCoord, MaterialPalette};
 use pinger_trench::window::CellRect;
@@ -35,6 +38,8 @@ pub struct GpuTick {
     pub grid_size: u32,
     /// Window origin after this tick's move.
     pub window_origin: CellCoord,
+    /// Absolute index of this tick's first substep.
+    pub first_substep: u64,
     /// Rectangles that entered the window this tick: clear and refill first.
     pub entered: Vec<ClearRect>,
     /// Material streamed by the trench ([`WaveTickInput::streamed`]): the
@@ -55,6 +60,9 @@ pub struct GpuTick {
     pub palette: GpuPalette,
     /// The phosphor update after this tick's substeps.
     pub phosphor: PhosphorParams,
+    /// Listener sites sampled after each substep (P3-02,
+    /// [`WaveTickInput::listeners`]); empty: no sampling.
+    pub listeners: Vec<GpuListener>,
 }
 
 impl GpuTick {
@@ -72,6 +80,7 @@ impl GpuTick {
             tick: input.tick,
             grid_size: input.grid_size,
             window_origin: input.window_origin,
+            first_substep: input.first_substep,
             entered: input.entered.clone(),
             streamed: input.streamed.clone(),
             base_params: SimParams {
@@ -87,6 +96,7 @@ impl GpuTick {
                 fdtd.wall_ref_wavelength_cells,
             ),
             phosphor: input.phosphor_params(phosphor, materials),
+            listeners: input.listeners.clone(),
         }
     }
 
@@ -174,6 +184,18 @@ pub enum WaveOp {
         /// Index into [`PackedFrame::phosphor`].
         slot: u32,
     },
+    /// Zero the listener bank (outside a compute pass): before the frame's
+    /// first [`WaveOp::SampleListeners`], so the bank read back after the
+    /// frame holds the frame's peaks (P3-02).
+    ClearListeners,
+    /// `sample_listeners` after a substep, with `ListenerStep` slot `slot`,
+    /// reading state buffer `field` (the one the substep wrote).
+    SampleListeners {
+        /// Index into [`PackedFrame::listener_steps`].
+        slot: u32,
+        /// State buffer holding the field after the substep (0 or 1).
+        field: u8,
+    },
 }
 
 /// The ticks of one rendered frame, flattened for upload.
@@ -205,6 +227,10 @@ pub struct PackedFrame {
     pub ghost_copies: Vec<MaterialCopy>,
     /// One phosphor uniform per tick.
     pub phosphor: Vec<PhosphorParams>,
+    /// Every tick's listener sites, tick after tick (P3-02).
+    pub listeners: Vec<GpuListener>,
+    /// One listener uniform per sampled substep.
+    pub listener_steps: Vec<ListenerStep>,
     /// The work, in order.
     pub ops: Vec<WaveOp>,
 }
@@ -226,6 +252,13 @@ impl PackedFrame {
             ..Default::default()
         };
         let mut current = current;
+        // The bank holds the frame's peaks: cleared once, before the first sample.
+        if ticks
+            .iter()
+            .any(|t| !t.listeners.is_empty() && !t.sim_params.is_empty())
+        {
+            frame.ops.push(WaveOp::ClearListeners);
+        }
         for tick in ticks {
             debug_assert_eq!(tick.grid_size, n, "grid size changed within a frame");
             // Scrolled-in strips: new material, field at rest, phosphor dark.
@@ -271,6 +304,11 @@ impl PackedFrame {
                 frame.ops.push(WaveOp::ZeroSolid { slot, current });
             }
             frame.ops.push(WaveOp::ClearEnvelope);
+            let first_listener = frame.listeners.len() as u32;
+            let listeners = tick.listeners.len().min(MAX_LISTENERS);
+            frame
+                .listeners
+                .extend_from_slice(&tick.listeners[..listeners]);
             // Substeps, ping-ponging the state buffers.
             let w = tick.emitter_width as usize;
             for (i, params) in tick.sim_params.iter().enumerate() {
@@ -288,6 +326,19 @@ impl PackedFrame {
                 ));
                 frame.ops.push(WaveOp::Step { slot, src: current });
                 current ^= 1;
+                if listeners > 0 {
+                    let slot = frame.listener_steps.len() as u32;
+                    frame.listener_steps.push(ListenerStep::new(
+                        first_listener,
+                        listeners as u32,
+                        tick.first_substep + i as u64,
+                        tick.tick,
+                    ));
+                    frame.ops.push(WaveOp::SampleListeners {
+                        slot,
+                        field: current,
+                    });
+                }
             }
             let slot = frame.phosphor.len() as u32;
             frame.phosphor.push(tick.phosphor);
@@ -418,6 +469,7 @@ mod tests {
             tick: 1,
             grid_size: n,
             window_origin: CellCoord::new(0, 0),
+            first_substep: 0,
             entered,
             streamed: None,
             base_params: SimParams {
@@ -443,6 +495,7 @@ mod tests {
                 .collect(),
             palette: GpuPalette::default(),
             phosphor: PhosphorParams::default(),
+            listeners: Vec::new(),
         }
     }
 
@@ -715,6 +768,88 @@ mod tests {
         t.entered.clear();
         let (frame, _) = PackedFrame::pack(std::slice::from_ref(&t), &coded_world(), 0);
         assert!(frame.ghost_copies.is_empty() && frame.ghost.is_empty());
+    }
+
+    /// Listener sampling (P3-02): the bank is cleared once, before the
+    /// frame's first substep; every substep of a tick with listeners is
+    /// followed by a sample of the buffer it wrote, with that tick's sites
+    /// and absolute substep; ticks without listeners sample nothing.
+    #[test]
+    fn listener_samples_follow_every_substep() {
+        let n = 16;
+        let sites = |ids: &[u32]| -> Vec<GpuListener> {
+            ids.iter()
+                .map(|&id| {
+                    GpuListener::resolve(
+                        id,
+                        bevy::math::Vec2::splat(4.0),
+                        CellCoord::new(0, 0),
+                        n,
+                        0,
+                    )
+                })
+                .collect()
+        };
+        let mut a = tick(n, 2, 1, vec![]);
+        a.tick = 7;
+        a.first_substep = 40;
+        a.listeners = sites(&[3, 5]);
+        let mut b = tick(n, 1, 1, vec![]);
+        b.tick = 8;
+        b.first_substep = 42;
+        let mut c = tick(n, 2, 1, vec![]);
+        c.tick = 9;
+        c.first_substep = 43;
+        c.listeners = sites(&[5]);
+        let (frame, after) = PackedFrame::pack(&[a, b, c], &coded_world(), 0);
+        use WaveOp::*;
+        assert_eq!(
+            frame.ops,
+            vec![
+                ClearListeners,
+                ClearEnvelope,
+                Step { slot: 0, src: 0 },
+                SampleListeners { slot: 0, field: 1 },
+                Step { slot: 1, src: 1 },
+                SampleListeners { slot: 1, field: 0 },
+                Phosphor { slot: 0 },
+                ClearEnvelope,
+                Step { slot: 2, src: 0 },
+                Phosphor { slot: 1 },
+                ClearEnvelope,
+                Step { slot: 3, src: 1 },
+                SampleListeners { slot: 2, field: 0 },
+                Step { slot: 4, src: 0 },
+                SampleListeners { slot: 3, field: 1 },
+                Phosphor { slot: 2 },
+            ]
+        );
+        assert_eq!(after, 1);
+        assert_eq!(
+            frame.listeners.iter().map(|l| l.id).collect::<Vec<_>>(),
+            [3, 5, 5]
+        );
+        let steps: Vec<(u32, u32, u64, u64)> = frame
+            .listener_steps
+            .iter()
+            .map(|s| (s.first, s.count, s.substep(), s.tick()))
+            .collect();
+        assert_eq!(
+            steps,
+            [(0, 2, 40, 7), (0, 2, 41, 7), (2, 1, 43, 9), (2, 1, 44, 9)]
+        );
+        // No listeners, or only paused ticks: no clear, no samples.
+        let (frame, _) = PackedFrame::pack(&[tick(n, 2, 0, vec![])], &coded_world(), 0);
+        assert!(
+            !frame
+                .ops
+                .iter()
+                .any(|o| matches!(o, ClearListeners | SampleListeners { .. }))
+        );
+        let mut paused = tick(n, 0, 0, vec![]);
+        paused.listeners = sites(&[1]);
+        let (frame, _) = PackedFrame::pack(&[paused], &coded_world(), 0);
+        assert!(!frame.ops.contains(&ClearListeners));
     }
 
     #[test]

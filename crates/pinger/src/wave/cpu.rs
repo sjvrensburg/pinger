@@ -17,7 +17,9 @@
 //! 2. **Substeps.** `begin_frame` (zero the envelope), then N ×
 //!    `WaveGrid::step(timing, row(i))`, or `step_par` when more than one thread
 //!    is configured (bit-identical). After every substep, `p` at the listener
-//!    cell goes into [`ListenerSamples`] (synchronously, this tick).
+//!    cell goes into [`ListenerSamples`] (synchronously, this tick), and the
+//!    [`WaveListener`](super::WaveListener)s' peaks into [`CpuListenerBank`]
+//!    (P3-02, diagnostic only, never hashed; see [`super::listeners`]).
 //! 3. **Phosphor.** One `PhosphorGrid::update` (`update_par` when parallel,
 //!    bit-identical) with [`WaveTickInput::phosphor_params`] (the tick's
 //!    `sim_dt`, substeps and ping fronts) and, while diving, the tick's
@@ -53,10 +55,12 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::{FdtdParams, StepOutcome, WaveGrid};
+use pinger_acoustics::listener::{ListenerBank, ListenerStep};
 use pinger_acoustics::phosphor::{PhosphorGrid, PhosphorTexel, PhosphorTuning};
 use pinger_core::{CellCoord, MaterialPalette, StableHasher};
 
 use super::backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend};
+use super::listeners::CpuListenerBank;
 use super::window::{CellFn, WaveWorldSource};
 use super::{WaveTick, WaveTickInput};
 use crate::determinism::StateHash;
@@ -169,7 +173,9 @@ impl CpuWave {
 
     /// Apply one tick: window, substeps, phosphor. Returns the listener
     /// samples to publish this tick (this tick's, or a lagged block, or an
-    /// empty one while the emulated lag fills).
+    /// empty one while the emulated lag fills). `bank` is cleared and, when
+    /// the tick has [`WaveTickInput::listeners`], records them after every
+    /// substep (P3-02; diagnostic only, never hashed).
     pub fn apply(
         &mut self,
         field: &mut PhosphorField,
@@ -177,6 +183,7 @@ impl CpuWave {
         tunables: CpuTunables<'_>,
         world: &CellFn,
         settings: &CpuWaveSettings,
+        bank: &mut ListenerBank,
     ) -> ListenerSamples {
         let n = t.grid_size;
         let streamed = t.streamed.as_ref();
@@ -228,6 +235,11 @@ impl CpuWave {
         let cell = CellCoord::from_world(t.listener_pos);
         let mut pressure = Vec::with_capacity(t.substeps as usize);
         let mut env_max = 0.0f32;
+        bank.clear();
+        let listeners = t
+            .listeners
+            .len()
+            .min(pinger_acoustics::listener::MAX_LISTENERS) as u32;
         for i in 0..t.substeps {
             let row = t.row(i);
             let outcome = match &pool {
@@ -242,6 +254,11 @@ impl CpuWave {
                 self.stats.substeps_skipped += 1;
             }
             pressure.push(grid.pressure(cell));
+            if listeners > 0 {
+                let step = ListenerStep::new(0, listeners, t.first_substep + u64::from(i), t.tick);
+                let p = grid.p();
+                bank.record(&step, &t.listeners, |k| p[k]);
+            }
         }
         // Every stepped substep wrote `max(env, |p|) <= env_max` into the envelope.
         self.envelope_clean = env_max == 0.0;
@@ -399,6 +416,7 @@ pub(crate) fn run_cpu_tick(
     mut cpu: ResMut<CpuWave>,
     mut field: ResMut<PhosphorField>,
     mut listener: ResMut<ListenerSamples>,
+    mut bank: ResMut<CpuListenerBank>,
 ) {
     *listener = cpu.apply(
         &mut field,
@@ -410,6 +428,7 @@ pub(crate) fn run_cpu_tick(
         },
         source.cell_fn().as_ref(),
         &settings,
+        &mut bank,
     );
 }
 

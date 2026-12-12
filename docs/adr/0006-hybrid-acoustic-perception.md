@@ -26,3 +26,15 @@ investigate **where a sound originated**, which a pressure field does not encode
 ## Consequences
 - AI is testable without a GPU (ledger only), and GPU effects are an enhancement.
 - The visuals, the audio and the AI can never disagree about which sounds exist.
+
+## Amendment (2026-12-12, project lead, provisional; open question Q30)
+
+The GPU readback does **not** modulate what creatures hear. Readbacks arrive a variable number of frames
+late (two in headless runs, more when the windowed game catches up), so any gameplay effect would make
+replays diverge from their recorded checksums. Gameplay hearing is the deterministic ledger alone. The
+wave-field listener sampling (P3-02, `crates/pinger/src/wave/listeners.rs`) runs on both backends and
+produces a `WaveHearing` measurement for debug overlays, presentation, and calibrating the ledger's
+occlusion and reverberation constants offline (`calibration_test_sector_tl_table`). The first calibration
+run shows two things the ledger must account for: a 2D slice spreads cylindrically (about `10·log10 r`,
+not `20·log10 r`), and its rigid rock walls transmit nothing, so rock-only paths are silent in the slice
+and corners cost about 9–11 dB of diffraction loss regardless of rock thickness.

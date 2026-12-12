@@ -571,3 +571,110 @@ fn fdtd_stencil_is_one_block() {
         );
     }
 }
+
+const LISTENERS: &str = "sample_listeners.wgsl";
+
+/// `sample_listeners.wgsl` (P3-02): the four structs match their Rust twins,
+/// the bindings and the one 64-thread entry point are as documented.
+#[test]
+fn listener_structs_bindings_and_entry_point() {
+    use pinger_acoustics::listener::{
+        GpuListener, ListenerBank, ListenerSlot, ListenerStep, MAX_LISTENERS,
+    };
+    let (m, info) = load(LISTENERS);
+    assert_struct(
+        &m,
+        "GpuListener",
+        size_of::<GpuListener>(),
+        &[
+            ("cells", offset_of!(GpuListener, cells)),
+            ("frac", offset_of!(GpuListener, frac)),
+            ("id", offset_of!(GpuListener, id)),
+            ("enabled", offset_of!(GpuListener, enabled)),
+        ],
+    );
+    assert_struct(
+        &m,
+        "ListenerStep",
+        size_of::<ListenerStep>(),
+        &[
+            ("first", offset_of!(ListenerStep, first)),
+            ("count", offset_of!(ListenerStep, count)),
+            ("substep_lo", offset_of!(ListenerStep, substep_lo)),
+            ("substep_hi", offset_of!(ListenerStep, substep_hi)),
+            ("tick_lo", offset_of!(ListenerStep, tick_lo)),
+            ("tick_hi", offset_of!(ListenerStep, tick_hi)),
+            ("_pad0", offset_of!(ListenerStep, _pad)),
+        ],
+    );
+    assert_struct(
+        &m,
+        "ListenerSlot",
+        size_of::<ListenerSlot>(),
+        &[
+            ("max_env", offset_of!(ListenerSlot, max_env)),
+            ("id", offset_of!(ListenerSlot, id)),
+            ("max_substep_lo", offset_of!(ListenerSlot, max_substep_lo)),
+            ("max_substep_hi", offset_of!(ListenerSlot, max_substep_hi)),
+            ("grad_at_max", offset_of!(ListenerSlot, grad_at_max)),
+            ("samples", offset_of!(ListenerSlot, samples)),
+            ("_pad0", offset_of!(ListenerSlot, _pad)),
+        ],
+    );
+    assert_struct(
+        &m,
+        "ListenerBank",
+        size_of::<ListenerBank>(),
+        &[
+            ("first_tick_lo", offset_of!(ListenerBank, first_tick_lo)),
+            ("first_tick_hi", offset_of!(ListenerBank, first_tick_hi)),
+            ("tick_lo", offset_of!(ListenerBank, tick_lo)),
+            ("tick_hi", offset_of!(ListenerBank, tick_hi)),
+            (
+                "first_substep_lo",
+                offset_of!(ListenerBank, first_substep_lo),
+            ),
+            (
+                "first_substep_hi",
+                offset_of!(ListenerBank, first_substep_hi),
+            ),
+            ("substeps", offset_of!(ListenerBank, substeps)),
+            ("count", offset_of!(ListenerBank, count)),
+            ("slots", offset_of!(ListenerBank, slots)),
+        ],
+    );
+    assert_eq!(
+        size_of::<ListenerBank>() - offset_of!(ListenerBank, slots),
+        MAX_LISTENERS * size_of::<ListenerSlot>()
+    );
+    assert_eq!(array_stride(&m, "field") as usize, 2 * size_of::<f32>());
+    assert_eq!(
+        array_stride(&m, "listeners") as usize,
+        size_of::<GpuListener>()
+    );
+
+    let want: BTreeMap<(u32, u32), (String, Space)> = [
+        ((0, 0), ("params", Space::Uniform)),
+        ((0, 1), ("field", Space::StorageRead)),
+        ((0, 2), ("listeners", Space::StorageRead)),
+        ((0, 3), ("bank", Space::StorageReadWrite)),
+    ]
+    .into_iter()
+    .map(|(k, (n, s))| (k, (n.to_owned(), s)))
+    .collect();
+    assert_eq!(bindings(&m), want);
+    let names: Vec<&str> = m.entry_points.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["sample_listeners"]);
+    let ep = &m.entry_points[0];
+    assert_eq!(ep.stage, naga::ShaderStage::Compute);
+    // One workgroup covers every listener slot.
+    assert_eq!(ep.workgroup_size, [MAX_LISTENERS as u32, 1, 1]);
+    assert_eq!(
+        used_globals(&m, &info, "sample_listeners"),
+        ["bank", "field", "listeners", "params"]
+    );
+    assert_eq!(
+        f32_constant(&m, "CELL_SIZE_M"),
+        pinger_core::units::CELL_SIZE_M
+    );
+}

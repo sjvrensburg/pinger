@@ -25,6 +25,9 @@
 //!   masked by the sub's own noise.
 //! * [`ghost`]: which cells of the window lie on a dashed ghost contour of
 //!   the slices above and below (P2-10); the phosphor lights them amber.
+//! * [`listener`]: wave-field listener sampling (P3-02): the peak envelope,
+//!   its substep and the pressure gradient at up to 64 points of the window,
+//!   the CPU reference of `sample_listeners.wgsl`. Diagnostic only (Q30).
 //! * [`ledger`] *(P3-01)*: analytic source-level / transmission-loss model for
 //!   hearing across slices, thermoclines and outside the simulation window
 //!   (ADR 0006): received level, arrival time and masking per listener.
@@ -39,6 +42,7 @@ pub mod fixtures;
 pub mod ghost;
 pub mod gpu;
 pub mod ledger;
+pub mod listener;
 pub mod passive;
 pub mod phosphor;
 pub mod timing;
