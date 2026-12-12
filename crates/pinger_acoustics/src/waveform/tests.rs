@@ -12,7 +12,7 @@ fn timing() -> WaveTiming {
 const TARGET_RANGE_M: [(PingKind, f32); 3] = [
     (PingKind::Tick, 60.0),
     (PingKind::Sweep, 150.0),
-    (PingKind::Pulse, 250.0),
+    (PingKind::Pulse, 200.0),
 ];
 
 // ---------------------------------------------------------------------------
@@ -416,7 +416,7 @@ fn sweep_is_forward_with_a_cone() {
 // ---------------------------------------------------------------------------
 
 /// Open water: the envelope stays above `range_threshold` out to about
-/// 60 / 150 / 250 m along an axis (±15 %).
+/// 60 / 150 / 200 m along an axis (±15 %).
 #[test]
 fn kinds_reach_their_target_ranges_in_open_water() {
     let tuning = PingTuning::default();
@@ -426,7 +426,7 @@ fn kinds_reach_their_target_ranges_in_open_water() {
         let r = reach(&ray, mps, tuning.range_threshold);
         println!("{kind:?}: open-water reach {r} m (target {target} m)");
         assert!(
-            r > last * 1.5,
+            r > last * 1.25,
             "{kind:?} ({r} m) not clearly beyond the previous kind ({last} m)"
         );
         assert!(
@@ -439,9 +439,11 @@ fn kinds_reach_their_target_ranges_in_open_water() {
 
 /// Test cavern (P1-08a): from the sub start, aimed east down the chamber
 /// towards the passage, the farthest water lit above threshold grows clearly
-/// from Tick to Sweep to Pulse, and the Pulse lights far more of the cavern
-/// than the Tick. (The Sweep lights a cone, so its area need not exceed the
-/// Tick's.)
+/// from Tick to Sweep and again to the Pulse, and the Pulse lights far more of
+/// the cavern than the Tick. (The Sweep lights a cone, so its area need not
+/// exceed the Tick's. Since the P1-11 retune the Pulse reaches ~205 m in open
+/// water, and the cavern's walls cap its lead over the Sweep's beam down the
+/// passage at about 10 %.)
 #[test]
 fn kinds_reach_different_ranges_in_the_cavern() {
     let tuning = PingTuning::default();
@@ -469,7 +471,8 @@ fn kinds_reach_different_ranges_in_the_cavern() {
             }
         }
         println!("{kind:?}: cavern reach {far:.0} m, lit area {area} cells");
-        assert!(far > last.0 * 1.3, "{kind:?}: reach {far} vs {}", last.0);
+        let lead = if kind == PingKind::Pulse { 1.05 } else { 1.3 };
+        assert!(far > last.0 * lead, "{kind:?}: reach {far} vs {}", last.0);
         areas.push(area);
         last = (far, area);
     }

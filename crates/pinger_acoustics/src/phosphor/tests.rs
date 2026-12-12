@@ -184,7 +184,7 @@ fn build_fills_slots_from_palette_and_pads() {
     assert_eq!(p.window_origin, IVec2::new(-5, 7));
     assert_eq!(p.grid_size, 32);
     assert_eq!(p.solid_density_min, 128);
-    assert_eq!(p.sound_speed_mps, 90.0);
+    assert_eq!(p.sound_speed_mps, 60.0);
     assert_eq!(p.echo_delayed_reveal, 0);
     assert_eq!(bytemuck::bytes_of(&p).len(), 176);
 }

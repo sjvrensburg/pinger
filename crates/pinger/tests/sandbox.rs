@@ -287,7 +287,8 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     ui(&mut app, SandboxAction::SetPaused { paused: false });
     step_fixed(&mut app, 10);
     assert!(!clock(&app).paused);
-    assert!(clock(&app).substep > frozen.substep + 23 + 20);
+    // At least one substep per tick (two at the default 60 m/s).
+    assert!(clock(&app).substep >= frozen.substep + 23 + 10);
 
     // '.' while running pauses and steps once.
     ui(&mut app, SandboxAction::Step { substeps: 1 });
@@ -491,7 +492,8 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
     );
 
     ping(&mut app, PingKind::Pulse);
-    step_fixed(&mut app, 80);
+    // 2 s: at 60 m/s the Pulse has gone ~120 m.
+    step_fixed(&mut app, 120);
     let field = app.world().resource::<PhosphorField>();
     assert_eq!(
         field.origin(),
@@ -589,8 +591,8 @@ fn gpu_sandbox_pulse_lights_the_walls_near_start() {
     assert!(dark.iter().all(|&g| g == 0.0), "lit before any ping");
 
     ping(&mut app, PingKind::Pulse);
-    // ~1.3 s: the Pulse reaches ~120 m at 90 m/s and back.
-    step_fixed(&mut app, 80);
+    // 2 s: at 60 m/s the Pulse has gone ~120 m.
+    step_fixed(&mut app, 120);
     let green = read_green(&mut app);
     let origin = app.world().resource::<WaveWindow>().origin;
     assert_eq!(
@@ -729,7 +731,8 @@ fn gpu_agent_gate_screenshot_shows_the_lit_walls() {
     let dark = through_the_wire(now, &dark);
 
     ping(&mut app, PingKind::Pulse);
-    step_fixed(&mut app, 80);
+    // 2 s: at 60 m/s the Pulse has gone ~120 m.
+    step_fixed(&mut app, 120);
     let (now, shot) = screenshot(&mut app);
     let img = through_the_wire(now, &shot);
     assert_eq!(img.dimensions(), (960, 540));
@@ -795,7 +798,7 @@ fn gpu_agent_gate_cpu_and_gpu_observations_agree() {
     assert_eq!(sim_tick(&cpu), sim_tick(&gpu));
     for app in [&mut cpu, &mut gpu] {
         ping(app, PingKind::Pulse);
-        step_fixed(app, 80);
+        step_fixed(app, 120);
     }
     cpu.world_mut().insert_resource(ScopeCapture::Once);
     step_fixed(&mut cpu, 1);

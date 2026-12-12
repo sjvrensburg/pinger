@@ -97,7 +97,7 @@ Fair observations never include hidden state, and the oracle is a separate, flag
 
 **Time.** Simulation rules run in `FixedUpdate`, and that includes the wave clock. Anything about acoustic arrival
 time uses `pinger_acoustics::timing::WaveTiming` (ADR 0004). The game sound speed
-(default 90 m/s) is a **playtest dial**: read the resource every frame and never cache
+(default 60 m/s since the M1 playtest) is a **playtest dial**: read the resource every frame and never cache
 anything derived from it. Express ranges in metres or cells, and loudness in dB.
 
 **Determinism.** All randomness derives from `pinger_core::Seed` through labelled

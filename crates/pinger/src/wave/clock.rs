@@ -109,6 +109,7 @@ pub(super) fn advance_clock(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pinger_core::units::CELL_SIZE_M;
 
     fn timing(speed: f32) -> WaveTiming {
         WaveTiming {
@@ -142,16 +143,21 @@ mod tests {
     }
 
     #[test]
-    fn default_speed_runs_three_substeps_per_60hz_tick() {
+    fn default_speed_runs_whole_substeps_per_60hz_tick() {
         let t = WaveTiming::default();
         let mut clock = WaveClock::default();
         let counts: Vec<u32> = (0..6)
             .map(|_| clock.advance(&t, 1.0 / 60.0).substeps)
             .collect();
-        // 90 m/s, Courant 0.5: dt = 5.56 ms, 3.0 substeps per tick (the
+        // 60 m/s, Courant 0.5: dt = 8.33 ms, 2.0 substeps per tick (the
         // remainder carries, so f32 rounding may shift one substep by a tick).
-        assert_eq!(counts.iter().sum::<u32>(), 18, "{counts:?}");
-        assert!(counts.iter().all(|&n| (2..=4).contains(&n)), "{counts:?}");
+        let per_tick = (t.sound_speed_mps / (t.courant * CELL_SIZE_M * 60.0)).round() as u32;
+        assert_eq!(per_tick, 2, "default speed changed: update this comment");
+        assert_eq!(counts.iter().sum::<u32>(), 6 * per_tick, "{counts:?}");
+        assert!(
+            counts.iter().all(|&n| n.abs_diff(per_tick) <= 1),
+            "{counts:?}"
+        );
     }
 
     #[test]

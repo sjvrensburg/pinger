@@ -149,13 +149,14 @@ pub struct PhosphorTuning {
 
 impl Default for PhosphorTuning {
     fn default() -> Self {
-        // GDD section 10: 0.988 per frame at 60 fps is ~0.48 per second; amber
-        // decays 0.985x faster per frame, ~0.20 per second. Edge gain makes a
-        // rock wall (R 0.92) ~8x brighter than the water it borders.
+        // GDD section 10 had 0.988 per frame at 60 fps (~0.48 per second); the
+        // M1 sandbox playtest (P1-11) halved it to 0.25 so old returns clear
+        // faster. Amber decays to ~0.20 per second. Edge gain makes a rock
+        // wall (R 0.92) ~8x brighter than the water it borders.
         Self {
             water_gain: 0.35,
             edge_gain: 3.0,
-            green_decay_per_s: 0.5,
+            green_decay_per_s: 0.25,
             amber_gain: 1.0,
             amber_decay_per_s: 0.2,
             echo_delayed_reveal: false,

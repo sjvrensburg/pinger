@@ -24,6 +24,13 @@ That is too fast to read, and costs about 37 FDTD substeps per frame.
   timing on the fathometer.
 - Fractional substeps carry over between frames (`substeps_for_frame`), so the rate does not depend on frame rate.
 
+## Playtest outcome (P1-11, M1 sandbox, 2026-12-12)
+The project lead played the test cavern at 90 m/s and found all three pings too fast. The default is now
+**60 m/s**: about 4.3 s to the window edge and 2 substeps per 60 Hz frame (`assets/tuning/wave.ron`,
+`WaveTiming::default`). In the same pass the green phosphor decay went from 0.5 to 0.25 per second, so old
+returns clear before the next ping, and the Pulse was cut from 250 m to about 205 m. Notes:
+`docs/playtests/m1-sandbox.md`. 90 and 120 m/s stay available as presets for later A/B tests (P6-08).
+
 ## Consequences
 - Fully coherent "sound takes time" gameplay: creatures react when the wavefront arrives.
 - Not physically accurate, so don't market it as such. Tune it in P1-11 for readability.

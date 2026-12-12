@@ -9,7 +9,8 @@
     // Gain of a wall return, times the wall's reflection: rock 3.0 x 0.92.
     edge_gain: 3.0,
     // Share of the green glow left after 1 s at hold 1.0 (metal 1.8 lingers).
-    green_decay_per_s: 0.5,
+    // 0.25 since the M1 playtest (P1-11; was 0.5): old returns clear faster.
+    green_decay_per_s: 0.25,
     // Gain of the ghost-contour input (amber channel, arrives in P2-10).
     amber_gain: 1.0,
     // Share of the amber glow left after 1 s at hold 1.0.

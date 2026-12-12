@@ -1,9 +1,9 @@
 // Wave simulation timing (pinger_acoustics::timing::WaveTiming, ADR 0004).
 // The sound speed is a playtest dial: 30.0..=240.0 m/s. Hot-reloads under `cargo dev`.
 (
-    // Game sound speed in metres per second. 90 m/s: a ping crosses the 256 m
-    // half-window in ~2.8 s. Try 60 / 90 / 120 in A/B playtests.
-    sound_speed_mps: 90.0,
+    // Game sound speed in metres per second. 60 m/s (M1 playtest, P1-11): a
+    // ping crosses the 256 m half-window in ~4.3 s. A/B presets: 60 / 90 / 120.
+    sound_speed_mps: 60.0,
     // Courant number c*dt/dx actually used; must stay below sqrt(3)/2 ~ 0.866
     // (9-point stencil, P1-15).
     courant: 0.5,

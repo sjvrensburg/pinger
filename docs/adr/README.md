@@ -10,7 +10,7 @@ followed as defaults until they are answered.
 | [0001](0001-workspace-and-pure-core.md) | Cargo workspace with engine-free core crates | Accepted (scaffold) |
 | [0002](0002-bevy-020-render-schedule.md) | GPU work as Bevy 0.20 `RenderGraph`-schedule systems | Accepted (scaffold) |
 | [0003](0003-toroidal-wave-window.md) | World-anchored toroidal wave window with sponge border | Accepted 2026-12-12 |
-| [0004](0004-acoustic-time-scale.md) | Game sound speed instead of real speed of sound | Accepted 2026-12-12 (90 m/s, tunable) |
+| [0004](0004-acoustic-time-scale.md) | Game sound speed instead of real speed of sound | Accepted 2026-12-12 (60 m/s since P1-11, tunable) |
 | [0005](0005-trench-storage.md) | 2-byte cells, tiled slices, material palette | Accepted 2026-12-12 |
 | [0006](0006-hybrid-acoustic-perception.md) | One emission pipeline; analytic ledger + GPU readback | Accepted 2026-12-12 |
 | [0007](0007-audio-stack.md) | bevy_seedling (Firewheel) with built-in HRTF; no bevy_audio | Accepted 2026-12-12 |

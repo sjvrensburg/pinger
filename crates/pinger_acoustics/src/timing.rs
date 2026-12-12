@@ -6,7 +6,7 @@
 //! *game* sound speed instead, and every system that reasons about arrival
 //! times (AI hearing, audio delays, echo timing) uses the same value.
 //!
-//! **The speed is a playtest dial** (decision 2026-12-12, ADR 0004): 90 m/s by
+//! **The speed is a playtest dial** (decision 2026-12-12, ADR 0004): 60 m/s by
 //! default, and it must stay safe to change at runtime anywhere in
 //! [`PLAYTEST_RANGE_MPS`]. So: never cache a value derived from it. Read the
 //! `WaveTiming` resource each frame, and keep wavelengths and ranges in cells or
@@ -40,10 +40,11 @@ pub struct WaveTiming {
 
 impl Default for WaveTiming {
     fn default() -> Self {
-        // ~2.8 s for a ping to reach the window edge (256 m), 3 substeps per
-        // 60 Hz frame. Chosen 2026-12-12; retuned by playtest in P1-11.
+        // ~4.3 s for a ping to reach the window edge (256 m), 2 substeps per
+        // 60 Hz frame. 90 m/s chosen 2026-12-12; lowered to 60 m/s after the
+        // M1 sandbox playtest (P1-11).
         Self {
-            sound_speed_mps: 90.0,
+            sound_speed_mps: 60.0,
             courant: 0.5,
         }
     }
@@ -132,7 +133,7 @@ mod tests {
     #[test]
     fn travel_time_matches_speed() {
         let t = WaveTiming::default();
-        assert_relative_eq!(t.travel_time(180.0), 2.0);
+        assert_relative_eq!(t.travel_time(180.0), 3.0);
     }
 
     proptest! {

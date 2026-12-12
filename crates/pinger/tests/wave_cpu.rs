@@ -192,8 +192,8 @@ fn pulse_lights_the_west_chamber_walls() {
     focus_at_start(&mut app);
     step_fixed(&mut app, 2);
     ping(&mut app, PingKind::Pulse, None);
-    // 90 m/s: ~1.5 m per tick; the west chamber's walls are within ~110 m.
-    step_fixed(&mut app, 100);
+    // 60 m/s: 1 m per tick; the west chamber's walls are within ~110 m.
+    step_fixed(&mut app, 140);
     let world = test_cavern();
     let f = field(&app);
     let start = TestCavern::START;

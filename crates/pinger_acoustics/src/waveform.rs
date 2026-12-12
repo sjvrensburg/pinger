@@ -91,9 +91,9 @@
 //! How far a ping reveals the world is set by its `amplitude` against
 //! [`PingTuning::range_threshold`], the envelope level counted as visible, and by
 //! water absorption ([`pinger_core::MaterialPalette`]). The defaults put the
-//! open-water reach along a grid axis at 60 / 150 / 249 m for Tick / Sweep /
-//! Pulse (plan target ~60 / 150 / 250 m), and along a diagonal at 61 / 143 /
-//! 250 m. The omni envelope at r = 100 is 1.005 (λ 6), 1.005 (λ 8), 1.002
+//! open-water reach along a grid axis at 60 / 150 / 205 m for Tick / Sweep /
+//! Pulse (plan target ~60 / 150 / 250 m; the M1 playtest, P1-11, cut the
+//! Pulse to ~200 m), and along a diagonal at 61 / 143 / 205 m. The omni envelope at r = 100 is 1.005 (λ 6), 1.005 (λ 8), 1.002
 //! (λ 12) times as bright on the diagonals as on the axes (P1-15, 9-point
 //! Laplacian; the 5-point stencil gave 1.64 / 1.46 / 1.12, and ranges of
 //! 93 / 192 / 298 m along a diagonal).
@@ -220,7 +220,7 @@ impl Default for PingTuning {
     fn default() -> Self {
         // Amplitudes calibrated in open water (default palette, Courant 0.5,
         // 9-point solver) so the envelope stays above `range_threshold` to
-        // ~60 / 150 / 250 m (tests; about the same along a diagonal). Source
+        // ~60 / 150 / 200 m (tests; about the same along a diagonal). Source
         // levels are placeholders until the ledger (P3-01).
         Self {
             tick: PingSpec {
@@ -237,7 +237,7 @@ impl Default for PingTuning {
             },
             pulse: PingSpec {
                 wavelength_cells: 12.0,
-                amplitude: 1.05,
+                amplitude: 0.75,
                 source_radius_m: 1.5,
                 source_level_db: 100.0,
             },

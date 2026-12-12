@@ -20,10 +20,10 @@
         source_radius_m: 1.5,
         source_level_db: 85.0,
     ),
-    // Long-range omni ping.
+    // Long-range omni ping: ~205 m (0.75; was 1.05 / 250 m, too much in the M1 playtest).
     pulse: (
         wavelength_cells: 12.0,
-        amplitude: 1.05,
+        amplitude: 0.75,
         source_radius_m: 1.5,
         source_level_db: 100.0,
     ),
