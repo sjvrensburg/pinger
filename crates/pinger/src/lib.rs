@@ -31,9 +31,13 @@
 //!   plugin): draws the fathometer strip from
 //!   [`perception::FathometerState`] (P2-11).
 //!
+//! * [`agent`]: the in-process agent session API (P2-14): a headless game
+//!   driven through commands and observed as protocol data.
+//!
 //! Planned plugin modules (see `docs/architecture.md`):
 //! `ai` (phase 3), `audio` (phase 5), `dive` (phase 6).
 
+pub mod agent;
 pub mod cli;
 pub mod command;
 pub mod crt;

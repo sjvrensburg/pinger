@@ -1,0 +1,339 @@
+//! Observation assembly (P2-14): the game's perception data as a protocol
+//! [`Observation`], read from a `&World` (so building one never changes the
+//! game).
+//!
+//! # Fair
+//! * `scope`: [`ScopeObservation::from_field`] built on demand from the
+//!   displayed phosphor (identical to what `capture_scope` would build this
+//!   tick); absent on the GPU backend, which has no CPU phosphor field.
+//! * `screenshot`: the newest [`LatestScreenshot`] (`headless-gpu`; it lags
+//!   [`SCREENSHOT_LAG_TICKS`](crate::perception::SCREENSHOT_LAG_TICKS)).
+//! * `hud`: [`HudState`] (P2-12): the cockpit gauges and lit alarms at the
+//!   gauges' precision, in a dive. No position, no ballast fill, no hidden
+//!   model state.
+//! * `fathometer`: [`FathometerState`](crate::perception::FathometerState) as is.
+//! * `impact`: [`ImpactObservation`] as is.
+//! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
+//!
+//! # Oracle
+//! Only with [`Channel::Oracle`]: `oracle.vessel` (true position, velocity,
+//! exact heading, ballast) and `oracle.sector` (sector bounds, thermoclines,
+//! density and the unlimited-range column at the sub).
+
+use bevy::prelude::*;
+use pinger_agent_protocol::{
+    Channel, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
+    HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
+    Observation, OracleObservation, OracleSector, OracleVessel, PumpLamp, Severity, SonarGauge,
+    SonarReady, SwitchLamp, TrimSetting, WarningKind,
+};
+use pinger_core::DensityField;
+use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
+use pinger_vessel::ResourceKind;
+
+use super::events::AgentEvents;
+use crate::crt::CrtTuning;
+use crate::perception::hud;
+use crate::perception::{
+    Fathometer, FathometerState, HudState, ImpactObservation, LatestScreenshot, ScopeObservation,
+    ScopeTuning,
+};
+use crate::perception::{ImpactFeel, ImpactSide};
+use crate::sim::SimTick;
+use crate::state::AppState;
+use crate::trench::CurrentSector;
+use crate::tuning::Tuned;
+use crate::vessel::Vessel;
+use crate::wave::{PhosphorField, WaveFocus};
+
+/// The protocol's screen id of an [`AppState`].
+pub fn screen_id(state: AppState) -> &'static str {
+    match state {
+        AppState::Boot => "boot",
+        AppState::Title => "title",
+        AppState::Surface => "surface",
+        AppState::Dive => "dive",
+        AppState::Sandbox => "sandbox",
+    }
+}
+
+/// A resource alarm's kind as the protocol names it.
+pub fn warning_kind(kind: ResourceKind) -> WarningKind {
+    match kind {
+        ResourceKind::Battery => WarningKind::Battery,
+        ResourceKind::Oxygen => WarningKind::Oxygen,
+        ResourceKind::Co2 => WarningKind::Co2,
+        ResourceKind::Hull => WarningKind::Hull,
+        ResourceKind::Temperature => WarningKind::Temperature,
+    }
+}
+
+/// An alarm level as the protocol names it.
+pub fn severity(s: pinger_vessel::Severity) -> Severity {
+    match s {
+        pinger_vessel::Severity::Warning => Severity::Warning,
+        pinger_vessel::Severity::Critical => Severity::Critical,
+        pinger_vessel::Severity::Failure => Severity::Failure,
+    }
+}
+
+/// An impact's severity as the protocol names it.
+pub fn impact_severity(s: crate::perception::ImpactSeverity) -> ImpactSeverity {
+    match s {
+        crate::perception::ImpactSeverity::Scrape => ImpactSeverity::Scrape,
+        crate::perception::ImpactSeverity::Damaging => ImpactSeverity::Damaging,
+    }
+}
+
+/// A hull side as the protocol names it.
+pub fn hull_side(s: ImpactSide) -> HullSide {
+    match s {
+        ImpactSide::Bow => HullSide::Bow,
+        ImpactSide::Stern => HullSide::Stern,
+        ImpactSide::Starboard => HullSide::Starboard,
+        ImpactSide::Port => HullSide::Port,
+        ImpactSide::Keel => HullSide::Keel,
+        ImpactSide::Top => HullSide::Top,
+    }
+}
+
+/// The cockpit gauges on the wire (values already at gauge precision).
+pub fn hud_frame(h: &HudState) -> HudFrame {
+    let lamp = |l: hud::SwitchLamp| match l {
+        hud::SwitchLamp::Off => SwitchLamp::Off,
+        hud::SwitchLamp::On => SwitchLamp::On,
+        hud::SwitchLamp::NoPower => SwitchLamp::NoPower,
+    };
+    HudFrame {
+        depth_m: h.depth_m,
+        depth_rating_m: h.depth_rating_m,
+        heading_deg: h.heading_deg,
+        speed_mps: h.speed_mps,
+        throttle_pct: h.throttle_pct,
+        cavitating: h.cavitating,
+        silent_running: h.silent_running,
+        trim: match h.trim {
+            hud::HudTrim::Positive => TrimSetting::Positive,
+            hud::HudTrim::Neutral => TrimSetting::Neutral,
+            hud::HudTrim::Negative => TrimSetting::Negative,
+        },
+        pumps: match h.pumps {
+            hud::PumpActivity::Idle => PumpLamp::Idle,
+            hud::PumpActivity::Filling => PumpLamp::Filling,
+            hud::PumpActivity::Emptying => PumpLamp::Emptying,
+        },
+        battery_pct: h.battery_pct,
+        power_w: h.power_w,
+        o2_pct: h.o2_pct,
+        co2_pct: h.co2_pct,
+        cabin_temp_c: h.cabin_temp_c,
+        hull_pct: h.hull_pct,
+        systems: HudSystems {
+            scrubber: lamp(h.systems.scrubber),
+            heater: lamp(h.systems.heater),
+            thrusters: lamp(h.systems.thrusters),
+        },
+        warnings: h
+            .warnings
+            .iter()
+            .map(|w| HudWarning {
+                kind: match w.kind {
+                    hud::WarningKind::Battery => WarningKind::Battery,
+                    hud::WarningKind::Oxygen => WarningKind::Oxygen,
+                    hud::WarningKind::Co2 => WarningKind::Co2,
+                    hud::WarningKind::Hull => WarningKind::Hull,
+                    hud::WarningKind::Temperature => WarningKind::Temperature,
+                    hud::WarningKind::OverDepth => WarningKind::OverDepth,
+                },
+                severity: severity(w.severity),
+            })
+            .collect(),
+        impact: h.impact.map(|i| HudImpact {
+            side: hull_side(i.side),
+            severity: impact_severity(i.severity),
+        }),
+        sonar: h.sonar.map(|g| SonarGauge {
+            segments: g.segments,
+            lit: g.lit,
+            ready: SonarReady {
+                tick: g.ready.tick,
+                sweep: g.ready.sweep,
+                pulse: g.ready.pulse,
+            },
+        }),
+    }
+}
+
+/// The fathometer strip on the wire (the trace only if `trace`).
+pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
+    FathometerFrame {
+        now_s: f.now_s,
+        sample_period_s: f.sample_period_s,
+        history_s: f.history_s,
+        trace: if trace {
+            f.trace
+                .iter()
+                .map(|t| FathometerSample {
+                    t_s: t.t_s,
+                    depth_m: t.depth_m,
+                    ceiling_m: t.ceiling_m,
+                    floor_m: t.floor_m,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        depth_m: f.depth_m,
+        v_z_mps: f.v_z_mps,
+        range_top_m: f.range.top_m,
+        range_bottom_m: f.range.bottom_m,
+        crush_depth_m: f.crush_depth_m,
+        thermoclines_m: f.thermoclines_m.clone(),
+        blips: f
+            .blips
+            .iter()
+            .map(|b| FathometerBlip {
+                surface: match b.surface {
+                    crate::perception::EchoSurface::Ceiling => EchoSurface::Ceiling,
+                    crate::perception::EchoSurface::Floor => EchoSurface::Floor,
+                },
+                depth_m: b.depth_m,
+                ping_t_s: b.ping_t_s,
+                heard_t_s: b.heard_t_s,
+            })
+            .collect(),
+        ceiling_warning: f.ceiling_warning,
+        floor_warning: f.floor_warning,
+    }
+}
+
+/// A felt impact on the wire.
+pub fn impact_felt(f: &ImpactFeel) -> ImpactFelt {
+    ImpactFelt {
+        tick: f.tick,
+        speed_mps: f.speed_mps,
+        severity: impact_severity(f.severity),
+        side: hull_side(f.side),
+    }
+}
+
+/// The oracle data (true state) of the world.
+pub fn oracle(world: &World) -> OracleObservation {
+    let sub = the_sub(world);
+    let vessel = sub.map(|v| {
+        let s = &v.state;
+        OracleVessel {
+            x_m: s.pos.x,
+            y_m: s.pos.y,
+            z_m: s.pos.z,
+            vx_mps: s.vel.x,
+            vy_mps: s.vel.y,
+            vz_mps: s.vel.z,
+            heading_rad: s.heading,
+            ballast: s.ballast,
+            neutral_trim: s.neutral_trim,
+        }
+    });
+    let sector = world.get_resource::<CurrentSector>().map(|sector| {
+        let vol = &*sector.volume;
+        let mut out = OracleSector {
+            width_m: vol.width() as f32 * CELL_SIZE_M,
+            height_m: vol.height() as f32 * CELL_SIZE_M,
+            top_m: vol.z_origin(),
+            bottom_m: vol.z_bottom(),
+            thermoclines_m: vol.thermoclines().iter().map(|t| t.depth_m).collect(),
+            ..Default::default()
+        };
+        if let Some(v) = sub {
+            let pos = v.state.pos;
+            let col = pinger_trench::column(vol, pos.cell());
+            out.density_at_sub = vol.density(pos);
+            out.ceiling_m = col.ceiling_depth(pos.z);
+            out.floor_m = col.floor_depth(pos.z);
+        }
+        out
+    });
+    OracleObservation { vessel, sector }
+}
+
+/// The sub, if a dive is on.
+pub fn the_sub(world: &World) -> Option<&Vessel> {
+    let mut q = world.try_query::<&Vessel>()?;
+    q.iter(world).next()
+}
+
+fn the_focus(world: &World) -> Option<WaveFocus> {
+    let mut q = world.try_query::<&WaveFocus>()?;
+    q.iter(world).next().copied()
+}
+
+/// The whole observation of `world` for `channel` (see the [module docs](self)).
+pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observation {
+    let tick = world.resource::<SimTick>().0;
+    let state = *world.resource::<State<AppState>>().get();
+    let events = world
+        .get_resource::<AgentEvents>()
+        .map_or_else(Vec::new, |ev| {
+            let window = (f64::from(cfg.recent_events_s.max(0.0)) * FIXED_TICK_HZ).round() as u64;
+            ev.recent(tick, window, cfg.max_events as usize).to_vec()
+        });
+
+    let scope = cfg
+        .scope
+        .then(|| {
+            let field = world.get_resource::<PhosphorField>()?;
+            let crt = world.get_resource::<Tuned<CrtTuning>>()?;
+            let tuning = world.get_resource::<Tuned<ScopeTuning>>()?;
+            let focus = the_focus(world);
+            let obs = ScopeObservation::from_field(field, focus.as_ref(), crt.view_cells, tuning)?;
+            match obs.to_frame(cfg.scope_png.then_some(&crt.0)) {
+                Ok(frame) => Some(frame),
+                Err(err) => {
+                    warn!("agent: scope PNG failed ({err}); sending the planes only");
+                    obs.to_frame(None).ok()
+                }
+            }
+        })
+        .flatten();
+
+    let screenshot = cfg
+        .screenshot
+        .then(|| world.get_resource::<LatestScreenshot>()?.0.as_ref())
+        .flatten()
+        .and_then(|shot| match shot.to_frame() {
+            Ok(frame) => Some(frame),
+            Err(err) => {
+                warn!("agent: screenshot PNG failed: {err}");
+                None
+            }
+        });
+
+    let sub = the_sub(world);
+    let hud = sub
+        .and_then(|_| world.get_resource::<HudState>())
+        .map(hud_frame);
+    let fathometer = world
+        .get_resource::<Fathometer>()
+        .map(|f| fathometer_frame(f.state(), cfg.fathometer_trace));
+    let impact = sub
+        .and_then(|_| world.get_resource::<ImpactObservation>())
+        .map(|i| ImpactReadout {
+            last: i.last.as_ref().map(impact_felt),
+            count: i.count,
+        });
+
+    Observation {
+        tick,
+        time_s: tick as f64 / FIXED_TICK_HZ,
+        channel,
+        screen: screen_id(state).into(),
+        events,
+        macro_result: None,
+        scope,
+        screenshot,
+        hud,
+        fathometer,
+        impact,
+        oracle: (channel == Channel::Oracle).then(|| oracle(world)),
+    }
+}
