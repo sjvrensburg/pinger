@@ -20,11 +20,11 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | todo |
 | P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | todo |
 | P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | todo |
-| P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (pending merge) |
+| P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (e821135) |
 | P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | todo |
 | P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | todo |
 | P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | todo |
-| P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08 | — | todo |
+| P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08b | — | todo |
 | P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | todo |
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | todo |
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | todo |
