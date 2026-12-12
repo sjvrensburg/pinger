@@ -30,6 +30,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | done (739ba63) |
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (2ee5d6a) |
 | P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
+| P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | in progress |
 
 ---
 
@@ -256,3 +257,43 @@ Split in two: **P1-08a** (the pure fixture, lane B) and **P1-08b** (the Bevy san
   `wall_reflection_at_45_degrees`, `nine_point_coefficients_count_faces_diagonals_and_cuts`,
   `one_sixth_has_the_documented_bits`, `courant_limit_is_sqrt_three_quarters`, WGSL `ONE_SIXTH` pinned in
   `wgsl_layout`.
+
+### P1-16 · Phosphor: fixed glow lifetime, first arrival per ping
+- **Depends:** P1-11
+- **Paths:** `crates/pinger_acoustics/src/{phosphor.rs,phosphor/tests.rs,gpu.rs}`, `assets/shaders/{phosphor_display.wgsl,README.md}`,
+  `crates/pinger_acoustics/tests/wgsl_layout.rs`, `crates/pinger/src/wave/*`, `crates/pinger/src/perception/scope*`,
+  `crates/pinger/tests/*`, `assets/tuning/phosphor.ron`, `docs/design/open-questions.md`, `docs/playtests/m1-sandbox.md`
+- **Why (P1-11 playtest):** the glow lived too long, and how long it lived depended on the sound speed and on
+  the brightness. Measured in the test cavern after one Pulse: the last visible glow (persistence > 0.02) went
+  out after ~12 s at 60 m/s and ~8.5 s at 90 m/s, although the per-second decay was the same. The cause is
+  reverberation: the field keeps bouncing around the cavern (rock R 0.92) and keeps re-striking the edge cells
+  (edge gain 2.76), and the reverb lasts a fixed *distance*, so its duration in seconds scales with 1/c.
+  Exponential decay also makes bright returns outlive dim ones.
+- **Spec:**
+  - **Fixed lifetime:** a strike sets `peak` and restarts `age`; the shown glow is
+    `peak * fade(age / lifetime)` with `lifetime = glow_lifetime_s * phosphor_hold` (material of the decay slot
+    as today) and `fade` reaching exactly 0 at 1 (default linear). Every glow goes dark exactly `lifetime`
+    after its last accepted strike, whatever its brightness and whatever the sound speed.
+  - **First arrival per ping:** a cell is *armed* by a ping when that ping's front reaches it
+    (`front_radius_m >= distance(cell, ping origin) - arm_lead_m`; the front radius is measured in metres from
+    emitted substeps x Courant, so it does not depend on the sound speed). While armed it accepts rising
+    strikes (compared against the peak seen *since arming*, not against the old glow); once the strike falls
+    below `lock_fraction` of that peak (and the peak was visible) the cell *locks* and ignores input until a
+    newer ping arms it. Reverberation therefore never relights a cell. A new ping re-arms cells as its front
+    passes, so old reverb is not re-shown at the moment of firing.
+  - Prototype (CPU, one Pulse from START): visible glow gone at ~6 s at 60 m/s (last first arrival + 1.5 s) and
+    ~4.5 s at 90 m/s, with **the same set of cells ever lit** as the current model (28 965, 1 450 edge cells).
+    A pure range gate (accept only within N m of the direct-path time) lost 5-25 % of the edge cells (walls lit
+    only by reflections), so it was rejected.
+  - Amber keeps its per-second exponential decay (ghost contours, P2-10).
+  - `echo_delayed_reveal` survives as a negative start age (`age = -dist / c` on a strike; nothing shown while
+    `age < 0`) if that fits; otherwise drop the experiment and record it.
+  - Tunables replace `green_decay_per_s`: `glow_lifetime_s` (default 1.5), `arm_lead_m`, `lock_fraction`.
+  - The recent-ping record that arms cells is gameplay state: deterministic, hashed, fixed size (newest few
+    pings), and the CPU backend, the GPU shader and the scope raster all read the same per-frame params.
+- **Acceptance:** for one Pulse in the test cavern, the time until the last glow goes dark differs by less than
+  10 % between 60, 90 and 120 m/s once the last first arrival is subtracted, and no texel stays lit longer than
+  `lifetime` after its last accepted strike. Two strikes of different brightness go dark on the same frame.
+  Coverage (cells ever lit by one Pulse) at least 99 % of the old model. GPU/CPU parity, the agent gates and the
+  scope tests still pass.
+- **Tests:** as above, plus the WGSL layout tests for any changed struct.
