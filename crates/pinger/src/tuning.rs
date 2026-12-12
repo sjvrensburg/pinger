@@ -26,13 +26,13 @@ use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::ledger::LedgerTuning;
 use pinger_acoustics::passive::PassiveTuning;
-use pinger_fauna::FaunaTuning;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{
     COURANT_LIMIT_2D, PLAYTEST_RANGE_MPS, REFERENCE_COURANT, WaveTiming, damping_per_substep,
 };
 use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
+use pinger_fauna::FaunaTuning;
 use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning, SonarTuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
