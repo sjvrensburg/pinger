@@ -16,3 +16,4 @@
 {"type":"save_replay","path":"playtest_logs/run-42.pingrec"}
 {"type":"close"}
 {"type":"act","ui":[{"type":"select","id":"sandbox"},{"type":"sandbox","action":{"type":"pan","dx_m":32.0,"dy_m":-8.0}},{"type":"sandbox","action":{"type":"set_paused","paused":true}},{"type":"sandbox","action":{"type":"step","substeps":4}},{"type":"sandbox","action":{"type":"ping_at","kind":"pulse","x_m":300.5,"y_m":220.5}}]}
+{"type":"act","pilot":{"throttle":0.3,"silent_running":true,"actions":[{"type":"retrim"}]},"ui":[{"type":"select","id":"dive"}]}

@@ -54,6 +54,11 @@ pub enum PilotAction {
     Blow,
     /// Flood ballast (sink fast, loud).
     Flood,
+    /// Re-calibrate the trim computer at the current depth without moving
+    /// the trim lever (open question Q15): "neutral" becomes the true neutral
+    /// fill here, so the pumps settle the sub where it is. Moving the lever
+    /// re-calibrates too.
+    Retrim,
     /// Use the manipulator arm (pick up a recorder, phase 6).
     Manipulator,
     /// Release a decoy (later phases).
@@ -76,6 +81,9 @@ pub struct PilotCommand {
     pub heater: bool,
     /// Thrusters enabled (off = drift silently).
     pub thrusters: bool,
+    /// Silent running: the throttle is capped at a crawl, so the propeller
+    /// never cavitates (P2-05 `crawl_fraction`). Default off.
+    pub silent_running: bool,
     /// One-shot actions for this tick, in issue order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<PilotAction>,
@@ -90,6 +98,7 @@ impl Default for PilotCommand {
             scrubber: true,
             heater: true,
             thrusters: true,
+            silent_running: false,
             actions: Vec::new(),
         }
     }
@@ -237,7 +246,25 @@ mod tests {
             serde_json::from_str(r#"{"throttle":0.5,"future_field":1}"#).expect("parse");
         assert_eq!(cmd.throttle, 0.5);
         assert!(cmd.scrubber && cmd.heater && cmd.thrusters);
+        assert!(!cmd.silent_running);
         assert_eq!(cmd.trim, TrimSetting::Neutral);
+    }
+
+    #[test]
+    fn silent_running_and_retrim_on_the_wire() {
+        let cmd = PilotCommand {
+            silent_running: true,
+            actions: vec![PilotAction::Retrim],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&cmd).expect("serialize");
+        assert!(json.contains(r#""silent_running":true"#), "{json}");
+        assert!(json.contains(r#"{"type":"retrim"}"#), "{json}");
+        let back: PilotCommand =
+            serde_json::from_str(r#"{"silent_running":true,"actions":[{"type":"retrim"}]}"#)
+                .expect("parse");
+        assert_eq!(back, cmd);
+        assert!(back.held().silent_running, "a lever, held");
     }
 
     #[test]

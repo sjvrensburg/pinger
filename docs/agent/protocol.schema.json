@@ -443,6 +443,19 @@
           ]
         },
         {
+          "description": "Re-calibrate the trim computer at the current depth without moving\nthe trim lever (open question Q15): \"neutral\" becomes the true neutral\nfill here, so the pumps settle the sub where it is. Moving the lever\nre-calibrates too.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "retrim"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Use the manipulator arm (pick up a recorder, phase 6).",
           "type": "object",
           "properties": {
@@ -490,6 +503,11 @@
           "description": "CO2 scrubber running.",
           "type": "boolean",
           "default": true
+        },
+        "silent_running": {
+          "description": "Silent running: the throttle is capped at a crawl, so the propeller\nnever cavitates (P2-05 `crawl_fraction`). Default off.",
+          "type": "boolean",
+          "default": false
         },
         "throttle": {
           "description": "Propulsion demand in `[-1, 1]`; positive is ahead.",
@@ -1172,6 +1190,7 @@
           "default": {
             "heater": true,
             "scrubber": true,
+            "silent_running": false,
             "throttle": 0.0,
             "thrusters": true,
             "trim": "neutral",

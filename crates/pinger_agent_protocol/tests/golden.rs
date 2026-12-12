@@ -161,6 +161,7 @@ fn arb_action() -> impl Strategy<Value = PilotAction> {
             .prop_map(|(kind, aim_deg)| PilotAction::Ping { kind, aim_deg }),
         Just(PilotAction::Blow),
         Just(PilotAction::Flood),
+        Just(PilotAction::Retrim),
         Just(PilotAction::Manipulator),
         Just(PilotAction::Decoy),
     ]
@@ -175,18 +176,21 @@ fn arb_pilot() -> impl Strategy<Value = PilotCommand> {
             Just(TrimSetting::Neutral),
             Just(TrimSetting::Negative)
         ],
-        any::<[bool; 3]>(),
+        any::<[bool; 4]>(),
         prop::collection::vec(arb_action(), 0..3),
     )
         .prop_map(
-            |(throttle, yaw, trim, [scrubber, heater, thrusters], actions)| PilotCommand {
-                throttle,
-                yaw,
-                trim,
-                scrubber,
-                heater,
-                thrusters,
-                actions,
+            |(throttle, yaw, trim, [scrubber, heater, thrusters, silent_running], actions)| {
+                PilotCommand {
+                    throttle,
+                    yaw,
+                    trim,
+                    scrubber,
+                    heater,
+                    thrusters,
+                    silent_running,
+                    actions,
+                }
             },
         )
 }
