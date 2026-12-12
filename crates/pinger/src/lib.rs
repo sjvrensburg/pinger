@@ -15,12 +15,15 @@ use bevy::prelude::*;
 
 pub mod palette;
 pub mod presentation;
+pub mod sim;
 pub mod state;
+pub mod testing;
 
 #[cfg(feature = "dev")]
 mod dev;
 
 pub use presentation::PingerPresentationPlugin;
+pub use sim::SimTick;
 pub use state::{AppState, PingerCorePlugin};
 
 /// Build the full windowed game.

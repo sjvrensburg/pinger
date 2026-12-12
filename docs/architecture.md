@@ -126,7 +126,7 @@ They return data.
 | Invariants | `proptest` | pure crates (coords, storage, procgen) | `check.sh --quick` |
 | Shader validity | naga 30 | `pinger_acoustics/tests/wgsl_validate.rs` | `check.sh --quick` |
 | Determinism and snapshots | `insta` hashes of generated sectors | `pinger_procgen/tests` | `check.sh --quick` |
-| Headless ECS scenarios | `MinimalPlugins` + `StatesPlugin` + plugins | `crates/pinger/tests` | `check.sh` |
+| Headless ECS scenarios | `pinger::testing::{headless_app, step_fixed, run_until}`: one `update()` = one fixed tick (`SimTick`) | `crates/pinger/tests` | `check.sh` |
 | GPU parity | raw `wgpu` 30, same WGSL, compared with the CPU reference | `#[ignore]`d tests named `gpu_*` | `PINGER_GPU_TESTS=1 scripts/check.sh` |
 | Determinism | checksum sequence over replays, 2 processes, varied thread counts | `crates/pinger/tests/determinism.rs` | `check.sh` |
 | Agent scenarios | bots via session API / stdio, headless-cpu | `#[ignore]`d `agent_*` tests | `PINGER_AGENT_TESTS=1 scripts/check.sh` |

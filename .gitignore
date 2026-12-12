@@ -20,3 +20,6 @@ flamegraph.svg
 !.vscode/extensions.json
 *.swp
 .DS_Store
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/
