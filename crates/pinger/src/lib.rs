@@ -46,6 +46,9 @@
 //! * [`ai`]: creatures (phase 3). So far [`ai::ListenerBodyPlugin`] (part
 //!   of the core plugin): the Listener's body effects on the wave window,
 //!   the ghost slices, the fathometer and the hull (P3-06a).
+//! * [`ai::AiPlugin`] (part of the core plugin): creatures (phase 3): their
+//!   hearing through the sounds in flight, `pinger_fauna` brains, kinematic
+//!   bodies, and the Latcher (P3-05).
 //!
 //! Planned plugin modules (see `docs/architecture.md`):
 //! `audio` (phase 5), `dive` (phase 6).

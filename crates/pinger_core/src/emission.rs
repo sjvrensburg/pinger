@@ -100,6 +100,10 @@ pub enum EmissionKind {
     Impact,
     /// An active sonar ping (impulse).
     Ping(PingKind),
+    /// An attached Latcher's claws rasping on the hull (continuous; a
+    /// creature's sound, P3-05). Its origin is on the sub's hull, but it is
+    /// **not** one of the sub's own sounds ([`EmissionKind::is_creature`]).
+    LatcherScrape,
 }
 
 impl EmissionKind {
@@ -109,8 +113,21 @@ impl EmissionKind {
     pub fn is_continuous(self) -> bool {
         matches!(
             self,
-            Self::Scrubber | Self::HeaterTick | Self::Thrusters | Self::Cavitation | Self::Pump
+            Self::Scrubber
+                | Self::HeaterTick
+                | Self::Thrusters
+                | Self::Cavitation
+                | Self::Pump
+                | Self::LatcherScrape
         )
+    }
+
+    /// Whether a creature makes this sound (everything else is the sub's).
+    /// Emissions carry no source id: a sound that starts at the sub's hull
+    /// is the sub's own unless its kind is a creature's (the hydrophone's
+    /// `self` test, P3-10, and an attached Latcher's scrape, P3-05).
+    pub fn is_creature(self) -> bool {
+        matches!(self, Self::LatcherScrape)
     }
 
     /// The ping kind, if this is a ping.
@@ -137,6 +154,7 @@ impl EmissionKind {
             Self::Ping(PingKind::Tick) => 10,
             Self::Ping(PingKind::Sweep) => 11,
             Self::Ping(PingKind::Pulse) => 12,
+            Self::LatcherScrape => 13,
         }
     }
 }
@@ -269,6 +287,7 @@ mod tests {
             EmissionKind::Manipulator,
             EmissionKind::HullCreak,
             EmissionKind::Impact,
+            EmissionKind::LatcherScrape,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -293,6 +312,10 @@ mod tests {
         assert!(!EmissionKind::VentHiss.is_continuous());
         assert!(!EmissionKind::Impact.is_continuous());
         assert!(!EmissionKind::Ping(PingKind::Tick).is_continuous());
+        assert!(EmissionKind::LatcherScrape.is_continuous());
+        assert!(EmissionKind::LatcherScrape.is_creature());
+        assert!(!EmissionKind::Thrusters.is_creature());
+        assert!(!EmissionKind::Impact.is_creature());
     }
 
     #[test]

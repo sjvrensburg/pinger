@@ -48,6 +48,10 @@ pub const IMPACT_COLOUR: [u8; 4] = [255, 40, 30, 255];
 pub const DRY_COLOUR: [u8; 4] = [150, 150, 150, 255];
 /// The sub.
 pub const SUB_COLOUR: [u8; 4] = [255, 255, 255, 255];
+/// A creature (a diamond: the Latcher; a double diamond: the Listener).
+pub const CREATURE_COLOUR: [u8; 4] = [255, 150, 30, 255];
+/// A creature on the hull, or striking.
+pub const CREATURE_CONTACT_COLOUR: [u8; 4] = [255, 40, 200, 255];
 
 /// Where the map's pixels are in the world.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -283,6 +287,20 @@ impl Canvas<'_> {
         self.line(at + Vec2::new(-r, r), at + Vec2::new(r, -r), 2, c);
     }
 
+    /// A diamond outline of half-diagonal `r` pixels.
+    fn diamond(&mut self, at: Vec2, r: f32, c: [u8; 4]) {
+        let (n, e, s, w) = (
+            at + Vec2::new(0.0, -r),
+            at + Vec2::new(r, 0.0),
+            at + Vec2::new(0.0, r),
+            at + Vec2::new(-r, 0.0),
+        );
+        self.line(n, e, 1, c);
+        self.line(e, s, 1, c);
+        self.line(s, w, 1, c);
+        self.line(w, n, 1, c);
+    }
+
     /// A filled triangle pointing along `dir` (pixel space, `y` down).
     fn arrow(&mut self, at: Vec2, dir: Vec2, len: f32, c: [u8; 4]) {
         let f = dir.try_normalize().unwrap_or(Vec2::NEG_Y);
@@ -338,6 +356,18 @@ pub fn draw_log(base: &[u8], frame: &MapFrame, log: &SpectatorLog, scale: (f32, 
             },
             MarkerKind::Impact { .. } => canvas.cross(at, 4.0, IMPACT_COLOUR),
             MarkerKind::DryClick { .. } => canvas.ring(at, 4.0, DRY_COLOUR),
+        }
+    }
+    for c in &log.creatures {
+        let at = frame.to_px(c.pos);
+        let colour = if matches!(c.state, "attached" | "attack") {
+            CREATURE_CONTACT_COLOUR
+        } else {
+            CREATURE_COLOUR
+        };
+        canvas.diamond(at, 4.0, colour);
+        if c.species == crate::ai::Species::Listener {
+            canvas.diamond(at, 7.0, colour);
         }
     }
     if let Some(WaveFocus { pos, heading, .. }) = log.now {
@@ -490,6 +520,13 @@ mod tests {
                 heading: Vec2::Y,
                 depth: 0.0,
             }),
+            creatures: vec![crate::viewer::spectator::CreatureMark {
+                id: 1,
+                species: crate::ai::Species::Latcher,
+                pos: Vec2::new(20.0, 20.0),
+                depth: 0.0,
+                state: "hunt",
+            }],
             generation: 1,
         };
         let base = raster_empty(&f);
@@ -499,6 +536,8 @@ mod tests {
         assert_eq!(pixel(&px, &f, 30, 24), IMPACT_COLOUR, "the X's centre");
         assert_eq!(pixel(&px, &f, 16, 14), PULSE_COLOUR, "the outer ring");
         assert_eq!(pixel(&px, &f, 50, 32), SUB_COLOUR);
+        // The creature's diamond: its north corner 4 px above (20, 20) m.
+        assert_eq!(pixel(&px, &f, 20, 40), CREATURE_COLOUR);
         assert_eq!(pixel(&px, &f, 2, 2), WATER);
     }
 

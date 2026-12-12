@@ -1,0 +1,58 @@
+// Creature runtime (crates/pinger/src/ai, P3-03 glue, P3-05): whether and
+// where creatures spawn, their bodies, and the Latcher's contact rules. The
+// brains (what they hear, how they react, their speeds) are fauna.ron.
+// Metres, seconds, m/s, dB. Read every tick. Defaults and reasons: open
+// questions Q40-Q44.
+(
+    // Spawn creatures on entering a dive. Off: a creature-free dive (tests,
+    // bots that need one). Recorded with the other tunables in a .pingrec.
+    spawn: true,
+    // Who spawns where, in CreatureId order (1, 2, ...): the test_sector
+    // list until procgen places creatures. `at` is the creature's home and
+    // must be open water; `patrol` names nav graph nodes it loops through
+    // (empty: it rests at home).
+    spawns: [
+        (
+            species: Latcher,
+            // Chamber C's silt bed (silt top 3152 m), west of the centre,
+            // away from the chimney and the C-D tunnel mouths.
+            at: (x: 292.0, y: 305.0, z: 3150.0),
+            patrol: [],
+        ),
+    ],
+    // Honour UiCommand::Select { id: "debug.deterrent" } (P3-05 detach path
+    // (c) until the P7 upgrade). Off in play; tests switch it on.
+    debug_deterrent: false,
+    latcher: (
+        body: (
+            // Collision sphere, metres.
+            radius_m: 0.6,
+            // Most change of velocity per second, m/s^2.
+            accel_mps2: 0.5,
+            // Touching the hull: the body's surface within this of the hull's.
+            contact_gap_m: 1.0,
+        ),
+        // The scrape while attached: one continuous emission per tick from
+        // its point on the hull. Heard by the pilot as `latcher.scrape`.
+        scrape_level_db: 115.0,
+        scrape_band: Mid,
+        // Detach (a): the sub dark (no scrubber, heater, thrusters or pump)
+        // and slower than still_speed_mps for release_still_s.
+        release_still_s: 8.0,
+        still_speed_mps: 0.1,
+        // Detach (b): a hull impact that cost hull while sliding along the
+        // rock at least this fast.
+        dislodge_tangential_mps: 0.5,
+        // Pushes off the hull at this speed when it lets go.
+        recoil_speed_mps: 1.0,
+        // ... and cannot take hold again for this long (it re-hunts a sub it
+        // still hears at once; this is the time a deterrent buys).
+        regrip_after_s: 6.0,
+    ),
+    // The Listener's body (P3-06 owns the rest).
+    listener: (
+        radius_m: 6.0,
+        accel_mps2: 1.0,
+        contact_gap_m: 1.0,
+    ),
+)

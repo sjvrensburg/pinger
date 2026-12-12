@@ -40,6 +40,7 @@ impl Plugin for PingerCorePlugin {
             crate::acoustics::AcousticsPlugin,
             crate::perception::PerceptionPlugin,
             crate::ai::ListenerBodyPlugin,
+            crate::ai::AiPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(

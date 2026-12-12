@@ -12,9 +12,9 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 |---|---|---|---|---|
 | P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | done (3245706) |
 | P3-02 | `sample_listeners.wgsl` + `Readback` â†’ per-listener envelope/arrival | P1-06 | A | done (a6e4a81) |
-| P3-03 | Perception fusion â†’ `Heard` events with origin uncertainty | P3-01, P3-02 | E | todo |
+| P3-03 | Perception fusion â†’ `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (SHA) |
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
-| P3-05 | Latcher | P3-04, P2-08 | E | todo |
+| P3-05 | Latcher | P3-04, P2-08 | E | done (SHA) |
 | P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | in progress (body effects: P3-06a) |
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | todo |
@@ -66,6 +66,13 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
   with the amplitude ratio, open question Q32; acceptance test `estimate_error_shrinks_as_snr_rises`). The glue
   (`crates/pinger/src/ai/perception.rs`: the ledger for creature listeners each tick, sounds in flight, `Heard` delivery)
   remains. Per Q30 the GPU envelope correction is a diagnostic, not a gameplay input.
+- **Built (P3-05):** the glue, in `crates/pinger/src/ai/` (`AiPlugin`). `ai/perception.rs`: each creature's
+  `Ear` hears through `SoundsInFlight::hear` (the ledger, with its species' `HearingSpec` as listener) after
+  `AcousticsSystems::Record`, marks its own sounds, and `perceive`s every arrival (per-creature
+  `PERCEPTION_STREAM`). `ai/creature.rs`: the `Creature` component (stable `CreatureId`, species, kinematic
+  body, `CreatureBrain`, ear, attachment), steering that never enters rock, the hull ellipsoid and the contact
+  rule. `ai/mod.rs`: spawn/despawn per dive from `creatures.ron`, the per-tick order (`AiSystems::Emit` before
+  `Record`, `AiSystems::Think` after it), `CreatureEvent`s, the state hash. Decisions: open questions Q40, Q41, Q44.
 
 ### P3-04 Â· `pinger_fauna` brain framework
 - **Paths:** `crates/pinger_fauna/` (new pure crate; add it to the workspace deps)
@@ -85,6 +92,10 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
   (collision with tangential speed, which costs hull damage); or the deterrent fires (P7 upgrade; a debug key for now).
   It lives in silt beds.
 - **Acceptance:** each detach path works in a scenario test. An attached Latcher measurably raises the Listener's interest.
+- **Built:** `crates/pinger/src/ai/latcher.rs` (`LatcherTuning`, the scrape, `detach_check`),
+  `EmissionKind::LatcherScrape` (`latcher.scrape` cue, never self), the spectator map's creature markers, and
+  `crates/pinger/tests/ai_latcher.rs`. The deterrent is the debug `UiCommand::Select { id: "debug.deterrent" }`,
+  gated by `creatures.ron` `debug_deterrent`. No drag on the sub yet. Decisions: open questions Q41â€“Q43.
 
 ### P3-06 Â· Listener (simplified)
 - **Spec:**
@@ -127,6 +138,14 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 - **Paths:** `crates/pinger/tests/ai_scenarios.rs`
 - **Spec:** Scripted `PilotCommand` sequences on `test_sector` with fixed seeds, and assertions on creature state over time. Uses the P0-07
   harness and runs the ledger only (no GPU). Covers P3-04 to P3-07 acceptance. Each scenario takes < 2 s of wall time.
+- **Exists (P3-05):** the harness `crates/pinger/tests/support/ai_scenario.rs` (`Scenario`: build with a
+  `CreatureTuning`, `place_sub`, `pilot`/`act`/`ui`, `step`/`run_until`, creature and event queries, checksums)
+  and these scenarios in `crates/pinger/tests/ai_latcher.rs`: an idling sub attracts and is attached; a dark,
+  still sub is never approached; detach (a) dark and still 8 s, (b) a damaging tangential scrape (a ram does not),
+  (c) the debug deterrent; the pilot hears the scrape as a non-self contact; the Latcher goes where it heard the
+  sub, not where the sub went; an attached Latcher raises a Listener's interest; determinism, checksums and replay;
+  fair observations carry nothing of the creatures; `perf_latcher` (ignored). P3-09 can move them into
+  `ai_scenarios.rs` or keep one file per species.
 
 ### P3-10 Â· `HeardCue` perception
 - **Depends:** P3-01, P2-14

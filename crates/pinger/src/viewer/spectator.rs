@@ -1,6 +1,7 @@
 //! The spectator log (sim side of the replay viewer): the sub's **true**
-//! track and where it pinged, hit walls and dry-clicked, collected tick by
-//! tick from world truth for the spectator map.
+//! track and where it pinged, hit walls and dry-clicked, and where the
+//! creatures are and what they are doing (P3-05), collected tick by tick
+//! from world truth for the spectator map.
 //!
 //! **Oracle presentation, human viewer only** (see the [`viewer`](super)
 //! module docs): this reads the true sub position and the game-internal
@@ -13,6 +14,7 @@
 use bevy::prelude::*;
 use pinger_core::PingKind;
 
+use crate::ai::{Creature, Species};
 use crate::sim::SimTick;
 use crate::vessel::{DryClick, HullImpact};
 use crate::wave::{PingRequest, WaveFocus};
@@ -68,6 +70,21 @@ pub struct Marker {
     pub kind: MarkerKind,
 }
 
+/// A creature on the map now (oracle presentation).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CreatureMark {
+    /// Its id.
+    pub id: u32,
+    /// What it is.
+    pub species: Species,
+    /// World metres.
+    pub pos: Vec2,
+    /// Depth, metres.
+    pub depth: f32,
+    /// Its state label (`idle`, `hunt`, `attached`, ...).
+    pub state: &'static str,
+}
+
 /// Everything the spectator map draws besides the walls, in tick order.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct SpectatorLog {
@@ -77,6 +94,8 @@ pub struct SpectatorLog {
     pub markers: Vec<Marker>,
     /// The focus now (position, facing, depth), if there is one.
     pub now: Option<WaveFocus>,
+    /// The creatures now, in id order.
+    pub creatures: Vec<CreatureMark>,
     /// Bumped whenever anything above changes (redraw trigger).
     pub generation: u64,
 }
@@ -106,6 +125,23 @@ impl SpectatorLog {
             .count()
     }
 
+    /// One line per creature for the map's key: `latcher #1 hunt 3150 m`.
+    pub fn creature_lines(&self) -> String {
+        self.creatures
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} #{} {} {:.0} m",
+                    c.species.label(),
+                    c.id,
+                    c.state,
+                    c.depth
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("   ")
+    }
+
     /// Smallest and largest depth on the track.
     pub fn depth_range(&self) -> Option<(f32, f32)> {
         self.track.iter().fold(None, |r, p| match r {
@@ -122,6 +158,7 @@ pub(super) fn record_spectator_log(
     mut pings: MessageReader<PingRequest>,
     mut impacts: MessageReader<HullImpact>,
     mut dry: MessageReader<DryClick>,
+    creatures: Query<&Creature>,
     mut log: ResMut<SpectatorLog>,
 ) {
     let now = focus.iter().next().copied();
@@ -173,6 +210,21 @@ pub(super) fn record_spectator_log(
             depth,
             kind: MarkerKind::DryClick { kind: click.kind },
         });
+        changed = true;
+    }
+    let mut marks: Vec<CreatureMark> = creatures
+        .iter()
+        .map(|c| CreatureMark {
+            id: c.id.0,
+            species: c.species,
+            pos: Vec2::new(c.body.pos.x, c.body.pos.y),
+            depth: c.body.pos.z,
+            state: c.state_label(),
+        })
+        .collect();
+    marks.sort_by_key(|m| m.id);
+    if marks != log.creatures {
+        log.creatures = marks;
         changed = true;
     }
     if changed {

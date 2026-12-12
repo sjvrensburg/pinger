@@ -661,3 +661,43 @@ fn perf_hearing() {
         );
     }
 }
+
+#[test]
+fn a_creature_sound_on_the_hull_is_a_contact_not_a_self_cue() {
+    // An attached Latcher (P3-05) rasps 2.5 m to starboard (east) of the
+    // hull centre: inside a hull length, but a creature's sound.
+    let mut rig = Rig::new();
+    let on_hull = at(2.5, 0.0, Z);
+    for _ in 0..30 {
+        let tick = rig.tick + 1;
+        rig.step_own(
+            &own_sources(false, 0.0),
+            &[sound(
+                EmissionKind::LatcherScrape,
+                115.0,
+                Band::Mid,
+                on_hull,
+                tick,
+            )],
+        );
+    }
+    let scrape: Vec<HeardCue> = rig
+        .state
+        .active()
+        .filter(|c| c.signature_id == "latcher.scrape")
+        .copied()
+        .collect();
+    assert_eq!(scrape.len(), 1, "one ongoing cue: {scrape:?}");
+    let c = scrape[0];
+    assert!(!c.is_self);
+    // 2.5 m at 90 m/s is 1.7 ticks: heard from the second tick on.
+    assert_eq!(c.duration_ticks, 29);
+    let bearing = c.bearing_deg.expect("a contact has a bearing");
+    assert!((80..=100).contains(&bearing), "east: {bearing}");
+    assert!(c.snr_db > 20, "{c:?}");
+    // It is not the sub's own noise either: it does not mask other sounds.
+    let noise = rig.state.noise_db().expect("noise");
+    let mut quiet = Rig::new();
+    quiet.step_own(&own_sources(false, 0.0), &[]);
+    assert_eq!(noise, quiet.state.noise_db().expect("noise"));
+}

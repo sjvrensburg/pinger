@@ -1,13 +1,655 @@
-//! Creatures in the game (phase 3).
+//! Creatures in the game (phase 3): the runtime that gives the pure brains
+//! of `pinger_fauna` (P3-04) ears and a body (P3-03 glue), and the Latcher
+//! (P3-05).
 //!
+//! # Pieces
+//! * [`creature`]: [`Creature`] (the component: [`CreatureId`],
+//!   [`Species`], [`Body`], the `CreatureBrain`, its [`Ear`](crate::acoustics::Ear),
+//!   an [`Attachment`]), kinematic steering ([`creature::steer`]) and
+//!   motion that never enters rock ([`creature::move_body`]).
+//! * [`perception`]: what a creature hears this tick, through the sounds
+//!   in flight and the acoustic ledger, as `Heard`s with noisy origins.
+//! * [`latcher`]: the Latcher's attach, scrape and detach rules.
 //! * [`listener_body`]: the Listener's body effects (P3-06a): its acoustic
 //!   absence in the wave window, its ghost presence above and below, the
 //!   fathometer echo it makes, and its contact with the hull. Its brain and
 //!   movement are wired on top (P3-06).
+//! * [`CreatureTuning`] (`assets/tuning/creatures.ron`): whether and where
+//!   creatures spawn, their bodies, the Latcher's rules, the debug deterrent
+//!   gate. Read every tick. The brains' tunables are `fauna.ron`
+//!   (`pinger_fauna::FaunaTuning`), also read every tick.
+//!
+//! # Life cycle
+//! On entering a dive ([`spawn_creatures`]) the sector's nav graph
+//! ([`CreatureNav`], `test_sector_nav` until procgen) is inserted and, if
+//! `spawn` is on, one entity per [`SpawnPoint`] in `spawns` order, with
+//! [`CreatureId`] 1, 2, … in that order, at rest at its point (its home)
+//! with a fresh brain and ear. They despawn on leaving the dive.
+//!
+//! # Per tick (`FixedUpdate`, in a dive, every creature in [`CreatureId`] order)
+//! 1. [`AiSystems::Emit`] (after `VesselSystems::Step`, before
+//!    `AcousticsSystems::Record`): an attached creature moves with the
+//!    hull, and creatures write their sounds (`SoundEmitted`): the Latcher's
+//!    scrape. Each remembers what it wrote (`Creature::own_sounds`).
+//! 2. `AcousticsSystems::Record`: the store records the tick's sounds.
+//! 3. [`AiSystems::Think`] (after it):
+//!    1. **Hear** ([`perception::hear`]): own sounds skipped, arrivals through the ledger,
+//!       `perceive` with the creature's `fauna/perception` stream.
+//!    2. **Touch**: attached, [`latcher::detach_check`] (dark and still,
+//!       a damaging scrape on rock, the deterrent) may say `Dislodged`; free
+//!       and homing on a sound (investigating or hunting), and not within
+//!       `regrip_after_s` of letting go, `Contact` when its body is within
+//!       `contact_gap_m` of the hull
+//!       ([`creature::hull_gap_m`]).
+//!    3. **Brain**: `Brain::tick` with `BrainInputs` (no ground truth: what
+//!       it heard, its touch, its own position, the nav graph) and its
+//!       `fauna/brain` stream; the species' `fauna.ron` section read this tick.
+//!    4. **Act**: `attach` pins the body to the hull point nearest it,
+//!       `release` lets go and recoils, `strike` (the Listener) is reported
+//!       as a [`CreatureEvent`] for P3-06 to apply. Every action is a
+//!       [`CreatureEvent`].
+//!    5. **Move**: attached, it stays on the hull; free, [`creature::steer`]
+//!       toward the intent's waypoint and depth at the intent's speed, or
+//!       straight at the brain's goal (its target, or home) when there is
+//!       open water all the way to it ([`creature::local_shortcut`]): the
+//!       nav graph is for getting round rock, not for crossing a chamber.
+//!
+//! Rules read only commands (the deterrent is a `UiCommand`) and world
+//! state; nothing here reads input devices.
+//!
+//! # Fairness (ADR 0008)
+//! Nothing a creature is, does or knows reaches the fair observation: the
+//! pilot perceives creatures only through the existing channels (the
+//! hydrophone's cues, e.g. `latcher.scrape`; the scope; impacts). The
+//! replay viewer's spectator map draws them (oracle presentation,
+//! [`crate::viewer`]).
+//!
+//! # Determinism
+//! Every creature (id, species, body, brain, ear, attachment, this tick's
+//! own sounds, last intent) is hashed in `DeterminismSystems::Contribute`,
+//! sorted by [`CreatureId`]. RNG: `pinger_fauna::creature_rng` per
+//! creature, stream and tick. Nothing iterates in `Entity` order.
+//!
+//! # Cost
+//! Measured in release (`perf_latcher` in `tests/ai_latcher.rs`):
+//! see `docs/perf.md` and open question Q44.
 
+pub mod creature;
+pub mod latcher;
 pub mod listener_body;
+pub mod perception;
 
 pub use listener_body::{
     BodyPresence, Footprint, ListenerBody, ListenerBodyPlugin, ListenerBodySystems,
     ListenerBodyTuning, ListenerContact, ListenerOverlay, OverlayInput, OverlayStats,
 };
+
+use bevy::prelude::*;
+use pinger_acoustics::ledger::{Ledger, LedgerTuning};
+use pinger_acoustics::timing::WaveTiming;
+use pinger_agent_protocol::UiCommand;
+use pinger_core::units::FIXED_TICK_HZ;
+use pinger_core::{Seed, StableHasher, TrenchPos};
+use pinger_fauna::{
+    BRAIN_STREAM, Brain, BrainInputs, CreatureBrain, FaunaTuning, NavGraph, OwnState,
+    SpeciesTuning, Territory, Touch, brain::patrol_by_name, creature_rng, test_sector_nav,
+};
+use pinger_trench::shared_test_sector;
+use pinger_vessel::MotionTuning;
+use serde::{Deserialize, Serialize};
+
+pub use creature::{Attachment, Body, BodyTuning, Creature, CreatureId, Hull, Species};
+pub use latcher::LatcherTuning;
+
+use crate::acoustics::{AcousticsSystems, SoundsInFlight, acoustic_env};
+use crate::command::CurrentCommands;
+use crate::determinism::{DeterminismSystems, StateHash};
+use crate::emission::SoundEmitted;
+use crate::runtime::RunSeed;
+use crate::sim::SimTick;
+use crate::state::AppState;
+use crate::trench::CurrentSector;
+use crate::tuning::{Tunable, Tuned, apply_tunable_text};
+use crate::vessel::{HullImpact, Vessel, VesselSystems};
+
+/// The `UiCommand::Select` id of the debug deterrent (P3-05 detach path
+/// (c)), honoured only with `debug_deterrent: true` in `creatures.ron`.
+pub const DETERRENT_SELECT_ID: &str = "debug.deterrent";
+
+/// Where one creature starts (and rests: its home).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpawnPoint {
+    /// What it is.
+    pub species: Species,
+    /// Its home, metres (`z` depth, positive down); must be open water.
+    pub at: TrenchPos,
+    /// Nav graph node names it patrols in a loop (empty: it rests at home).
+    #[serde(default)]
+    pub patrol: Vec<String>,
+}
+
+/// The creature runtime's tunables (`assets/tuning/creatures.ron`). See
+/// the [module docs](self).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreatureTuning {
+    /// Spawn creatures on entering a dive (off: a creature-free dive, for
+    /// tests and bots that need one).
+    pub spawn: bool,
+    /// Who spawns where, in [`CreatureId`] order (the `test_sector` list
+    /// until procgen places creatures).
+    pub spawns: Vec<SpawnPoint>,
+    /// Honour the debug deterrent command ([`DETERRENT_SELECT_ID`]).
+    pub debug_deterrent: bool,
+    /// The Latcher's body and rules.
+    pub latcher: LatcherTuning,
+    /// The Listener's body (P3-06 owns the rest).
+    pub listener: BodyTuning,
+}
+
+/// The default Latcher home: chamber C's silt bed, west of the centre,
+/// 2 m above the silt (3152 m), away from both passage mouths.
+pub const TEST_SECTOR_LATCHER_HOME: TrenchPos = TrenchPos {
+    x: 292.0,
+    y: 305.0,
+    z: 3150.0,
+};
+
+impl Default for CreatureTuning {
+    fn default() -> Self {
+        Self {
+            spawn: true,
+            spawns: vec![SpawnPoint {
+                species: Species::Latcher,
+                at: TEST_SECTOR_LATCHER_HOME,
+                patrol: Vec::new(),
+            }],
+            debug_deterrent: false,
+            latcher: LatcherTuning::default(),
+            listener: BodyTuning {
+                radius_m: 6.0,
+                accel_mps2: 1.0,
+                contact_gap_m: 1.0,
+            },
+        }
+    }
+}
+
+impl CreatureTuning {
+    /// No creatures (everything else default).
+    pub fn none() -> Self {
+        Self {
+            spawn: false,
+            ..Self::default()
+        }
+    }
+
+    /// The body of `species`.
+    pub fn body(&self, species: Species) -> &BodyTuning {
+        match species {
+            Species::Latcher => &self.latcher.body,
+            Species::Listener => &self.listener,
+        }
+    }
+
+    /// Reject values the runtime cannot run with.
+    pub fn validate(&self) -> Result<(), String> {
+        self.latcher
+            .validate()
+            .map_err(|e| format!("latcher.{e}"))?;
+        self.listener
+            .validate()
+            .map_err(|e| format!("listener.{e}"))?;
+        for (i, s) in self.spawns.iter().enumerate() {
+            if !(s.at.x.is_finite() && s.at.y.is_finite() && s.at.z.is_finite()) {
+                return Err(format!("spawns[{i}].at {:?} must be finite", s.at));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Put `tuning` in force as `creatures.ron` (replay-safe: it goes into
+/// [`TunablesInForce`](crate::tuning::TunablesInForce), so a recording carries it). For tests and bots.
+pub fn set_creature_tuning(world: &mut World, tuning: &CreatureTuning) -> Result<(), String> {
+    let text = ron::ser::to_string_pretty(tuning, ron::ser::PrettyConfig::default())
+        .map_err(|e| e.to_string())?;
+    apply_tunable_text(world, CreatureTuning::NAME, &text)
+}
+
+/// The species' section of `fauna.ron`.
+pub fn species_tuning(fauna: &FaunaTuning, species: Species) -> &SpeciesTuning {
+    match species {
+        Species::Latcher => &fauna.latcher,
+        Species::Listener => &fauna.listener,
+    }
+}
+
+/// The dive's navigation graph (public map data creatures route on).
+#[derive(Resource, Debug, Clone)]
+pub struct CreatureNav(pub NavGraph);
+
+/// Something a creature did (game-internal, oracle-grade: it names the
+/// creature). Written in [`AiSystems::Think`].
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct CreatureEvent {
+    /// The fixed tick.
+    pub tick: u64,
+    /// Who.
+    pub id: CreatureId,
+    /// What it is.
+    pub species: Species,
+    /// What happened.
+    pub kind: CreatureEventKind,
+}
+
+/// What a [`CreatureEvent`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreatureEventKind {
+    /// It took hold of the hull.
+    Attached,
+    /// It let go (dislodged, or the sub went quiet).
+    Released,
+    /// It struck the hull (the Listener; P3-06 applies the damage).
+    Struck,
+}
+
+/// The creature systems in `FixedUpdate`. See the [module docs](self).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AiSystems {
+    /// Creatures' sounds, after the vessel step and before the sounds in
+    /// flight record the tick.
+    Emit,
+    /// Hear, feel, think, act, move: after the store recorded the tick.
+    Think,
+}
+
+/// The creature runtime. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
+/// headless-safe.
+pub struct AiPlugin;
+
+impl Plugin for AiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<CreatureEvent>()
+            .add_message::<SoundEmitted>()
+            .add_message::<HullImpact>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    AiSystems::Emit
+                        .after(VesselSystems::Step)
+                        .before(AcousticsSystems::Record),
+                    AiSystems::Think.after(AcousticsSystems::Record),
+                ),
+            )
+            .add_systems(OnEnter(AppState::Dive), spawn_creatures)
+            .add_systems(OnExit(AppState::Dive), forget_nav)
+            .add_systems(
+                FixedUpdate,
+                (
+                    emit_creature_sounds.in_set(AiSystems::Emit),
+                    think.in_set(AiSystems::Think),
+                )
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(resource_exists::<CurrentSector>)
+                    .run_if(resource_exists::<CreatureNav>),
+            )
+            .add_systems(
+                FixedLast,
+                hash_creatures.in_set(DeterminismSystems::Contribute),
+            );
+    }
+}
+
+/// `OnEnter(Dive)`: the nav graph, and the spawn list if `spawn` is on.
+pub fn spawn_creatures(mut commands: Commands, tuning: Res<Tuned<CreatureTuning>>) {
+    let nav = test_sector_nav(shared_test_sector());
+    if tuning.spawn {
+        for (i, s) in tuning.spawns.iter().enumerate() {
+            let id = CreatureId(i as u32 + 1);
+            let names: Vec<&str> = s.patrol.iter().map(String::as_str).collect();
+            let territory = Territory {
+                home: s.at,
+                patrol: patrol_by_name(&nav, &names),
+            };
+            info!("dive: {} #{} at {:?}", s.species.label(), id.0, s.at);
+            commands.spawn((
+                Name::new(format!("{} #{}", s.species.label(), id.0)),
+                Creature::new(id, s.species, s.at, CreatureBrain::new(territory)),
+                DespawnOnExit(AppState::Dive),
+            ));
+        }
+    }
+    commands.insert_resource(CreatureNav(nav));
+}
+
+fn forget_nav(mut commands: Commands) {
+    commands.remove_resource::<CreatureNav>();
+}
+
+/// The sub's hull frame now.
+fn hull_of(sub: &Vessel, motion: &MotionTuning) -> Hull {
+    Hull {
+        pos: sub.state.pos,
+        heading: sub.state.heading,
+        half: 0.5
+            * Vec3::new(
+                motion.hull_length_m,
+                motion.hull_beam_m,
+                motion.hull_height_m,
+            ),
+    }
+}
+
+/// Every creature, `&mut`, in [`CreatureId`] order.
+fn in_id_order<'a>(q: impl Iterator<Item = Mut<'a, Creature>>) -> Vec<Mut<'a, Creature>> {
+    let mut v: Vec<Mut<Creature>> = q.collect();
+    v.sort_by_key(|c| c.id);
+    v
+}
+
+/// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures follow the hull
+/// and scrape it; every creature's `own_sounds` becomes this tick's.
+pub fn emit_creature_sounds(
+    tick: Res<SimTick>,
+    tuning: Res<Tuned<CreatureTuning>>,
+    motion: Res<Tuned<MotionTuning>>,
+    subs: Query<&Vessel>,
+    mut creatures: Query<&mut Creature>,
+    mut out: MessageWriter<SoundEmitted>,
+) {
+    let hull = subs.single().ok().map(|s| hull_of(s, &motion));
+    for mut c in in_id_order(creatures.iter_mut()) {
+        c.own_sounds.clear();
+        let (Some(att), Some(hull)) = (c.attached, hull) else {
+            continue;
+        };
+        c.body.pos = att.world_pos(&hull);
+        if c.species == Species::Latcher {
+            let e = latcher::scrape(c.body.pos, tick.0, &tuning.latcher);
+            c.own_sounds.push(e);
+            out.write(SoundEmitted(e));
+        }
+    }
+}
+
+/// `FixedUpdate` ([`AiSystems::Think`]): hear, feel, think, act, move, for
+/// every creature in id order. See the [module docs](self).
+#[allow(clippy::too_many_arguments)]
+pub fn think(
+    tick: Res<SimTick>,
+    seed: Option<Res<RunSeed>>,
+    cmds: Res<CurrentCommands>,
+    tuning: Res<Tuned<CreatureTuning>>,
+    fauna: Res<Tuned<FaunaTuning>>,
+    ledger_t: Res<Tuned<LedgerTuning>>,
+    timing: Res<Tuned<WaveTiming>>,
+    motion: Res<Tuned<MotionTuning>>,
+    sector: Res<CurrentSector>,
+    nav: Res<CreatureNav>,
+    sounds: Res<SoundsInFlight>,
+    subs: Query<&Vessel>,
+    mut impacts: MessageReader<HullImpact>,
+    mut creatures: Query<&mut Creature>,
+    mut events: MessageWriter<CreatureEvent>,
+    mut scratch: Local<(Vec<crate::acoustics::Arrival>, Vec<pinger_fauna::Heard>)>,
+) {
+    let dt = (1.0 / FIXED_TICK_HZ) as f32;
+    let now_s = tick.0.saturating_sub(1) as f64 / FIXED_TICK_HZ;
+    let run = seed.map_or(Seed(0), |s| s.0);
+    let hits: Vec<HullImpact> = impacts
+        .read()
+        .filter(|h| h.tick == tick.0)
+        .copied()
+        .collect();
+    let sub = subs.single().ok();
+    let deterrent = tuning.debug_deterrent
+        && cmds
+            .ui
+            .iter()
+            .any(|c| matches!(c, UiCommand::Select { id } if id == DETERRENT_SELECT_ID));
+    let feel = sub.map(|s| {
+        let powered = s.resources.powered_switches(s.switches);
+        let vel = s.state.vel;
+        latcher::SubFeel {
+            hull: hull_of(s, &motion),
+            vel,
+            dark: !powered.scrubber
+                && !powered.heater
+                && !powered.thrusters
+                && s.state.pump_flow.abs() < 1e-6,
+            impact: hits
+                .iter()
+                .max_by(|a, b| a.speed.total_cmp(&b.speed))
+                .map(|h| (h.damage_pct, latcher::tangential_speed(vel, h.normal))),
+            deterrent,
+        }
+    });
+    let ledger = Ledger::new(&ledger_t);
+    let env = acoustic_env(Some(&sector), timing.0);
+    let ctx = perception::HearingContext {
+        tick: tick.0,
+        seed: run,
+        sounds: &sounds,
+        env: &env,
+        ledger: &ledger,
+        default_listener: &ledger_t.default_listener,
+    };
+    let (arrivals, heard) = &mut *scratch;
+
+    for mut c in in_id_order(creatures.iter_mut()) {
+        let species = species_tuning(&fauna, c.species);
+        let body_t = *tuning.body(c.species);
+        let c = &mut *c;
+        let (id, kind_of) = (c.id, c.species);
+
+        c.regrip_s = (c.regrip_s - dt).max(0.0);
+
+        // 1. Hear.
+        perception::hear(c, species, &ctx, arrivals, heard);
+        c.heard_last_tick = heard.len() as u32;
+
+        // 2. Touch.
+        let touch = match (&mut c.attached, feel.as_ref()) {
+            (Some(att), Some(f)) => latcher::detach_check(att, f, &tuning.latcher, dt),
+            // Contact counts only while it is homing on a sound: a creature
+            // resting, going home or recoiling does not grab a hull that
+            // drifts into it (open question Q40).
+            (None, Some(f)) => {
+                if c.brain.state().engaged()
+                    && c.regrip_s <= 0.0
+                    && creature::hull_gap_m(&f.hull, c.body.pos, body_t.radius_m)
+                        <= body_t.contact_gap_m
+                {
+                    Touch::Contact
+                } else {
+                    Touch::None
+                }
+            }
+            (_, None) => Touch::None,
+        };
+
+        // 3. Brain.
+        let mut rng = creature_rng(run, BRAIN_STREAM, u64::from(c.id.0), tick.0);
+        let intent = c.brain.tick(
+            &BrainInputs {
+                time_s: now_s,
+                own: OwnState { pos: c.body.pos },
+                heard,
+                touch,
+                nav: &nav.0,
+                tuning: &species.brain,
+            },
+            dt,
+            &mut rng,
+        );
+        c.intent = intent;
+
+        // 4. Act.
+        let mut event = |kind| {
+            events.write(CreatureEvent {
+                tick: tick.0,
+                id,
+                species: kind_of,
+                kind,
+            });
+        };
+        if intent.actions.release {
+            if let (Some(_), Some(f)) = (c.attached.take(), feel.as_ref()) {
+                let away = Vec3::new(
+                    c.body.pos.x - f.hull.pos.x,
+                    c.body.pos.y - f.hull.pos.y,
+                    c.body.pos.z - f.hull.pos.z,
+                )
+                .try_normalize()
+                .unwrap_or(Vec3::NEG_Z);
+                let (recoil, regrip) = match c.species {
+                    Species::Latcher => (
+                        tuning.latcher.recoil_speed_mps,
+                        tuning.latcher.regrip_after_s,
+                    ),
+                    Species::Listener => (0.0, 0.0),
+                };
+                c.body.vel = f.vel + away * recoil;
+                c.regrip_s = regrip;
+            }
+            debug!("tick {}: {} #{} lets go", tick.0, c.species.label(), c.id.0);
+            event(CreatureEventKind::Released);
+        }
+        if intent.actions.attach
+            && let Some(f) = feel.as_ref()
+        {
+            let att = Attachment::at(&f.hull, c.body.pos);
+            c.body.pos = att.world_pos(&f.hull);
+            c.body.vel = f.vel;
+            c.attached = Some(att);
+            debug!(
+                "tick {}: {} #{} attached",
+                tick.0,
+                c.species.label(),
+                c.id.0
+            );
+            event(CreatureEventKind::Attached);
+        }
+        if intent.actions.strike {
+            event(CreatureEventKind::Struck);
+        }
+
+        // 5. Move.
+        match (c.attached, feel.as_ref()) {
+            (Some(att), Some(f)) => {
+                c.body.pos = att.world_pos(&f.hull);
+                c.body.vel = f.vel;
+            }
+            _ => {
+                let intent = creature::local_shortcut(
+                    &intent,
+                    creature::brain_goal(&c.brain),
+                    c.body.pos,
+                    body_t.radius_m,
+                    &*sector.volume,
+                );
+                creature::steer(&mut c.body, &intent, &body_t, &*sector.volume, dt);
+            }
+        }
+    }
+}
+
+/// Checksum contribution: every creature, in [`CreatureId`] order.
+pub fn hash_creatures(creatures: Query<&Creature>, mut hash: ResMut<StateHash>) {
+    let mut all: Vec<&Creature> = creatures.iter().collect();
+    if all.is_empty() {
+        return;
+    }
+    all.sort_by_key(|c| c.id);
+    hash.add("creatures", |h: &mut StableHasher| {
+        h.write_u64(all.len() as u64);
+        for c in &all {
+            c.hash_into(h);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pinger_fauna::Brain;
+
+    #[test]
+    fn default_spawns_are_in_open_water_and_valid() {
+        let t = CreatureTuning::default();
+        assert!(t.validate().is_ok());
+        let s = shared_test_sector();
+        for sp in &t.spawns {
+            let body = t.body(sp.species);
+            assert!(
+                creature::obstruction(&s.volume, sp.at, body.radius_m).is_none(),
+                "{sp:?} is clear"
+            );
+        }
+        // The Latcher rests in chamber C's silt bed.
+        let latcher = &t.spawns[0];
+        assert_eq!(latcher.species, Species::Latcher);
+        let c = &s.chambers[2];
+        assert_eq!(c.name, "C silt basin");
+        let d = (latcher.at.x - c.centre.x).hypot(latcher.at.y - c.centre.y);
+        assert!(d < c.radius_m && latcher.at.z > c.floor_m - 3.0, "{d}");
+        let ron =
+            ron::ser::to_string_pretty(&t, ron::ser::PrettyConfig::default()).expect("serialise");
+        let back: CreatureTuning = ron::from_str(&ron).expect("parse");
+        assert_eq!(back, t);
+    }
+
+    #[test]
+    fn the_shipped_file_parses_and_matches_the_defaults() {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/tuning/creatures.ron"
+        ))
+        .expect("creatures.ron");
+        let t: CreatureTuning = crate::tuning::parse_tunable(&text).expect("valid");
+        assert_eq!(t, CreatureTuning::default());
+    }
+
+    #[test]
+    fn a_latcher_brain_starts_idle_at_home() {
+        let c = Creature::new(
+            CreatureId(1),
+            Species::Latcher,
+            TEST_SECTOR_LATCHER_HOME,
+            CreatureBrain::new(Territory::home(TEST_SECTOR_LATCHER_HOME)),
+        );
+        assert_eq!(c.brain.state(), pinger_fauna::BrainState::Idle);
+        assert_eq!(c.state_label(), "idle");
+    }
+
+    #[test]
+    fn the_hash_sees_every_part() {
+        let base = Creature::new(
+            CreatureId(1),
+            Species::Latcher,
+            TEST_SECTOR_LATCHER_HOME,
+            CreatureBrain::new(Territory::home(TEST_SECTOR_LATCHER_HOME)),
+        );
+        let hash = |c: &Creature| {
+            let mut h = StableHasher::new();
+            c.hash_into(&mut h);
+            h.finish()
+        };
+        let mut moved = base.clone();
+        moved.body.pos.x += 0.001;
+        let mut on = base.clone();
+        on.attached = Some(Attachment {
+            offset: Vec3::X,
+            still_dark_s: 0.0,
+        });
+        let mut other = base.clone();
+        other.id = CreatureId(2);
+        let mut ear = base.clone();
+        ear.ear.mark(crate::acoustics::SoundId(4));
+        for changed in [moved, on, other, ear] {
+            assert_ne!(hash(&base), hash(&changed));
+        }
+        assert_eq!(hash(&base), hash(&base.clone()));
+    }
+}

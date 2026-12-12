@@ -142,6 +142,14 @@ impl Tunable for InFlightTuning {
     }
 }
 
+impl Tunable for crate::ai::CreatureTuning {
+    const NAME: &'static str = "creatures";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::ai::CreatureTuning::validate(self)
+    }
+}
+
 impl Tunable for HydrophoneTuning {
     const NAME: &'static str = "hearing";
 
@@ -521,6 +529,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<PassiveTuning>::default(),
             TunablesPlugin::<LedgerTuning>::default(),
             TunablesPlugin::<FaunaTuning>::default(),
+            TunablesPlugin::<crate::ai::CreatureTuning>::default(),
         ))
         .add_plugins((
             TunablesPlugin::<InFlightTuning>::default(),

@@ -158,3 +158,18 @@ a 512² window, the sub drifting, the body moving through the slice at 2 m/s and
 | Overlay system (raster, overlaid snapshot copy when the stream or the raster changed: 426 of 600 ticks) | 0.009–0.013 ms per tick on average; worst 0.2–0.8 ms (the first tick's allocation) |
 | CPU backend patch (`set_cell` on the cells that differ in the patched rectangle, ~440 cells scanned, ~2 changed per tick) | 0.002 ms per tick |
 | GPU upload | the patched rectangle's packed cells, ~1.7 KB per tick, in the existing material copy |
+
+## Creature runtime (P3-05)
+
+`cargo test --release -p pinger --test ai_latcher -- --ignored perf_latcher --nocapture` (best of 3,
+dev box, headless CPU, `test_sector`, sub idling in the C silt basin).
+
+| Measure | Value | How |
+|---|---|---|
+| Whole headless tick, one Latcher vs none | 112.7 µs vs 110.1 µs (+2.6 µs) | 600 ticks each, same seed and commands |
+| One Latcher hunting (hear + brain + line-of-water shortcut + steer) | 2.1 µs per tick (≈ 250 sounds in flight, 3 heard) | per-creature bench on the live world |
+| One Latcher attached | 1.0 µs per tick (6 heard) | same |
+
+Budget: `FixedUpdate` (vessel + AI + ledger) ≤ 1.0 ms. **Met** with a wide margin; the line-of-water check
+samples only the centre line (1 m steps) and checks the radius at the end point, which took hunting from 17.7 µs
+to 2.1 µs.

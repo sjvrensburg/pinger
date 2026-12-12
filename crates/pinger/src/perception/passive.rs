@@ -13,8 +13,9 @@
 //!   wave window ([`SliceStream::active`], sampled at the sub's depth), the
 //!   sub's position, and the sub's own [`SoundEmitted`] of this tick. A
 //!   sound counts as the sub's own when it starts within a hull length
-//!   ([`MotionTuning::hull_length_m`]) of the sub (until creatures emit, in
-//!   phase 3, that is every sound). Solid cells (density at or above
+//!   ([`MotionTuning::hull_length_m`]) of the sub; that includes an attached
+//!   Latcher's scrape, which masks the sweep like the sub's own noise (Q41).
+//!   Solid cells (density at or above
 //!   [`SOLID_DENSITY_THRESHOLD`]) reflect with their material's palette
 //!   `reflection` (`materials.ron`); cells outside the window block the beam
 //!   and paint nothing.
