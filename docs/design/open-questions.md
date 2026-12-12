@@ -31,3 +31,7 @@ work is not blocked. The owner (project lead) answers by moving the question to
 | — | Headless agent play: interface | Rust session API + JSON-lines (stdio/TCP) + MCP server | ADR 0008 |
 | — | Headless agent play: sim backend | Both CPU and GPU-offscreen; CPU default for batches | ADR 0008 |
 | — | Headless agent play: timing | From phase 1; every phase has an agent gate | ADR 0008 |
+| — | Wall reflection model (implementation, P1-02) | Rigid mirror + calibrated resistive face loss instead of `R·p` mirroring, which cannot reflect with amplitude `R` | review A3.1, `pinger_acoustics::fdtd` |
+| — | FDTD quiescence (implementation, P1-02) | `step()` also skips when the field is at rest (max \|Δp\| < ε), because a non-zero-sum source leaves a permanent DC offset. Waveforms (P1-03) and noise sources must be zero-mean | `pinger_acoustics::fdtd` |
+| — | Measurement wavelength (implementation, P1-02) | Speed/isotropy ±3 % hold at ≥ 10–12 cells, not at 6–8 (stencil dispersion ≈ 5–6 %). P1-03 keeps the 6-cell minimum but should prefer ≥ 8 for Sweep/Pulse | P1-02 tests |
+| — | Initial tunable load (implementation, P0-05) | Read synchronously at app build, not by waiting in Boot for an async load, so tick 1 is identical in every run | `crates/pinger/src/tuning.rs` |

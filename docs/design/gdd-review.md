@@ -44,6 +44,17 @@ open water) as a single value. Material parameters move into a small, tunable
    each reflection. The comment says Neumann/Robin. Rock in water is acoustically
    hard, so it should mirror the centre pressure (Neumann) and scale it by the
    material's reflection coefficient.
+   *Correction found in P1-02 (2026-12-12):* scaling the mirrored pressure
+   (`p_j_eff = R·p_i`) is a purely reactive (Robin) boundary. It conserves
+   energy, so every wall still reflects with amplitude ≈ 1 and `R` only shifts
+   the phase: silt would ring like metal. The solver instead uses a rigid
+   mirror (`p_j_eff = p_i`) plus a resistive face loss `wall_loss` added to the
+   cell's damping per solid neighbour, calibrated so the reflected amplitude is
+   `R` at a reference wavelength of 10 cells (`FdtdParams::wall_ref_wavelength_cells`).
+   It is still mildly wavelength-dependent (rock 0.87–0.92 at 6–12 cells,
+   silt 0.41–0.24). The palette upload therefore carries a precomputed
+   `wall_loss` per material (`GpuMaterial`, 32 B × 8 slots). See
+   `pinger_acoustics::fdtd` module docs.
 2. **Frame mismatch while scrolling.** The kernel reads wave state at
    `coord + sub_world_delta`, but it reads the material map at `coord` in one
    place and at the shifted coordinate in another, so walls and waves fall out

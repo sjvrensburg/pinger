@@ -14,13 +14,13 @@ prints a world checksum, and two runs print the same checksum.
 | P0-02 | Dev tooling: toolchain pin, profiles, cargo aliases, `check.sh`, typos, `fetch-bevy-ref.sh` | — | — | done (scaffold) |
 | P0-03 | Binary asset policy (git-lfs) | — | — | done (decisions commit) |
 | P0-04 | CI workflow (when a remote exists) | P0-02 | — | deferred |
-| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | in progress (p0/P0-05-tunables) |
-| P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | in progress (p0/P0-06-dev-overlay) |
+| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | done (100e23e) |
+| P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | done (dcc0f7e) |
 | P0-07 | Headless test harness helpers | P0-01 | — | done (e6fa77e) |
 | P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | done (c1653b3) |
 | P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | done (d889ee8) |
 | P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | done (2545e07) |
-| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | in progress (p0/P0-11-agent-protocol) |
+| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | done (c57e5cb) |
 
 ---
 
@@ -56,7 +56,8 @@ prints a world checksum, and two runs print the same checksum.
     (`pinger_acoustics::timing::WaveTiming`) first. Later tasks add `vessel.ron`, `fauna.ron` and so on.
   - Pure-crate structs stay Bevy-free. The game crate wraps them in a newtype that derives
     `Asset`/`Resource`, or uses `#[derive(Asset, TypePath)]` on a wrapper.
-  - `AppState::Boot` waits until all registered tunables have loaded once (with a 2 s timeout falling back to defaults).
+  - ~~`AppState::Boot` waits until all registered tunables have loaded once (with a 2 s timeout falling back to defaults).~~
+    *As built:* the initial values are read synchronously at app build (deterministic); the asset path is used only for hot reload.
   - Consumers read tunables as resources **every frame**. Nothing derived from a tunable is cached at startup.
     This is essential for the sound speed (ADR 0004).
 - **Acceptance:** Editing `assets/tuning/wave.ron` while `cargo dev` runs changes the
