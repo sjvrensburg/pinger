@@ -9,13 +9,16 @@
 //! * [`wave::WavePlugin`] (part of the core plugin): the fixed-tick wave clock,
 //!   pings and window in every mode, plus the GPU backend when the runtime renders.
 //!
-//! Planned plugin modules (see `docs/architecture.md`): `crt` (CRT composite,
-//! phase 1), `trench` (slice streaming, phase 2), `vessel` (phase 2),
+//! * [`crt::CrtPlugin`] (part of the presentation plugin): the CRT composite
+//!   that draws the phosphor display texture as a PPI scope.
+//!
+//! Planned plugin modules (see `docs/architecture.md`): `trench` (slice streaming, phase 2), `vessel` (phase 2),
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
 
 pub mod cli;
 pub mod command;
+pub mod crt;
 pub mod determinism;
 pub mod palette;
 pub mod presentation;

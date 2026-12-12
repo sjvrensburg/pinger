@@ -11,13 +11,23 @@ pub struct PingerPresentationPlugin;
 
 impl Plugin for PingerPresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_camera)
+        app.add_plugins(crate::crt::CrtPlugin)
+            .add_systems(Startup, spawn_camera)
             .add_systems(OnEnter(AppState::Title), spawn_title);
     }
 }
 
+/// The scene camera (text, sprites). It draws over the CRT composite, which
+/// renders first and clears the target (`crt::CRT_CAMERA_ORDER`).
 fn spawn_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 0,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+    ));
 }
 
 /// Placeholder title card until the CRT pipeline (phase 1) exists.

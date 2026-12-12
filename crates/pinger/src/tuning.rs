@@ -30,6 +30,7 @@ use pinger_core::MaterialPalette;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::runtime::RuntimeMode;
 
@@ -117,6 +118,14 @@ impl Tunable for PingTuning {
 
     fn validate(&self) -> Result<(), String> {
         PingTuning::validate(self)
+    }
+}
+
+impl Tunable for CrtTuning {
+    const NAME: &'static str = "crt";
+
+    fn validate(&self) -> Result<(), String> {
+        CrtTuning::validate(self)
     }
 }
 
@@ -361,6 +370,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<PhosphorTuning>::default(),
             TunablesPlugin::<PingTuning>::default(),
             TunablesPlugin::<FdtdParams>::default(),
+            TunablesPlugin::<CrtTuning>::default(),
         ));
     }
 }
@@ -470,6 +480,20 @@ mod tests {
         );
         assert!(parse_tunable::<FdtdParams>("(sponge_width: 0)").is_err());
         assert!(parse_tunable::<FdtdParams>("(sponge_max: 1.5)").is_err());
+    }
+
+    #[test]
+    fn shipped_crt_parses_as_default() {
+        let path = TuningDir::default_dir().join("crt.ron");
+        let text = std::fs::read_to_string(path).expect("shipped crt.ron");
+        assert_eq!(
+            parse_tunable::<CrtTuning>(&text).expect("parse"),
+            CrtTuning::default()
+        );
+        assert!(parse_tunable::<CrtTuning>("(flicker_intensity: 1.5)").is_err());
+        assert!(parse_tunable::<CrtTuning>("(scope_fraction: 0.0)").is_err());
+        let off = CrtTuning::default().effects_off();
+        assert!(off.validate().is_ok());
     }
 
     #[test]

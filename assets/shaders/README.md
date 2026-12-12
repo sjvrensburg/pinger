@@ -135,6 +135,23 @@ needed. Create the texture with `STORAGE_BINDING | TEXTURE_BINDING`. The state i
 than ping-ponged: a cell reads only its own previous texel (neighbours contribute material only), so there
 is no race. Recorded in `docs/design/open-questions.md` (Decided).
 
+## `crt_composite.wgsl`: the CRT composite (P1-07)
+
+The only render (not compute) shader: a `Material2d` **fragment** shader (`fragment`) on a full-screen
+quad, drawn by its own camera (`crates/pinger/src/crt/mod.rs`). Bevy's 2D mesh pipeline supplies the vertex
+stage. The file stays self-contained, with no `#import`: it declares only the fragment inputs it reads (`uv` at
+`@location(2)` of Bevy's `VertexOutput`, plus `@builtin(position)`). It also hard-codes the material group
+`@group(2)` (`MATERIAL_2D_BIND_GROUP_INDEX`) instead of the `#{MATERIAL_BIND_GROUP}` shader def.
+`crates/pinger/tests/crt.rs` pins both.
+
+| Group | Binding | Name | WGSL type | Rust twin / contents |
+|---|---|---|---|---|
+| 2 | 0 | `params` | `var<uniform> CrtParams` (160 B) | `pinger::crt::CrtParams` (`#[repr(C)]` + `Pod` + `ShaderType`) |
+| 2 | 1 | `phosphor` | `texture_2d<f32>` | `WavePhosphorImage` (read with `textureLoad`, no sampler) |
+
+The geometry functions (`scope_coords`, `barrel`, `rotate`, `ppi_offset`, `logical_to_storage`, `tone`) are
+mirrored one for one in `pinger::crt::mapping` and tested there. Screen pixels ↔ world use `pinger::crt::CrtLayout`.
+
 ## Scrolling: strips that enter the window (for P1-06)
 
 When the window origin moves from `old` to `new`, the CPU (`WaveGrid::scroll_to`,

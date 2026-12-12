@@ -1,0 +1,43 @@
+// CRT composite (pinger::crt::CrtTuning, P1-07): the phosphor display drawn as
+// an old PPI sonar scope. Every effect at 0 gives a clean palette image.
+// Presentation only, but recorded in replays like every tunable.
+// Hot-reloads under `cargo dev`.
+(
+    // ---- layout ----
+    // Share of the screen width the scope tube fills from the left; the right
+    // strip stays dark for the fathometer (GDD: right 12 %).
+    scope_fraction: 0.88,
+    // Radius of the round PPI, as a fraction of half the scope height.
+    ppi_radius: 0.96,
+    // World cells (1 m) across the PPI. Keep it under the window minus its
+    // sponge: 512 - 2 x 24 = 464.
+    view_cells: 440.0,
+
+    // ---- tone: brightness = 1 - exp(-gain x persistence) ----
+    green_gain: 1.5,
+    amber_gain: 1.5,
+    // Red danger layer (display texture `b`; nothing writes it yet).
+    danger_gain: 1.5,
+
+    // ---- effects (0 = off) ----
+    // Barrel distortion of the tube face.
+    curvature: 0.06,
+    // Depth of the gaps between scanlines (1 = black gaps), and their period.
+    scanline_intensity: 0.3,
+    scanline_period_px: 3.0,
+    // Darkening towards the tube corners.
+    vignette_intensity: 0.35,
+    // Glow around bright texels: strength, bright-pass threshold (0-1 after
+    // the tone curve) and tap distance in cells.
+    glow_intensity: 0.5,
+    glow_threshold: 0.3,
+    glow_radius_cells: 1.5,
+    // Faint green speckle (noise floor) over the tube face; dimmer outside the PPI.
+    noise_intensity: 0.06,
+    // Whole-screen brightness flicker per frame. Photosensitivity setting
+    // (review B6): 0.03 dims by at most 3 %.
+    flicker_intensity: 0.03,
+    // PPI rim, range rings and centre cross.
+    graticule_intensity: 0.06,
+    ring_spacing_m: 50.0,
+)

@@ -1,0 +1,224 @@
+// CRT composite (P1-07): the phosphor display texture → the screen, as an old
+// PPI sonar scope. A `Material2d` fragment shader on a full-screen quad drawn
+// by its own camera (`crates/pinger/src/crt/mod.rs`).
+//
+// Self-contained (no `#import`): Bevy's 2D mesh pipeline supplies the vertex
+// stage; this file declares only the fragment inputs it reads (`uv` at
+// location 2 of Bevy's `VertexOutput`, and the pixel position) and its own
+// material bindings at group 2 (`MATERIAL_2D_BIND_GROUP_INDEX`, pinned by
+// `crates/pinger/tests/crt.rs`).
+//
+// Layout: the scope tube fills the left `scope_fraction` of the screen; the
+// right strip stays black for the fathometer (P2-11). Inside the tube a round
+// PPI shows `view_cells` cells across, centred on `view_centre`, north up
+// (`rotation` 0).
+//
+// Line map (Rust mirror in `crates/pinger/src/crt/mapping.rs`):
+//
+// | Rust (`crt::mapping`)  | WGSL                 |
+// |------------------------|----------------------|
+// | `scope_coords`         | `scope_coords`       |
+// | `barrel`               | `barrel`             |
+// | `rotate`               | `rotate`             |
+// | `ppi_offset`           | `ppi_offset`         |
+// | `logical_to_storage`   | `logical_to_storage` |
+// | `tone`                 | `tone`               |
+//
+// Display texture channels (P1-06): r = green persistence, g = amber,
+// b = danger (red; nothing writes it yet). Effects, all 0 = clean image:
+// curvature, scanlines, vignette, glow (bright-pass, 4 taps), noise floor,
+// flicker, graticule. Noise and flicker hash the frame counter and a seed
+// from the run seed: reproducible, never wall-clock.
+
+// keep in sync with pinger::crt::params::CrtParams (160 bytes)
+struct CrtParams {
+    green: vec4<f32>,
+    amber: vec4<f32>,
+    danger: vec4<f32>,
+    origin_wrapped: vec2<i32>,
+    grid_size: u32,
+    frame: u32,
+    view_centre: vec2<f32>,
+    view_cells: f32,
+    rotation: f32,
+    resolution: vec2<f32>,
+    scope_fraction: f32,
+    ppi_radius: f32,
+    green_gain: f32,
+    amber_gain: f32,
+    danger_gain: f32,
+    curvature: f32,
+    scanline_intensity: f32,
+    scanline_period_px: f32,
+    vignette_intensity: f32,
+    glow_intensity: f32,
+    glow_threshold: f32,
+    glow_radius_cells: f32,
+    noise_intensity: f32,
+    flicker_intensity: f32,
+    graticule_intensity: f32,
+    ring_spacing_cells: f32,
+    seed: u32,
+    _pad: u32,
+}
+
+@group(2) @binding(0) var<uniform> params: CrtParams;
+@group(2) @binding(1) var phosphor: texture_2d<f32>;
+
+struct FragmentIn {
+    @builtin(position) position: vec4<f32>,
+    @location(2) uv: vec2<f32>,
+}
+
+const TAU: f32 = 6.28318530718;
+
+// uv → scope coordinates [-1, 1]², y up. `ok` is false in the right strip.
+struct Scope {
+    c: vec2<f32>,
+    ok: bool,
+}
+
+fn scope_coords(uv: vec2<f32>, scope_fraction: f32) -> Scope {
+    let c = vec2<f32>(uv.x / scope_fraction * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    return Scope(c, uv.x <= scope_fraction);
+}
+
+fn barrel(c: vec2<f32>, curvature: f32, aspect: f32) -> vec2<f32> {
+    let d = c * vec2<f32>(aspect, 1.0);
+    let r2 = dot(d, d) / (aspect * aspect + 1.0);
+    return c * (1.0 + curvature * r2);
+}
+
+fn rotate(v: vec2<f32>, angle: f32) -> vec2<f32> {
+    let s = sin(angle);
+    let c = cos(angle);
+    return vec2<f32>(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+// Cells from the PPI centre (x east, y north). `ok` is false outside the circle.
+struct Ppi {
+    offset: vec2<f32>,
+    radius: f32,
+    ok: bool,
+}
+
+fn ppi_offset(c: vec2<f32>, aspect: f32, ppi_radius: f32, view_cells: f32, rotation: f32) -> Ppi {
+    let p = c * vec2<f32>(aspect, 1.0);
+    let r = length(p);
+    return Ppi(rotate(p / ppi_radius * (view_cells * 0.5), rotation), r, r <= ppi_radius);
+}
+
+// Logical cell → storage texel (ADR 0003). `ok` is false outside the window.
+struct Texel {
+    s: vec2<i32>,
+    ok: bool,
+}
+
+fn logical_to_storage(logical: vec2<f32>, origin_wrapped: vec2<i32>, n: u32) -> Texel {
+    let l = vec2<i32>(floor(logical));
+    let ni = i32(n);
+    let ok = l.x >= 0 && l.y >= 0 && l.x < ni && l.y < ni;
+    // Both terms in 0..n: the sum is in 0..2n, so `%` is a wrap.
+    let s = (origin_wrapped + clamp(l, vec2<i32>(0), vec2<i32>(ni - 1))) % vec2<i32>(ni);
+    return Texel(s, ok);
+}
+
+fn tone(x: f32, gain: f32) -> f32 {
+    return 1.0 - exp(-gain * max(x, 0.0));
+}
+
+// Phosphor brightness (green, amber, danger) after the tone curve at a logical position.
+fn phosphor_at(logical: vec2<f32>) -> vec3<f32> {
+    let t = logical_to_storage(logical, params.origin_wrapped, params.grid_size);
+    if !t.ok {
+        return vec3<f32>(0.0);
+    }
+    let v = textureLoad(phosphor, t.s, 0);
+    return vec3<f32>(
+        tone(v.r, params.green_gain),
+        tone(v.g, params.amber_gain),
+        tone(v.b, params.danger_gain),
+    );
+}
+
+fn palette(b: vec3<f32>) -> vec3<f32> {
+    return params.green.rgb * b.x + params.amber.rgb * b.y + params.danger.rgb * b.z;
+}
+
+// PCG hash (Jarzynski & Olano 2020) → [0, 1).
+fn pcg(v: u32) -> u32 {
+    let state = v * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+fn hash01(v: u32) -> f32 {
+    return f32(pcg(v) >> 8u) * (1.0 / 16777216.0);
+}
+
+// Anti-aliased line of half-width `w` at distance `d`.
+fn line(d: f32, w: f32) -> f32 {
+    return 1.0 - smoothstep(0.5 * w, 1.5 * w, abs(d));
+}
+
+@fragment
+fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
+    let res = params.resolution;
+    let aspect = res.x * params.scope_fraction / res.y;
+    let scope = scope_coords(in.uv, params.scope_fraction);
+    let c = barrel(scope.c, params.curvature, aspect);
+    // One pixel in scope coordinates (vertical), for anti-aliased edges and lines.
+    let px = 2.0 / res.y;
+    let face = select(0.0, 1.0, scope.ok) * (1.0 - smoothstep(1.0 - px, 1.0, max(abs(c.x), abs(c.y))));
+    if face <= 0.0 {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+
+    let ppi = ppi_offset(c, aspect, params.ppi_radius, params.view_cells, params.rotation);
+    let inside = select(0.0, 1.0, ppi.ok);
+    let logical = params.view_centre + ppi.offset;
+
+    // Phosphor, palette, glow.
+    var colour = palette(phosphor_at(logical)) * inside;
+    if params.glow_intensity > 0.0 && ppi.ok {
+        let r = params.glow_radius_cells;
+        let k = vec3<f32>(params.glow_threshold);
+        var bright = vec3<f32>(0.0);
+        bright += max(phosphor_at(logical + vec2<f32>(r, 0.0)) - k, vec3<f32>(0.0));
+        bright += max(phosphor_at(logical - vec2<f32>(r, 0.0)) - k, vec3<f32>(0.0));
+        bright += max(phosphor_at(logical + vec2<f32>(0.0, r)) - k, vec3<f32>(0.0));
+        bright += max(phosphor_at(logical - vec2<f32>(0.0, r)) - k, vec3<f32>(0.0));
+        colour += palette(bright) * (0.25 * params.glow_intensity);
+    }
+
+    // Graticule: PPI rim, range rings, centre cross (lines one pixel wide).
+    if params.graticule_intensity > 0.0 {
+        let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
+        let d = length(ppi.offset);
+        let ring = d - params.ring_spacing_cells * round(d / params.ring_spacing_cells);
+        let local = rotate(ppi.offset, -params.rotation);
+        var g = max(line(ring / cells_per_px, 1.0), max(line(local.x / cells_per_px, 1.0), line(local.y / cells_per_px, 1.0))) * inside;
+        g = max(g, line((ppi.radius - params.ppi_radius) / px, 1.5));
+        colour += params.green.rgb * (g * params.graticule_intensity);
+    }
+
+    // Noise floor: sparse speckle (cubed hash) per pixel and frame, seeded;
+    // dimmer on the glass outside the PPI.
+    let pix = vec2<u32>(in.position.xy);
+    let h = hash01(pix.x ^ pcg(pix.y ^ pcg(params.frame ^ pcg(params.seed))));
+    colour += params.green.rgb * (h * h * h * params.noise_intensity * (0.35 + 0.65 * inside));
+
+    // Scanlines follow the curved face.
+    let y_px = (1.0 - c.y) * 0.5 * res.y;
+    let scan = 1.0 - params.scanline_intensity * (0.5 + 0.5 * cos(TAU * y_px / params.scanline_period_px));
+
+    // Vignette: darker towards the corners (r2 = 1 at a corner).
+    let d = c * vec2<f32>(aspect, 1.0);
+    let r2 = dot(d, d) / (aspect * aspect + 1.0);
+    let vignette = clamp(1.0 - params.vignette_intensity * r2, 0.0, 1.0);
+
+    // Flicker: one seeded value per frame for the whole screen.
+    let flicker = 1.0 - params.flicker_intensity * hash01(params.frame ^ pcg(params.seed ^ 0x9e3779b9u));
+
+    return vec4<f32>(colour * (scan * vignette * flicker * face), 1.0);
+}

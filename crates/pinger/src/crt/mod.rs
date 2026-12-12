@@ -1,0 +1,251 @@
+//! The CRT composite (P1-07): the phosphor display texture
+//! ([`WavePhosphorImage`]) drawn as an old PPI sonar scope.
+//!
+//! # How it draws
+//!
+//! A **`Material2d` on a full-screen quad, seen by its own camera** (a "CRT
+//! view"): the [`CrtCamera`] has a fixed `1 × 1` orthographic projection, so
+//! the unit quad ([`CrtScreen`]) fills whatever it renders into, a window or
+//! a `RenderTarget::Image`, at any size. Camera and quad share a render layer
+//! ([`CRT_RENDER_LAYER`]), so the scene camera never sees the quad and the CRT
+//! camera never sees the scene. The CRT camera renders first
+//! ([`CRT_CAMERA_ORDER`]) and clears to black; the presentation camera draws
+//! text and sprites over it without clearing.
+//!
+//! Why not Bevy's `FullscreenMaterial` (`examples/shader_advanced/fullscreen_material.rs`):
+//! in 0.20.1 it binds only the camera's screen texture and one uniform, and
+//! the composite must read the phosphor texture. A `Material2d` binds any
+//! `Handle<Image>` through `AsBindGroup`, uses Bevy's own 2D mesh pipeline,
+//! and works unchanged on an image target (P1-14).
+//!
+//! # Per frame
+//!
+//! `update_crt` (`PostUpdate`, after the cameras update) rebuilds each view's
+//! [`CrtParams`] from `Res<Tuned<CrtTuning>>` (`assets/tuning/crt.ron`), the
+//! [`WaveWindow`] origin, the [`WaveFocus`] (the PPI centre), [`CrtView`]
+//! (orientation), the target size, the fixed tick (noise / flicker frame) and
+//! the run seed. Nothing reads the wall clock, so a `headless-gpu` frame is
+//! reproducible.
+//!
+//! # For later tasks
+//!
+//! * P1-14: in `headless-gpu` the default view already renders into
+//!   `OffscreenTarget` (every camera is retargeted there). Another target:
+//!   [`spawn_crt_view`] with its own `RenderTarget` and render layer.
+//! * P1-08b (sandbox picking, overlays): [`CrtLayout`] (`Res<CrtLayout>`
+//!   for the default view, or [`CrtLayout::new`]) maps screen pixels ↔
+//!   logical cells / world metres, curvature included.
+//! * P1-13: [`mapping`] is the composite's geometry in Rust;
+//!   [`CrtTuning::effects_off`] is the clean image to compare against.
+//! * Phase 2 heading-up: set [`CrtView::rotation`].
+//! * P2-11: the right `1 − scope_fraction` of the screen is left black.
+
+pub mod layout;
+pub mod mapping;
+pub mod params;
+pub mod tuning;
+
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{CameraUpdateSystems, RenderTarget, ScalingMode};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
+use bevy::sprite_render::{Material2d, Material2dPlugin};
+
+pub use layout::CrtLayout;
+pub use params::{CrtFrameInputs, CrtParams, view_centre};
+pub use tuning::CrtTuning;
+
+use crate::runtime::RunSeed;
+use crate::sim::SimTick;
+use crate::tuning::Tuned;
+use crate::wave::{WaveFocus, WavePhosphorImage, WaveSimSettings, WaveWindow};
+
+/// The composite shader.
+pub const CRT_SHADER: &str = "shaders/crt_composite.wgsl";
+/// Render layer of the default CRT view (camera and quad).
+pub const CRT_RENDER_LAYER: usize = 7;
+/// Camera order of CRT views: before the presentation camera (order 0).
+pub const CRT_CAMERA_ORDER: isize = -1;
+
+/// The camera of the default view (the one [`CrtLayout`] describes).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrtPrimaryView(pub Entity);
+
+/// The composite material: the uniform and the phosphor display texture.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct CrtMaterial {
+    /// `@group(2) @binding(0)`.
+    #[uniform(0)]
+    pub params: CrtParams,
+    /// `@group(2) @binding(1)`: the phosphor display texture (read with `textureLoad`).
+    #[texture(1)]
+    pub phosphor: Handle<Image>,
+}
+
+impl Material2d for CrtMaterial {
+    fn fragment_shader() -> ShaderRef {
+        CRT_SHADER.into()
+    }
+}
+
+/// Marks a CRT view's camera.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct CrtCamera;
+
+/// A CRT view's quad, and the camera whose target size it draws for.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct CrtScreen {
+    /// The [`CrtCamera`] that sees this quad.
+    pub camera: Entity,
+}
+
+/// Scope orientation (not tunable: it follows the game).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct CrtView {
+    /// Bearing shown at the top of the scope, radians counter-clockwise from
+    /// north. 0 = north-up (phase 1). Heading-up (phase 2) sets it to the
+    /// heading's angle from north.
+    pub rotation: f32,
+}
+
+/// The CRT composite. Added by the presentation plugin (render modes only).
+pub struct CrtPlugin;
+
+impl Plugin for CrtPlugin {
+    fn build(&self, app: &mut App) {
+        if app.get_sub_app(RenderApp).is_none() {
+            warn!("crt: no render app; the CRT composite is disabled");
+            return;
+        }
+        app.add_plugins(Material2dPlugin::<CrtMaterial>::default())
+            .init_resource::<CrtView>()
+            .init_resource::<CrtLayout>()
+            .add_systems(Startup, spawn_default_view)
+            .add_systems(PostUpdate, update_crt.after(CameraUpdateSystems));
+    }
+}
+
+/// Spawn a CRT view into `target` on render `layer`: its camera (returned)
+/// and its quad showing `phosphor`. The default view is
+/// `(RenderTarget::default(), CRT_RENDER_LAYER)`.
+pub fn spawn_crt_view(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<CrtMaterial>,
+    phosphor: Handle<Image>,
+    target: RenderTarget,
+    layer: usize,
+) -> Entity {
+    let camera = commands
+        .spawn((
+            Camera2d,
+            Camera {
+                order: CRT_CAMERA_ORDER,
+                clear_color: ClearColorConfig::Custom(Color::BLACK),
+                ..default()
+            },
+            target,
+            Projection::Orthographic(OrthographicProjection {
+                scaling_mode: ScalingMode::Fixed {
+                    width: 1.0,
+                    height: 1.0,
+                },
+                ..OrthographicProjection::default_2d()
+            }),
+            RenderLayers::layer(layer),
+            CrtCamera,
+        ))
+        .id();
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
+        MeshMaterial2d(materials.add(CrtMaterial {
+            params: CrtParams::default(),
+            phosphor,
+        })),
+        Transform::default(),
+        RenderLayers::layer(layer),
+        CrtScreen { camera },
+    ));
+    camera
+}
+
+fn spawn_default_view(
+    mut commands: Commands,
+    image: Option<Res<WavePhosphorImage>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<CrtMaterial>>,
+) {
+    let Some(image) = image else {
+        warn!("crt: no phosphor display texture (wave GPU backend off); nothing to show");
+        return;
+    };
+    let camera = spawn_crt_view(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        image.0.clone(),
+        RenderTarget::default(),
+        CRT_RENDER_LAYER,
+    );
+    commands.insert_resource(CrtPrimaryView(camera));
+}
+
+/// `PostUpdate`: rebuild every view's uniform for this frame, and the
+/// default view's [`CrtLayout`] (physical pixels of its target).
+fn update_crt(
+    tuning: Res<Tuned<CrtTuning>>,
+    view: Res<CrtView>,
+    window: Res<WaveWindow>,
+    settings: Res<WaveSimSettings>,
+    focus: Query<&WaveFocus>,
+    tick: Res<SimTick>,
+    seed: Res<RunSeed>,
+    screens: Query<(&CrtScreen, &MeshMaterial2d<CrtMaterial>)>,
+    cameras: Query<&Camera, With<CrtCamera>>,
+    primary: Option<Res<CrtPrimaryView>>,
+    mut layout: ResMut<CrtLayout>,
+    mut materials: ResMut<Assets<CrtMaterial>>,
+) {
+    let n = settings.grid_size;
+    let inputs = CrtFrameInputs {
+        origin: window.origin,
+        grid_size: n,
+        view_centre: view_centre(focus.single().ok().map(|f| f.pos), window.origin, n),
+        rotation: view.rotation,
+        resolution: Vec2::ONE,
+        // Wraps after ~2 years at 60 Hz; only feeds a hash.
+        frame: tick.0 as u32,
+        seed: seed.0.derive("crt").0 as u32,
+    };
+    for (screen, material) in &screens {
+        let Some(size) = cameras
+            .get(screen.camera)
+            .ok()
+            .and_then(Camera::physical_target_size)
+        else {
+            continue;
+        };
+        let params = CrtParams::build(
+            &tuning,
+            &CrtFrameInputs {
+                resolution: size.as_vec2(),
+                ..inputs
+            },
+        );
+        if primary.as_ref().is_some_and(|p| p.0 == screen.camera) {
+            let new = CrtLayout::from_params(&params, window.origin);
+            if *layout != new {
+                *layout = new;
+            }
+        }
+        if materials
+            .get(&material.0)
+            .is_some_and(|m| m.params != params)
+            && let Some(mut m) = materials.get_mut(&material.0)
+        {
+            m.params = params;
+        }
+    }
+}

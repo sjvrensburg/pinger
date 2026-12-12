@@ -37,6 +37,7 @@ bevy-inspector-egui = { workspace = true, optional = true }
 
 [dev-dependencies]
 wgpu.workspace = true
+naga.workspace = true
 bytemuck.workspace = true
 
 [lints]
