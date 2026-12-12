@@ -31,7 +31,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (2ee5d6a) |
 | P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
 | P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | done (cdf3f61) |
-| P1-17 | Courant-invariant damping and sources; default 90 m/s at Courant 0.8 | P1-16 | B | done |
+| P1-17 | Courant-invariant damping and sources; default 90 m/s at Courant 0.8 | P1-16 | B | done (af23c42) |
 
 ---
 
