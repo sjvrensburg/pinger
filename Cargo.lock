@@ -4904,6 +4904,7 @@ dependencies = [
  "glam",
  "pinger_core",
  "proptest",
+ "rayon",
  "ron",
  "serde",
 ]

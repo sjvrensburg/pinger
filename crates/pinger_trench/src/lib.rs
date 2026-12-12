@@ -4,8 +4,9 @@
 //!
 //! * [`volume`]: [`TrenchSectorVolume`], tiled storage of
 //!   [`pinger_core::Cell`] with uniform and palette tiles.
-//! * `window` *(P2-02)*: sample an interpolated slice window around the sub
-//!   (512 x 512 active slice, 256 x 256 ghost slices at z +/- 15 m).
+//! * [`window`]: sample an interpolated slice window around the sub in
+//!   toroidal order (512 x 512 active slice, 256 x 256 ghost slices at
+//!   z +/- 15 m), whole or as the strips a scroll exposes.
 //! * [`column`](mod@column): fathometer column queries ([`ColumnProfile`], distance to
 //!   ceiling and floor) and the volume's trilinear [`pinger_core::DensityField`].
 //! * `fixtures` *(P2-04)*: hand-built test sectors until procgen lands.
@@ -13,10 +14,15 @@
 pub mod column;
 pub mod thermocline;
 pub mod volume;
+pub mod window;
 
 pub use column::{ColumnProfile, column};
 pub use thermocline::Thermocline;
 pub use volume::{
     OutOfBounds, PALETTE_MAX, PaletteTile, TILE_CELLS, TILE_SIZE, Tile, TileStats,
     TrenchSectorVolume,
+};
+pub use window::{
+    CellRect, GhostLayer, SliceSampler, exposed_rects, ghost_coord, lerp_cell, sample_ghost_window,
+    sample_ghost_window_par, sample_strip, sample_window, sample_window_par,
 };

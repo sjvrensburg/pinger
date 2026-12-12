@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 pinger_core.workspace = true
 glam.workspace = true
+rayon.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

@@ -174,6 +174,24 @@ impl PaletteTile {
         self.palette[usize::from(k)]
     }
 
+    /// Cells `start .. start + out.len()` (local indices) into `out`, a byte
+    /// (two cells) at a time.
+    fn decode_into(&self, start: usize, out: &mut [Cell]) {
+        let (mut i, mut out) = (start, out);
+        if i & 1 == 1 && !out.is_empty() {
+            out[0] = self.get(i);
+            (i, out) = (i + 1, &mut out[1..]);
+        }
+        let (pairs, rest) = out.as_chunks_mut::<2>();
+        for (pair, &b) in pairs.iter_mut().zip(&self.nibbles[i >> 1..]) {
+            pair[0] = self.palette[usize::from(b & 0xF)];
+            pair[1] = self.palette[usize::from(b >> 4)];
+        }
+        if let Some(last) = rest.first_mut() {
+            *last = self.get(i + 2 * pairs.len());
+        }
+    }
+
     fn set_index(&mut self, i: usize, k: u8) {
         let shift = (i & 1) << 2;
         let b = &mut self.nibbles[i >> 1];
@@ -417,6 +435,52 @@ impl TrenchSectorVolume {
             Slice::Tiled(tiles) => {
                 let t = (y >> TILE_SHIFT) * self.tiles_x + (x >> TILE_SHIFT);
                 tiles[t as usize].get(x & TILE_MASK, y & TILE_MASK)
+            }
+        }
+    }
+
+    /// Copy the row of cells `x0 .. x0 + out.len()` at (`y`, `slice`) into
+    /// `out`. Gives the same values as [`Self::get`] per cell (outside the
+    /// sector reads [`Self::OUTSIDE`]) but walks the row a tile at a time, which
+    /// is what window sampling (P2-02) needs to stay within budget.
+    pub fn read_row(&self, x0: i32, y: i32, slice: i32, out: &mut [Cell]) {
+        if !self.contains(0, y, slice) {
+            out.fill(Self::OUTSIDE);
+            return;
+        }
+        let (start, end) = (i64::from(x0), i64::from(x0) + out.len() as i64);
+        let lo = start.clamp(0, i64::from(self.width));
+        let hi = end.clamp(0, i64::from(self.width));
+        if lo >= hi {
+            out.fill(Self::OUTSIDE);
+            return;
+        }
+        let (a, b) = ((lo - start) as usize, (hi - start) as usize);
+        out[..a].fill(Self::OUTSIDE);
+        out[b..].fill(Self::OUTSIDE);
+        let inside = &mut out[a..b];
+        match &self.slices[slice as usize] {
+            Slice::Uniform(c) => inside.fill(*c),
+            Slice::Tiled(tiles) => {
+                let y = y as u32;
+                let row_tiles = ((y >> TILE_SHIFT) * self.tiles_x) as usize;
+                let row_tiles = &tiles[row_tiles..row_tiles + self.tiles_x as usize];
+                let base_y = ((y & TILE_MASK) * TILE_SIZE) as usize;
+                let (mut x, hi) = (lo as u32, hi as u32);
+                let mut i = 0;
+                while x < hi {
+                    let lx = x & TILE_MASK;
+                    let run = (TILE_SIZE - lx).min(hi - x) as usize;
+                    let dst = &mut inside[i..i + run];
+                    let base = base_y + lx as usize;
+                    match &row_tiles[(x >> TILE_SHIFT) as usize] {
+                        Tile::Uniform(c) => dst.fill(*c),
+                        Tile::Palette(p) => p.decode_into(base, dst),
+                        Tile::Dense(cells) => dst.copy_from_slice(&cells[base..base + run]),
+                    }
+                    x += run as u32;
+                    i += run;
+                }
             }
         }
     }
