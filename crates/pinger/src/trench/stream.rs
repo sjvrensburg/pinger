@@ -434,6 +434,7 @@ fn stream_slices(
             .clone()
             .expect("advance samples the active window"),
         resampled: step == StreamStep::Resampled,
+        patched: Vec::new(),
         ghosts: stream.ghosts.clone(),
     };
     match streamed {

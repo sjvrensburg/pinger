@@ -43,11 +43,16 @@
 //!   replay runs build it; its spectator map is oracle presentation for
 //!   humans and never reaches an agent.
 //!
+//! * [`ai`]: creatures (phase 3). So far [`ai::ListenerBodyPlugin`] (part
+//!   of the core plugin): the Listener's body effects on the wave window,
+//!   the ghost slices, the fathometer and the hull (P3-06a).
+//!
 //! Planned plugin modules (see `docs/architecture.md`):
-//! `ai` (phase 3), `audio` (phase 5), `dive` (phase 6).
+//! `audio` (phase 5), `dive` (phase 6).
 
 pub mod acoustics;
 pub mod agent;
+pub mod ai;
 pub mod cli;
 pub mod command;
 pub mod crt;

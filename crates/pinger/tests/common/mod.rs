@@ -50,6 +50,11 @@ impl CpuReference {
         {
             // A depth resample: new material in place, the field kept.
             r.grid.set_material(&s.window);
+        } else if let Some(s) = &t.streamed
+            && !fresh
+        {
+            // Overlay patches (the Listener's body, P3-06a), the field kept.
+            s.apply_patches(&mut r.grid);
         }
         r.grid.begin_frame();
         let listener = CellCoord::from_world(t.listener_pos);

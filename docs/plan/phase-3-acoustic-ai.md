@@ -15,7 +15,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
 | P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | todo |
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
 | P3-05 | Latcher | P3-04, P2-08 | E | todo |
-| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | todo |
+| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | in progress (body effects: P3-06a) |
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | todo |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
@@ -102,6 +102,17 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
 - **Acceptance:** scripted scenario: the sub pings, the Listener hunts, the sub floods ballast (loud), kills thrusters
   and scrubber, and sinks below the thermocline. The Listener loses track within 30 s in ≥ 80 % of seeded runs.
   The same scenario without crossing the thermocline gets caught in ≥ 80 % of runs.
+- **Progress (P3-06a, body effects landed):** `crates/pinger/src/ai/listener_body.rs` (`ListenerBodyPlugin`,
+  `listener_body.ron`). A `ListenerBody` component (id, position, compass heading, 30 × 12 m footprint, 6 m tall)
+  that the brain will move, in `FixedUpdate` before `ListenerBodySystems::Contact`. Acoustic absence: the footprint
+  is written over the water cells of each tick's `StreamedMaterial` as `MaterialId::Absorber` (absorption 0.2,
+  never glows), with `StreamedMaterial::patched` rectangles that both backends rewrite in place (no new shader
+  path; ADR 0005 amendment). Ghost presence: the projected footprint goes into the ghost slice on its side (P2-10
+  dashes), and own pings echo off it on the fathometer (`Fathometer::add_echo`). Contact: `ListenerContact` plus a
+  50 % `HullImpact` with a 5 s cooldown; no hull-failure path exists yet. Decisions Q45–Q49. Tests:
+  `crates/pinger/tests/listener_body.rs` (void, restore, ghost + blip, contact, determinism and replay, fair JSON,
+  `gpu_` parity, `perf_`). Remaining: the brain and movement on the nav graph (patrol, investigate, hunt) and
+  the thermocline-drop acceptance above.
 
 ### P3-07 · Clatter charges (stretch)
 - **Spec:** A throwable that sinks (simple ballistic + drag) and, after impact, emits 3–6 ping-like clicks

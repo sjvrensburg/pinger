@@ -415,6 +415,100 @@ fn silt_is_much_dimmer_than_rock() {
     assert!(silt < 0.4 * rock, "silt {silt}, rock {rock}");
 }
 
+/// Returns of a normally incident plane Ricker pulse of peak wavelength
+/// `lambda` from a `thick`-cell slab of [`MaterialId::Absorber`] (the
+/// Listener's acoustic absence, P3-06a) over water with a rock wall 48 cells
+/// behind it, as RMS amplitude ratios to the incident pulse: `(edge, behind)`,
+/// the wave the slab's front edge sends back and the rock echo that comes
+/// back through it. `thick == 0`: no slab.
+fn absorber_slab_returns(lambda: f32, thick: i32) -> (f32, f32) {
+    let n = 384;
+    let params = FdtdParams {
+        sponge_width: 0,
+        ..Default::default()
+    };
+    let (s0, rock) = (160, 220);
+    let world = move |c: CellCoord| {
+        let x = c.0.x;
+        if x >= rock {
+            Cell::solid(MaterialId::Rock)
+        } else if (s0..s0 + thick).contains(&x) {
+            Cell {
+                material: MaterialId::Absorber as u8,
+                density: 0,
+            }
+        } else {
+            Cell::WATER
+        }
+    };
+    let mut g = WaveGrid::with_world(n, CellCoord::new(0, 0), &lossless_water(), params, &world);
+    let x0 = 64.0f32;
+    let profile = |x: f32| {
+        let a = (std::f32::consts::PI * (x - x0) / lambda).powi(2);
+        (1.0 - 2.0 * a) * (-a).exp()
+    };
+    for y in 0..n as i32 {
+        for x in 0..140 {
+            let xf = x as f32;
+            g.set_pressure(CellCoord::new(x, y), profile(xf), profile(xf + C));
+        }
+    }
+    let xr = 120;
+    let rx = CellCoord::new(xr, 7);
+    let mut series = Vec::new();
+    for _ in 0..700 {
+        g.step(&timing(), &[]);
+        series.push(g.pressure(rx));
+    }
+    let at = |path: f32| (path / C) as usize;
+    let t_inc = at(xr as f32 - x0);
+    let t_edge = at((s0 as f32 - x0) + (s0 as f32 - xr as f32));
+    let t_rock = at((rock as f32 - 0.5 - x0) + (rock as f32 - 0.5 - xr as f32));
+    let rms = |t: usize| {
+        series[t - 40..t + 40]
+            .iter()
+            .map(|v| f64::from(*v).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let inc = rms(t_inc);
+    ((rms(t_edge) / inc) as f32, (rms(t_rock) / inc) as f32)
+}
+
+/// The absorber (P3-06a) sends back little from its edge and almost nothing
+/// from the wall behind it, over the whole ping band. Measured (absorption
+/// 0.2 at Courant 0.8, 12 cells): edge 0.16 / 0.18 / 0.23 / 0.32 and behind
+/// 0.021 / 0.004 / 0.005 / 0.008 at wavelengths 6 / 8 / 12 / 20; without
+/// the slab the wall returns 0.82-0.92.
+#[test]
+fn absorber_swallows_pings_and_hides_the_wall_behind() {
+    let pal = MaterialPalette::default();
+    let abs = pal.get(MaterialId::Absorber);
+    assert_eq!(abs.phosphor_hold, 0.0, "never glows");
+    assert!(!is_solid(
+        Cell {
+            material: MaterialId::Absorber as u8,
+            density: 0
+        },
+        solid_density_min()
+    ));
+    for lambda in [6.0, 8.0, 12.0, 20.0] {
+        let (edge, behind) = absorber_slab_returns(lambda, 12);
+        let (_, open) = absorber_slab_returns(lambda, 0);
+        println!("absorber λ {lambda}: edge {edge:.3}, behind {behind:.4} (open {open:.3})");
+        assert!(
+            open > 0.8,
+            "λ {lambda}: the wall returns {open} without the slab"
+        );
+        assert!(edge < 0.35, "λ {lambda}: edge returns {edge}");
+        assert!(
+            behind < 0.03,
+            "λ {lambda}: the wall behind returns {behind}"
+        );
+        assert!(behind < open / 30.0, "λ {lambda}: {behind} vs {open}");
+    }
+}
+
 /// Sponge: at least 95 % of a pulse's energy is gone once it has left the
 /// window, for the Tick, Sweep and Pulse wavelengths, and nothing visible
 /// wraps around into the interior.

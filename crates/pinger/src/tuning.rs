@@ -38,6 +38,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::acoustics::InFlightTuning;
+use crate::ai::ListenerBodyTuning;
 use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::hud::HudTuning;
@@ -85,7 +86,8 @@ impl Tunable for MaterialPalette {
                 // Rescaled with the Courant number (P1-17): below 1 even at the limit.
                 && damping_per_substep(m.absorption, COURANT_LIMIT_2D) < 1.0
                 && m.ambient_noise >= 0.0
-                && m.phosphor_hold > 0.0;
+                // 0: never glows (the Listener's absorber, P3-06a).
+                && m.phosphor_hold >= 0.0;
             if !ok {
                 return Err(format!("material {i} out of range: {m:?}"));
             }
@@ -153,6 +155,14 @@ impl Tunable for ScopeTuning {
 
     fn validate(&self) -> Result<(), String> {
         ScopeTuning::validate(self)
+    }
+}
+
+impl Tunable for ListenerBodyTuning {
+    const NAME: &'static str = "listener_body";
+
+    fn validate(&self) -> Result<(), String> {
+        ListenerBodyTuning::validate(self)
     }
 }
 
@@ -515,6 +525,7 @@ impl Plugin for GameTunablesPlugin {
         .add_plugins((
             TunablesPlugin::<InFlightTuning>::default(),
             TunablesPlugin::<HydrophoneTuning>::default(),
+            TunablesPlugin::<ListenerBodyTuning>::default(),
         ));
     }
 }
@@ -703,6 +714,19 @@ mod tests {
             parse_tunable::<FaunaTuning>(&text).expect("parse"),
             FaunaTuning::default()
         );
+    }
+
+    #[test]
+    fn shipped_listener_body_parses_as_default() {
+        let path = TuningDir::default_dir().join("listener_body.ron");
+        let text = std::fs::read_to_string(path).expect("shipped listener_body.ron");
+        assert_eq!(
+            parse_tunable::<ListenerBodyTuning>(&text).expect("parse"),
+            ListenerBodyTuning::default()
+        );
+        assert!(parse_tunable::<ListenerBodyTuning>("(width_m: 40.0)").is_err());
+        assert!(parse_tunable::<ListenerBodyTuning>("(ghost_min_m: 3.0)").is_err());
+        assert!(parse_tunable::<ListenerBodyTuning>("(contact_damage_pct: 120.0)").is_err());
     }
 
     #[test]

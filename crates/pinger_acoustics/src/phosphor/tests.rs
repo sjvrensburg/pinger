@@ -260,7 +260,13 @@ fn build_fills_slots_and_pings() {
         let m = pal.get(id);
         assert_eq!(s.reflection, m.reflection);
         assert_eq!(s.lifetime, t.glow_lifetime_s * m.phosphor_hold);
-        assert_eq!(s.inv_lifetime, 1.0 / s.lifetime);
+        // A hold of 0 (the Listener's absorber) never glows: no inverse.
+        let inv = if s.lifetime > 0.0 {
+            1.0 / s.lifetime
+        } else {
+            0.0
+        };
+        assert_eq!(s.inv_lifetime, inv);
         assert_eq!(s._pad, 0);
     }
     for slot in MaterialId::COUNT..PALETTE_SLOTS {

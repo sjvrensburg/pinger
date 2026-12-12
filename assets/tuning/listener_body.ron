@@ -1,0 +1,26 @@
+// The Listener's body effects (P3-06a, crates/pinger/src/ai/listener_body.rs):
+// how the one big creature shows in what the sub perceives. It is never drawn:
+// a void in pings when it is in the sub's slice, an amber outline and a
+// fathometer blip when it is 20-40 m above or below. Hot-reloads under `cargo dev`.
+(
+    // Footprint ellipse, metres: long axis along its heading, then across.
+    length_m: 30.0,
+    width_m: 12.0,
+    // Height, metres: the fathometer echoes off its top or bottom face.
+    height_m: 6.0,
+    // Within this many metres of the active slice it is an absorbing hole in
+    // the wave window (and can hit the hull).
+    absence_band_m: 5.0,
+    // From this far above or below to that far, its projected outline shows in
+    // the ghost contours and the sounder can hear it.
+    ghost_min_m: 20.0,
+    ghost_max_m: 40.0,
+    // Half-angle of the fathometer's sounder beam, degrees off the vertical.
+    sounder_beam_half_angle_deg: 30.0,
+    // One contact costs this much of a full hull (B3: 40-60), then it cannot
+    // hit again for the cooldown.
+    contact_damage_pct: 50.0,
+    contact_cooldown_s: 5.0,
+    // A contact feels (jolt, rumble) and sounds (the thud) like a ram at this speed.
+    contact_feel_speed_mps: 4.0,
+)

@@ -4,10 +4,12 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use pinger_acoustics::fdtd::WaveGrid;
 use pinger_acoustics::fixtures::test_cavern;
 use pinger_acoustics::ghost::{GhostInput, GhostWindow};
-use pinger_acoustics::gpu::ClearRect;
+use pinger_acoustics::gpu::{ClearRect, is_solid, solid_density_min};
 use pinger_core::{Cell, CellCoord, StableHasher};
+use pinger_trench::window::CellRect;
 
 use super::WaveSimSettings;
 use crate::trench::GhostSlices;
@@ -190,6 +192,16 @@ impl WaveWorldSource {
 ///
 /// It also carries the tick's ghost slices (P2-10): the CPU phosphor reads
 /// them whole, the GPU uploads only their [`GhostSlices::changed`] rectangles.
+///
+/// **Overlays** (the Listener's body, P3-06a, [`crate::ai::listener_body`])
+/// are written into this snapshot after the trench sampled it, never into
+/// the trench or the [`SliceStream`](crate::trench::SliceStream): `window` is
+/// the sampled slice with the overlay on top, and the rectangles where the
+/// overlay moved this tick are in [`Self::patched`]. Both backends rewrite
+/// those cells' material in place, keeping the field ([`Self::apply_patches`]
+/// on the CPU, material copies on the GPU). An overlay may only replace
+/// water with water (non-solid cells with non-solid cells), so a patch never
+/// needs the `zero_solid` pass a resample runs.
 #[derive(Resource, Clone, PartialEq)]
 pub struct StreamedMaterial {
     /// The material of the whole window at this tick's origin, `n * n`, in
@@ -198,6 +210,11 @@ pub struct StreamedMaterial {
     pub window: Arc<Vec<Cell>>,
     /// The material changed in place this tick (beyond the entered strips).
     pub resampled: bool,
+    /// World-cell rectangles (inside the window) whose material an overlay
+    /// changed in place this tick, beyond the entered strips: rewrite them
+    /// from `window`, keeping the field. Never solid on either side of the
+    /// change. Empty without overlays.
+    pub patched: Vec<CellRect>,
     /// The ghost slices above and below for the ghost contours (P2-10), as
     /// sampled this tick (`None`: no contours).
     pub ghosts: Option<GhostSlices>,
@@ -208,6 +225,7 @@ impl std::fmt::Debug for StreamedMaterial {
         f.debug_struct("StreamedMaterial")
             .field("cells", &self.window.len())
             .field("resampled", &self.resampled)
+            .field("patched", &self.patched.len())
             .field(
                 "ghosts",
                 &self
@@ -224,6 +242,37 @@ impl StreamedMaterial {
     /// `n` this material was sampled for.
     pub fn cell(&self, at: CellCoord, n: u32) -> Cell {
         self.window[at.toroidal_index(n)]
+    }
+
+    /// Rewrite the [`Self::patched`] cells of `grid` (the CPU field of this
+    /// tick's window) from [`Self::window`] in place, keeping the field
+    /// (`WaveGrid::set_cell` on every cell that differs). Returns the number
+    /// of cells changed. What the GPU's material copies of the same
+    /// rectangles do.
+    pub fn apply_patches(&self, grid: &mut WaveGrid) -> usize {
+        let n = grid.n();
+        let solid_min = solid_density_min();
+        let mut changed = 0;
+        for rect in &self.patched {
+            for y in 0..rect.height as i32 {
+                for x in 0..rect.width as i32 {
+                    let c = CellCoord::new(rect.min.0.x + x, rect.min.0.y + y);
+                    let Some(old) = grid.cell(c) else {
+                        continue;
+                    };
+                    let new = self.cell(c, n);
+                    if old != new {
+                        debug_assert!(
+                            !is_solid(old, solid_min) && !is_solid(new, solid_min),
+                            "an overlay patch changed a solid cell at {c:?}"
+                        );
+                        grid.set_cell(c, new);
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        changed
     }
 
     /// Where the ghost slices are, for the phosphor parameters.

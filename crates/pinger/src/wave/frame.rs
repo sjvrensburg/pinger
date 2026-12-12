@@ -9,7 +9,7 @@
 //!   plus an ordered list of [`WaveOp`]s for the `RenderGraph` system.
 //!
 //! Each tick is self-contained on the GPU: scrolled-in strips are cleared and
-//! refilled, the ghost slices' changed rectangles are uploaded (P2-10), the
+//! refilled, overlay patches (P3-06a) rewrite their material in place, the ghost slices' changed rectangles are uploaded (P2-10), the
 //! envelope is zeroed, the tick's substeps run (each followed by a listener
 //! sample when the tick has [`GpuTick::listeners`], P3-02), and the phosphor
 //! runs **once per tick** with the tick's simulated seconds. The listener
@@ -277,6 +277,11 @@ impl PackedFrame {
             }
             if let Some(s) = resample {
                 frame.push_window(&s.window);
+            } else if let Some(s) = &tick.streamed {
+                // Overlay patches (P3-06a): material only, the field kept.
+                for rect in &s.patched {
+                    frame.push_patch(rect, s, n);
+                }
             }
             let copies = frame.material_copies.len() as u32 - first_copy;
             if copies > 0 {
@@ -375,6 +380,17 @@ impl PackedFrame {
             CellRect::new(CellCoord(rect.origin), rect.size.x, rect.size.y),
             rect.grid_size,
             |c| pack_cell(cell(c)),
+        );
+    }
+
+    /// The cells of an overlay patch (world coordinates, inside the window).
+    fn push_patch(&mut self, rect: &CellRect, s: &StreamedMaterial, n: u32) {
+        push_rect(
+            &mut self.material,
+            &mut self.material_copies,
+            *rect,
+            n,
+            |c| pack_cell(s.cell(c, n)),
         );
     }
 
@@ -611,6 +627,7 @@ mod tests {
         let streamed = |resampled| StreamedMaterial {
             window: Arc::new(snapshot.clone()),
             resampled,
+            patched: Vec::new(),
             ghosts: None,
         };
         // A scroll strip from the snapshot.
@@ -684,6 +701,59 @@ mod tests {
         assert_eq!(frame.emitters[1..], t.emitters[..]);
     }
 
+    /// Overlay patches (P3-06a): the patched rectangle's material lands at
+    /// its toroidal indices (wrapping the storage edge), with no clear of the
+    /// field or the phosphor and no `zero_solid`; a resample ignores them.
+    #[test]
+    fn overlay_patches_copy_material_in_place() {
+        use std::sync::Arc;
+        let n = 16u32;
+        let origin = CellCoord::new(3, -2);
+        let snapshot: Vec<Cell> = (0..(n * n) as usize)
+            .map(|i| Cell {
+                material: 5,
+                density: (i % 100) as u8,
+            })
+            .collect();
+        // 4 x 3 cells across the storage edge in x (world x 14..18, storage 14, 15, 0, 1).
+        let patch = CellRect::new(CellCoord::new(14, 1), 4, 3);
+        let mut t = tick(n, 1, 1, Vec::new());
+        t.window_origin = origin;
+        t.streamed = Some(StreamedMaterial {
+            window: Arc::new(snapshot.clone()),
+            resampled: false,
+            patched: vec![patch],
+            ghosts: None,
+        });
+        let (frame, _) = PackedFrame::pack(&[t.clone()], &coded_world(), 0);
+        let mut buf = vec![u32::MAX; (n * n) as usize];
+        apply_copies(&frame, &mut buf);
+        for y in 1..4 {
+            for x in 14..18 {
+                let i = CellCoord::new(x, y).toroidal_index(n);
+                assert_eq!(buf[i], pack_cell(snapshot[i]), "({x}, {y})");
+            }
+        }
+        assert_eq!(buf.iter().filter(|&&v| v != u32::MAX).count(), 12);
+        use WaveOp::*;
+        assert_eq!(
+            frame.ops,
+            vec![
+                CopyMaterial { first: 0, count: 6 },
+                ClearEnvelope,
+                Step { slot: 0, src: 0 },
+                Phosphor { slot: 0 },
+            ]
+        );
+        // With a resample the whole window goes up once; the patch is moot.
+        if let Some(s) = t.streamed.as_mut() {
+            s.resampled = true;
+        }
+        let (frame, _) = PackedFrame::pack(&[t], &coded_world(), 0);
+        assert_eq!(frame.material_copies.len(), 1);
+        assert_eq!(frame.material.len(), (n * n) as usize);
+    }
+
     /// Ghost slices (P2-10): only the changed rectangles are uploaded, each
     /// cell at its toroidal ghost index as `pack_ghost(above, below)`, before
     /// the tick's phosphor update; a refill after dropped ticks uploads all.
@@ -717,6 +787,7 @@ mod tests {
         t.streamed = Some(StreamedMaterial {
             window: Arc::new(vec![Cell::WATER; (n * n) as usize]),
             resampled: false,
+            patched: Vec::new(),
             ghosts: Some(ghosts),
         });
         let apply = |frame: &PackedFrame| {

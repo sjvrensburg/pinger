@@ -35,6 +35,7 @@ pub fn overlay_rgba(cell: Cell) -> [u8; 4] {
         Some(MaterialId::Silt) => [200, 170, 90],
         Some(MaterialId::Metal) => [80, 160, 230],
         Some(MaterialId::Vent) => [235, 80, 40],
+        Some(MaterialId::Absorber) => [120, 40, 160],
         Some(MaterialId::Water) | None => [255, 0, 255],
     };
     // Up to ~55 % opaque, scaled by density.

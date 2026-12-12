@@ -29,3 +29,21 @@ The GDD's 16 B `AcousticCell` × 1024² × 100 slices is about 1.68 GB per secto
 - Slice interpolation (P2-02) takes the material from the slice that contributes more density to the blend
   (`density × weight`), not from the denser slice outright. At t = 0.5 that is the same rule; at t = 0 or 1 it
   returns the stored slice unchanged, so open water just above a floor is not labelled rock.
+
+## Amendment (P3-06a, 2026-12-12): overlay materials
+- A material may exist **only as an overlay** on the wave window, never in a `TrenchSectorVolume`:
+  `MaterialId::Absorber` (5), the Listener's acoustic absence. It is open water to the solver (density 0, never
+  solid, so walls, collision, the passive sweep and the ledger never see it) with a high absorption (0.2 per substep
+  at Courant 0.8) and `phosphor_hold` 0 (never glows). It takes palette slot 5 of the 8 the GPU palette already
+  had, so neither shader changed; slots 6 and 7 stay free.
+- **How it composes with streamed material.** The trench samples the window as before (`SliceStream`, untouched).
+  Each tick the overlay copies that snapshot, writes the footprint over its *water* cells only (rock under a
+  footprint stays rock), and publishes the copy as the tick's `StreamedMaterial.window`. Cells the footprint leaves
+  get the streamed material back because every rebuild starts from the stream's snapshot. Where the footprint
+  moved, `StreamedMaterial.patched` lists rectangles whose material both backends rewrite **in place, keeping the
+  field** (`WaveGrid::set_cell` on the CPU, material copies on the GPU). Scrolled-in strips, whole refills and
+  depth resamples read the overlaid snapshot, so the overlay survives them; since an overlay never makes a cell
+  solid, a patch needs no `zero_solid`. The same mechanism writes a projected footprint, as solid ghost cells, into
+  the tick's copy of a ghost slice (P2-10 contours), with its rectangles added to `GhostSlices.changed`.
+- An overlay is derived state: it is a function of the creature and the stream on that tick, and both (and the
+  overlay's rasters) are hashed.

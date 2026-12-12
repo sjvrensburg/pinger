@@ -2,7 +2,7 @@
 // reflection: 0..1 share of pressure returned at a wall.  absorption: damping per
 // FDTD substep inside the cell at Courant 0.8 (rescaled to the Courant in force, so
 // it is a fixed loss per metre; P1-17; the GDD's numbers, read at 0.8).  ambient_noise: self-noise (vents).  phosphor_hold:
-// relative CRT glow duration (metal lingers).  Hot-reloads under `cargo dev`.
+// relative CRT glow duration (metal lingers; 0 = never glows).  Hot-reloads under `cargo dev`.
 (
     // A fixed-size array: RON writes it as a tuple, ( ... ).
     entries: (
@@ -16,5 +16,11 @@
         (reflection: 0.98, absorption: 0.005, ambient_noise: 0.0, phosphor_hold: 1.8),
         // 4 Vent: noisy, partly reflective
         (reflection: 0.6, absorption: 0.15, ambient_noise: 0.8, phosphor_hold: 0.8),
+        // 5 Absorber: the Listener's acoustic absence (P3-06a). Never in a trench
+        // volume: written over water in the wave window while the Listener is in the
+        // slice. Never solid, so reflection is unused; phosphor_hold 0 = never glows.
+        // 0.2 (at Courant 0.8) sends back 16-23 % of a ping's amplitude from its
+        // edge and lets ~0.5 % through 12 m (open question Q45).
+        (reflection: 0.0, absorption: 0.2, ambient_noise: 0.0, phosphor_hold: 0.0),
     ),
 )

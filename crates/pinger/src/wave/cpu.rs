@@ -13,7 +13,9 @@
 //!    trench streams the window ([`WaveTickInput::streamed`], P2-09), the
 //!    material comes from that snapshot instead of the world source, and a
 //!    depth resample replaces the whole window's material after the scroll
-//!    with `WaveGrid::set_material`, keeping the field.
+//!    with `WaveGrid::set_material`, keeping the field, and an overlay that
+//!    moved (the Listener's body, P3-06a) rewrites its patched rectangles
+//!    with `WaveGrid::set_cell` ([`StreamedMaterial::apply_patches`](super::StreamedMaterial::apply_patches)).
 //! 2. **Substeps.** `begin_frame` (zero the envelope), then N ×
 //!    `WaveGrid::step(timing, row(i))`, or `step_par` when more than one thread
 //!    is configured (bit-identical). After every substep, `p` at the listener
@@ -121,6 +123,9 @@ pub struct CpuWaveStats {
     pub resamples: u64,
     /// Cells whose material those resamples changed.
     pub resampled_cells: u64,
+    /// Cells whose material an overlay patch changed
+    /// ([`StreamedMaterial::patched`](super::StreamedMaterial), P3-06a).
+    pub patched_cells: u64,
 }
 
 /// The CPU backend's state: the wave field and everything it needs between
@@ -225,6 +230,13 @@ impl CpuWave {
             // A depth resample: new material in place, the field kept.
             self.stats.resampled_cells += grid.set_material(&s.window) as u64;
             self.stats.resamples += 1;
+        } else if let Some(s) = streamed
+            && !s.patched.is_empty()
+            && !rebuild
+        {
+            // An overlay moved (the Listener's body, P3-06a): its cells in
+            // place, the field kept.
+            self.stats.patched_cells += s.apply_patches(grid) as u64;
         }
 
         // 2. Substeps.

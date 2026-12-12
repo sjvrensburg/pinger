@@ -39,6 +39,7 @@ impl Plugin for PingerCorePlugin {
             crate::vessel::VesselPlugin,
             crate::acoustics::AcousticsPlugin,
             crate::perception::PerceptionPlugin,
+            crate::ai::ListenerBodyPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(

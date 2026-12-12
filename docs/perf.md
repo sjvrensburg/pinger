@@ -147,3 +147,14 @@ depend on the default.
 | CPU, 64 listeners | 0.09 µs per substep (1.4 ns per listener) | `perf_listener_bank_cost` |
 
 Acceptance (≤ 0.2 ms GPU, ≤ 2 frames) **met**.
+
+## The Listener's overlay (P3-06a)
+
+`cargo test --release -p pinger --test listener_body -- --ignored perf_ --nocapture` (`perf_listener_overlay`):
+a 512² window, the sub drifting, the body moving through the slice at 2 m/s and turning, 600 ticks.
+
+| Measure | Value |
+|---|---|
+| Overlay system (raster, overlaid snapshot copy when the stream or the raster changed: 426 of 600 ticks) | 0.009–0.013 ms per tick on average; worst 0.2–0.8 ms (the first tick's allocation) |
+| CPU backend patch (`set_cell` on the cells that differ in the patched rectangle, ~440 cells scanned, ~2 changed per tick) | 0.002 ms per tick |
+| GPU upload | the patched rectangle's packed cells, ~1.7 KB per tick, in the existing material copy |

@@ -31,6 +31,9 @@
 //!    dial, ADR 0004) changes the delay of returns still in flight. A return
 //!    is hidden ([`Fathometer`]'s pending list, not part of the state) until
 //!    it is heard, then shown for [`FathometerTuning::blip_lifetime_s`].
+//!    Other things in the beam (the Listener's body, P3-06a) queue their
+//!    returns with [`Fathometer::add_echo`] before the step; they travel the
+//!    same way.
 //! 3. **Caret**: the sub's depth and `v_z` (positive down), the auto-ranged
 //!    scale ([`DepthRange`]: ±[`half_range_m`](FathometerTuning::half_range_m)
 //!    around the sub, its centre snapped to
@@ -208,7 +211,9 @@ pub enum EchoSurface {
 pub struct EchoBlip {
     /// Up or down.
     pub surface: EchoSurface,
-    /// Depth of the rock that returned it, metres.
+    /// Depth of the surface that returned it, metres: rock, or anything
+    /// else in the sounder's beam ([`Fathometer::add_echo`]; the blip does
+    /// not say which).
     pub depth_m: f32,
     /// When the ping started, seconds.
     pub ping_t_s: f64,
@@ -322,6 +327,24 @@ impl Fathometer {
     /// Returns still travelling (not observable; for tests and debugging).
     pub fn pending_echoes(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Queue a return from something other than the sector's rock that the
+    /// sounder's beam caught (the Listener's body, P3-06a): it travels and
+    /// is heard exactly like a rock return of the same ping, `path_m`
+    /// metres (the round trip) after `ping_t_s`. Call it in `FixedUpdate`
+    /// before [`PerceptionSystems::Fathometer`](super::PerceptionSystems::Fathometer)
+    /// on the tick of the ping, so it starts travelling that tick. The
+    /// caller decides what the beam sees; the fathometer never learns
+    /// what returned it (the blip is just a depth).
+    pub fn add_echo(&mut self, surface: EchoSurface, depth_m: f32, ping_t_s: f64, path_m: f32) {
+        self.pending.push(PendingEcho {
+            surface,
+            depth_m,
+            ping_t_s,
+            path_m,
+            travelled_m: 0.0,
+        });
     }
 
     /// Advance one fixed tick (see the [module docs](self)).
