@@ -26,7 +26,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-11 | Fathometer strip | P2-03, P2-08, P1-07 | A | done (55e9f70) |
 | P2-12 | Cockpit HUD gauges + phosphor typography | P2-06, P2-08 | D | done (bb14ad3) |
 | P2-13 | Collisions & hull impacts in-game (damage, impact emission, camera shake) | P2-08 | D | done (d7c77e5) |
-| P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | todo |
+| P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | done (037ab3a) |
 | P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | todo |
 | P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | todo |
 | P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | todo |
