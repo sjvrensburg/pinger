@@ -20,6 +20,7 @@ pinger_acoustics.workspace = true
 pinger_trench.workspace = true
 pinger_vessel.workspace = true
 bevy.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

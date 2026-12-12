@@ -6,17 +6,27 @@
 //! `FixedUpdate` runs once per update (ADR 0008 R2 and R6).
 
 use bevy::prelude::*;
-use bevy::state::app::StatesPlugin;
-use bevy::time::TimeUpdateStrategy;
 
-use crate::PingerCorePlugin;
+use crate::cli::LaunchOptions;
+use crate::runtime::{RuntimeMode, build_app, prepare_manual, update_once};
 use crate::sim::SimTick;
 
-/// A windowless, GPU-less app with the core game rules, stepped manually.
+/// The `headless-cpu` runtime mode (P0-08) with seed 0, ready to step.
 pub fn headless_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin, PingerCorePlugin))
-        .insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    headless_app_with(&LaunchOptions {
+        mode: RuntimeMode::HeadlessCpu,
+        ..Default::default()
+    })
+}
+
+/// A headless app for `opts` (whose mode must be headless), ready to step.
+pub fn headless_app_with(opts: &LaunchOptions) -> App {
+    assert!(
+        opts.mode.is_headless(),
+        "headless_app_with needs a headless mode"
+    );
+    let mut app = build_app(opts);
+    prepare_manual(&mut app);
     app
 }
 
@@ -32,7 +42,7 @@ pub fn sim_tick(app: &App) -> u64 {
 ///
 /// # Panics
 /// If the fixed loop does not advance (for example when the app was not built
-/// by [`headless_app`] or a headless runtime mode).
+/// for a headless runtime mode).
 pub fn step_fixed(app: &mut App, n: u64) -> u64 {
     let target = sim_tick(app) + n;
     let max_updates = n + 2;
@@ -43,7 +53,7 @@ pub fn step_fixed(app: &mut App, n: u64) -> u64 {
             "step_fixed: fixed loop stalled at tick {} (wanted {target})",
             sim_tick(app)
         );
-        app.update();
+        update_once(app);
         updates += 1;
     }
     assert_eq!(sim_tick(app), target, "step_fixed overshot");

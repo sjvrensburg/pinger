@@ -43,7 +43,8 @@ pinger_procgen │            │             │
 | Module / plugin | Phase | Responsibility |
 |---|---|---|
 | `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
-| `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu) and launch options |
+| `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu), `build_app(&LaunchOptions)`, `HeadlessRunner`. Add window/render plugins only when `RuntimeMode::renders()` |
+| `sim` | P0-07 | `SimTick` and the 60 Hz fixed clock |
 | `command` | P0-09 | `PilotCommand`/`UiCommand` stream: the **only** input to the rules; command log |
 | `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen` |
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |

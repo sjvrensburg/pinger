@@ -2,7 +2,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use bevy::prelude::*;
+use pinger::cli::{LaunchOptions, USAGE};
+use pinger::runtime::{build_app, run_headless};
 
 fn main() -> AppExit {
-    pinger::app().run()
+    let opts = match LaunchOptions::parse(std::env::args().skip(1)) {
+        Ok(opts) => opts,
+        Err(err) => {
+            eprintln!("pinger: {err}\n\n{USAGE}");
+            return AppExit::from_code(2);
+        }
+    };
+    if opts.help {
+        print!("{USAGE}");
+        return AppExit::Success;
+    }
+    if opts.mode.is_headless() {
+        run_headless(&opts)
+    } else {
+        build_app(&opts).run()
+    }
 }

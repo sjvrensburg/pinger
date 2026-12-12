@@ -24,7 +24,9 @@ cargo trenchgen --seed 42           # procgen CLI
 scripts/fetch-bevy-ref.sh   # Bevy examples at the pinned version → target/bevy-ref/
 PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a GPU)
 PINGER_AGENT_TESTS=1 scripts/check.sh # also run #[ignore]d agent_* bot tests (slower)
-# planned (phase 0-2): cargo run -- --headless cpu --seed 1 --agent stdio
+cargo run -- --headless cpu --seed 1 --ticks 600   # headless, no GPU (also: --headless gpu)
+cargo run -- --help                 # all launch options
+# planned (P2-15): cargo run -- --headless cpu --seed 1 --agent stdio
 ```
 
 ## Hard rules

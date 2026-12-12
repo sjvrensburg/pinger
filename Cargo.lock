@@ -4477,6 +4477,7 @@ dependencies = [
  "pinger_core",
  "pinger_trench",
  "pinger_vessel",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

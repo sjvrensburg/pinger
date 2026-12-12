@@ -1,0 +1,268 @@
+//! Runtime modes (P0-08, ADR 0008 R5): one function builds the app for humans,
+//! tests and agents alike.
+//!
+//! | Mode | Plugins |
+//! |---|---|
+//! | [`RuntimeMode::Windowed`] | `DefaultPlugins` (winit) + core + presentation (+ dev) |
+//! | [`RuntimeMode::HeadlessCpu`] | `MinimalPlugins` + `StatesPlugin` + core. No render, window or audio code runs. |
+//! | [`RuntimeMode::HeadlessGpu`] | `DefaultPlugins` without winit, rendering offscreen into [`OffscreenTarget`], pumped by the caller |
+//!
+//! In both headless modes the harness owns time: one [`update_once`] is one
+//! fixed tick. Plugins that need a window or renderer are only added when
+//! [`RuntimeMode::renders`] says so; later plugins must follow the same rule.
+
+use bevy::app::PluginsState;
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::RenderTarget;
+use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::render_resource::{PollType, TextureFormat};
+use bevy::render::renderer::RenderDevice;
+use bevy::state::app::StatesPlugin;
+use bevy::time::TimeUpdateStrategy;
+use bevy::window::ExitCondition;
+use bevy::winit::WinitPlugin;
+use pinger_core::Seed;
+
+use crate::cli::LaunchOptions;
+use crate::sim::SimTick;
+use crate::{PingerCorePlugin, PingerPresentationPlugin};
+
+/// Which kind of process this is. Inserted as a resource so plugins can ask.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RuntimeMode {
+    /// A window, real-time clock, audio: for humans.
+    #[default]
+    Windowed,
+    /// No GPU, no window, no audio; CPU wave backend. Batches, CI, LLM agents.
+    HeadlessCpu,
+    /// Offscreen GPU rendering with the real shaders; no window or audio.
+    HeadlessGpu,
+}
+
+impl RuntimeMode {
+    /// No window; the caller pumps `update()` and owns time.
+    pub fn is_headless(self) -> bool {
+        !matches!(self, Self::Windowed)
+    }
+
+    /// A renderer exists (windowed or offscreen), so presentation plugins may be added.
+    pub fn renders(self) -> bool {
+        !matches!(self, Self::HeadlessCpu)
+    }
+
+    /// Short name, as used on the command line and in logs and replays.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Windowed => "windowed",
+            Self::HeadlessCpu => "headless-cpu",
+            Self::HeadlessGpu => "headless-gpu",
+        }
+    }
+}
+
+/// The run seed from `--seed`; all run randomness derives from it.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunSeed(pub Seed);
+
+/// Size of the offscreen render target in `headless-gpu` mode (matches the window).
+pub const OFFSCREEN_SIZE: UVec2 = UVec2::new(1600, 900);
+
+/// The image every camera renders into in `headless-gpu` mode (P1-14 reads it back).
+#[derive(Resource, Debug, Clone)]
+pub struct OffscreenTarget(pub Handle<Image>);
+
+/// Build the app for `opts.mode`. Headless apps must then go through
+/// [`HeadlessRunner`] (or [`prepare_manual`] + [`update_once`]); windowed apps call `run()`.
+pub fn build_app(opts: &LaunchOptions) -> App {
+    let mode = opts.mode;
+    let mut app = App::new();
+    match mode {
+        RuntimeMode::Windowed => {
+            app.insert_resource(ClearColor(Color::BLACK))
+                .add_plugins(windowed_plugins());
+        }
+        RuntimeMode::HeadlessCpu => {
+            app.add_plugins((MinimalPlugins, StatesPlugin));
+        }
+        RuntimeMode::HeadlessGpu => {
+            app.insert_resource(ClearColor(Color::BLACK))
+                .add_plugins(offscreen_plugins())
+                .add_plugins(OffscreenPlugin);
+        }
+    }
+    if mode.is_headless() {
+        app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    }
+    app.insert_resource(mode)
+        .insert_resource(RunSeed(Seed(opts.seed)))
+        .add_plugins(PingerCorePlugin);
+    if mode.renders() {
+        app.add_plugins(PingerPresentationPlugin);
+    }
+    #[cfg(feature = "dev")]
+    if mode == RuntimeMode::Windowed {
+        app.add_plugins(crate::dev::DevPlugin);
+    }
+    app
+}
+
+fn windowed_plugins() -> impl PluginGroup {
+    DefaultPlugins
+        .set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "PINGER".into(),
+                resolution: OFFSCREEN_SIZE.into(),
+                ..default()
+            }),
+            ..default()
+        })
+        // The CRT look is built from crisp texels; never filter them.
+        .set(ImagePlugin::default_nearest())
+}
+
+fn offscreen_plugins() -> impl PluginGroup {
+    DefaultPlugins
+        // Bevy expects WindowPlugin to exist even with no windows.
+        .set(WindowPlugin {
+            primary_window: None,
+            exit_condition: ExitCondition::DontExit,
+            ..default()
+        })
+        // Every pipeline is ready on the first frame, so frame N is reproducible.
+        .set(RenderPlugin {
+            synchronous_pipeline_compilation: true,
+            ..default()
+        })
+        .set(ImagePlugin::default_nearest())
+        // We own the update loop.
+        .disable::<WinitPlugin>()
+}
+
+/// Creates [`OffscreenTarget`] and points every camera at it.
+struct OffscreenPlugin;
+
+impl Plugin for OffscreenPlugin {
+    fn build(&self, app: &mut App) {
+        let mut image = Image::new_target_texture(
+            OFFSCREEN_SIZE.x,
+            OFFSCREEN_SIZE.y,
+            TextureFormat::Rgba8UnormSrgb,
+            None,
+        );
+        image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        app.insert_resource(OffscreenTarget(handle))
+            .add_observer(retarget_camera);
+    }
+}
+
+fn retarget_camera(add: On<Add<Camera>>, target: Res<OffscreenTarget>, mut commands: Commands) {
+    commands
+        .entity(add.entity)
+        .insert(RenderTarget::from(target.0.clone()));
+}
+
+/// Finish plugin setup for an app that is pumped manually instead of `run()`.
+/// Idempotent.
+pub fn prepare_manual(app: &mut App) {
+    if app.plugins_state() == PluginsState::Cleaned {
+        return;
+    }
+    while app.plugins_state() == PluginsState::Adding {
+        bevy::tasks::tick_global_task_pools_on_main_thread();
+    }
+    app.finish();
+    app.cleanup();
+}
+
+/// One `update()`; in `headless-gpu` mode also waits for the GPU to finish the frame.
+pub fn update_once(app: &mut App) {
+    app.update();
+    if let Some(device) = app.world().get_resource::<RenderDevice>()
+        && let Err(err) = device.wgpu_device().poll(PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        })
+    {
+        error!("GPU poll failed: {err}");
+    }
+}
+
+/// Drives a headless app tick by tick.
+pub struct HeadlessRunner {
+    app: App,
+}
+
+impl HeadlessRunner {
+    /// Take ownership of a built headless app and finish its setup.
+    pub fn new(mut app: App) -> Self {
+        prepare_manual(&mut app);
+        Self { app }
+    }
+
+    /// Advance exactly `n` fixed ticks, or fewer if the app asks to exit.
+    /// Returns the exit request, if any.
+    pub fn step(&mut self, n: u64) -> Option<AppExit> {
+        let target = self.tick() + n;
+        let mut stalled = 0;
+        while self.tick() < target {
+            let before = self.tick();
+            update_once(&mut self.app);
+            if let Some(exit) = self.app.should_exit() {
+                return Some(exit);
+            }
+            // The very first update only starts the clock; more than that is a bug.
+            stalled = if self.tick() == before {
+                stalled + 1
+            } else {
+                0
+            };
+            assert!(stalled < 3, "fixed loop stalled at tick {before}");
+        }
+        None
+    }
+
+    /// Fixed ticks completed so far.
+    pub fn tick(&self) -> u64 {
+        self.app.world().resource::<SimTick>().0
+    }
+
+    /// The app, for inspection.
+    pub fn app(&self) -> &App {
+        &self.app
+    }
+
+    /// The app, for injecting commands or resources.
+    pub fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
+}
+
+/// Run a headless process to completion as described by `opts` (the `pinger --headless` entry point).
+pub fn run_headless(opts: &LaunchOptions) -> AppExit {
+    if opts.agent.is_some() {
+        error!("--agent is not implemented yet (P2-15)");
+        return AppExit::error();
+    }
+    if opts.replay.is_some() {
+        error!("--replay is not implemented yet (P0-10)");
+        return AppExit::error();
+    }
+    let mut app = build_app(opts);
+    if opts.mode == RuntimeMode::HeadlessCpu {
+        // DefaultPlugins bring their own logger; MinimalPlugins do not. Logs go to stderr.
+        app.add_plugins(bevy::log::LogPlugin::default());
+    }
+    let mut runner = HeadlessRunner::new(app);
+    let ticks = opts.ticks.unwrap_or(0);
+    let exit = runner.step(ticks).unwrap_or(AppExit::Success);
+    // stdout carries machine-readable results only.
+    println!(
+        "mode={} seed={} ticks={}",
+        opts.mode.label(),
+        opts.seed,
+        runner.tick()
+    );
+    exit
+}

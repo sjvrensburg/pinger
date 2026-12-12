@@ -11,10 +11,10 @@
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
 
-use bevy::prelude::*;
-
+pub mod cli;
 pub mod palette;
 pub mod presentation;
+pub mod runtime;
 pub mod sim;
 pub mod state;
 pub mod testing;
@@ -22,29 +22,13 @@ pub mod testing;
 #[cfg(feature = "dev")]
 mod dev;
 
+pub use cli::LaunchOptions;
 pub use presentation::PingerPresentationPlugin;
+pub use runtime::{RuntimeMode, build_app};
 pub use sim::SimTick;
 pub use state::{AppState, PingerCorePlugin};
 
 /// Build the full windowed game.
-pub fn app() -> App {
-    let mut app = App::new();
-    app.insert_resource(ClearColor(Color::BLACK)).add_plugins((
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "PINGER".into(),
-                    resolution: UVec2::new(1600, 900).into(),
-                    ..default()
-                }),
-                ..default()
-            })
-            // The CRT look is built from crisp texels; never filter them.
-            .set(ImagePlugin::default_nearest()),
-        PingerCorePlugin,
-        PingerPresentationPlugin,
-    ));
-    #[cfg(feature = "dev")]
-    app.add_plugins(dev::DevPlugin);
-    app
+pub fn app() -> bevy::app::App {
+    build_app(&LaunchOptions::default())
 }
