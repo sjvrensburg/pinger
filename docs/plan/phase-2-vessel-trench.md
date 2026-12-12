@@ -14,7 +14,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P2-01 | `TrenchSectorVolume`: tiled 2-byte cell storage | P0-01 | C | done (631732f) |
-| P2-02 | Slice windows: interpolated active slice + ghost slices | P2-01 | C | todo |
+| P2-02 | Slice windows: interpolated active slice + ghost slices | P2-01 | C | done (ddf4bb0) |
 | P2-03 | Fathometer column query + `DensityField` trait | P2-01 | C | done (67de666) |
 | P2-04 | Hand-built 3D test sector fixture | P2-01 | C | todo |
 | P2-05 | Vessel motion model: heading/throttle, cavitation, ballast, buoyancy, collisions | P2-03 | D | todo |
