@@ -25,6 +25,8 @@ scripts/fetch-bevy-ref.sh   # Bevy examples at the pinned version → target/bev
 PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a GPU)
 PINGER_AGENT_TESTS=1 scripts/check.sh # also run #[ignore]d agent_* bot tests (slower)
 cargo run -- --headless cpu --seed 1 --ticks 600   # headless, no GPU (also: --headless gpu)
+cargo run -- --headless cpu --seed 1 --ticks 600 --record out/run.pingrec   # prints checksum=…, writes a replay
+cargo run -- --headless cpu --replay out/run.pingrec  # re-runs it; exit 1 + tick on divergence
 cargo run -- --help                 # all launch options
 # planned (P2-15): cargo run -- --headless cpu --seed 1 --agent stdio
 ```

@@ -13,6 +13,7 @@
 
 pub mod cli;
 pub mod command;
+pub mod determinism;
 pub mod palette;
 pub mod presentation;
 pub mod runtime;

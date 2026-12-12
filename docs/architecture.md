@@ -45,6 +45,7 @@ pinger_procgen │            │             │
 | `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
 | `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu), `build_app(&LaunchOptions)`, `HeadlessRunner`. Add window/render plugins only when `RuntimeMode::renders()` |
 | `sim` | P0-07 | `SimTick` and the 60 Hz fixed clock |
+| `determinism` | P0-10 | `WorldChecksum` every 60 ticks in `FixedLast`; **plugins owning gameplay state add a `DeterminismSystems::Contribute` system** (`StateHash::add`); `.pingrec` record/replay verify |
 | `command` | P0-09 | `PendingCommands` (human/agent write) → latched in `FixedPreUpdate` (`CommandSystems::Latch`) → `CurrentCommands` (rules read) + `RecordedCommands` (RLE log); `CommandSource` Human/Agent/Replay. Types live in `pinger_agent_protocol::command` |
 | `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen` |
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |

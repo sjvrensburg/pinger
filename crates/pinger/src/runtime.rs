@@ -24,7 +24,10 @@ use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use pinger_core::Seed;
 
+use pinger_agent_protocol::PingRec;
+
 use crate::cli::LaunchOptions;
+use crate::determinism::{WorldChecksum, install_replay, recording};
 use crate::sim::SimTick;
 use crate::{PingerCorePlugin, PingerPresentationPlugin};
 
@@ -240,29 +243,72 @@ impl HeadlessRunner {
 }
 
 /// Run a headless process to completion as described by `opts` (the `pinger --headless` entry point).
+///
+/// stdout gets one machine-readable result line; diagnostics go to stderr.
+/// Exit codes: 0 success, 1 replay divergence or failed write, 2 bad input.
 pub fn run_headless(opts: &LaunchOptions) -> AppExit {
     if opts.agent.is_some() {
-        error!("--agent is not implemented yet (P2-15)");
-        return AppExit::error();
+        eprintln!("pinger: --agent is not implemented yet (P2-15)");
+        return AppExit::from_code(2);
     }
-    if opts.replay.is_some() {
-        error!("--replay is not implemented yet (P0-10)");
-        return AppExit::error();
+    let replay = match &opts.replay {
+        None => None,
+        Some(path) => match PingRec::load(path) {
+            Ok(rec) => Some(rec),
+            Err(err) => {
+                eprintln!("pinger: cannot read replay {}: {err}", path.display());
+                return AppExit::from_code(2);
+            }
+        },
+    };
+    let mut opts = opts.clone();
+    if let Some(rec) = &replay {
+        opts.seed = rec.header.seed;
+        if rec.header.backend != opts.mode.label() {
+            eprintln!(
+                "pinger: warning: replay was recorded on {}, playing on {}",
+                rec.header.backend,
+                opts.mode.label()
+            );
+        }
     }
-    let mut app = build_app(opts);
+
+    let mut app = build_app(&opts);
     if opts.mode == RuntimeMode::HeadlessCpu {
         // DefaultPlugins bring their own logger; MinimalPlugins do not. Logs go to stderr.
         app.add_plugins(bevy::log::LogPlugin::default());
     }
+    let ticks = match &replay {
+        Some(rec) => install_replay(&mut app, rec),
+        None => opts.ticks.unwrap_or(0),
+    };
     let mut runner = HeadlessRunner::new(app);
-    let ticks = opts.ticks.unwrap_or(0);
     let exit = runner.step(ticks).unwrap_or(AppExit::Success);
-    // stdout carries machine-readable results only.
+    let world = runner.app().world();
+    let checksum = world.resource::<WorldChecksum>();
     println!(
-        "mode={} seed={} ticks={}",
+        "mode={} seed={} ticks={} checksum={}",
         opts.mode.label(),
         opts.seed,
-        runner.tick()
+        runner.tick(),
+        checksum.chain()
     );
+
+    if let Some(path) = &opts.record
+        && let Err(err) = recording(world).save(path)
+    {
+        eprintln!("pinger: cannot write replay {}: {err}", path.display());
+        return AppExit::from_code(1);
+    }
+    if let Some(rec) = &replay {
+        match rec.first_divergence(checksum.history()) {
+            None => println!("replay ok checkpoints={}", rec.checkpoints.len()),
+            Some((tick, want, got)) => {
+                let got = got.map_or_else(|| "nothing".to_string(), |g| g.to_string());
+                println!("replay diverged tick={tick} expected={want} got={got}");
+                return AppExit::from_code(1);
+            }
+        }
+    }
     exit
 }

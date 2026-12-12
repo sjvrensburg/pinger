@@ -15,7 +15,8 @@ usage: pinger [options]
   --ticks N               run N fixed ticks (60 per second), then exit (headless)
   --tunables DIR          load tunables from DIR instead of assets/tuning
   --agent stdio|tcp:PORT  serve the agent protocol (ADR 0008; P2-15)
-  --replay FILE           play back a .pingrec and verify its checksums (P0-10)
+  --record FILE           write a .pingrec of this run when it ends (headless)
+  --replay FILE           play back a .pingrec and verify its checksums (headless)
   --sandbox               start in the wave/phosphor sandbox (phase 1)
   -h, --help              this text
 ";
@@ -44,6 +45,8 @@ pub struct LaunchOptions {
     pub agent: Option<AgentTransport>,
     /// Replay file to play back and verify.
     pub replay: Option<PathBuf>,
+    /// Write a replay of this run here.
+    pub record: Option<PathBuf>,
     /// Start in the phase-1 sandbox.
     pub sandbox: bool,
     /// `--help` was given.
@@ -107,6 +110,7 @@ impl LaunchOptions {
                 }
                 "--tunables" => opts.tunables = Some(value("--tunables")?.into()),
                 "--replay" => opts.replay = Some(value("--replay")?.into()),
+                "--record" => opts.record = Some(value("--record")?.into()),
                 "--agent" => {
                     let v = value("--agent")?;
                     opts.agent = Some(match v.as_str() {
@@ -131,6 +135,11 @@ impl LaunchOptions {
         }
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
+        }
+        if !self.mode.is_headless() && (self.replay.is_some() || self.record.is_some()) {
+            return Err(CliError::Conflict(
+                "--record and --replay need --headless for now (windowed replay viewing comes later)",
+            ));
         }
         if self.mode.is_headless()
             && self.ticks.is_none()
@@ -209,5 +218,11 @@ mod tests {
             Err(CliError::Conflict(_))
         ));
         assert!(parse("--headless cpu --help").expect("help").help);
+        assert!(matches!(
+            parse("--replay r.pingrec"),
+            Err(CliError::Conflict(_))
+        ));
+        let o = parse("--headless cpu --replay r.pingrec --record s.pingrec").expect("valid");
+        assert_eq!(o.record, Some(PathBuf::from("s.pingrec")));
     }
 }

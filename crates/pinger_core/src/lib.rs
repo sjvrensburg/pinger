@@ -8,10 +8,12 @@
 //! (units, axes, depth sign, slice indexing).
 
 pub mod coords;
+pub mod hash;
 pub mod material;
 pub mod seed;
 pub mod units;
 
 pub use coords::{CellCoord, SliceSample, TrenchPos};
+pub use hash::StableHasher;
 pub use material::{Cell, MaterialId, MaterialPalette, MaterialParams};
 pub use seed::Seed;

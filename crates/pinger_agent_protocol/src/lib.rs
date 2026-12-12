@@ -8,13 +8,21 @@
 //! fields are ignored and missing fields take their defaults, so older agents
 //! keep working when fields are added.
 //!
-//! Planned (P0-11): `PROTOCOL_VERSION`, requests/responses, `Observation`,
-//! the JSON-lines codec, `.pingrec` read/write and JSON Schema export.
+//! [`replay`] holds the `.pingrec` format (ADR 0008 R7).
+//!
+//! Planned (P0-11): requests/responses, `Observation`, the JSON-lines codec
+//! and JSON Schema export.
 
 pub mod command;
 pub mod log;
+pub mod replay;
+
+/// Version of the wire format and the `.pingrec` format. Bump on any
+/// incompatible change; additive changes (new optional fields) do not need it.
+pub const PROTOCOL_VERSION: u32 = 1;
 
 pub use command::{
     PilotAction, PilotCommand, PingKind, SettingValue, TickCommands, TrimSetting, UiCommand,
 };
 pub use log::{CommandLog, CommandRun};
+pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
