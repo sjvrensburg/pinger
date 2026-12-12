@@ -34,6 +34,7 @@ impl Plugin for PingerCorePlugin {
             crate::determinism::DeterminismPlugin,
             crate::tuning::GameTunablesPlugin,
             crate::wave::WavePlugin,
+            crate::trench::TrenchPlugin,
             crate::sandbox::SandboxPlugin,
             crate::vessel::VesselPlugin,
             crate::perception::PerceptionPlugin,

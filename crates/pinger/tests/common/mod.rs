@@ -25,13 +25,32 @@ impl CpuReference {
         tuning: &PhosphorTuning,
         world: &impl Fn(CellCoord) -> Cell,
     ) -> Vec<f32> {
+        // Streamed (trench, P2-09) ticks carry their window's material.
+        let n = t.grid_size;
+        let world = |c: CellCoord| match &t.streamed {
+            Some(s) => s.cell(c, n),
+            None => world(c),
+        };
+        let whole = t.entered.iter().any(|r| r.size.x == n && r.size.y == n);
+        if this.is_some() && whole {
+            // A new world (a dive starts or ends): rebuild, like the backends.
+            *this = None;
+        }
+        let fresh = this.is_none();
         let r = this.get_or_insert_with(|| {
-            let grid = WaveGrid::with_world(t.grid_size, t.window_origin, palette, fdtd, world);
+            let grid = WaveGrid::with_world(n, t.window_origin, palette, fdtd, &world);
             let phosphor = PhosphorGrid::for_wave(&grid);
             Self { grid, phosphor }
         });
-        r.grid.scroll_to(t.window_origin, world);
+        r.grid.scroll_to(t.window_origin, &world);
         r.phosphor.scroll_to(t.window_origin);
+        if let Some(s) = &t.streamed
+            && s.resampled
+            && !fresh
+        {
+            // A depth resample: new material in place, the field kept.
+            r.grid.set_material(&s.window);
+        }
         r.grid.begin_frame();
         let listener = CellCoord::from_world(t.listener_pos);
         let mut samples = Vec::new();

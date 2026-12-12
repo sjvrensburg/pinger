@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | `Commands` | `pings_from_commands` (not in a dive), `pings_from_sound`, `fire_pings` | [`PingRequest`]s → [`PingSchedule`](pinger_acoustics::waveform::PingSchedule)s in [`PendingEmissions`]: from `PilotAction::Ping` in [`CurrentCommands`](crate::command::CurrentCommands) at the [`WaveFocus`] outside a dive, from the in-slice ping [`SoundEmitted`](crate::emission::SoundEmitted)s (the vessel's) in one ([`PingRequest`] has the table) |
 //! | `Window` | `follow_focus` | [`WaveWindow`] follows the focus; records the strips that entered ([`ClearRect::scroll_strips`]) |
+//! | (after `Window`) | `trench::stream_slices` (only while diving) | samples the trench into [`StreamedMaterial`] (P2-09, [`crate::trench`]) |
 //! | `Clock` | `advance_clock` | [`WaveClock`]: N substeps for this tick from `Res<Tuned<WaveTiming>>`, read every tick |
 //! | `Emit` | `emit_tick` | builds this tick's [`WaveTickInput`] into [`WaveTick`]; retires finished pings |
 //! | `Backend` | GPU: `queue_gpu_tick`; CPU: `run_cpu_tick` ([`cpu`]); only the one [`WaveBackend`] names | consume [`WaveTick`] |
@@ -58,7 +59,7 @@ pub use emission::{
     acoustic_kind, aimed_heading, in_slice, ping_id,
 };
 pub use frame::{GpuTick, PackedFrame, WaveOp};
-pub use window::{CellFn, WaveFocus, WaveWindow, WaveWorldSource};
+pub use window::{CellFn, StreamedMaterial, WaveFocus, WaveWindow, WaveWorldSource};
 
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::runtime::RuntimeMode;
@@ -100,9 +101,14 @@ pub struct WaveTickInput {
     pub window_origin: CellCoord,
     /// World-cell rectangles that entered the window this tick: clear their
     /// field and phosphor and refill their material from [`WaveWorldSource`]
-    /// before stepping. The whole window on the first tick and after the
-    /// world changes.
+    /// (or from [`Self::streamed`]) before stepping. The whole window on the
+    /// first tick and after the world changes.
     pub entered: Vec<ClearRect>,
+    /// Material streamed by the trench (P2-09), replacing [`WaveWorldSource`]
+    /// for this tick: the entered strips are refilled from it, and when it is
+    /// `resampled` the whole window's material is replaced in place after
+    /// them, keeping the field. `None` outside a dive.
+    pub streamed: Option<StreamedMaterial>,
     /// Absolute index of this tick's first substep.
     pub first_substep: u64,
     /// Substeps to run (`N`, `0..=MAX_SUBSTEPS_PER_FRAME`; 0 while paused).
@@ -282,6 +288,7 @@ fn emit_tick(
     timing: Res<Tuned<WaveTiming>>,
     clock: Res<WaveClock>,
     window: Res<WaveWindow>,
+    streamed: Option<Res<StreamedMaterial>>,
     focus: Query<&WaveFocus>,
     mut pending: ResMut<PendingEmissions>,
     mut out: ResMut<WaveTick>,
@@ -293,6 +300,7 @@ fn emit_tick(
         grid_size: n,
         window_origin: window.origin,
         entered: window.entered.clone(),
+        streamed: streamed.map(|s| s.clone()),
         first_substep: step.first_substep,
         substeps: step.substeps,
         timing: **timing,

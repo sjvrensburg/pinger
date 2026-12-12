@@ -893,6 +893,73 @@ fn set_cell_matches_fresh_build() {
     assert_eq!(g.row_cuts, fresh.row_cuts);
 }
 
+/// `set_material` (P2-09 depth resample) is `set_cell` on every changed
+/// cell: same coefficients as a fresh build, water keeps its pressure, cells
+/// that turn solid lose theirs, and the field steps on bit for bit like a
+/// grid edited cell by cell.
+#[test]
+fn set_material_matches_set_cell_and_keeps_the_field() {
+    let pal = MaterialPalette::default();
+    let params = FdtdParams {
+        sponge_width: 3,
+        ..Default::default()
+    };
+    let n = 32u32;
+    let origin = CellCoord::new(-7, 5);
+    let before = fixtures::straight_wall(origin.0.x + 20, MaterialId::Rock);
+    // The wall moves two cells west and a pillar appears next to the source.
+    let after = |c: CellCoord| {
+        if c.0.x >= origin.0.x + 18 || (c.0.x == 4 && c.0.y == 14) {
+            Cell::solid(MaterialId::Silt)
+        } else {
+            Cell::WATER
+        }
+    };
+    let mut a = WaveGrid::with_world(n, origin, &pal, params, &before);
+    let src = CellCoord::new(3, 15);
+    for t in 0..25 {
+        let em = [emitter_at(src, ricker(t as f32, 0.1, 8.0), 1.5)];
+        a.step(&timing(), &em);
+    }
+    let mut b = a.clone();
+    let cells: Vec<Cell> = (0..(n * n) as usize)
+        .map(|i| after(a.world_of(i)))
+        .collect();
+    let changed = a.set_material(&cells);
+    let mut expect_changed = 0;
+    for i in 0..(n * n) as usize {
+        let c = b.world_of(i);
+        if b.material[i] != after(c) {
+            expect_changed += 1;
+            b.set_cell(c, after(c));
+        }
+    }
+    assert_eq!(changed, expect_changed);
+    assert!(changed > n as usize, "the edit must move the wall");
+    let fresh = WaveGrid::with_world(n, origin, &pal, params, &after);
+    assert_eq!(a.material, fresh.material);
+    assert_eq!(a.coef_k, fresh.coef_k);
+    assert_eq!(a.coef_damp, fresh.coef_damp);
+    assert_eq!(a.coef_inv, fresh.coef_inv);
+    assert_eq!(a.cut, fresh.cut);
+    assert_eq!(a.row_cuts, fresh.row_cuts);
+    assert_eq!(bits(&a.p), bits(&b.p));
+    assert_eq!(bits(&a.p_prev), bits(&b.p_prev));
+    // Water keeps its (non-zero) pressure, new rock holds none.
+    let water = CellCoord::new(3, 16);
+    assert_ne!(a.pressure(water), 0.0);
+    let pillar = CellCoord::new(4, 14);
+    assert_eq!(a.pressure(pillar), 0.0);
+    // Unchanged material is a no-op.
+    assert_eq!(a.set_material(&cells), 0);
+    for _ in 0..20 {
+        a.step(&timing(), &[]);
+        b.step(&timing(), &[]);
+    }
+    assert_eq!(bits(&a.p), bits(&b.p));
+    assert!(a.max_abs() > 0.0);
+}
+
 #[test]
 fn courant_change_rebuilds_wall_coefficients() {
     let world = fixtures::straight_wall(8, MaterialId::Silt);

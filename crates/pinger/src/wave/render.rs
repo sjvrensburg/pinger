@@ -4,10 +4,10 @@
 //! |---|---|---|
 //! | main `FixedUpdate` ([`WaveSystems::Backend`], [`WaveBackend::Gpu`](super::WaveBackend) only) | `queue_gpu_tick` | [`WaveTick`](super::WaveTick) → [`GpuTick`] in [`WaveGpuQueue`] |
 //! | `ExtractSchedule` | `extract_wave` | drains [`WaveGpuQueue`] into the render-world [`WaveBacklog`]; copies the world source and the display image handle |
-//! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the four compute pipelines, all buffers |
+//! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the five compute pipelines, all buffers |
 //! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters and material strips |
 //! | `Render` / `PrepareBindGroups` | `prepare_wave_bind_groups` | the two ping-pong FDTD groups, the clear-rect group, the phosphor group |
-//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material copies, `clear_rect`s, envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
+//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material copies, `clear_rect`s, `zero_solid` after a trench depth resample (P2-09), envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
 //!
 //! Uniforms that change within a frame (one `SimParams` per substep, one
 //! `PhosphorParams` per tick, one `ClearRect` per strip) live in one buffer
@@ -168,6 +168,7 @@ pub struct WavePipelines {
     phosphor_layout: BindGroupLayoutDescriptor,
     step: CachedComputePipelineId,
     fdtd_clear: CachedComputePipelineId,
+    zero_solid: CachedComputePipelineId,
     phosphor: CachedComputePipelineId,
     phosphor_clear: CachedComputePipelineId,
     failed: bool,
@@ -175,10 +176,11 @@ pub struct WavePipelines {
 }
 
 impl WavePipelines {
-    fn ids(&self) -> [CachedComputePipelineId; 4] {
+    fn ids(&self) -> [CachedComputePipelineId; 5] {
         [
             self.step,
             self.fdtd_clear,
+            self.zero_solid,
             self.phosphor,
             self.phosphor_clear,
         ]
@@ -254,6 +256,12 @@ fn init_wave_gpu(
             vec![fdtd_layout.clone(), clear_layout.clone()],
             &fdtd,
             "clear_rect",
+        ),
+        zero_solid: pipeline(
+            "wave_zero_solid",
+            vec![fdtd_layout.clone()],
+            &fdtd,
+            "zero_solid",
         ),
         phosphor: pipeline(
             "phosphor_update",
@@ -605,9 +613,10 @@ fn dispatch_wave(
     let (Some(pipelines), Some(b), Some(bg)) = (pipelines, buffers, bind_groups) else {
         return;
     };
-    let (Some(step), Some(fdtd_clear), Some(phosphor), Some(phosphor_clear)) = (
+    let (Some(step), Some(fdtd_clear), Some(zero_solid), Some(phosphor), Some(phosphor_clear)) = (
         cache.get_compute_pipeline(pipelines.step),
         cache.get_compute_pipeline(pipelines.fdtd_clear),
+        cache.get_compute_pipeline(pipelines.zero_solid),
         cache.get_compute_pipeline(pipelines.phosphor),
         cache.get_compute_pipeline(pipelines.phosphor_clear),
     ) else {
@@ -655,6 +664,12 @@ fn dispatch_wave(
                             pass.set_bind_group(0, &bg.fdtd[1 - current as usize], &[0]);
                             pass.set_bind_group(1, &bg.clear, &[b.slot(rect)]);
                             pass.dispatch_workgroups(groups(size.x), groups(size.y), 1);
+                        }
+                        WaveOp::ZeroSolid { slot, current } => {
+                            pass.set_pipeline(zero_solid);
+                            // The group whose `state_out` is the current buffer.
+                            pass.set_bind_group(0, &bg.fdtd[1 - current as usize], &[b.slot(slot)]);
+                            pass.dispatch_workgroups(full, full, 1);
                         }
                         WaveOp::ClearPhosphor { rect } => {
                             let size = frame.rects[rect as usize].size;

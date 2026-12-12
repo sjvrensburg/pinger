@@ -30,6 +30,7 @@
 //   Kernel::row (envelope loop), finish_step swap  -> wave_step (tail)
 //   WaveGrid::step                                 -> wave_step
 //   WaveGrid::scroll_to / refill_logical (field)   -> clear_rect
+//   WaveGrid::set_material (new solid cells)       -> zero_solid
 //
 // The stencil (neighbour set, wall count, Laplacian) lives only in the block
 // between `BEGIN STENCIL` and `END STENCIL`. Since P1-15 it is the isotropic
@@ -378,4 +379,24 @@ fn clear_rect(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = toroidal_index(clear.origin + vec2<i32>(gid.xy), clear.grid_size);
     state_out[i] = vec2<f32>(0.0, 0.0);
     envelope[i] = 0.0;
+}
+
+// After the material buffer was rewritten in place (a trench depth resample,
+// P2-09), zero the field of every solid cell: a cell that just turned solid
+// must not keep its pressure (`WaveGrid::set_material`). Cells that were
+// already solid hold (0, 0) anyway. Bind the group-0 bind group whose
+// `state_out` is the *current* state buffer, like `clear_rect`, with a
+// `SimParams` slot for `grid_size` and `solid_density_min`.
+// Dispatch ceil(n / 16) x ceil(n / 16) x 1.
+@compute @workgroup_size(16, 16, 1)
+fn zero_solid(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let n = params.grid_size;
+    if gid.x >= n || gid.y >= n {
+        return;
+    }
+    let i = gid.y * n + gid.x;
+    if is_solid(material[i]) {
+        state_out[i] = vec2<f32>(0.0, 0.0);
+        envelope[i] = 0.0;
+    }
 }

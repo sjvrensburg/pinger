@@ -2,13 +2,17 @@
 //!
 //! [`CurrentSector`] holds the stored 3D sector. The vessel (P2-08) collides
 //! against it through [`pinger_core::DensityField`]; slice-window streaming
-//! (P2-09) samples it at the [`crate::wave::WaveFocus`] depth into the wave
-//! window and the ghost slices.
+//! ([`stream`], P2-09) samples it at the [`crate::wave::WaveFocus`] depth into
+//! the wave window and the ghost slices.
+
+pub mod stream;
 
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger_trench::TrenchSectorVolume;
+
+pub use stream::{GhostSlices, SliceStream, SliceStreamStats, TrenchSystems};
 
 /// The sector being dived. Absent outside a dive (title, sandbox).
 ///
@@ -26,5 +30,16 @@ impl CurrentSector {
         Self {
             volume: Arc::new(volume),
         }
+    }
+}
+
+/// Trench systems that run in every mode. Part of
+/// [`PingerCorePlugin`](crate::PingerCorePlugin); does nothing until a
+/// [`CurrentSector`] is inserted.
+pub struct TrenchPlugin;
+
+impl Plugin for TrenchPlugin {
+    fn build(&self, app: &mut App) {
+        stream::build(app);
     }
 }

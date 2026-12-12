@@ -17,10 +17,10 @@
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams, pack_cell};
 use pinger_acoustics::phosphor::{PhosphorParams, PhosphorTuning};
-use pinger_core::{CellCoord, MaterialPalette};
+use pinger_core::{Cell, CellCoord, MaterialPalette};
 
 use super::WaveTickInput;
-use super::window::WaveWorldSource;
+use super::window::{StreamedMaterial, WaveWorldSource};
 
 /// One fixed tick, ready for the GPU.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +33,13 @@ pub struct GpuTick {
     pub window_origin: CellCoord,
     /// Rectangles that entered the window this tick: clear and refill first.
     pub entered: Vec<ClearRect>,
+    /// Material streamed by the trench ([`WaveTickInput::streamed`]): the
+    /// entered strips come from it instead of the world source, and a
+    /// resample uploads the whole window and runs `zero_solid`.
+    pub streamed: Option<StreamedMaterial>,
+    /// The `SimParams` the `zero_solid` dispatch of a resample reads
+    /// (`grid_size`, `solid_density_min`): substep 0's, without emitters.
+    pub base_params: SimParams,
     /// One `SimParams` per substep; `substep` is the row within [`Self::emitters`].
     pub sim_params: Vec<SimParams>,
     /// Emitters per substep row.
@@ -61,6 +68,11 @@ impl GpuTick {
             grid_size: input.grid_size,
             window_origin: input.window_origin,
             entered: input.entered.clone(),
+            streamed: input.streamed.clone(),
+            base_params: SimParams {
+                emitter_count: 0,
+                ..input.sim_params(fdtd, 0)
+            },
             sim_params,
             emitter_width: input.emitter_width,
             emitters: input.emitters.clone(),
@@ -120,6 +132,16 @@ pub enum WaveOp {
         /// Index into [`PackedFrame::rects`].
         rect: u32,
     },
+    /// `zero_solid` after an in-place material resample (P2-09): the
+    /// field of every solid cell is zeroed, through the bind group whose
+    /// `state_out` is state buffer `current`.
+    ZeroSolid {
+        /// Index into [`PackedFrame::sim_params`] (a slot of its own, with
+        /// an all-inactive emitter row).
+        slot: u32,
+        /// State buffer holding the current field (0 or 1).
+        current: u8,
+    },
     /// Zero the envelope buffer (outside a compute pass).
     ClearEnvelope,
     /// One FDTD substep with `SimParams` slot `slot`, reading state buffer
@@ -144,7 +166,8 @@ pub struct PackedFrame {
     pub grid_size: u32,
     /// Palette of the frame's last tick.
     pub palette: GpuPalette,
-    /// Every substep's uniform, frame-global `substep` index.
+    /// Every substep's uniform, frame-global `substep` index (plus one slot
+    /// per [`WaveOp::ZeroSolid`]).
     pub sim_params: Vec<SimParams>,
     /// Emitters per row for the whole frame (the widest tick's).
     pub emitter_width: u32,
@@ -183,11 +206,21 @@ impl PackedFrame {
         for tick in ticks {
             debug_assert_eq!(tick.grid_size, n, "grid size changed within a frame");
             // Scrolled-in strips: new material, field at rest, phosphor dark.
+            // A streamed resample replaces the whole window's material, the
+            // strips' included.
             let first_copy = frame.material_copies.len() as u32;
             let first_rect = frame.rects.len() as u32;
+            let resample = tick.streamed.as_ref().filter(|s| s.resampled);
             for rect in &tick.entered {
-                frame.push_material(rect, source);
+                match (&tick.streamed, resample) {
+                    (_, Some(_)) => {}
+                    (Some(s), None) => frame.push_material(rect, |c| s.cell(c, n)),
+                    (None, None) => frame.push_material(rect, |c| source.cell(c)),
+                }
                 frame.rects.push(*rect);
+            }
+            if let Some(s) = resample {
+                frame.push_window(&s.window);
             }
             let copies = frame.material_copies.len() as u32 - first_copy;
             if copies > 0 {
@@ -199,6 +232,10 @@ impl PackedFrame {
             for rect in first_rect..frame.rects.len() as u32 {
                 frame.ops.push(WaveOp::ClearField { rect, current });
                 frame.ops.push(WaveOp::ClearPhosphor { rect });
+            }
+            if resample.is_some() {
+                let slot = frame.push_params(tick.base_params, width);
+                frame.ops.push(WaveOp::ZeroSolid { slot, current });
             }
             frame.ops.push(WaveOp::ClearEnvelope);
             // Substeps, ping-ponging the state buffers.
@@ -226,15 +263,35 @@ impl PackedFrame {
         (frame, current)
     }
 
-    fn push_material(&mut self, rect: &ClearRect, source: &WaveWorldSource) {
+    /// A `SimParams` slot of its own (not a substep) with an all-inactive
+    /// emitter row, so slot and emitter row indices stay equal.
+    fn push_params(&mut self, params: SimParams, width: u32) -> u32 {
+        let slot = self.sim_params.len() as u32;
+        self.sim_params.push(SimParams {
+            substep: slot,
+            emitter_count: width,
+            ..params
+        });
+        self.emitters
+            .extend(std::iter::repeat_n(GpuEmitter::default(), width as usize));
+        slot
+    }
+
+    /// The whole window's material, already in toroidal storage order: one copy.
+    fn push_window(&mut self, window: &[Cell]) {
+        let src = self.material.len() as u32;
+        self.material.extend(window.iter().map(|&c| pack_cell(c)));
+        self.push_copy(src, 0, window.len() as u32);
+    }
+
+    fn push_material(&mut self, rect: &ClearRect, cell: impl Fn(CellCoord) -> Cell) {
         let n = rect.grid_size as i32;
         let (w, h) = (rect.size.x as i32, rect.size.y as i32);
         for y in 0..h {
             let wy = rect.origin.y + y;
             let src_row = self.material.len() as u32;
-            self.material.extend(
-                (0..w).map(|x| pack_cell(source.cell(CellCoord::new(rect.origin.x + x, wy)))),
-            );
+            self.material
+                .extend((0..w).map(|x| pack_cell(cell(CellCoord::new(rect.origin.x + x, wy)))));
             let sy = wy.rem_euclid(n);
             let sx = rect.origin.x.rem_euclid(n);
             let first = w.min(n - sx);
@@ -292,6 +349,12 @@ mod tests {
             grid_size: n,
             window_origin: CellCoord::new(0, 0),
             entered,
+            streamed: None,
+            base_params: SimParams {
+                grid_size: n,
+                solid_density_min: 128,
+                ..Default::default()
+            },
             sim_params: (0..substeps)
                 .map(|i| SimParams {
                     substep: i,
@@ -397,6 +460,104 @@ mod tests {
         assert_eq!(frame.emitters[8].amplitude, 2.0);
         // Tick 1's rows are copied unchanged.
         assert_eq!(frame.emitters[..6], ticks[0].emitters[..]);
+    }
+
+    /// Apply a frame's material copies to `buf` (what `dispatch_wave` does).
+    fn apply_copies(frame: &PackedFrame, buf: &mut [u32]) {
+        for c in &frame.material_copies {
+            let src = &frame.material[c.src as usize..(c.src + c.len) as usize];
+            buf[c.dst as usize..(c.dst + c.len) as usize].copy_from_slice(src);
+        }
+    }
+
+    /// Streamed ticks (P2-09) take their strips from the snapshot, not the
+    /// world source; a resample uploads the whole snapshot in one copy and
+    /// zeroes solid cells in a slot of its own, keeping emitter rows aligned.
+    #[test]
+    fn streamed_strips_and_resamples() {
+        use std::sync::Arc;
+        let n = 16u32;
+        let origin = CellCoord::new(3, -2);
+        // A snapshot that differs from the coded world everywhere.
+        let snapshot: Vec<Cell> = (0..(n * n) as usize)
+            .map(|i| Cell {
+                material: 3,
+                density: (i % 256) as u8,
+            })
+            .collect();
+        let streamed = |resampled| StreamedMaterial {
+            window: Arc::new(snapshot.clone()),
+            resampled,
+        };
+        // A scroll strip from the snapshot.
+        let strip = rect(IVec2::new(origin.0.x + 15, origin.0.y), UVec2::new(1, n), n);
+        let mut t = tick(n, 2, 1, vec![strip]);
+        t.window_origin = origin;
+        t.streamed = Some(streamed(false));
+        let (frame, _) = PackedFrame::pack(&[t.clone()], &coded_world(), 0);
+        let mut buf = vec![u32::MAX; (n * n) as usize];
+        apply_copies(&frame, &mut buf);
+        for y in 0..n as i32 {
+            let at = CellCoord::new(origin.0.x + 15, origin.0.y + y);
+            let i = at.toroidal_index(n);
+            assert_eq!(buf[i], pack_cell(snapshot[i]));
+        }
+        assert_eq!(buf.iter().filter(|&&v| v != u32::MAX).count(), n as usize);
+        assert!(
+            !frame
+                .ops
+                .iter()
+                .any(|o| matches!(o, WaveOp::ZeroSolid { .. }))
+        );
+
+        // A resample with the same strip: one whole-window copy, the strip
+        // still cleared, then `zero_solid` on the current buffer.
+        t.streamed = Some(streamed(true));
+        let (frame, after) = PackedFrame::pack(&[t.clone()], &coded_world(), 1);
+        assert_eq!(
+            frame.material_copies,
+            vec![MaterialCopy {
+                src: 0,
+                dst: 0,
+                len: n * n
+            }]
+        );
+        let mut buf = vec![u32::MAX; (n * n) as usize];
+        apply_copies(&frame, &mut buf);
+        let want: Vec<u32> = snapshot.iter().map(|&c| pack_cell(c)).collect();
+        assert_eq!(buf, want);
+        use WaveOp::*;
+        assert_eq!(
+            frame.ops,
+            vec![
+                CopyMaterial { first: 0, count: 1 },
+                ClearField {
+                    rect: 0,
+                    current: 1
+                },
+                ClearPhosphor { rect: 0 },
+                ZeroSolid {
+                    slot: 0,
+                    current: 1
+                },
+                ClearEnvelope,
+                Step { slot: 1, src: 1 },
+                Step { slot: 2, src: 0 },
+                Phosphor { slot: 0 },
+            ]
+        );
+        // The zero slot carries the base params and an inactive emitter row;
+        // the substeps' rows follow it.
+        assert_eq!(after, 1);
+        assert_eq!(frame.sim_params.len(), 3);
+        assert_eq!(frame.sim_params[0].solid_density_min, 128);
+        assert_eq!(frame.sim_params[0].grid_size, n);
+        for (i, p) in frame.sim_params.iter().enumerate() {
+            assert_eq!(p.substep, i as u32);
+        }
+        assert_eq!(frame.emitters.len(), 3);
+        assert!(!frame.emitters[0].is_active());
+        assert_eq!(frame.emitters[1..], t.emitters[..]);
     }
 
     #[test]

@@ -513,6 +513,60 @@ impl WaveGrid {
         }
     }
 
+    /// Replace the material of the whole window **without clearing the
+    /// field** (a trench depth resample, P2-09). `cells` is the new material
+    /// in toroidal storage order (`n * n`, like [`WaveGrid::material`]).
+    ///
+    /// Exactly [`WaveGrid::set_cell`] for every cell that changed: a cell that
+    /// becomes solid loses its pressure (`p`, `p_prev`, envelope), water cells
+    /// keep theirs, and the coefficients around every changed cell are
+    /// rebuilt. Cost: one pass over the window plus 9 coefficient rebuilds per
+    /// changed cell. Returns the number of cells that changed.
+    ///
+    /// # Panics
+    /// If `cells.len() != n * n`.
+    pub fn set_material(&mut self, cells: &[Cell]) -> usize {
+        assert_eq!(cells.len(), self.material.len(), "material is not n x n");
+        let n = self.n;
+        let mut changed = Vec::new();
+        for (i, (old, &new)) in self.material.iter_mut().zip(cells).enumerate() {
+            if *old != new {
+                *old = new;
+                changed.push(i);
+            }
+        }
+        if changed.is_empty() {
+            return 0;
+        }
+        for &i in &changed {
+            if is_solid(self.material[i], self.solid_min) {
+                self.p[i] = 0.0;
+                self.p_prev[i] = 0.0;
+                self.envelope[i] = 0.0;
+            }
+        }
+        self.max_delta = f32::INFINITY;
+        // Every cell whose 9-point stencil reads a changed cell. Rebuilding
+        // depends only on the final material, so the order and repeats do
+        // not matter; a per-cell flag avoids the repeats.
+        let mut dirty = vec![false; self.material.len()];
+        for &i in &changed {
+            let (x, y) = (i % n, i / n);
+            let (w, e, s, nn) = self.neighbours(x, y);
+            for cy in [s, y, nn] {
+                for cx in [w, x, e] {
+                    dirty[cy * n + cx] = true;
+                }
+            }
+        }
+        for (i, d) in dirty.into_iter().enumerate() {
+            if d {
+                self.rebuild_coefficient(i % n, i / n);
+            }
+        }
+        changed.len()
+    }
+
     /// Move the window so its logical corner is `new_origin`.
     ///
     /// Cells that stay inside keep their state (the buffers are world-anchored).

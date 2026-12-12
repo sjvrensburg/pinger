@@ -67,10 +67,11 @@ pinger_procgen │            │             │
 
 ```
 FixedUpdate (60 Hz)          commands (human BEI | agent | replay) → vessel model → collisions → emissions
-                             → wave clock (substeps; CPU backend steps here) → ledger → AI brains → perception
-Update                       slice-window streaming; renderers/audio draw perception data (windowed only)
+                             → wave window → slice-window streaming (P2-09) → wave clock (substeps; CPU backend
+                             steps here) → ledger → AI brains → perception
+Update                       renderers/audio draw perception data (windowed only)
 Render world:
-  Render/Prepare             upload emitters, material window strips, listener positions
+  Render/Prepare             upload emitters, material window strips (whole window on a depth resample), listener positions
   Render/PrepareBindGroups   bind groups
   RenderGraph (before camera_driver)
       fdtd substeps ×N  →  per-frame envelope  →  listener sampling  →  phosphor persistence

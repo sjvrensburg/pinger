@@ -41,6 +41,10 @@ Entry points (both `@workgroup_size(16, 16, 1)`):
   rectangle of world cells. Bind the group-0 bind group whose `state_out` is the *current* state buffer (the
   one the next `wave_step` reads as `state_in`). Its pipeline layout is `[group 0, group 1]`, and
   `wave_step`'s is `[group 0]`.
+- `zero_solid`: dispatch `ceil(n/16) × ceil(n/16) × 1`. Zeroes `(p, p_prev)` and the envelope of every solid
+  cell, after the material buffer was rewritten in place (a trench depth resample, P2-09; the field is kept).
+  Bind the group-0 bind group whose `state_out` is the *current* state buffer, with a `SimParams` slot (it reads
+  `grid_size` and `solid_density_min`). Pipeline layout `[group 0]`.
 
 Line map (also in the shader header):
 
@@ -63,6 +67,7 @@ Line map (also in the shader header):
 | `Kernel::row` (envelope loop), the `finish_step` swap | the tail of `wave_step` (`state_out = (p_next, p)`) |
 | `WaveGrid::step` | `wave_step` |
 | `WaveGrid::scroll_to` / `refill_logical` (the field part) | `clear_rect` |
+| `WaveGrid::set_material` (cells that turn solid lose their field) | `zero_solid` |
 
 **Stencil block.** Everything that depends on the neighbour set sits between
 `// ---- BEGIN STENCIL` and `// ---- END STENCIL`. Since P1-15 it is the isotropic 9-point Laplacian

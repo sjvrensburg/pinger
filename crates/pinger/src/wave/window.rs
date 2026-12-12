@@ -160,9 +160,55 @@ impl WaveWorldSource {
         &self.cell
     }
 
-    /// Bumped by every [`WaveWorldSource::set`].
+    /// Bumped by every [`WaveWorldSource::set`] and [`WaveWorldSource::invalidate`].
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Refill the whole window on the next tick without replacing the cell
+    /// function: the world the window shows changed some other way (a
+    /// [`StreamedMaterial`] attached or detached).
+    pub fn invalidate(&mut self) {
+        self.generation += 1;
+    }
+}
+
+/// Window material supplied by a streaming world (the trench, P2-09) instead
+/// of [`WaveWorldSource`].
+///
+/// While this resource exists, [`super::WaveTickInput::streamed`] carries it
+/// and both backends take **all** window material from `window`: the strips
+/// that entered (cleared and refilled as usual) and, when `resampled`, the
+/// whole window in place, **without clearing the field** (a depth change:
+/// pings in flight keep propagating; cells that turn solid lose their wave
+/// state, `WaveGrid::set_material` on the CPU, the `zero_solid` kernel on the
+/// GPU). Whoever inserts or removes it must call
+/// [`WaveWorldSource::invalidate`] in the same tick, before
+/// [`super::WaveSystems::Window`], so the whole window is refilled.
+#[derive(Resource, Clone, PartialEq)]
+pub struct StreamedMaterial {
+    /// The material of the whole window at this tick's origin, `n * n`, in
+    /// toroidal order (slot of world cell `c` is `c.toroidal_index(n)`).
+    /// Shared: a tick queued for the GPU keeps the snapshot it was built with.
+    pub window: Arc<Vec<Cell>>,
+    /// The material changed in place this tick (beyond the entered strips).
+    pub resampled: bool,
+}
+
+impl std::fmt::Debug for StreamedMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamedMaterial")
+            .field("cells", &self.window.len())
+            .field("resampled", &self.resampled)
+            .finish()
+    }
+}
+
+impl StreamedMaterial {
+    /// The cell at world cell `at`, which must lie inside the window of side
+    /// `n` this material was sampled for.
+    pub fn cell(&self, at: CellCoord, n: u32) -> Cell {
+        self.window[at.toroidal_index(n)]
     }
 }
 

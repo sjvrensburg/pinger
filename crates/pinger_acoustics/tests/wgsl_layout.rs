@@ -365,7 +365,7 @@ fn phosphor_structs_match_rust_twins() {
 #[test]
 fn fdtd_bindings_and_entry_points() {
     let (m, info) = load(FDTD);
-    assert_entry_points(&m, &["wave_step", "clear_rect"]);
+    assert_entry_points(&m, &["wave_step", "clear_rect", "zero_solid"]);
     let want: BTreeMap<(u32, u32), (String, Space)> = [
         ((0, 0), ("params", Space::Uniform)),
         ((0, 1), ("palette", Space::Uniform)),
@@ -395,6 +395,10 @@ fn fdtd_bindings_and_entry_points() {
     assert_eq!(
         used_globals(&m, &info, "clear_rect"),
         ["clear", "envelope", "state_out"]
+    );
+    assert_eq!(
+        used_globals(&m, &info, "zero_solid"),
+        ["envelope", "material", "params", "state_out"]
     );
 }
 

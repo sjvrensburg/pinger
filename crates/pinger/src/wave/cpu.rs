@@ -9,7 +9,11 @@
 //!    the phosphor from [`WaveWorldSource`]. Otherwise `WaveGrid::scroll_to` and
 //!    `PhosphorGrid::scroll_to` refill only the strips that entered (the same
 //!    strips as `ClearRect::scroll_strips`). Changed `fdtd` / `materials`
-//!    tunables are applied first (`set_params`, `set_palette`).
+//!    tunables are applied first (`set_params`, `set_palette`). While the
+//!    trench streams the window ([`WaveTickInput::streamed`], P2-09), the
+//!    material comes from that snapshot instead of the world source, and a
+//!    depth resample replaces the whole window's material after the scroll
+//!    with `WaveGrid::set_material`, keeping the field.
 //! 2. **Substeps.** `begin_frame` (zero the envelope), then N ×
 //!    `WaveGrid::step(timing, row(i))`, or `step_par` when more than one thread
 //!    is configured (bit-identical). After every substep, `p` at the listener
@@ -108,6 +112,10 @@ pub struct CpuWaveStats {
     pub phosphor_flushes: u64,
     /// Whole-window rebuilds (first tick, new world, teleport).
     pub rebuilds: u64,
+    /// In-place material resamples ([`StreamedMaterial::resampled`](super::StreamedMaterial)).
+    pub resamples: u64,
+    /// Cells whose material those resamples changed.
+    pub resampled_cells: u64,
 }
 
 /// The CPU backend's state: the wave field and everything it needs between
@@ -169,8 +177,12 @@ impl CpuWave {
         world: &CellFn,
         settings: &CpuWaveSettings,
     ) -> ListenerSamples {
-        let world = |c: CellCoord| world(c);
         let n = t.grid_size;
+        let streamed = t.streamed.as_ref();
+        let world = |c: CellCoord| match streamed {
+            Some(s) => s.cell(c, n),
+            None => world(c),
+        };
         self.stats.ticks += 1;
 
         // 1. Window.
@@ -198,6 +210,14 @@ impl CpuWave {
         }
         grid.scroll_to(t.window_origin, &world);
         phosphor.scroll_to(t.window_origin);
+        if let Some(s) = streamed
+            && s.resampled
+            && !rebuild
+        {
+            // A depth resample: new material in place, the field kept.
+            self.stats.resampled_cells += grid.set_material(&s.window) as u64;
+            self.stats.resamples += 1;
+        }
 
         // 2. Substeps.
         if !self.envelope_clean {
