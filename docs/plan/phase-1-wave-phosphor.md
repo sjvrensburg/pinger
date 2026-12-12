@@ -30,7 +30,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | done (739ba63) |
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (2ee5d6a) |
 | P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
-| P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | in progress |
+| P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | done |
 
 ---
 

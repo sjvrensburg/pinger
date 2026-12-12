@@ -1,7 +1,10 @@
 //! Pings: commands in, per-substep emitter samples out.
 
+use std::collections::VecDeque;
+
 use bevy::prelude::*;
 use pinger_acoustics::gpu::GpuEmitter;
+use pinger_acoustics::phosphor::{PHOSPHOR_PINGS, PingFront};
 use pinger_acoustics::timing::WaveTiming;
 use pinger_acoustics::waveform::{self, PingSchedule, PingTuning};
 use pinger_agent_protocol::{PilotAction, PingKind};
@@ -15,13 +18,102 @@ use crate::tuning::Tuned;
 /// uses up to 8, so this allows several overlapping pings.
 pub const MAX_EMITTERS_PER_SUBSTEP: usize = 64;
 
-/// Pings that still have samples to emit, in firing order.
+/// Pings that still have samples to emit, in firing order, and the record
+/// of the newest pings fired.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct PendingEmissions {
     /// Active schedules, oldest first. Retired once every sample is emitted.
     pub pings: Vec<PingSchedule>,
     /// Pings queued since the start of the run (dropped ones not counted).
     pub fired: u64,
+    /// The newest pings, kept after they are retired: the phosphor follows
+    /// each one's first arrival (P1-16).
+    pub recent: RecentPings,
+}
+
+/// The id of the `fired`-th ping (1-based): never 0, which marks an unarmed
+/// phosphor texel; wraps after `u32::MAX` pings.
+pub fn ping_id(fired: u64) -> u32 {
+    (fired.saturating_sub(1) % u64::from(u32::MAX)) as u32 + 1
+}
+
+/// The newest [`PHOSPHOR_PINGS`] pings fired (P1-16), newest first, each with
+/// its [`ping_id`]. Gameplay state: hashed into the determinism checksum with
+/// [`PendingEmissions`]. Each tick, [`RecentPings::fronts`] gives the phosphor
+/// how far each ping's front has travelled; nothing derived from the timing
+/// is stored (ADR 0004).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecentPings {
+    pings: VecDeque<(u32, PingSchedule)>,
+}
+
+impl RecentPings {
+    /// Record `ping` with id `id` as the newest, dropping the oldest beyond
+    /// [`PHOSPHOR_PINGS`].
+    pub fn push(&mut self, id: u32, ping: PingSchedule) {
+        self.pings.push_front((id, ping));
+        self.pings.truncate(PHOSPHOR_PINGS);
+    }
+
+    /// `(id, ping)`, newest first.
+    pub fn iter(&self) -> impl Iterator<Item = &(u32, PingSchedule)> {
+        self.pings.iter()
+    }
+
+    /// Pings recorded (at most [`PHOSPHOR_PINGS`]).
+    pub fn len(&self) -> usize {
+        self.pings.len()
+    }
+
+    /// Whether no ping has been fired.
+    pub fn is_empty(&self) -> bool {
+        self.pings.is_empty()
+    }
+
+    /// Each ping's front at the end of a tick whose substeps end before
+    /// `frame_end_substep`, newest first (pings not yet started included:
+    /// their front is negative).
+    pub fn fronts(&self, frame_end_substep: u64, timing: &WaveTiming) -> Vec<PingFront> {
+        self.pings
+            .iter()
+            .map(|(id, p)| {
+                PingFront::at(
+                    *id,
+                    p.origin(),
+                    p.centre_substep(timing),
+                    frame_end_substep,
+                    timing,
+                )
+            })
+            .collect()
+    }
+
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.write_u64(self.pings.len() as u64);
+        for (id, p) in &self.pings {
+            h.write_u64(u64::from(*id));
+            hash_schedule(p, h);
+        }
+    }
+}
+
+/// Feed one schedule into a checksum.
+fn hash_schedule(p: &PingSchedule, h: &mut StableHasher) {
+    let spec = p.spec();
+    h.write_u64(p.kind() as u64)
+        .write_u64(p.start_substep())
+        .write_u64(p.emitter_count() as u64)
+        .write_f32s(&[
+            p.origin().x,
+            p.origin().y,
+            p.heading().x,
+            p.heading().y,
+            p.delay_factor(),
+            p.spacing_m(),
+            spec.wavelength_cells,
+            spec.amplitude,
+            spec.source_radius_m,
+        ]);
 }
 
 impl PendingEmissions {
@@ -38,6 +130,7 @@ impl PendingEmissions {
         }
         self.pings.push(ping);
         self.fired += 1;
+        self.recent.push(ping_id(self.fired), ping);
         true
     }
 
@@ -69,26 +162,14 @@ impl PendingEmissions {
         self.pings.retain(|p| !p.is_finished(next, timing));
     }
 
-    /// Feed the queue into a determinism checksum (firing order).
+    /// Feed the queue and the ping record into a determinism checksum
+    /// (firing order).
     pub fn hash_into(&self, h: &mut StableHasher) {
         h.write_u64(self.fired).write_u64(self.pings.len() as u64);
         for p in &self.pings {
-            let spec = p.spec();
-            h.write_u64(p.kind() as u64)
-                .write_u64(p.start_substep())
-                .write_u64(p.emitter_count() as u64)
-                .write_f32s(&[
-                    p.origin().x,
-                    p.origin().y,
-                    p.heading().x,
-                    p.heading().y,
-                    p.delay_factor(),
-                    p.spacing_m(),
-                    spec.wavelength_cells,
-                    spec.amplitude,
-                    spec.source_radius_m,
-                ]);
+            hash_schedule(p, h);
         }
+        self.recent.hash_into(h);
     }
 }
 
@@ -211,6 +292,50 @@ mod tests {
         assert!(q.rows(0, 5, &timing).iter().all(|e| !e.is_active()));
         // Zero substeps: no rows.
         assert!(q.rows(9, 0, &timing).is_empty());
+    }
+
+    #[test]
+    fn the_record_keeps_the_newest_pings_after_they_retire() {
+        let tuning = PingTuning::default();
+        let timing = WaveTiming::default();
+        let mut q = PendingEmissions::default();
+        let ping =
+            |s| PingSchedule::new(&tuning, waveform::PingKind::Pulse, Vec2::ZERO, Vec2::X, s);
+        for k in 0..(PHOSPHOR_PINGS as u64 + 3) {
+            assert!(q.push(ping(k * 1000)));
+            q.retire(k * 1000 + 999, &timing);
+        }
+        assert!(q.pings.is_empty(), "every ping retired");
+        assert_eq!(q.recent.len(), PHOSPHOR_PINGS);
+        let ids: Vec<u32> = q.recent.iter().map(|(id, _)| *id).collect();
+        let want: Vec<u32> = (4..=PHOSPHOR_PINGS as u32 + 3).rev().collect();
+        assert_eq!(ids, want, "newest first, ids from the fired count");
+        // Fronts in metres from the emission centre, newest first.
+        let fronts = q.recent.fronts(10_700, &timing);
+        assert_eq!(fronts.len(), PHOSPHOR_PINGS);
+        assert_eq!(fronts[0].id, PHOSPHOR_PINGS as u32 + 3);
+        let newest = q.recent.iter().next().expect("recorded").1;
+        let want = (10_700.0 - newest.centre_substep(&timing)) * 0.5;
+        assert!((f64::from(fronts[0].front_m) - want).abs() < 1e-3);
+        assert!(fronts.windows(2).all(|w| w[0].front_m < w[1].front_m));
+        // The record is in the checksum.
+        let hash = |q: &PendingEmissions| {
+            let mut h = StableHasher::new();
+            q.hash_into(&mut h);
+            h.finish()
+        };
+        let mut other = q.clone();
+        other.recent.push(99, ping(5));
+        assert_ne!(hash(&q), hash(&other));
+    }
+
+    #[test]
+    fn ping_ids_are_never_zero() {
+        assert_eq!(ping_id(1), 1);
+        assert_eq!(ping_id(2), 2);
+        assert_eq!(ping_id(0), 1);
+        assert_eq!(ping_id(u64::from(u32::MAX)), u32::MAX);
+        assert_eq!(ping_id(u64::from(u32::MAX) + 1), 1);
     }
 
     #[test]

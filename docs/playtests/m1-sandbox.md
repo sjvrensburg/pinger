@@ -24,6 +24,8 @@
 | `green_decay_per_s` | `phosphor.ron` | 0.5 | **0.25** | After 2 s a rock return keeps 6 % of its glow instead of 25 % (metal, hold 1.8: 21 % instead of 46 %) |
 | `pulse.amplitude` | `pings.ron` | 1.05 | **0.75** | About 30 % dimmer. Open-water reach 205 m instead of 249 m, inside the window's 232 m |
 
+Follow-up (P1-16): `green_decay_per_s` is gone. A glow now lives a fixed `glow_lifetime_s` (1.5 s, × the material's hold) after each ping's first arrival, and reverb no longer relights it: after one Pulse the last visible glow goes out at 6.5 s instead of 13.4 s at 60 m/s.
+
 The Rust defaults (`WaveTiming`, `PhosphorTuning`, `PingTuning`) match the files. Tick and Sweep are
 unchanged (60 m and 150 m). Ranges are in metres, so the speed change does not move them (ADR 0004).
 

@@ -3,7 +3,7 @@
 
 use pinger::wave::WaveTickInput;
 use pinger_acoustics::fdtd::{FdtdParams, WaveGrid};
-use pinger_acoustics::phosphor::{PhosphorGrid, PhosphorParams, PhosphorTuning};
+use pinger_acoustics::phosphor::{PhosphorGrid, PhosphorTuning};
 use pinger_core::{Cell, CellCoord, MaterialPalette};
 
 /// The CPU reference applied to the same tick inputs, written out step by step
@@ -39,15 +39,7 @@ impl CpuReference {
             r.grid.step(&t.timing, t.row(i));
             samples.push(r.grid.pressure(listener));
         }
-        let params = PhosphorParams::build(
-            tuning,
-            palette,
-            &t.timing,
-            t.sim_dt,
-            t.listener_pos,
-            t.window_origin,
-            t.grid_size,
-        );
+        let params = t.phosphor_params(tuning, palette);
         r.phosphor.update_from_wave(&r.grid, None, &params);
         samples
     }

@@ -512,7 +512,7 @@ mod tests {
         let text = std::fs::read_to_string(path).expect("shipped phosphor.ron");
         let t = parse_tunable::<PhosphorTuning>(&text).expect("parse");
         assert_eq!(t, PhosphorTuning::default());
-        assert!(parse_tunable::<PhosphorTuning>("(green_decay_per_s: 0.0)").is_err());
+        assert!(parse_tunable::<PhosphorTuning>("(lock_fraction: 1.5)").is_err());
     }
 
     #[test]

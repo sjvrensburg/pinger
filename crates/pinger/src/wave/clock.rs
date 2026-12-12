@@ -37,7 +37,7 @@ pub struct ClockStep {
     pub first_substep: u64,
     /// Substeps this tick (`0..=MAX_SUBSTEPS_PER_FRAME`).
     pub substeps: u32,
-    /// Simulated seconds this tick covers, for the phosphor decay: the tick
+    /// Simulated seconds this tick covers, for the phosphor ages: the tick
     /// length while running, `substeps * substep_dt` while paused.
     pub sim_dt: f32,
     /// The substep count was cut to [`MAX_SUBSTEPS_PER_FRAME`].

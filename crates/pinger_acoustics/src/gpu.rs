@@ -395,7 +395,9 @@ mod tests {
     /// darkens, for shifts in every direction (and full-window jumps).
     #[test]
     fn scroll_strips_match_cpu_scroll() {
-        use crate::phosphor::{PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTuning};
+        use crate::phosphor::{
+            PhosphorFrame, PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTuning, PingFront,
+        };
         use crate::timing::WaveTiming;
         let n = 12u32;
         let len = (n * n) as usize;
@@ -409,10 +411,18 @@ mod tests {
                     &PhosphorTuning::default(),
                     &MaterialPalette::default(),
                     &WaveTiming::default(),
-                    0.0,
-                    Vec2::ZERO,
-                    old,
-                    n,
+                    &PhosphorFrame {
+                        dt: 0.0,
+                        substeps: 0,
+                        listener_pos: Vec2::ZERO,
+                        window_origin: old,
+                        grid_size: n,
+                        pings: &[PingFront {
+                            id: 1,
+                            origin: Vec2::ZERO,
+                            front_m: 1.0e6,
+                        }],
+                    },
                 );
                 grid.update(
                     PhosphorInput {

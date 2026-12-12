@@ -543,6 +543,15 @@ impl PingSchedule {
         self.spacing_wavelengths * self.spec.wavelength_cells * CELL_SIZE_M
     }
 
+    /// Absolute substep of the ping's emission centre: the centre of its first
+    /// (for a Sweep, rearmost) wavelet. The phosphor measures how far the
+    /// ping's front has travelled from here (P1-16). Depends on the Courant
+    /// number, so call it every frame (ADR 0004).
+    pub fn centre_substep(&self, timing: &WaveTiming) -> f64 {
+        let first = self.pulses(timing).next().map_or(0.0, |p| p.centre());
+        self.start_substep as f64 + first
+    }
+
     /// Absolute substep after the last sample (exclusive end).
     pub fn end_substep(&self, timing: &WaveTiming) -> u64 {
         let last = self

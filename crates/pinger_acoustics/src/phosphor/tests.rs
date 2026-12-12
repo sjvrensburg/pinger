@@ -1,7 +1,8 @@
 use super::*;
 use crate::fdtd::FdtdParams;
-use crate::fixtures;
+use crate::fixtures::{self, TestCavern};
 use crate::gpu::GpuEmitter;
+use crate::waveform::{PingKind, PingSchedule, PingTuning};
 use approx::assert_relative_eq;
 use pinger_core::MaterialId;
 use std::mem::{offset_of, size_of};
@@ -17,7 +18,41 @@ fn delayed() -> PhosphorTuning {
     }
 }
 
-/// Parameters for a frame of `dt` seconds at the default palette.
+/// A ping (id `id`) whose front has passed every cell of any test window.
+fn everywhere(id: u32) -> PingFront {
+    PingFront {
+        id,
+        origin: Vec2::ZERO,
+        front_m: 1.0e6,
+    }
+}
+
+/// Parameters for a frame of `dt` seconds over 2 substeps at the default
+/// palette, with `pings` (newest first).
+fn params_with(
+    grid: &PhosphorGrid,
+    tuning: &PhosphorTuning,
+    timing: &WaveTiming,
+    dt: f32,
+    listener: Vec2,
+    pings: &[PingFront],
+) -> PhosphorParams {
+    PhosphorParams::build(
+        tuning,
+        &MaterialPalette::default(),
+        timing,
+        &PhosphorFrame {
+            dt,
+            substeps: 2,
+            listener_pos: listener,
+            window_origin: grid.origin(),
+            grid_size: grid.n(),
+            pings,
+        },
+    )
+}
+
+/// [`params_with`] armed by ping 1 everywhere.
 fn params_for(
     grid: &PhosphorGrid,
     tuning: &PhosphorTuning,
@@ -25,15 +60,7 @@ fn params_for(
     dt: f32,
     listener: Vec2,
 ) -> PhosphorParams {
-    PhosphorParams::build(
-        tuning,
-        &MaterialPalette::default(),
-        timing,
-        dt,
-        listener,
-        grid.origin(),
-        grid.n(),
-    )
+    params_with(grid, tuning, timing, dt, listener, &[everywhere(1)])
 }
 
 /// The window's cells from `world`, in toroidal storage order.
@@ -72,6 +99,10 @@ fn block(cells: &[(i32, i32, MaterialId)]) -> impl Fn(CellCoord) -> Cell + '_ {
     }
 }
 
+fn texel(g: &PhosphorGrid, x: i32, y: i32) -> PhosphorTexel {
+    g.texel_at(CellCoord::new(x, y)).expect("inside the window")
+}
+
 // ---------------------------------------------------------------------------
 // Layouts and tunables
 // ---------------------------------------------------------------------------
@@ -80,29 +111,45 @@ fn block(cells: &[(i32, i32, MaterialId)]) -> impl Fn(CellCoord) -> Cell + '_ {
 fn phosphor_layouts_match_wgsl() {
     assert_eq!(size_of::<PhosphorSlot>(), 16);
     assert_eq!(offset_of!(PhosphorSlot, reflection), 0);
-    assert_eq!(offset_of!(PhosphorSlot, edge_gain), 4);
-    assert_eq!(offset_of!(PhosphorSlot, decay_green), 8);
+    assert_eq!(offset_of!(PhosphorSlot, lifetime), 4);
+    assert_eq!(offset_of!(PhosphorSlot, inv_lifetime), 8);
     assert_eq!(offset_of!(PhosphorSlot, decay_amber), 12);
 
-    assert_eq!(size_of::<PhosphorParams>(), 176);
+    assert_eq!(size_of::<PhosphorPing>(), 16);
+    assert_eq!(offset_of!(PhosphorPing, cell), 0);
+    assert_eq!(offset_of!(PhosphorPing, reach_sq), 8);
+    assert_eq!(offset_of!(PhosphorPing, id), 12);
+
+    assert_eq!(size_of::<PhosphorParams>(), 336);
     assert_eq!(size_of::<PhosphorParams>() % 16, 0);
     assert_eq!(offset_of!(PhosphorParams, slots), 0);
-    assert_eq!(offset_of!(PhosphorParams, listener_pos), 128);
-    assert_eq!(offset_of!(PhosphorParams, window_origin), 136);
-    assert_eq!(offset_of!(PhosphorParams, grid_size), 144);
-    assert_eq!(offset_of!(PhosphorParams, solid_density_min), 148);
-    assert_eq!(offset_of!(PhosphorParams, water_gain), 152);
-    assert_eq!(offset_of!(PhosphorParams, amber_gain), 156);
-    assert_eq!(offset_of!(PhosphorParams, dt), 160);
-    assert_eq!(offset_of!(PhosphorParams, sound_speed_mps), 164);
-    assert_eq!(offset_of!(PhosphorParams, echo_delayed_reveal), 168);
-    assert_eq!(offset_of!(PhosphorParams, _pad), 172);
+    assert_eq!(offset_of!(PhosphorParams, pings), 128);
+    assert_eq!(offset_of!(PhosphorParams, listener_pos), 256);
+    assert_eq!(offset_of!(PhosphorParams, window_origin), 264);
+    assert_eq!(offset_of!(PhosphorParams, grid_size), 272);
+    assert_eq!(offset_of!(PhosphorParams, solid_density_min), 276);
+    assert_eq!(offset_of!(PhosphorParams, water_gain), 280);
+    assert_eq!(offset_of!(PhosphorParams, edge_gain), 284);
+    assert_eq!(offset_of!(PhosphorParams, amber_gain), 288);
+    assert_eq!(offset_of!(PhosphorParams, dt), 292);
+    assert_eq!(offset_of!(PhosphorParams, sound_speed_mps), 296);
+    assert_eq!(offset_of!(PhosphorParams, echo_delayed_reveal), 300);
+    assert_eq!(offset_of!(PhosphorParams, ping_count), 304);
+    assert_eq!(offset_of!(PhosphorParams, lock_fraction), 308);
+    assert_eq!(offset_of!(PhosphorParams, lock_after_m), 312);
+    assert_eq!(offset_of!(PhosphorParams, lock_min_peak), 316);
+    assert_eq!(offset_of!(PhosphorParams, frame_travel_m), 320);
+    assert_eq!(offset_of!(PhosphorParams, _pad), 324);
 
-    assert_eq!(size_of::<PhosphorTexel>(), 16);
+    assert_eq!(size_of::<PhosphorTexel>(), 32);
     assert_eq!(offset_of!(PhosphorTexel, green), 0);
     assert_eq!(offset_of!(PhosphorTexel, amber), 4);
-    assert_eq!(offset_of!(PhosphorTexel, pending), 8);
-    assert_eq!(offset_of!(PhosphorTexel, reveal_in), 12);
+    assert_eq!(offset_of!(PhosphorTexel, peak), 8);
+    assert_eq!(offset_of!(PhosphorTexel, age), 12);
+    assert_eq!(offset_of!(PhosphorTexel, arm_peak), 16);
+    assert_eq!(offset_of!(PhosphorTexel, ping), 20);
+    assert_eq!(offset_of!(PhosphorTexel, quiet_m), 24);
+    assert_eq!(offset_of!(PhosphorTexel, locked), 28);
 }
 
 #[test]
@@ -133,46 +180,77 @@ fn tuning_rejects_bad_values() {
             ..tuning()
         },
         PhosphorTuning {
-            green_decay_per_s: 0.0,
+            glow_lifetime_s: -1.0,
+            ..tuning()
+        },
+        PhosphorTuning {
+            arm_lead_m: f32::NAN,
+            ..tuning()
+        },
+        PhosphorTuning {
+            lock_fraction: 1.5,
+            ..tuning()
+        },
+        PhosphorTuning {
+            lock_after_m: -2.0,
+            ..tuning()
+        },
+        PhosphorTuning {
+            lock_min_peak: f32::INFINITY,
             ..tuning()
         },
         PhosphorTuning {
             amber_decay_per_s: 1.5,
             ..tuning()
         },
+        PhosphorTuning {
+            amber_decay_per_s: 0.0,
+            ..tuning()
+        },
     ];
     for t in bad {
         assert!(t.validate().is_err(), "{t:?}");
     }
-    let no_fade = PhosphorTuning {
-        green_decay_per_s: 1.0,
+    let edge_cases = PhosphorTuning {
+        glow_lifetime_s: 0.0,
+        lock_fraction: 1.0,
+        arm_lead_m: 0.0,
         ..tuning()
     };
-    assert_eq!(no_fade.validate(), Ok(()));
+    assert_eq!(edge_cases.validate(), Ok(()));
 }
 
 #[test]
-fn build_fills_slots_from_palette_and_pads() {
+fn build_fills_slots_and_pings() {
     let pal = MaterialPalette::default();
     let t = tuning();
+    let timing = WaveTiming::default();
+    let fronts: Vec<PingFront> = (0..10)
+        .map(|k| PingFront {
+            id: 10 - k,
+            origin: Vec2::new(k as f32 * 3.5, -2.25),
+            front_m: 20.0 - 4.0 * k as f32,
+        })
+        .collect();
     let p = PhosphorParams::build(
         &t,
         &pal,
-        &WaveTiming::default(),
-        0.25,
-        Vec2::new(1.0, 2.0),
-        CellCoord::new(-5, 7),
-        32,
+        &timing,
+        &PhosphorFrame {
+            dt: 0.25,
+            substeps: 3,
+            listener_pos: Vec2::new(1.0, 2.0),
+            window_origin: CellCoord::new(-5, 7),
+            grid_size: 32,
+            pings: &fronts,
+        },
     );
     for id in MaterialId::ALL {
         let s = p.slots[id as usize];
         let m = pal.get(id);
         assert_eq!(s.reflection, m.reflection);
-        assert_eq!(s.edge_gain, t.edge_gain * m.reflection);
-        assert_eq!(
-            s.decay_green,
-            frame_decay(t.green_decay_per_s, 0.25, m.phosphor_hold)
-        );
+        assert_eq!(s.lifetime, t.glow_lifetime_s * m.phosphor_hold);
+        assert_eq!(s.inv_lifetime, 1.0 / s.lifetime);
         assert_eq!(
             s.decay_amber,
             frame_decay(t.amber_decay_per_s, 0.25, m.phosphor_hold)
@@ -181,12 +259,114 @@ fn build_fills_slots_from_palette_and_pads() {
     for slot in MaterialId::COUNT..PALETTE_SLOTS {
         assert_eq!(p.slots[slot], PhosphorSlot::default());
     }
+    // The newest PHOSPHOR_PINGS fronts, in the order given.
+    assert_eq!(p.ping_count, PHOSPHOR_PINGS as u32);
+    for (k, ping) in p.pings.iter().enumerate() {
+        assert_eq!(*ping, PhosphorPing::new(&fronts[k], t.arm_lead_m));
+        assert_eq!(ping.id, 10 - k as u32);
+    }
     assert_eq!(p.window_origin, IVec2::new(-5, 7));
     assert_eq!(p.grid_size, 32);
     assert_eq!(p.solid_density_min, 128);
     assert_eq!(p.sound_speed_mps, 60.0);
     assert_eq!(p.echo_delayed_reveal, 0);
-    assert_eq!(bytemuck::bytes_of(&p).len(), 176);
+    assert_eq!(p.edge_gain, t.edge_gain);
+    assert_eq!(p.frame_travel_m, 1.5);
+    assert_eq!(
+        (p.lock_fraction, p.lock_after_m, p.lock_min_peak),
+        (t.lock_fraction, t.lock_after_m, t.lock_min_peak)
+    );
+    assert_eq!(bytemuck::bytes_of(&p).len(), 336);
+    // No lifetime: every slot is dark at once.
+    let none = PhosphorParams::build(
+        &PhosphorTuning {
+            glow_lifetime_s: 0.0,
+            ..t
+        },
+        &pal,
+        &timing,
+        &PhosphorFrame {
+            dt: 0.25,
+            substeps: 0,
+            listener_pos: Vec2::ZERO,
+            window_origin: CellCoord::new(0, 0),
+            grid_size: 32,
+            pings: &[],
+        },
+    );
+    assert!(
+        none.slots
+            .iter()
+            .all(|s| s.lifetime == 0.0 && s.inv_lifetime == 0.0)
+    );
+    assert_eq!((none.ping_count, none.frame_travel_m), (0, 0.0));
+}
+
+#[test]
+fn ping_reach_is_integer_and_speed_independent() {
+    let front = |front_m| PingFront {
+        id: 3,
+        origin: Vec2::new(-0.5, 10.9),
+        front_m,
+    };
+    let p = PhosphorPing::new(&front(10.0), 8.0);
+    assert_eq!(p.cell, IVec2::new(-1, 10));
+    assert_eq!(p.reach_sq, 324);
+    assert_eq!(p.id, 3);
+    assert_eq!(PhosphorPing::new(&front(10.5), 0.0).reach_sq, 110);
+    assert_eq!(PhosphorPing::new(&front(-9.0), 8.0).reach_sq, -1);
+    assert_eq!(PhosphorPing::new(&front(1e9), 8.0).reach_sq, i32::MAX);
+
+    // The front depends on substeps and the Courant number, not the speed.
+    let ping = PingSchedule::new(
+        &PingTuning::default(),
+        PingKind::Pulse,
+        Vec2::new(5.0, 5.0),
+        Vec2::X,
+        100,
+    );
+    let at = |speed: f32| {
+        let timing = WaveTiming {
+            sound_speed_mps: speed,
+            ..Default::default()
+        };
+        PingFront::at(7, ping.origin(), ping.centre_substep(&timing), 400, &timing)
+    };
+    assert_eq!(at(60.0), at(120.0));
+    let timing = WaveTiming::default();
+    let centre = ping.centre_substep(&timing);
+    assert!(centre > 100.0 && centre < 160.0, "{centre}");
+    assert_relative_eq!(at(60.0).front_m, ((400.0 - centre) * 0.5) as f32);
+}
+
+#[test]
+fn arming_picks_the_newest_ping_that_reached_the_cell() {
+    let g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let fronts = [
+        PingFront {
+            id: 9,
+            origin: Vec2::new(0.5, 0.5),
+            front_m: -6.0,
+        },
+        PingFront {
+            id: 8,
+            origin: Vec2::new(0.5, 0.5),
+            front_m: 20.0,
+        },
+    ];
+    let p = params_with(
+        &g,
+        &tuning(),
+        &WaveTiming::default(),
+        0.1,
+        Vec2::ZERO,
+        &fronts,
+    );
+    // Ping 9 reaches 2 m (lead 8 m), ping 8 everything within 28 m.
+    assert_eq!(arming_ping(&p, CellCoord::new(0, 2)), Some(9));
+    assert_eq!(arming_ping(&p, CellCoord::new(1, 2)), Some(8));
+    assert_eq!(arming_ping(&p, CellCoord::new(20, 20)), None);
+    assert_eq!(arming_ping(&p, CellCoord::new(i32::MIN, i32::MAX)), None);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,140 +406,81 @@ fn frame_decay_matches_pow_and_handles_limits() {
 }
 
 // ---------------------------------------------------------------------------
-// Frame-rate independence
+// Fixed lifetime
 // ---------------------------------------------------------------------------
 
-/// Green at `at` two seconds after a one-frame strike, at `fps`.
-fn after_strike(fps: f32, at: CellCoord, world: &impl Fn(CellCoord) -> Cell) -> f32 {
+/// Strike one cell per entry of `envs` in the same frame (cells `(2 + 2k, 2)`
+/// of a 16² water window), then run dark frames at `fps`. Returns per cell the
+/// green right after the strike and the seconds until it was first dark.
+fn strike_then_dark(fps: f32, envs: &[f32]) -> Vec<(f32, f32)> {
     let mut g = PhosphorGrid::new(16, CellCoord::new(0, 0));
-    let mat = materials(&g, world);
+    let mat = vec![Cell::WATER; 256];
     let dt = 1.0 / fps;
     let p = params_for(&g, &tuning(), &WaveTiming::default(), dt, Vec2::ZERO);
-    frame(&mut g, &mat, 1.0, &p);
-    for _ in 0..(2.0 * fps).round() as u32 {
-        frame(&mut g, &mat, 0.0, &p);
+    let mut env = vec![0.0; 256];
+    let cells: Vec<CellCoord> = (0..envs.len())
+        .map(|k| CellCoord::new(2 + 2 * k as i32, 2))
+        .collect();
+    for (c, e) in cells.iter().zip(envs) {
+        env[c.toroidal_index(16)] = *e;
     }
-    g.green_at(at)
-}
-
-#[test]
-fn decay_is_per_second_not_per_frame() {
-    let world = block(&[(8, 9, MaterialId::Metal)]);
-    let pal = MaterialPalette::default();
-    let t = tuning();
-    // Open water and an edge cell next to metal.
-    for (at, gain, hold) in [
-        (CellCoord::new(2, 2), t.water_gain, 1.0),
-        (
-            CellCoord::new(8, 8),
-            t.edge_gain * pal.get(MaterialId::Metal).reflection,
-            pal.get(MaterialId::Metal).phosphor_hold,
-        ),
-    ] {
-        let slow = after_strike(30.0, at, &world);
-        let fast = after_strike(144.0, at, &world);
-        assert!(slow > 0.0);
-        assert_relative_eq!(slow, fast, max_relative = 0.02);
-        // Both match the continuous decay law closely.
-        let want = gain * t.green_decay_per_s.powf(2.0 / hold);
-        assert_relative_eq!(slow, want, max_relative = 1e-4);
-        assert_relative_eq!(fast, want, max_relative = 1e-4);
-    }
-}
-
-fn ricker(t: f32, fp: f32, delay: f32) -> f32 {
-    let a = (std::f32::consts::PI * fp * (t - delay)).powi(2);
-    (1.0 - 2.0 * a) * (-a).exp()
-}
-
-/// A Ricker ping in a rock box with a metal block and a silt patch, displayed
-/// at `fps` for `seconds`; returns the phosphor (optionally with a ghost input
-/// and the echo experiment on).
-fn solver_run(fps: f32, seconds: f32, tuning: &PhosphorTuning, ghost: bool) -> PhosphorGrid {
-    let box_world = fixtures::closed_box(
-        CellCoord::new(-22, -18),
-        CellCoord::new(22, 18),
-        MaterialId::Rock,
-    );
-    let world = move |c: CellCoord| {
-        let (x, y) = (c.0.x, c.0.y);
-        if (8..12).contains(&x) && (-4..4).contains(&y) {
-            Cell::solid(MaterialId::Metal)
-        } else if (-14..-8).contains(&x) && (6..10).contains(&y) {
-            Cell::solid(MaterialId::Silt)
-        } else {
-            box_world(c)
-        }
+    let input = |env| PhosphorInput {
+        envelope: env,
+        material: &mat,
+        ghost: None,
     };
-    let params = FdtdParams {
-        sponge_width: 4,
-        ..Default::default()
-    };
-    let palette = MaterialPalette::default();
-    let mut wave = WaveGrid::with_world(64, CellCoord::new(-32, -32), &palette, params, &world);
-    let mut phos = PhosphorGrid::for_wave(&wave);
-    let timing = WaveTiming::default();
-    let src = CellCoord::new(-6, -3);
-    let listener = CellCoord::new(-4, 0).center();
-    let lambda = 10.0;
-    let fp = timing.courant / lambda;
-    let delay = 1.5 / fp;
-    let dur = (2.0 * delay).ceil() as u32;
-    let ghost_buf: Vec<f32> = (0..64 * 64).map(|i| ((i % 7) as f32) * 0.1).collect();
-    let dt = 1.0 / fps;
-    let mut acc = 0.0;
-    let mut substep = 0u32;
-    for f in 0..(seconds * fps).round() as u32 {
-        wave.begin_frame();
-        for _ in 0..timing.substeps_for_frame(dt, &mut acc) {
-            let em = if substep < dur {
-                vec![GpuEmitter {
-                    pos: src.center(),
-                    amplitude: ricker(substep as f32, fp, delay),
-                    radius: 1.5,
-                }]
+    g.update(input(&env), &p);
+    let first: Vec<f32> = cells.iter().map(|c| g.green_at(*c)).collect();
+    let zero = vec![0.0; 256];
+    let mut dark = vec![None; cells.len()];
+    for f in 1..=(10.0 * fps) as u32 {
+        g.update(input(&zero), &p);
+        for (k, c) in cells.iter().enumerate() {
+            let v = g.green_at(*c);
+            if dark[k].is_none() && v == 0.0 {
+                dark[k] = Some(f as f32 * dt);
+            }
+            if dark[k].is_some() {
+                assert_eq!(v, 0.0, "a dark glow stays dark");
             } else {
-                vec![]
-            };
-            wave.step(&timing, &em);
-            substep += 1;
+                // Linear fade from the strike.
+                let want = first[k] * (1.0 - f as f32 * dt / tuning().glow_lifetime_s);
+                assert_relative_eq!(v, want, max_relative = 1e-4, epsilon = 1e-5 * first[k]);
+            }
         }
-        let p = PhosphorParams::build(
-            tuning,
-            &palette,
-            &timing,
-            dt,
-            listener,
-            wave.origin(),
-            wave.n(),
-        );
-        // Ghost input only for the first few frames, so amber decays afterwards.
-        let g = (ghost && f < 5).then_some(ghost_buf.as_slice());
-        phos.update_from_wave(&wave, g, &p);
     }
-    phos
-}
-
-fn total_green(g: &PhosphorGrid) -> f64 {
-    g.texels().iter().map(|t| f64::from(t.green)).sum()
+    first
+        .into_iter()
+        .zip(dark)
+        .map(|(f, d)| (f, d.expect("every glow goes dark")))
+        .collect()
 }
 
 #[test]
-fn solver_driven_brightness_matches_at_30_and_144_fps() {
-    let slow = solver_run(30.0, 2.0, &tuning(), false);
-    let fast = solver_run(144.0, 2.0, &tuning(), false);
-    let (a, b) = (total_green(&slow), total_green(&fast));
-    assert!(a > 1.0, "the ping lit the scope: {a}");
-    assert_relative_eq!(a, b, max_relative = 0.02);
-    // Walls glow brighter than the water they border.
-    let wall_edge = slow.green_at(CellCoord::new(-21, 0));
-    let open = slow.green_at(CellCoord::new(0, 12));
-    assert!(wall_edge > open, "{wall_edge} vs {open}");
+fn glow_goes_dark_exactly_after_its_lifetime_at_any_frame_rate() {
+    let life = tuning().glow_lifetime_s;
+    for fps in [30.0f32, 60.0, 144.0] {
+        let dt = 1.0 / fps;
+        let out = strike_then_dark(fps, &[1.0]);
+        let (first, dark) = out[0];
+        assert_eq!(first, 0.35, "water gain, shown in full on the strike frame");
+        // Dark on the first frame at or after the lifetime.
+        assert!(
+            dark >= life - 1e-4 && dark < life + dt + 1e-4,
+            "{fps} fps: dark after {dark} s"
+        );
+    }
 }
 
-// ---------------------------------------------------------------------------
-// Materials and the near-wall rule
-// ---------------------------------------------------------------------------
+#[test]
+fn two_strikes_of_different_brightness_go_dark_on_the_same_frame() {
+    for fps in [30.0f32, 60.0, 144.0] {
+        let out = strike_then_dark(fps, &[2.0, 0.5, 0.06]);
+        assert!(out[0].0 > out[1].0 && out[1].0 > out[2].0, "{out:?}");
+        assert_eq!(out[0].1, out[1].1, "{fps} fps: {out:?}");
+        assert_eq!(out[1].1, out[2].1, "{fps} fps: {out:?}");
+    }
+}
 
 #[test]
 fn metal_outlasts_rock_outlasts_silt() {
@@ -381,30 +502,29 @@ fn metal_outlasts_rock_outlasts_silt() {
     ];
     frame(&mut g, &mat, 1.0, &p);
     let peak = edges.map(|e| g.green_at(e));
-    let threshold = 0.05;
     let mut dark_at = [None; 3];
-    let mut ratio_1s = [0.0f32; 3];
-    for f in 1..=(30 * 60) {
+    for f in 1..=(10 * 60) {
         frame(&mut g, &mat, 0.0, &p);
         for (k, e) in edges.iter().enumerate() {
-            let v = g.green_at(*e);
-            if f == 60 {
-                ratio_1s[k] = v / peak[k];
-            }
-            if dark_at[k].is_none() && v < threshold {
-                dark_at[k] = Some(f);
+            if dark_at[k].is_none() && g.green_at(*e) == 0.0 {
+                dark_at[k] = Some(f as f32 * dt);
             }
         }
     }
-    let dark_at = dark_at.map(|d| d.expect("every glow fades within 30 s"));
-    assert!(
-        dark_at[0] > dark_at[1] && dark_at[1] > dark_at[2],
-        "frames until dark (metal, rock, silt): {dark_at:?}"
-    );
-    assert!(
-        ratio_1s[0] > ratio_1s[1] && ratio_1s[1] > ratio_1s[2],
-        "share left after 1 s (metal, rock, silt): {ratio_1s:?}"
-    );
+    let dark_at = dark_at.map(|d| d.expect("every glow goes dark"));
+    let pal = MaterialPalette::default();
+    for (k, m) in [MaterialId::Metal, MaterialId::Rock, MaterialId::Silt]
+        .into_iter()
+        .enumerate()
+    {
+        let life = tuning().glow_lifetime_s * pal.get(m).phosphor_hold;
+        assert!(
+            dark_at[k] >= life - 1e-4 && dark_at[k] < life + dt + 1e-4,
+            "{m:?}: dark after {} s, lifetime {life} s",
+            dark_at[k]
+        );
+    }
+    assert!(dark_at[0] > dark_at[1] && dark_at[1] > dark_at[2]);
     // Metal and rock edges are bright, silt dim.
     assert!(peak[0] > peak[1] && peak[1] > peak[2], "{peak:?}");
 }
@@ -432,36 +552,30 @@ fn near_wall_uses_the_strongest_reflector() {
 
     let metal = p.slots[MaterialId::Metal as usize];
     let edge = CellCoord::new(8, 8);
-    assert_eq!(g.green_at(edge), env * metal.edge_gain);
-    assert_eq!(g.green_at(edge), env * (3.0 * 0.98));
+    let shown = |peak: f32, s: &PhosphorSlot| peak * (s.lifetime * s.inv_lifetime);
+    assert_eq!(texel(&g, 8, 8).peak, env * (3.0 * 0.98));
+    assert_eq!(g.green_at(edge), shown(env * (3.0 * 0.98), &metal));
     // Open water far from walls, and a sub-threshold rock cell: water gain.
     let far = CellCoord::new(2, 12);
-    assert_eq!(g.green_at(far), env * 0.35);
-    assert_eq!(g.green_at(CellCoord::new(3, 3)), env * 0.35);
+    assert_eq!(texel(&g, 2, 12).peak, env * 0.35);
+    assert_eq!(texel(&g, 3, 3).peak, env * 0.35);
     // Solid cells show nothing.
     for c in [(7, 8), (9, 8), (8, 9)] {
-        assert_eq!(
-            g.texel_at(CellCoord::new(c.0, c.1)),
-            Some(PhosphorTexel::DARK)
-        );
+        assert_eq!(texel(&g, c.0, c.1), PhosphorTexel::DARK);
     }
 
-    // The decay follows the same choice: metal at the edge, water far away,
-    // rock's hold for the low-density rock cell.
-    let before = [
-        g.green_at(edge),
-        g.green_at(far),
-        g.green_at(CellCoord::new(3, 3)),
-    ];
+    // The lifetime follows the same choice: metal at the edge, water far
+    // away, rock's hold for the low-density rock cell.
     frame(&mut g, &mat, 0.0, &p);
-    assert_eq!(g.green_at(edge), before[0] * metal.decay_green);
+    let aged = |peak: f32, s: &PhosphorSlot| peak * ((s.lifetime - dt) * s.inv_lifetime);
+    assert_eq!(g.green_at(edge), aged(env * (3.0 * 0.98), &metal));
     assert_eq!(
         g.green_at(far),
-        before[1] * p.slots[MaterialId::Water as usize].decay_green
+        aged(env * 0.35, &p.slots[MaterialId::Water as usize])
     );
     assert_eq!(
         g.green_at(CellCoord::new(3, 3)),
-        before[2] * p.slots[MaterialId::Rock as usize].decay_green
+        aged(env * 0.35, &p.slots[MaterialId::Rock as usize])
     );
 
     // Ties go to the first neighbour in W, E, S, N order; padding slots never win.
@@ -493,7 +607,7 @@ fn a_cell_that_turns_solid_goes_dark() {
     let mut mat = water.clone();
     mat[CellCoord::new(4, 4).toroidal_index(8)] = Cell::solid(MaterialId::Rock);
     frame(&mut g, &mat, 0.0, &p);
-    assert_eq!(g.green_at(CellCoord::new(4, 4)), 0.0);
+    assert_eq!(texel(&g, 4, 4), PhosphorTexel::DARK);
 }
 
 #[test]
@@ -522,8 +636,411 @@ fn amber_has_its_own_gain_and_decay() {
     for _ in 0..60 {
         g.update(input(None), &p);
     }
-    // One second later: amber_decay_per_s left (water hold 1).
+    // One second later: amber_decay_per_s left (water hold 1), not the
+    // green lifetime.
     assert_relative_eq!(g.amber_at(at), t.amber_decay_per_s, max_relative = 1e-4);
+}
+
+// ---------------------------------------------------------------------------
+// First arrival per ping
+// ---------------------------------------------------------------------------
+
+/// Feed `envs` (one per frame, 2 substeps = 1 m of travel each) to every
+/// cell of a water window, armed by `pings`; returns the texel at (3, 3).
+fn feed(g: &mut PhosphorGrid, envs: &[f32], pings: &[PingFront]) -> PhosphorTexel {
+    let mat = vec![Cell::WATER; (g.n() * g.n()) as usize];
+    let p = params_with(
+        g,
+        &tuning(),
+        &WaveTiming::default(),
+        1.0 / 60.0,
+        Vec2::ZERO,
+        pings,
+    );
+    for &e in envs {
+        frame(g, &mat, e, &p);
+    }
+    texel(g, 3, 3)
+}
+
+#[test]
+fn the_first_arrival_locks_and_reverb_cannot_relight() {
+    let t = tuning();
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let ping = [everywhere(1)];
+    // Rising first arrival: every frame a strike.
+    let s = feed(&mut g, &[0.2, 0.6, 1.0], &ping);
+    assert_eq!((s.peak, s.age, s.arm_peak, s.locked), (0.35, 0.0, 0.35, 0));
+    // Falling, but above half the peak: no lock, no strike, no quiet distance.
+    let s = feed(&mut g, &[0.8, 0.6], &ping);
+    assert_eq!((s.peak, s.quiet_m, s.locked), (0.35, 0.0, 0));
+    assert!(s.green < 0.35);
+    // Below half for lock_after_m (6 m at 1 m per frame): locks on the 6th.
+    let s = feed(&mut g, &[0.3; 5], &ping);
+    assert_eq!((s.quiet_m, s.locked), (5.0, 0));
+    // A dip that recovers resets the distance.
+    let s = feed(&mut g, &[0.5], &ping);
+    assert_eq!((s.quiet_m, s.locked), (0.0, 0));
+    let s = feed(&mut g, &[0.1; 6], &ping);
+    assert_eq!((s.quiet_m, s.locked), (t.lock_after_m, 1));
+    // Locked: a reverb stronger than the first arrival changes nothing.
+    let before = s;
+    let s = feed(&mut g, &[3.0], &ping);
+    assert_eq!((s.peak, s.arm_peak, s.locked), (before.peak, 0.35, 1));
+    assert!(s.green < before.green);
+    // A new ping re-arms; a strike dimmer than the glow still shown only
+    // raises `arm_peak`, a brighter one restarts the glow.
+    let new = [everywhere(2), everywhere(1)];
+    let s = feed(&mut g, &[0.1], &new);
+    assert_eq!((s.ping, s.locked, s.arm_peak), (2, 0, 0.1 * 0.35));
+    assert_eq!(
+        s.peak, before.peak,
+        "the dim strike did not replace the glow"
+    );
+    let s = feed(&mut g, &[2.0], &new);
+    assert_eq!((s.peak, s.age, s.green), (0.7, 0.0, 0.7));
+}
+
+#[test]
+fn a_weak_first_arrival_keeps_waiting_for_a_visible_one() {
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let ping = [everywhere(1)];
+    // 0.05 * 0.35 = 0.0175 < lock_min_peak: never locks, however long.
+    let s = feed(&mut g, &[0.05], &ping);
+    assert_eq!(s.peak, 0.05 * 0.35);
+    let s = feed(&mut g, &[0.0; 100], &ping);
+    assert_eq!((s.locked, s.green), (0, 0.0));
+    // A later, visible return (a wall lit only by a reflection) shows.
+    let s = feed(&mut g, &[1.0], &ping);
+    assert_eq!((s.peak, s.green), (0.35, 0.35));
+}
+
+#[test]
+fn unarmed_cells_ignore_their_input() {
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let s = feed(&mut g, &[1.0, 2.0], &[]);
+    assert_eq!(s, PhosphorTexel::DARK);
+    assert!(g.is_idle());
+    // A ping armed only the cells its front reached: within 2 m of (0, 0).
+    let near = [PingFront {
+        id: 4,
+        origin: Vec2::new(0.5, 0.5),
+        front_m: 2.0 - tuning().arm_lead_m,
+    }];
+    feed(&mut g, &[1.0], &near);
+    assert_eq!(g.green_at(CellCoord::new(2, 0)), 0.35);
+    assert_eq!(g.green_at(CellCoord::new(1, 1)), 0.35);
+    assert_eq!(g.green_at(CellCoord::new(2, 1)), 0.0);
+    assert_eq!(texel(&g, 3, 3), PhosphorTexel::DARK);
+}
+
+#[test]
+fn a_new_ping_rearms_only_where_its_front_passed() {
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    // Ping 1 struck and locked every cell.
+    let s = feed(
+        &mut g,
+        &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        &[everywhere(1)],
+    );
+    assert_eq!(s.locked, 1);
+    // Ping 2 fired at (0.5, 0.5); its front is still short of (3, 3).
+    let front = |front_m| PingFront {
+        id: 2,
+        origin: Vec2::new(0.5, 0.5),
+        front_m,
+    };
+    let lead = tuning().arm_lead_m;
+    let s = feed(&mut g, &[5.0], &[front(1.0 - lead), everywhere(1)]);
+    assert_eq!((s.ping, s.locked, s.peak), (1, 1, 0.35));
+    assert_eq!(
+        texel(&g, 0, 0).ping,
+        2,
+        "cells the front passed are re-armed"
+    );
+    // Once it passes (3, 3) (distance sqrt(18) < 5), the cell takes the strike.
+    let s = feed(&mut g, &[5.0], &[front(5.0 - lead), everywhere(1)]);
+    assert_eq!((s.ping, s.locked, s.peak), (2, 0, 5.0 * 0.35));
+}
+
+#[test]
+fn frames_without_substeps_never_lock() {
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let mat = vec![Cell::WATER; 64];
+    let ping = [everywhere(1)];
+    let timing = WaveTiming::default();
+    let paused = PhosphorParams::build(
+        &tuning(),
+        &MaterialPalette::default(),
+        &timing,
+        &PhosphorFrame {
+            dt: 0.0,
+            substeps: 0,
+            listener_pos: Vec2::ZERO,
+            window_origin: g.origin(),
+            grid_size: 8,
+            pings: &ping,
+        },
+    );
+    let running = params_for(&g, &tuning(), &timing, 0.1, Vec2::ZERO);
+    frame(&mut g, &mat, 1.0, &running);
+    for _ in 0..100 {
+        frame(&mut g, &mat, 0.0, &paused);
+    }
+    let s = texel(&g, 3, 3);
+    assert_eq!((s.locked, s.quiet_m, s.peak, s.age), (0, 0.0, 0.35, 0.0));
+    assert!(!g.is_idle(), "a cell may still lock");
+}
+
+// ---------------------------------------------------------------------------
+// The test cavern: one Pulse (acceptance)
+// ---------------------------------------------------------------------------
+
+/// Cells ever lit (green above [`LIT`]) by one Pulse from `TestCavern::START`
+/// in the pre-P1-16 model (exponential decay, every return relit the glow),
+/// measured once at 60 / 90 / 120 m/s and at 30 / 60 / 144 fps (the same at
+/// each). Its last glow went out after 13.37 / 8.93 / 6.73 s at 60 / 90 /
+/// 120 m/s.
+const OLD_MODEL_LIT_CELLS: usize = 28_965;
+/// Of those, water cells next to a wall.
+const OLD_MODEL_LIT_EDGE_CELLS: usize = 1_450;
+/// "Lit": visible glow, as in the P1-11 measurements.
+const LIT: f32 = 0.02;
+
+/// What one Pulse in the cavern did to the phosphor.
+#[derive(Debug)]
+struct PulseRun {
+    /// Cells whose green ever exceeded [`LIT`].
+    lit: usize,
+    /// Of those, cells with a solid 4-neighbour.
+    lit_edges: usize,
+    /// Per cell, the highest green shown.
+    max_green: Vec<f32>,
+    /// Seconds at the end of the last frame with a visible strike (a strike
+    /// above `lock_min_peak`: the last first arrival).
+    last_strike: f32,
+    /// Seconds at the end of the last frame in which a visibly struck texel
+    /// still glowed (green > 0).
+    last_glow: f32,
+    /// Seconds at the end of the last frame with a visible glow (green above
+    /// [`LIT`]; the P1-11 measure).
+    last_visible: f32,
+}
+
+/// One Pulse from `TestCavern::START` in the 512² cavern window at `speed`
+/// m/s, displayed at `fps` for `seconds`. Checks on every frame that no
+/// texel glows `lifetime` or more after its last strike.
+fn cavern_pulse(speed: f32, fps: f32, seconds: f32) -> PulseRun {
+    let world = fixtures::test_cavern();
+    let palette = MaterialPalette::default();
+    let timing = WaveTiming {
+        sound_speed_mps: speed,
+        ..Default::default()
+    };
+    let t = tuning();
+    let mut wave = WaveGrid::with_world(
+        512,
+        TestCavern::WINDOW_ORIGIN,
+        &palette,
+        FdtdParams::default(),
+        &world,
+    );
+    let mut phos = PhosphorGrid::for_wave(&wave);
+    let start = TestCavern::START.center();
+    let ping = PingSchedule::new(&PingTuning::default(), PingKind::Pulse, start, Vec2::X, 0);
+    let len = 512 * 512;
+    let mut max_green = vec![0.0f32; len];
+    let mut struck_at = vec![f32::NEG_INFINITY; len];
+    let mut lifetime = vec![0.0f32; len];
+    let (mut last_strike, mut last_glow, mut last_visible) = (0.0f32, 0.0f32, 0.0f32);
+    let dt = 1.0 / fps;
+    let mut acc = 0.0f32;
+    let mut substep = 0u64;
+    for f in 1..=(seconds * fps).round() as u32 {
+        let now = f as f32 * dt;
+        let substeps = timing.substeps_for_frame(dt, &mut acc);
+        wave.begin_frame();
+        for _ in 0..substeps {
+            wave.step_par(&timing, &ping.emitters_at(substep, &timing));
+            substep += 1;
+        }
+        let fronts = [PingFront::at(
+            1,
+            start,
+            ping.centre_substep(&timing),
+            substep,
+            &timing,
+        )];
+        let params = PhosphorParams::build(
+            &t,
+            &palette,
+            &timing,
+            &PhosphorFrame {
+                dt,
+                substeps,
+                listener_pos: start,
+                window_origin: wave.origin(),
+                grid_size: 512,
+                pings: &fronts,
+            },
+        );
+        phos.update_from_wave_par(&wave, None, &params);
+        for (i, x) in phos.texels().iter().enumerate() {
+            if x.peak > 0.0 && x.age == 0.0 {
+                // Struck this frame: remember when, and its lifetime.
+                struck_at[i] = now;
+                lifetime[i] = lifetime_of(&params, &wave, i);
+                if x.peak > t.lock_min_peak {
+                    last_strike = now;
+                }
+            }
+            if x.green > 0.0 {
+                assert!(
+                    now - struck_at[i] < lifetime[i] + 1e-4,
+                    "texel {:?} still glows {} s after its strike (lifetime {} s)",
+                    wave.world_of(i).0,
+                    now - struck_at[i],
+                    lifetime[i]
+                );
+                if x.peak > t.lock_min_peak {
+                    last_glow = now;
+                }
+                if x.green > LIT {
+                    last_visible = now;
+                }
+            }
+            max_green[i] = max_green[i].max(x.green);
+        }
+    }
+    let mat = wave.material();
+    let solid = |c: Cell| c.density >= 128;
+    let (mut lit, mut lit_edges) = (0, 0);
+    for (i, g) in max_green.iter().enumerate() {
+        if *g > LIT {
+            lit += 1;
+            let (x, y) = (i % 512, i / 512);
+            let nb = [
+                y * 512 + (x + 511) % 512,
+                y * 512 + (x + 1) % 512,
+                ((y + 511) % 512) * 512 + x,
+                ((y + 1) % 512) * 512 + x,
+            ];
+            if nb.iter().any(|&j| solid(mat[j])) {
+                lit_edges += 1;
+            }
+        }
+    }
+    PulseRun {
+        lit,
+        lit_edges,
+        max_green,
+        last_strike,
+        last_glow,
+        last_visible,
+    }
+}
+
+/// The green lifetime of storage cell `i` of `wave` under `params`.
+fn lifetime_of(params: &PhosphorParams, wave: &WaveGrid, i: usize) -> f32 {
+    let n = wave.n() as usize;
+    let (x, y) = (i % n, i / n);
+    let mat = wave.material();
+    let nb = [
+        mat[y * n + (x + n - 1) % n],
+        mat[y * n + (x + 1) % n],
+        mat[((y + n - 1) % n) * n + x],
+        mat[((y + 1) % n) * n + x],
+    ];
+    let slot = edge_slot(params, nb).unwrap_or(palette_slot(mat[i].material));
+    params.slots[slot].lifetime
+}
+
+/// The P1-16 acceptance: after one Pulse, the glow outlives the last first
+/// arrival by the same time at 60, 90 and 120 m/s (within 10 %), no texel
+/// glows longer than its lifetime after its last strike, and the same cells
+/// light up as in the old model (at least 99 %).
+#[test]
+fn pulse_glow_out_is_independent_of_the_sound_speed() {
+    let runs: Vec<(f32, PulseRun)> = [60.0f32, 90.0, 120.0]
+        .into_iter()
+        .map(|c| (c, cavern_pulse(c, 60.0, 6.6 * 60.0 / c + 3.0)))
+        .collect();
+    let tail = |r: &PulseRun| r.last_glow - r.last_strike;
+    let base = tail(&runs[0].1);
+    let life = tuning().glow_lifetime_s;
+    for (c, r) in &runs {
+        println!(
+            "{c} m/s: last first arrival {:.3} s, last glow {:.3} s (+{:.3} s), last \
+             visible glow {:.3} s; lit {} ({} edge) vs old {OLD_MODEL_LIT_CELLS} \
+             ({OLD_MODEL_LIT_EDGE_CELLS})",
+            r.last_strike,
+            r.last_glow,
+            tail(r),
+            r.last_visible,
+            r.lit,
+            r.lit_edges
+        );
+        assert!(r.last_glow > 0.0, "{c} m/s: nothing glowed");
+        assert!(
+            (tail(r) - base).abs() <= 0.1 * base,
+            "{c} m/s: glow outlived the last first arrival by {} s, {} s at 60 m/s",
+            tail(r),
+            base
+        );
+        // A glow ends at most its (hold-scaled) lifetime after the strike.
+        assert!(tail(r) <= 1.8 * life + 1.0 / 60.0, "{c} m/s: {}", tail(r));
+        assert!(
+            r.lit as f64 >= 0.99 * OLD_MODEL_LIT_CELLS as f64,
+            "{c} m/s: lit {} cells, old model {OLD_MODEL_LIT_CELLS}",
+            r.lit
+        );
+        assert!(
+            r.lit_edges as f64 >= 0.99 * OLD_MODEL_LIT_EDGE_CELLS as f64,
+            "{c} m/s: lit {} edge cells, old model {OLD_MODEL_LIT_EDGE_CELLS}",
+            r.lit_edges
+        );
+    }
+    // The old model's last visible glow went out after 13.4 s at 60 m/s
+    // (8.9 s at 90, 6.7 s at 120): reverb kept relighting it.
+    for ((_, r), old) in runs.iter().zip([13.37f32, 8.93, 6.73]) {
+        assert!(
+            r.last_visible < 0.6 * old,
+            "{} s vs {old} s",
+            r.last_visible
+        );
+    }
+}
+
+/// Frame-rate independence in the cavern: at 30 and 144 fps the same cells
+/// light up, about as bright, and the last glow ends within a frame.
+#[test]
+fn pulse_glow_is_frame_rate_independent() {
+    let slow = cavern_pulse(60.0, 30.0, 8.0);
+    let fast = cavern_pulse(60.0, 144.0, 8.0);
+    assert!(
+        slow.lit.abs_diff(fast.lit) * 1000 <= slow.lit,
+        "{} vs {}",
+        slow.lit,
+        fast.lit
+    );
+    assert!(
+        (slow.last_glow - fast.last_glow).abs() <= 1.0 / 30.0 + 1e-4,
+        "{} vs {} s",
+        slow.last_glow,
+        fast.last_glow
+    );
+    let mut off = 0;
+    for (a, b) in slow.max_green.iter().zip(&fast.max_green) {
+        if a.max(*b) > LIT && (a - b).abs() > 0.1 * a.max(*b) {
+            off += 1;
+        }
+    }
+    // A handful of dim cells lock a frame earlier or later.
+    assert!(
+        off * 100 < slow.lit,
+        "{off} of {} cells differ by > 10 %",
+        slow.lit
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -569,24 +1086,26 @@ fn echo_delayed_reveal_waits_for_the_echo() {
         let mut revealed = None;
         for &(elapsed, edge, open) in &series {
             // The outgoing wavefront in open water is never delayed.
-            assert!(open > 0.0, "open water lit at {elapsed}");
+            if elapsed < 1.4 {
+                assert!(open > 0.0, "open water lit at {elapsed}");
+            }
             if elapsed < delay - 1e-4 {
                 assert_eq!(edge, 0.0, "edge dark before the echo ({elapsed} < {delay})");
             }
-            if elapsed >= delay + dt {
+            if elapsed >= delay + dt && elapsed < delay + 1.0 {
                 assert!(edge > 0.0, "edge lit after the echo ({elapsed} >= {delay})");
             }
             if revealed.is_none() && edge > 0.0 {
                 revealed = Some((elapsed, edge));
             }
         }
-        // The echo shows at full strength when it arrives, then fades.
+        // The echo shows at (almost) full strength when it arrives, then fades.
         let (when, bright) = revealed.expect("revealed");
         assert!(
             when >= delay - 1e-4 && when < delay + dt,
             "{when} vs {delay}"
         );
-        assert_eq!(bright, 3.0 * 0.92);
+        assert_relative_eq!(bright, 3.0 * 0.92, max_relative = 2.0 * dt / 1.5);
     }
 }
 
@@ -594,11 +1113,12 @@ fn echo_delayed_reveal_waits_for_the_echo() {
 fn without_the_flag_walls_light_at_once() {
     let (series, _) = delayed_strike(&tuning(), 90.0);
     assert_eq!(series[0].1, 3.0 * 0.92);
-    assert!(series.iter().all(|s| s.1 > 0.0));
+    // ... and are dark after the lifetime (1.5 s; the series covers 2 s).
+    assert!(series.iter().all(|s| (s.1 > 0.0) == (s.0 < 1.5)));
 }
 
 #[test]
-fn a_stronger_strike_restarts_the_countdown_and_turning_off_flushes() {
+fn a_rising_strike_restarts_the_wait_and_turning_off_shows_it() {
     let mut g = PhosphorGrid::new(16, CellCoord::new(0, 0));
     let mat = materials(&g, &fixtures::straight_wall(10, MaterialId::Rock));
     let edge = CellCoord::new(9, 4);
@@ -607,34 +1127,124 @@ fn a_stronger_strike_restarts_the_countdown_and_turning_off_flushes() {
     let dt = 0.05;
     let on = params_for(&g, &delayed(), &timing, dt, listener);
     let delay = echo_delay(&on, edge);
+    let gain = on.edge_gain * on.slots[1].reflection;
     frame(&mut g, &mat, 0.2, &on);
-    let t0 = g.texel_at(edge).expect("inside");
-    assert_eq!(t0.green, 0.0);
-    assert_eq!(t0.pending, 0.2 * on.slots[1].edge_gain);
-    assert_eq!(t0.reveal_in, delay);
+    let t0 = texel(&g, 9, 4);
+    assert_eq!((t0.green, t0.peak, t0.age), (0.0, 0.2 * gain, -delay));
     frame(&mut g, &mat, 0.0, &on);
-    assert_eq!(g.texel_at(edge).expect("inside").reveal_in, delay - dt);
-    // A stronger strike raises pending and restarts the countdown.
+    assert_eq!(texel(&g, 9, 4).age, -delay + dt);
+    // A stronger (rising) strike raises the peak and restarts the wait.
     frame(&mut g, &mat, 0.5, &on);
-    let t2 = g.texel_at(edge).expect("inside");
-    assert_eq!(t2.pending, 0.5 * on.slots[1].edge_gain);
-    assert_eq!(t2.reveal_in, delay);
+    let t2 = texel(&g, 9, 4);
+    assert_eq!((t2.peak, t2.age), (0.5 * gain, -delay));
     // A weaker one does not.
-    frame(&mut g, &mat, 0.1, &on);
-    let t3 = g.texel_at(edge).expect("inside");
-    assert_eq!(t3.pending, t2.pending);
-    assert_eq!(t3.reveal_in, delay - dt);
-    // Flag off: the pending echo shows at once.
+    frame(&mut g, &mat, 0.3, &on);
+    let t3 = texel(&g, 9, 4);
+    assert_eq!((t3.peak, t3.age), (t2.peak, -delay + dt));
+    // Flag off: the waiting strike shows at once, at its full peak.
     let off = params_for(&g, &tuning(), &timing, dt, listener);
     frame(&mut g, &mat, 0.0, &off);
-    let t4 = g.texel_at(edge).expect("inside");
-    assert_eq!(t4.green, t2.pending);
-    assert_eq!((t4.pending, t4.reveal_in), (0.0, 0.0));
+    let t4 = texel(&g, 9, 4);
+    assert_eq!((t4.age, t4.peak), (0.0, t2.peak));
+    assert_eq!(t4.green, glow(t2.peak, 0.0, &off.slots[1]));
 }
 
 // ---------------------------------------------------------------------------
-// Scrolling and determinism
+// Solver-driven runs, scrolling and determinism
 // ---------------------------------------------------------------------------
+
+/// A Ricker ping in a rock box with a metal block and a silt patch, displayed
+/// at `fps` for `seconds`; returns the phosphor (optionally with a ghost input
+/// and the echo experiment on).
+fn solver_run(fps: f32, seconds: f32, tuning: &PhosphorTuning, ghost: bool) -> PhosphorGrid {
+    let box_world = fixtures::closed_box(
+        CellCoord::new(-22, -18),
+        CellCoord::new(22, 18),
+        MaterialId::Rock,
+    );
+    let world = move |c: CellCoord| {
+        let (x, y) = (c.0.x, c.0.y);
+        if (8..12).contains(&x) && (-4..4).contains(&y) {
+            Cell::solid(MaterialId::Metal)
+        } else if (-14..-8).contains(&x) && (6..10).contains(&y) {
+            Cell::solid(MaterialId::Silt)
+        } else {
+            box_world(c)
+        }
+    };
+    let params = FdtdParams {
+        sponge_width: 4,
+        ..Default::default()
+    };
+    let palette = MaterialPalette::default();
+    let mut wave = WaveGrid::with_world(64, CellCoord::new(-32, -32), &palette, params, &world);
+    let mut phos = PhosphorGrid::for_wave(&wave);
+    let timing = WaveTiming::default();
+    let src = CellCoord::new(-6, -3);
+    let listener = CellCoord::new(-4, 0).center();
+    let lambda = 10.0;
+    let fp = timing.courant / lambda;
+    let delay = 1.5 / fp;
+    let dur = (2.0 * delay).ceil() as u32;
+    let ghost_buf: Vec<f32> = (0..64 * 64).map(|i| ((i % 7) as f32) * 0.1).collect();
+    let dt = 1.0 / fps;
+    let mut acc = 0.0;
+    let mut substep = 0u32;
+    for f in 0..(seconds * fps).round() as u32 {
+        wave.begin_frame();
+        let substeps = timing.substeps_for_frame(dt, &mut acc);
+        for _ in 0..substeps {
+            let em = if substep < dur {
+                vec![GpuEmitter {
+                    pos: src.center(),
+                    amplitude: ricker(substep as f32, fp, delay),
+                    radius: 1.5,
+                }]
+            } else {
+                vec![]
+            };
+            wave.step(&timing, &em);
+            substep += 1;
+        }
+        let fronts = [PingFront::at(
+            1,
+            src.center(),
+            f64::from(delay),
+            u64::from(substep),
+            &timing,
+        )];
+        let p = PhosphorParams::build(
+            tuning,
+            &palette,
+            &timing,
+            &PhosphorFrame {
+                dt,
+                substeps,
+                listener_pos: listener,
+                window_origin: wave.origin(),
+                grid_size: wave.n(),
+                pings: &fronts,
+            },
+        );
+        // Ghost input only for the first few frames, so amber decays afterwards.
+        let g = (ghost && f < 5).then_some(ghost_buf.as_slice());
+        phos.update_from_wave(&wave, g, &p);
+    }
+    phos
+}
+
+fn ricker(t: f32, fp: f32, delay: f32) -> f32 {
+    let a = (std::f32::consts::PI * fp * (t - delay)).powi(2);
+    (1.0 - 2.0 * a) * (-a).exp()
+}
+
+#[test]
+fn walls_glow_brighter_than_open_water() {
+    let g = solver_run(60.0, 0.6, &tuning(), false);
+    let wall_edge = texel(&g, -21, 0).peak;
+    let open = texel(&g, 0, 12).peak;
+    assert!(open > 0.0 && wall_edge > open, "{wall_edge} vs {open}");
+}
 
 #[test]
 fn scroll_keeps_staying_cells_and_darkens_new_ones() {
@@ -686,41 +1296,69 @@ fn identical_inputs_give_bit_identical_outputs() {
     // The run exercised every channel.
     assert!(a.texels().iter().any(|t| t.green > 0.0));
     assert!(a.texels().iter().any(|t| t.amber > 0.0));
-    assert!(a.texels().iter().any(|t| t.pending > 0.0));
+    assert!(a.texels().iter().any(|t| t.locked == 1));
 }
 
-/// `peak` is the exact max of green, amber and pending after every update,
-/// and a dark grid stays bit-for-bit dark under a zero envelope (so callers
-/// may skip that update).
+/// `peak` is the exact max of green, amber and the strike brightness after
+/// every update, `is_idle` says when a zero-envelope update can be skipped,
+/// and an idle grid stays bit-for-bit unchanged under a zero envelope.
 #[test]
-fn peak_tracks_the_brightest_texel() {
+fn peak_and_idle_track_the_texels() {
     for t in [tuning(), delayed()] {
-        let mut g = solver_run(60.0, 1.0, &t, true);
-        let max = g
+        let with_amber = solver_run(60.0, 1.0, &t, true);
+        let max = with_amber
             .texels()
             .iter()
-            .fold(0.0f32, |m, x| m.max(x.green).max(x.amber).max(x.pending));
+            .fold(0.0f32, |m, x| m.max(x.green).max(x.amber).max(x.peak));
         assert!(max > 0.0);
-        assert_eq!(g.peak().to_bits(), max.to_bits());
+        assert_eq!(with_amber.peak().to_bits(), max.to_bits());
+        assert!(!with_amber.is_idle());
+        let mut g = solver_run(60.0, 1.0, &t, false);
+        // Run it out: once everything faded and locked, the grid is idle.
+        let mat = g.texels().iter().map(|_| Cell::WATER).collect::<Vec<_>>();
+        let p = params_with(
+            &g,
+            &t,
+            &WaveTiming::default(),
+            1.0 / 60.0,
+            Vec2::ZERO,
+            &[everywhere(1)],
+        );
+        for _ in 0..(4 * 60) {
+            frame(&mut g, &mat, 0.0, &p);
+        }
+        assert!(g.is_idle(), "peak {}", g.peak());
+        assert!(g.texels().iter().any(|x| x.ping == 1 && x.locked == 1));
+        let before = g.clone();
+        frame(&mut g, &mat, 0.0, &p);
+        assert_eq!(
+            bytemuck::cast_slice::<PhosphorTexel, u32>(g.texels()),
+            bytemuck::cast_slice::<PhosphorTexel, u32>(before.texels())
+        );
         g.clear();
         assert_eq!(g.peak(), 0.0);
-        let mat = materials(
-            &g,
-            &fixtures::closed_box(
-                CellCoord::new(4, 4),
-                CellCoord::new(20, 20),
-                MaterialId::Metal,
-            ),
-        );
-        let p = params_for(&g, &t, &WaveTiming::default(), 1.0 / 60.0, Vec2::ZERO);
-        frame(&mut g, &mat, 0.0, &p);
-        assert_eq!(g.peak(), 0.0);
-        assert!(
-            bytemuck::cast_slice::<PhosphorTexel, u32>(g.texels())
-                .iter()
-                .all(|&b| b == 0)
-        );
+        assert!(g.is_idle());
+        assert!(g.texels().iter().all(|x| *x == PhosphorTexel::DARK));
     }
+}
+
+#[test]
+fn clear_glow_keeps_the_locks() {
+    let mut g = PhosphorGrid::new(8, CellCoord::new(0, 0));
+    let s = feed(
+        &mut g,
+        &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        &[everywhere(1)],
+    );
+    assert_eq!(s.locked, 1);
+    assert!(g.peak() > 0.0);
+    g.clear_glow();
+    assert_eq!(g.peak(), 0.0);
+    let s = texel(&g, 3, 3);
+    assert_eq!((s.green, s.peak, s.ping, s.locked), (0.0, 0.0, 1, 1));
+    // The reverb still cannot relight it.
+    let s = feed(&mut g, &[2.0], &[everywhere(1)]);
+    assert_eq!(s.green, 0.0);
 }
 
 /// The row-parallel update gives the same bits (and peak) as the serial one,
@@ -735,7 +1373,22 @@ fn update_par_is_bit_identical() {
         let mut par = serial.clone();
         let mat = materials(&serial, &world);
         let timing = WaveTiming::default();
-        let p = params_for(&serial, &t, &timing, 1.0 / 60.0, Vec2::new(3.0, 40.0));
+        let fronts = [
+            PingFront {
+                id: 2,
+                origin: Vec2::new(0.0, 40.0),
+                front_m: 20.0,
+            },
+            everywhere(1),
+        ];
+        let p = params_with(
+            &serial,
+            &t,
+            &timing,
+            1.0 / 60.0,
+            Vec2::new(3.0, 40.0),
+            &fronts,
+        );
         for f in 0..40u32 {
             let env: Vec<f32> = (0..n * n)
                 .map(|i| {
@@ -757,6 +1410,7 @@ fn update_par_is_bit_identical() {
                 "frame {f}"
             );
             assert_eq!(serial.peak().to_bits(), par.peak().to_bits());
+            assert_eq!(serial.is_idle(), par.is_idle());
         }
         assert!(serial.peak() > 0.0);
     }

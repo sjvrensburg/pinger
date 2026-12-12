@@ -338,8 +338,18 @@ impl WaveBuffers {
         let cells = u64::from(n) * u64::from(n);
         let storage = BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC;
         let uniform = BufferUsages::UNIFORM | BufferUsages::COPY_DST;
-        // One slot holds any of our uniforms (all <= 256 B) at a legal dynamic offset.
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(256);
+        // One slot holds any of our uniforms (the largest is `PhosphorParams`,
+        // 336 B) at a legal dynamic offset.
+        let min_align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(1);
+        let largest = [
+            std::mem::size_of::<SimParams>(),
+            std::mem::size_of::<ClearRect>(),
+            std::mem::size_of::<PhosphorParams>(),
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0) as u64;
+        let align = largest.max(256).div_ceil(min_align) * min_align;
         Self {
             n,
             align,

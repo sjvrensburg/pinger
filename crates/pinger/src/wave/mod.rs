@@ -20,7 +20,8 @@
 //! applies it to a `WaveGrid` and writes the backend-agnostic outputs
 //! [`PhosphorField`] and [`ListenerSamples`] synchronously.
 //!
-//! The clock, window, world generation and pending pings are hashed into the
+//! The clock, window, world generation, pending pings and the record of recent
+//! pings (which arms the phosphor, P1-16) are hashed into the
 //! determinism checksum ([`DeterminismSystems::Contribute`]), and so is the
 //! CPU backend's field (so checksums differ between backends).
 //!
@@ -45,14 +46,16 @@ pub mod window;
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, SimParams, solid_density_min};
-use pinger_acoustics::phosphor::PhosphorTuning;
+use pinger_acoustics::phosphor::{PhosphorFrame, PhosphorParams, PhosphorTuning, PingFront};
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::{CellCoord, MaterialPalette};
 
 pub use backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend};
 pub use clock::{ClockStep, WaveClock};
 pub use cpu::{CpuWave, CpuWaveSettings};
-pub use emission::{MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, acoustic_kind, aimed_heading};
+pub use emission::{
+    MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, RecentPings, acoustic_kind, aimed_heading, ping_id,
+};
 pub use frame::{GpuTick, PackedFrame, WaveOp};
 pub use window::{CellFn, WaveFocus, WaveWindow, WaveWorldSource};
 
@@ -105,7 +108,7 @@ pub struct WaveTickInput {
     pub substeps: u32,
     /// The timing in force this tick (never cache anything derived from it).
     pub timing: WaveTiming,
-    /// Simulated seconds this tick, for the phosphor decay (0 while paused).
+    /// Simulated seconds this tick, for the phosphor ages (0 while paused).
     pub sim_dt: f32,
     /// Emitters per substep row.
     pub emitter_width: u32,
@@ -113,6 +116,9 @@ pub struct WaveTickInput {
     pub emitters: Vec<GpuEmitter>,
     /// Where echoes are heard (the focus, or the window centre), world metres.
     pub listener_pos: Vec2,
+    /// The newest pings' fronts at the end of this tick's substeps, newest
+    /// first ([`RecentPings::fronts`]): they arm the phosphor (P1-16).
+    pub pings: Vec<PingFront>,
 }
 
 impl WaveTickInput {
@@ -121,6 +127,29 @@ impl WaveTickInput {
         let w = self.emitter_width as usize;
         let i = i as usize;
         &self.emitters[i * w..(i + 1) * w]
+    }
+
+    /// This tick's phosphor parameters with the tunables in force: the one
+    /// `PhosphorParams` the CPU backend, the GPU kernel and every reference
+    /// run use.
+    pub fn phosphor_params(
+        &self,
+        tuning: &PhosphorTuning,
+        palette: &MaterialPalette,
+    ) -> PhosphorParams {
+        PhosphorParams::build(
+            tuning,
+            palette,
+            &self.timing,
+            &PhosphorFrame {
+                dt: self.sim_dt,
+                substeps: self.substeps,
+                listener_pos: self.listener_pos,
+                window_origin: self.window_origin,
+                grid_size: self.grid_size,
+                pings: &self.pings,
+            },
+        )
     }
 
     /// The `SimParams` uniform of substep `i`, consistent with
@@ -262,12 +291,16 @@ fn emit_tick(
         emitter_width: pending.width() as u32,
         emitters: pending.rows(step.first_substep, step.substeps, &timing),
         listener_pos: focus.single().map_or_else(|_| window.centre(n), |f| f.pos),
+        pings: pending
+            .recent
+            .fronts(step.first_substep + u64::from(step.substeps), &timing),
     };
     pending.retire(clock.substep, &timing);
     out.0 = input;
 }
 
-/// Checksum contribution: clock, window, world generation, pending pings.
+/// Checksum contribution: clock, window, world generation, pending pings and
+/// the ping record.
 fn hash_wave(
     clock: Res<WaveClock>,
     window: Res<WaveWindow>,

@@ -69,15 +69,7 @@ impl GpuTick {
                 input.timing.courant,
                 fdtd.wall_ref_wavelength_cells,
             ),
-            phosphor: PhosphorParams::build(
-                phosphor,
-                materials,
-                &input.timing,
-                input.sim_dt,
-                input.listener_pos,
-                input.window_origin,
-                input.grid_size,
-            ),
+            phosphor: input.phosphor_params(phosphor, materials),
         }
     }
 

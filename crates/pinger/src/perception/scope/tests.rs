@@ -259,14 +259,20 @@ fn quantisation_edges() {
     assert_eq!(obs.gamma, 2.0);
 }
 
-/// Hidden state (an echo not revealed yet) never reaches the observation.
+/// Hidden state (a strike's brightness, an echo not revealed yet, the
+/// first-arrival bookkeeping) never reaches the observation: only the shown
+/// `green` and `amber` do.
 #[test]
-fn pending_echoes_are_not_observed() {
+fn hidden_phosphor_state_is_not_observed() {
     let shown = noise();
     let mut hidden = shown.clone();
     for (i, texel) in hidden.iter_mut().enumerate() {
-        texel.pending = 5.0 + i as f32;
-        texel.reveal_in = 0.25;
+        texel.peak = 5.0 + i as f32;
+        texel.age = -0.25;
+        texel.arm_peak = 7.0;
+        texel.ping = 3;
+        texel.quiet_m = 2.0;
+        texel.locked = 1;
     }
     let tuned = tuning(16, ScopeOrientation::NorthUp);
     assert_eq!(build(&shown, None, &tuned), build(&hidden, None, &tuned));

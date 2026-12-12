@@ -21,7 +21,9 @@ use naga::{AddressSpace, Module, StorageAccess, TypeInner};
 use pinger_acoustics::gpu::{
     ClearRect, GpuEmitter, GpuMaterial, GpuPalette, PALETTE_SLOTS, SimParams,
 };
-use pinger_acoustics::phosphor::{PhosphorParams, PhosphorSlot, PhosphorTexel};
+use pinger_acoustics::phosphor::{
+    MIN_RETURN, PHOSPHOR_PINGS, PhosphorParams, PhosphorPing, PhosphorSlot, PhosphorTexel,
+};
 
 const FDTD: &str = "fdtd_wave_step.wgsl";
 const PHOSPHOR: &str = "phosphor_display.wgsl";
@@ -172,6 +174,19 @@ fn f32_constant(module: &Module, name: &str) -> f32 {
     }
 }
 
+fn u32_constant(module: &Module, name: &str) -> u32 {
+    let c = module
+        .constants
+        .iter()
+        .find(|(_, c)| c.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("const {name} not found"))
+        .1;
+    match module.global_expressions[c.init] {
+        naga::Expression::Literal(naga::Literal::U32(v)) => v,
+        ref other => panic!("{name} is not a u32 literal: {other:?}"),
+    }
+}
+
 fn clear_rect_members() -> [(&'static str, usize); 3] {
     [
         ("origin", offset_of!(ClearRect, origin)),
@@ -263,9 +278,19 @@ fn phosphor_structs_match_rust_twins() {
         size_of::<PhosphorSlot>(),
         &[
             ("reflection", offset_of!(PhosphorSlot, reflection)),
-            ("edge_gain", offset_of!(PhosphorSlot, edge_gain)),
-            ("decay_green", offset_of!(PhosphorSlot, decay_green)),
+            ("lifetime", offset_of!(PhosphorSlot, lifetime)),
+            ("inv_lifetime", offset_of!(PhosphorSlot, inv_lifetime)),
             ("decay_amber", offset_of!(PhosphorSlot, decay_amber)),
+        ],
+    );
+    assert_struct(
+        &m,
+        "PhosphorPing",
+        size_of::<PhosphorPing>(),
+        &[
+            ("cell", offset_of!(PhosphorPing, cell)),
+            ("reach_sq", offset_of!(PhosphorPing, reach_sq)),
+            ("id", offset_of!(PhosphorPing, id)),
         ],
     );
     assert_struct(
@@ -274,6 +299,7 @@ fn phosphor_structs_match_rust_twins() {
         size_of::<PhosphorParams>(),
         &[
             ("slots", offset_of!(PhosphorParams, slots)),
+            ("pings", offset_of!(PhosphorParams, pings)),
             ("listener_pos", offset_of!(PhosphorParams, listener_pos)),
             ("window_origin", offset_of!(PhosphorParams, window_origin)),
             ("grid_size", offset_of!(PhosphorParams, grid_size)),
@@ -282,6 +308,7 @@ fn phosphor_structs_match_rust_twins() {
                 offset_of!(PhosphorParams, solid_density_min),
             ),
             ("water_gain", offset_of!(PhosphorParams, water_gain)),
+            ("edge_gain", offset_of!(PhosphorParams, edge_gain)),
             ("amber_gain", offset_of!(PhosphorParams, amber_gain)),
             ("dt", offset_of!(PhosphorParams, dt)),
             (
@@ -292,7 +319,29 @@ fn phosphor_structs_match_rust_twins() {
                 "echo_delayed_reveal",
                 offset_of!(PhosphorParams, echo_delayed_reveal),
             ),
+            ("ping_count", offset_of!(PhosphorParams, ping_count)),
+            ("lock_fraction", offset_of!(PhosphorParams, lock_fraction)),
+            ("lock_after_m", offset_of!(PhosphorParams, lock_after_m)),
+            ("lock_min_peak", offset_of!(PhosphorParams, lock_min_peak)),
+            ("frame_travel_m", offset_of!(PhosphorParams, frame_travel_m)),
             ("_pad0", offset_of!(PhosphorParams, _pad)),
+            ("_pad1", offset_of!(PhosphorParams, _pad) + 4),
+            ("_pad2", offset_of!(PhosphorParams, _pad) + 8),
+        ],
+    );
+    assert_struct(
+        &m,
+        "PhosphorTexel",
+        size_of::<PhosphorTexel>(),
+        &[
+            ("green", offset_of!(PhosphorTexel, green)),
+            ("amber", offset_of!(PhosphorTexel, amber)),
+            ("peak", offset_of!(PhosphorTexel, peak)),
+            ("age", offset_of!(PhosphorTexel, age)),
+            ("arm_peak", offset_of!(PhosphorTexel, arm_peak)),
+            ("ping", offset_of!(PhosphorTexel, ping)),
+            ("quiet_m", offset_of!(PhosphorTexel, quiet_m)),
+            ("locked", offset_of!(PhosphorTexel, locked)),
         ],
     );
     assert_struct(
@@ -302,12 +351,12 @@ fn phosphor_structs_match_rust_twins() {
         &clear_rect_members(),
     );
 
-    // The state texel is PhosphorTexel, one vec4<f32>.
+    // The state is one PhosphorTexel (8 words) per cell.
     assert_eq!(
         array_stride(&m, "state") as usize,
         size_of::<PhosphorTexel>()
     );
-    assert_eq!(size_of::<PhosphorTexel>(), 4 * size_of::<f32>());
+    assert_eq!(size_of::<PhosphorTexel>(), 8 * size_of::<f32>());
     assert_eq!(array_stride(&m, "envelope") as usize, size_of::<f32>());
     assert_eq!(array_stride(&m, "material") as usize, size_of::<u32>());
     assert_eq!(array_stride(&m, "ghost") as usize, size_of::<f32>());
@@ -450,8 +499,18 @@ fn shader_constants_match_rust() {
     let (m, _) = load(PHOSPHOR);
     let (_, offsets) = struct_layout(&m, "PhosphorParams");
     assert_eq!(
-        offsets["listener_pos"] as usize,
+        offsets["pings"] as usize,
         PALETTE_SLOTS * size_of::<PhosphorSlot>()
+    );
+    // The ping array has PHOSPHOR_PINGS entries, and the kernel loops over as many.
+    assert_eq!(
+        (offsets["listener_pos"] - offsets["pings"]) as usize,
+        PHOSPHOR_PINGS * size_of::<PhosphorPing>()
+    );
+    assert_eq!(u32_constant(&m, "PHOSPHOR_PINGS") as usize, PHOSPHOR_PINGS);
+    assert_eq!(
+        f32_constant(&m, "MIN_RETURN").to_bits(),
+        MIN_RETURN.to_bits()
     );
 }
 

@@ -16,8 +16,8 @@ use pinger::runtime::RuntimeMode;
 use pinger::testing::{headless_app_with, step_fixed};
 use pinger::tuning::Tuned;
 use pinger::wave::{
-    CpuWave, CpuWaveSettings, GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend,
-    WaveClock, WaveFocus, WaveTick, WaveTickInput, WaveWorldSource,
+    CpuWave, CpuWaveSettings, GPU_READBACK_LAG_TICKS, ListenerSamples, PendingEmissions,
+    PhosphorField, WaveBackend, WaveClock, WaveFocus, WaveTick, WaveTickInput, WaveWorldSource,
 };
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
@@ -365,11 +365,143 @@ fn emulated_gpu_lag_delays_listener_samples() {
 }
 
 // ---------------------------------------------------------------------------
+// Phosphor lifetime (P1-16)
+// ---------------------------------------------------------------------------
+
+/// After one Pulse fired through `PendingCommands`, the last glow goes dark a
+/// fixed time after the last first arrival, at 60 and 120 m/s alike (within
+/// a frame), and then the whole scope is dark.
+#[test]
+fn pulse_glow_runs_out_a_fixed_time_after_the_last_first_arrival() {
+    let tuning = PhosphorTuning::default();
+    let mut tails = Vec::new();
+    for speed in [60.0f32, 120.0] {
+        let mut app = app();
+        focus_at_start(&mut app);
+        set_speed(&mut app, speed);
+        step_fixed(&mut app, 2);
+        ping(&mut app, PingKind::Pulse, None);
+        let (mut last_strike, mut last_glow) = (0u32, 0u32);
+        let ticks = (9.0 * 60.0 * 60.0 / speed) as u32;
+        for tick in 1..=ticks {
+            step_fixed(&mut app, 1);
+            for t in field(&app).texels() {
+                if t.peak > tuning.lock_min_peak {
+                    if t.age == 0.0 {
+                        last_strike = tick;
+                    }
+                    if t.green > 0.0 {
+                        last_glow = tick;
+                    }
+                }
+            }
+        }
+        assert!(last_strike > 0, "{speed} m/s: nothing lit");
+        assert!(last_glow < ticks, "{speed} m/s: still glowing at the end");
+        // Only invisible glow is left (cells whose first arrival was too dim to
+        // lock still take dim reverb).
+        assert!(
+            field(&app)
+                .texels()
+                .iter()
+                .all(|t| t.green <= tuning.lock_min_peak)
+        );
+        let tail = (last_glow - last_strike) as f32 / 60.0;
+        println!(
+            "{speed} m/s: last first arrival {:.3} s, glow out {:.3} s after it",
+            last_strike as f32 / 60.0,
+            tail
+        );
+        // Dark on the first tick at or after the lifetime (scaled by the
+        // material's hold: silt 0.6 .. metal 1.8).
+        assert!(
+            tail >= 0.6 * tuning.glow_lifetime_s - 1.0 / 60.0
+                && tail <= 1.8 * tuning.glow_lifetime_s + 1.0 / 60.0,
+            "{speed} m/s: {tail} s"
+        );
+        tails.push(tail);
+    }
+    assert!((tails[0] - tails[1]).abs() <= 0.1 * tails[0], "{tails:?}");
+}
+
+/// Darkness between pings: the walls near the start go dark a few seconds
+/// after a Pulse while the cavern still rings, and the next Pulse lights them
+/// again as its front passes (it re-arms them; the record holds both pings).
+#[test]
+fn the_next_ping_lights_the_walls_again() {
+    let mut app = app();
+    focus_at_start(&mut app);
+    let world = test_cavern();
+    let start = TestCavern::START;
+    let near_edges: Vec<CellCoord> = (start.0.y - 80..start.0.y + 80)
+        .flat_map(|y| (start.0.x - 80..start.0.x + 80).map(move |x| CellCoord::new(x, y)))
+        .filter(|&c| c.0.as_vec2().distance(start.0.as_vec2()) < 80.0 && is_edge(&world, c))
+        .collect();
+    assert!(near_edges.len() > 50);
+    let lit = |app: &App| {
+        near_edges
+            .iter()
+            .filter(|&&c| field(app).green_at(c) > 0.02)
+            .count()
+    };
+    let mut most = 0;
+    ping(&mut app, PingKind::Pulse, None);
+    for _ in 0..120 {
+        step_fixed(&mut app, 1);
+        most = most.max(lit(&app));
+    }
+    assert!(
+        most * 2 > near_edges.len(),
+        "{most} of {} lit",
+        near_edges.len()
+    );
+    // A few seconds after the ping, the near walls are dark although the
+    // cavern still rings (walls lit only by late reflections go out last).
+    let mut dark_after = 120;
+    while lit(&app) > 0 {
+        assert!(dark_after < 8 * 60, "near walls still lit after 8 s");
+        step_fixed(&mut app, 1);
+        dark_after += 1;
+    }
+    println!(
+        "near walls dark {:.2} s after the ping",
+        dark_after as f32 / 60.0
+    );
+    assert!(
+        app.world()
+            .resource::<CpuWave>()
+            .grid()
+            .is_some_and(|g| !g.is_quiet()),
+        "the reverb is still there"
+    );
+    ping(&mut app, PingKind::Pulse, None);
+    let mut again = 0;
+    for _ in 0..120 {
+        step_fixed(&mut app, 1);
+        again = again.max(lit(&app));
+    }
+    assert!(
+        again * 2 > near_edges.len(),
+        "{again} of {} lit again",
+        near_edges.len()
+    );
+    let recent: Vec<u32> = app
+        .world()
+        .resource::<PendingEmissions>()
+        .recent
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(recent, [2, 1]);
+}
+
+// ---------------------------------------------------------------------------
 // Quiescence
 // ---------------------------------------------------------------------------
 
 /// Without pings nothing is stepped or updated after the first tick; after a
-/// ping the glow fades, is flushed, and the backend goes back to skipping.
+/// ping the glow runs out, every cell locks, and the backend goes back to
+/// skipping.
 #[test]
 fn quiet_ticks_skip_the_solver_and_the_phosphor() {
     let mut app = app();
@@ -380,10 +512,10 @@ fn quiet_ticks_skip_the_solver_and_the_phosphor() {
     assert_eq!(s.phosphor_updates, 0);
     assert_eq!(s.phosphor_skipped, 30);
 
-    // A quick tick ping in a short-lived cavern: fast decay so the test is short.
+    // A quick tick ping in a short-lived cavern: a short glow so the test is short.
     app.world_mut()
         .resource_mut::<Tuned<PhosphorTuning>>()
-        .green_decay_per_s = 0.01;
+        .glow_lifetime_s = 0.1;
     app.world_mut()
         .resource_mut::<Tuned<FdtdParams>>()
         .quiet_epsilon = 1.0e-3;
@@ -392,7 +524,7 @@ fn quiet_ticks_skip_the_solver_and_the_phosphor() {
         &mut app,
         |w| {
             let s = w.resource::<CpuWave>().stats();
-            s.phosphor_flushes > 0
+            s.phosphor_updates > 0
                 && w.resource::<PhosphorField>()
                     .texels()
                     .iter()
@@ -405,10 +537,15 @@ fn quiet_ticks_skip_the_solver_and_the_phosphor() {
     // The field may still be settling below the solver's epsilon; give it time.
     pinger::testing::run_until(
         &mut app,
-        |w| w.resource::<CpuWave>().grid().is_some_and(|g| g.is_quiet()),
+        |w| {
+            w.resource::<CpuWave>().grid().is_some_and(|g| g.is_quiet())
+                && w.resource::<PhosphorField>()
+                    .grid()
+                    .is_some_and(|g| g.is_idle())
+        },
         3_000,
     )
-    .expect("field quiet");
+    .expect("field quiet, phosphor idle");
     step_fixed(&mut app, 1);
     let mid = app.world().resource::<CpuWave>().stats();
     step_fixed(&mut app, 20);

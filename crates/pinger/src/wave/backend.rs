@@ -174,7 +174,7 @@ impl PhosphorField {
             .map_or(CellCoord::new(0, 0), PhosphorGrid::origin)
     }
 
-    /// Every texel (`green`, `amber`, and the `echo_delayed_reveal` state),
+    /// Every texel (`green`, `amber`, and the lifetime and first-arrival state),
     /// toroidal storage order; empty before any data.
     pub fn texels(&self) -> &[PhosphorTexel] {
         self.grid.as_ref().map_or(&[], PhosphorGrid::texels)

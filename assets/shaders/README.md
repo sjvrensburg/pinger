@@ -88,16 +88,21 @@ emitter at every water cell (the CPU visits only nearby columns, and the cells i
 ## `phosphor_display.wgsl`: one display frame of phosphor persistence
 
 A port of `pinger_acoustics::phosphor::phosphor_cell` / `PhosphorGrid::update`. The floating-point
-operation order is the one in the `phosphor.rs` module docs. The decay factors are precomputed on the CPU
-(`PhosphorParams::build`, deterministic `f64`), so the shader has no `pow`.
+operation order is the one in the `phosphor.rs` module docs. Since P1-16 a green glow lives a **fixed
+lifetime** after the **first arrival of each ping** (a ping arms a cell when its front passes it; the cell
+locks once the first arrival has passed, so reverberation never relights it). The per-slot lifetimes and
+their inverses, the amber decay factors (deterministic `f64`) and each recent ping's integer arming radius
+are precomputed on the CPU (`PhosphorParams::build`), so the shader has no `pow` and no division. The
+arming test is integer arithmetic, and no float expression has the `a * b + c` shape a GPU may fuse into
+an FMA, so with `echo_delayed_reveal` off the kernel is bit-exact with the CPU (P1-09).
 
 | Group | Binding | Name | WGSL type | Rust twin / contents |
 |---|---|---|---|---|
-| 0 | 0 | `params` | `var<uniform> PhosphorParams` (176 B) | `phosphor::PhosphorParams`, rebuilt every frame |
+| 0 | 0 | `params` | `var<uniform> PhosphorParams` (336 B) | `phosphor::PhosphorParams` (with `PhosphorSlot[8]` and the newest pings, `PhosphorPing[8]`), rebuilt every frame |
 | 0 | 1 | `envelope` | `var<storage, read> array<f32>` | the FDTD `envelope` buffer (binding 5 above) |
 | 0 | 2 | `material` | `var<storage, read> array<u32>` | the FDTD `material` buffer |
 | 0 | 3 | `ghost` | `var<storage, read> array<f32>` | amber input (ghost contours, P2-10); bind an `n²` zero buffer until then |
-| 0 | 4 | `state` | `var<storage, read_write> array<vec4<f32>>` | `phosphor::PhosphorTexel` `(green, amber, pending, reveal_in)`, `n²`; **canonical state**, updated in place |
+| 0 | 4 | `state` | `var<storage, read_write> array<PhosphorTexel>` (stride 32) | `phosphor::PhosphorTexel` `(green, amber, peak, age, arm_peak, ping, quiet_m, locked)`, `n²`; **canonical state**, updated in place |
 | 0 | 5 | `display` | `texture_storage_2d<rgba16float, write>` | `n × n` display copy for the CRT composite: `r = green`, `g = amber`, `b = 0`, `a = 1`; texel `(x, y)` is storage cell `(x, y)` (toroidal; storage `y` grows north) |
 | 1 | 0 | `clear` | `var<uniform> ClearRect` (32 B) | `gpu::ClearRect` (only `clear_rect` uses group 1) |
 
@@ -119,16 +124,19 @@ Line map (also in the shader header):
 | `u32::from(c.density) >= solid_density_min` | `is_solid` |
 | `phosphor::edge_slot` (`None` = `NO_EDGE`) | `edge_slot` |
 | `phosphor::echo_delay` | `echo_delay` |
+| `phosphor::arming_ping` (`None` = 0) | `arming_ping` |
+| `phosphor::glow` | `glow` |
 | `phosphor::phosphor_cell` | `phosphor_cell` |
 | `PhosphorGrid::update` | `phosphor_update` |
 | `PhosphorGrid::scroll_to` / `clear` | `clear_rect` |
 
 ### Departure: buffer state plus a display texture (P1-05, approved)
 
-The plan has the phosphor write an `rgba16float` storage texture. The P1-04 state, however, is four `f32`
-per cell (`green, amber, pending, reveal_in`), and storing it as `f16` would break parity with the CPU
-(`reveal_in` counts down seconds, and persistence decays over many frames). So the canonical state is an
-`array<vec4<f32>>` storage buffer. The shader *also* writes the displayed `(green, amber)` into an
+The plan has the phosphor write an `rgba16float` storage texture. The phosphor state, however, is several
+32-bit words per cell (four `f32` in P1-04; since P1-16 eight words: the shown `green` and `amber`, the
+strike's `peak` and `age`, and the first-arrival bookkeeping), and storing it as `f16` would break parity
+with the CPU (`age` counts seconds over many frames). So the canonical state is an `array<PhosphorTexel>`
+storage buffer. The shader *also* writes the displayed `(green, amber)` into an
 `rgba16float` write-only storage texture for the CRT composite (P1-07). `rgba16float` with write-only
 access is a core WebGPU storage format, and wgpu guarantees `STORAGE_BINDING` for it, so no feature is
 needed. Create the texture with `STORAGE_BINDING | TEXTURE_BINDING`. The state is updated in place rather

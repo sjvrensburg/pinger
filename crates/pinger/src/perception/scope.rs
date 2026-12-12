@@ -6,9 +6,10 @@
 //! ([`PhosphorField`]: each texel's `green` and `amber`), the pose of the
 //! [`WaveFocus`] (the sub's own position and heading, which the player knows)
 //! and the scope's layout ([`CrtTuning::view_cells`]). Never the material
-//! window, never the texels' `pending` / `reveal_in` (an echo that has struck
-//! a wall but is not shown yet under `echo_delayed_reveal`), never the wave
-//! field. Unlit geometry therefore cannot show up in it.
+//! window, never the rest of a texel (the strike brightness `peak`, a negative
+//! `age` of an echo not shown yet under `echo_delayed_reveal`, the
+//! first-arrival bookkeeping), never the wave field. Unlit geometry therefore
+//! cannot show up in it.
 //!
 //! On the GPU backend the [`PhosphorField`] is empty and so is the
 //! observation; GPU observations are screenshots (P1-14).

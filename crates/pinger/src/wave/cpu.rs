@@ -15,19 +15,25 @@
 //!    is configured (bit-identical). After every substep, `p` at the listener
 //!    cell goes into [`ListenerSamples`] (synchronously, this tick).
 //! 3. **Phosphor.** One `PhosphorGrid::update` (`update_par` when parallel,
-//!    bit-identical) with `PhosphorParams::build(.., sim_dt, ..)`, into
-//!    [`PhosphorField`].
+//!    bit-identical) with [`WaveTickInput::phosphor_params`] (the tick's
+//!    `sim_dt`, substeps and ping fronts), into [`PhosphorField`].
 //!
 //! # Quiescence
 //!
 //! While the field is quiet and nothing is emitted, `step` returns at once
 //! (the solver's own skip). The envelope is then still zero, so
 //! `begin_frame` is skipped too, and the phosphor update is skipped while
-//! every texel is dark: with a zero envelope it would change nothing, so the
-//! skip is exact. To get there, a fading glow is **flushed** to dark once its
+//! the phosphor is idle (`PhosphorGrid::is_idle`: nothing glows and no cell
+//! could still lock): with a zero envelope it would change nothing a viewer
+//! sees, and the only state it could change (arming by a passing front) is
+//! recomputed from the ping record when updates resume (see the `phosphor`
+//! module docs, "Skipping updates"). Since P1-16 every green glow reaches
+//! exactly zero at the end of its lifetime, so the phosphor gets idle on its
+//! own; a glow (and the amber) is still **flushed** to dark once the
 //! brightest texel falls below [`CpuWaveSettings::phosphor_flush_below`]
-//! (the only departure from the reference; `0` disables it). A quiet tick then
-//! costs a few comparisons.
+//! (`PhosphorGrid::clear_glow`, which keeps the arming and the locks so the
+//! reverb cannot relight a cell; the only departure from the reference; `0`
+//! disables it). A quiet tick then costs a few comparisons.
 //!
 //! # Determinism
 //!
@@ -42,7 +48,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::{FdtdParams, StepOutcome, WaveGrid};
-use pinger_acoustics::phosphor::{PhosphorGrid, PhosphorParams, PhosphorTexel, PhosphorTuning};
+use pinger_acoustics::phosphor::{PhosphorGrid, PhosphorTexel, PhosphorTuning};
 use pinger_core::{CellCoord, MaterialPalette, StableHasher};
 
 use super::backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend};
@@ -69,8 +75,9 @@ pub struct CpuWaveSettings {
     /// the GPU backend will, so CPU and GPU runs can be compared tick for tick.
     pub emulate_gpu_lag: bool,
     /// Once every phosphor texel is below this (and nothing new lit up), the
-    /// phosphor is cleared to dark so quiet ticks can skip its update. `0`
-    /// keeps the exact reference decay. See the [module docs](self).
+    /// glow is cleared to dark (arming and locks kept) so quiet ticks can
+    /// skip its update sooner. `0` keeps the exact reference. See the
+    /// [module docs](self).
     pub phosphor_flush_below: f32,
 }
 
@@ -219,19 +226,11 @@ impl CpuWave {
         self.envelope_clean = env_max == 0.0;
 
         // 3. Phosphor.
-        if phosphor.peak() == 0.0 && env_max == 0.0 {
-            // Dark texels and a zero envelope: the update would change nothing.
+        if phosphor.is_idle() && env_max == 0.0 {
+            // Idle texels and a zero envelope: the update would change nothing.
             self.stats.phosphor_skipped += 1;
         } else {
-            let params = PhosphorParams::build(
-                tunables.phosphor,
-                tunables.palette,
-                &t.timing,
-                t.sim_dt,
-                t.listener_pos,
-                t.window_origin,
-                n,
-            );
+            let params = t.phosphor_params(tunables.phosphor, tunables.palette);
             match &pool {
                 Parallelism::Serial => phosphor.update_from_wave(grid, None, &params),
                 Parallelism::Global => phosphor.update_from_wave_par(grid, None, &params),
@@ -241,7 +240,7 @@ impl CpuWave {
             }
             self.stats.phosphor_updates += 1;
             if phosphor.peak() > 0.0 && phosphor.peak() < settings.phosphor_flush_below {
-                phosphor.clear();
+                phosphor.clear_glow();
                 self.stats.phosphor_flushes += 1;
             }
         }

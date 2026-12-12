@@ -11,10 +11,10 @@
 //!   (`WaveGrid::scroll_to` against `clear_rect` plus a material upload of the
 //!   strips that entered) and more substeps. `p` and `envelope` must agree
 //!   within `1e-3 · peak`.
-//! * `gpu_phosphor_matches_cpu`: the CPU solver's per-frame envelope through
-//!   `PhosphorGrid::update` and `phosphor_update`, with `echo_delayed_reveal`
-//!   off (bit-exact up to subnormals flushed to zero) and on (within
-//!   tolerance), including a scroll
+//! * `gpu_phosphor_matches_cpu`: the CPU solver's per-frame envelope (two
+//!   Pulses, the second re-arming the cells) through `PhosphorGrid::update`
+//!   and `phosphor_update`, with `echo_delayed_reveal` off (bit-exact up to
+//!   subnormals flushed to zero) and on (within tolerance), including a scroll
 //!   (`PhosphorGrid::scroll_to` against the phosphor `clear_rect`); the
 //!   `rgba16float` display texture must hold the CPU's green and amber within
 //!   `f16` precision.
@@ -34,7 +34,8 @@ use pinger_acoustics::fdtd::{FdtdParams, StepOutcome, WaveGrid};
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams, pack_cell};
 use pinger_acoustics::phosphor::{
-    PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTexel, PhosphorTuning,
+    PhosphorFrame, PhosphorGrid, PhosphorInput, PhosphorParams, PhosphorTexel, PhosphorTuning,
+    PingFront,
 };
 use pinger_acoustics::timing::WaveTiming;
 use pinger_acoustics::waveform::{PingKind, PingSchedule, PingTuning};
@@ -59,6 +60,8 @@ const FDTD_TOLERANCE: f32 = 1e-3;
 const PHOSPHOR_FRAMES: u32 = 150;
 const SUBSTEPS_PER_FRAME: u32 = 3;
 const PHOSPHOR_SCROLL_FRAME: u32 = 75;
+/// Frame on which the second Pulse of the phosphor run fires.
+const SECOND_PING_FRAME: u32 = 60;
 /// Frames whose state buffer is read back and compared.
 const PHOSPHOR_CHECKPOINTS: [u32; 4] = [20, 74, 75, PHOSPHOR_FRAMES - 1];
 /// Ghost (amber) input is on for frames `0..GHOST_FRAMES`, then off (decay).
@@ -683,7 +686,11 @@ impl GpuPhosphor {
         let envelope = gpu.zeroed("envelope", cells * 4, STORAGE_RW);
         let material = gpu.zeroed("material", cells * 4, STORAGE_RW);
         let ghost = gpu.zeroed("ghost", cells * 4, STORAGE_RW);
-        let state = gpu.zeroed("phosphor_state", cells * 16, STORAGE_RW);
+        let state = gpu.zeroed(
+            "phosphor_state",
+            cells * std::mem::size_of::<PhosphorTexel>() as u64,
+            STORAGE_RW,
+        );
         let clear = gpu.zeroed(
             "clear_rect",
             std::mem::size_of::<ClearRect>() as u64,
@@ -844,18 +851,21 @@ impl GpuPhosphor {
     }
 }
 
-/// Max differences of one phosphor checkpoint, per channel, relative to the
-/// CPU peak of green (green, pending) or amber (amber); `reveal_in` absolute.
+/// Max differences of one phosphor checkpoint: `green`, `amber` and `peak`
+/// relative to the CPU's peak strike brightness, `age` absolute (seconds).
 #[derive(Debug, Default, Clone, Copy)]
 struct PhosphorDiff {
     green: f32,
     amber: f32,
-    pending: f32,
-    reveal_in: f32,
-    /// Texels that are not [`same_bits`] in some channel.
+    peak: f32,
+    age: f32,
+    /// Texels that are not [`same_bits`] in some field.
     mismatched: usize,
     /// Texels that differ only by a subnormal flushed to zero.
     flushed: usize,
+    /// Texels whose arming or lock (`arm_peak`, `ping`, `quiet_m`, `locked`)
+    /// differ: these depend only on the envelope, never on rounding.
+    first_arrival: usize,
 }
 
 impl PhosphorDiff {
@@ -863,60 +873,76 @@ impl PhosphorDiff {
         Self {
             green: self.green.max(o.green),
             amber: self.amber.max(o.amber),
-            pending: self.pending.max(o.pending),
-            reveal_in: self.reveal_in.max(o.reveal_in),
+            peak: self.peak.max(o.peak),
+            age: self.age.max(o.age),
             mismatched: self.mismatched.max(o.mismatched),
             flushed: self.flushed.max(o.flushed),
+            first_arrival: self.first_arrival.max(o.first_arrival),
         }
     }
 }
 
-/// A texel with `reveal_in` dropped unless a strike above [`FLUSH_FLOOR`] is
-/// pending: `reveal_in` only matters while something is pending, and a
-/// pending strike below the floor exists only where the CPU kept a subnormal
-/// return that the GPU flushed (it then counts down a delay the GPU never
-/// started; the strike it would reveal is invisible).
-fn settle(t: [f32; 4]) -> [f32; 4] {
-    if t[2].abs() < FLUSH_FLOOR {
-        [t[0], t[1], t[2], 0.0]
-    } else {
-        t
-    }
+/// A texel's float fields, in struct order.
+fn floats(t: &PhosphorTexel) -> [f32; 6] {
+    [t.green, t.amber, t.peak, t.age, t.arm_peak, t.quiet_m]
 }
 
-fn compare_phosphor(gpu: &[[f32; 4]], cpu: &[PhosphorTexel], label: &str) -> PhosphorDiff {
-    let cpu_raw: Vec<[f32; 4]> = cpu
-        .iter()
-        .map(|t| [t.green, t.amber, t.pending, t.reveal_in])
-        .collect();
-    let cpu: Vec<[f32; 4]> = cpu_raw.iter().copied().map(settle).collect();
-    let gpu_raw = gpu;
-    let gpu: Vec<[f32; 4]> = gpu_raw.iter().copied().map(settle).collect();
-    let channel = |v: &[[f32; 4]], k: usize| -> Vec<f32> { v.iter().map(|t| t[k]).collect() };
-    let diff = |k: usize| max_diff(&channel(&gpu, k), &channel(&cpu, k)).0;
-    let peak_green = peak(&channel(&cpu, 0)).max(peak(&channel(&cpu, 2)));
-    let peak_amber = peak(&channel(&cpu, 1));
-    let same = |g: &[f32; 4], c: &[f32; 4]| (0..4).all(|k| same_bits(g[k], c[k]));
-    let exact = |g: &[f32; 4], c: &[f32; 4]| {
-        (0..4).all(|k| g[k].to_bits() == c[k].to_bits() || (g[k] == 0.0 && c[k] == 0.0))
+fn compare_phosphor(gpu: &[PhosphorTexel], cpu: &[PhosphorTexel], label: &str) -> PhosphorDiff {
+    assert_eq!(gpu.len(), cpu.len());
+    let channel = |v: &[PhosphorTexel], f: fn(&PhosphorTexel) -> f32| -> Vec<f32> {
+        v.iter().map(f).collect()
     };
-    let mismatched = gpu.iter().zip(&cpu).filter(|(g, c)| !same(g, c)).count();
-    let flushed = (0..cpu.len())
-        .filter(|&i| same(&gpu[i], &cpu[i]) && !exact(&gpu_raw[i], &cpu_raw[i]))
+    let diff = |f: fn(&PhosphorTexel) -> f32| max_diff(&channel(gpu, f), &channel(cpu, f)).0;
+    let peak_green = peak(&channel(cpu, |t| t.peak));
+    let peak_amber = peak(&channel(cpu, |t| t.amber));
+    let ints_equal =
+        |g: &PhosphorTexel, c: &PhosphorTexel| g.ping == c.ping && g.locked == c.locked;
+    let same = |g: &PhosphorTexel, c: &PhosphorTexel| {
+        ints_equal(g, c)
+            && floats(g)
+                .iter()
+                .zip(floats(c))
+                .all(|(a, b)| same_bits(*a, b))
+    };
+    let exact = |g: &PhosphorTexel, c: &PhosphorTexel| {
+        ints_equal(g, c)
+            && floats(g)
+                .iter()
+                .zip(floats(c))
+                .all(|(a, b)| a.to_bits() == b.to_bits() || (*a == 0.0 && b == 0.0))
+    };
+    let mismatched = gpu.iter().zip(cpu).filter(|(g, c)| !same(g, c)).count();
+    let flushed = gpu
+        .iter()
+        .zip(cpu)
+        .filter(|(g, c)| same(g, c) && !exact(g, c))
+        .count();
+    let first_arrival = gpu
+        .iter()
+        .zip(cpu)
+        .filter(|(g, c)| {
+            !ints_equal(g, c)
+                || !same_bits(g.arm_peak, c.arm_peak)
+                || !same_bits(g.quiet_m, c.quiet_m)
+        })
         .count();
     let d = PhosphorDiff {
-        green: diff(0) / peak_green,
-        amber: diff(1) / peak_amber,
-        pending: diff(2) / peak_green,
-        reveal_in: diff(3),
+        green: diff(|t| t.green) / peak_green,
+        amber: diff(|t| t.amber) / peak_amber,
+        peak: diff(|t| t.peak) / peak_green,
+        age: diff(|t| t.age),
         mismatched,
         flushed,
+        first_arrival,
     };
+    let lit = cpu.iter().filter(|t| t.green > 0.0).count();
+    let locked = cpu.iter().filter(|t| t.locked == 1).count();
     println!(
-        "{label}: peak green {peak_green:.4e}, amber {peak_amber:.4e}; max |Δ| green {:.3e} · peak, \
-         amber {:.3e} · peak, pending {:.3e} · peak, reveal_in {:.3e} s; {} texels differ, \
-         {} more only below the subnormal flush floor",
-        d.green, d.amber, d.pending, d.reveal_in, d.mismatched, d.flushed
+        "{label}: peak strike {peak_green:.4e}, amber {peak_amber:.4e}, {lit} texels lit, \
+         {locked} locked; max |Δ| green {:.3e} · peak, amber {:.3e} · peak, peak {:.3e} · peak, \
+         age {:.3e} s; {} texels differ ({} in the first-arrival state), {} more only below \
+         the subnormal flush floor",
+        d.green, d.amber, d.peak, d.age, d.mismatched, d.first_arrival, d.flushed
     );
     assert!(
         peak_green > 0.0 && peak_amber > 0.0,
@@ -965,13 +991,30 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
     );
     let mut cpu = PhosphorGrid::for_wave(&wave);
     let listener = TestCavern::START.center();
-    let ping = PingSchedule::new(
-        &PingTuning::default(),
-        PingKind::Pulse,
-        listener,
-        Vec2::X,
-        0,
-    );
+    // Two Pulses from the start: the second re-arms every cell its front
+    // passes while the first one's reverb is still about.
+    let pings = [
+        (
+            1,
+            PingSchedule::new(
+                &PingTuning::default(),
+                PingKind::Pulse,
+                listener,
+                Vec2::X,
+                0,
+            ),
+        ),
+        (
+            2,
+            PingSchedule::new(
+                &PingTuning::default(),
+                PingKind::Pulse,
+                listener,
+                Vec2::X,
+                u64::from(SECOND_PING_FRAME * SUBSTEPS_PER_FRAME),
+            ),
+        ),
+    ];
     let gpu_phos = GpuPhosphor::new(gpu, N);
     let frame_dt = SUBSTEPS_PER_FRAME as f32 * timing.substep_dt();
     let len = (N * N) as usize;
@@ -990,17 +1033,34 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
         }
         wave.begin_frame();
         for _ in 0..SUBSTEPS_PER_FRAME {
-            wave.step(&timing, &ping.emitters_at(substep, &timing));
+            let emitters: Vec<_> = pings
+                .iter()
+                .flat_map(|(_, p)| p.emitters_at(substep, &timing))
+                .collect();
+            wave.step(&timing, &emitters);
             substep += 1;
         }
+        // Newest first, only pings already fired.
+        let fronts: Vec<PingFront> = pings
+            .iter()
+            .rev()
+            .filter(|(_, p)| p.start_substep() < substep)
+            .map(|(id, p)| {
+                PingFront::at(*id, p.origin(), p.centre_substep(&timing), substep, &timing)
+            })
+            .collect();
         let params = PhosphorParams::build(
             &tuning,
             &palette,
             &timing,
-            frame_dt,
-            listener,
-            wave.origin(),
-            N,
+            &PhosphorFrame {
+                dt: frame_dt,
+                substeps: SUBSTEPS_PER_FRAME,
+                listener_pos: listener,
+                window_origin: wave.origin(),
+                grid_size: N,
+                pings: &fronts,
+            },
         );
         let ghost = ghost_input(frame, len);
         let input = PhosphorInput {
@@ -1011,7 +1071,7 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
         cpu.update(input, &params);
         gpu_phos.frame(gpu, &params, input);
         if PHOSPHOR_CHECKPOINTS.contains(&frame) {
-            let state: Vec<[f32; 4]> = gpu.read(&gpu_phos.state);
+            let state: Vec<PhosphorTexel> = gpu.read(&gpu_phos.state);
             let d = compare_phosphor(&state, cpu.texels(), &format!("{label}, frame {frame}"));
             worst = worst.max(d);
             final_state = Some(state);
@@ -1027,6 +1087,7 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
     const F16_MIN_NORMAL: f32 = 6.103_515_6e-5; // 2^-14
     let mut worst_f16 = [0.0f32; 2];
     for (i, ((d, s), t)) in display.iter().zip(&state).zip(cpu.texels()).enumerate() {
+        let s = [s.green, s.amber];
         for (k, c) in [t.green, t.amber].into_iter().enumerate() {
             let err = (d[k] - c).abs();
             let tol = c.abs() * 2f32.powi(-10) + 2f32.powi(-24) + (s[k] - c).abs();
@@ -1060,24 +1121,23 @@ fn gpu_phosphor_matches_cpu() {
     let Some(gpu) = gpu("gpu_phosphor_matches_cpu") else {
         return;
     };
-    // Off: only `*` and `max` on identical inputs, so bit-exact, except that
-    // GPUs may flush subnormal results to zero (a glow decayed below 1e-38).
+    // Off: integer arming and no fusable `a * b + c` on identical inputs, so
+    // bit-exact, except that GPUs may flush subnormal results to zero (an
+    // amber glow decayed below 1e-38).
     let off = phosphor_run(&gpu, false);
     assert_eq!(
         off.mismatched, 0,
         "reveal off must be bit-exact (up to flushed subnormals): {off:?}"
     );
     // On: `echo_delay` uses `sqrt` and `/` (not correctly rounded on GPUs),
-    // so `reveal_in` may differ by a few ULP; a reveal could then flip by one
-    // frame, which changes that texel's green by one frame of decay.
+    // so a waiting strike's negative `age` may differ by a few ULP; the
+    // glow it shows then differs by as little. The first-arrival state does
+    // not depend on it.
     let on = phosphor_run(&gpu, true);
+    assert!(on.age <= 1e-5, "age differs by {} s", on.age);
+    assert_eq!(on.first_arrival, 0, "reveal on: {on:?}");
     assert!(
-        on.reveal_in <= 1e-5,
-        "reveal_in differs by {} s",
-        on.reveal_in
-    );
-    assert!(
-        on.green <= FDTD_TOLERANCE && on.pending <= FDTD_TOLERANCE && on.amber <= FDTD_TOLERANCE,
+        on.green <= FDTD_TOLERANCE && on.peak <= FDTD_TOLERANCE && on.amber <= FDTD_TOLERANCE,
         "reveal on: {on:?}"
     );
     println!("gpu_phosphor_matches_cpu: reveal off {off:?}; reveal on {on:?}");
