@@ -29,6 +29,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | todo |
 | P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | todo |
 | P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | todo |
+| P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | todo |
 
 ---
 
@@ -205,3 +206,35 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 - **Acceptance:** the phase gate above. A bot crash or stall is reported with its replay.
 - **Tests:** a unit test of the map builder on a recorded observation. A gated integration test
   (`#[ignore]`, `agent_waypoint_pilot`) runs in `scripts/check.sh` when `PINGER_AGENT_TESTS=1`.
+
+### P2-17 · Sonar capacitor
+- **Depends:** P2-06 (battery), P2-08 (ping commands reach the vessel). The HUD gauge lands with P2-12 if that
+  is done first; otherwise this task adds a minimal one.
+- **Paths:** `crates/pinger_vessel/src/sonar.rs`, `crates/pinger_vessel/src/tuning.rs`, `crates/pinger/src/vessel/`,
+  `crates/pinger/src/perception/`, `assets/tuning/sonar.ron`
+- **Why (P1-11 playtest, decided by the project lead 2026-12-12):** the horror is the darkness *between* pings.
+  The glow is short (P1-16), and you should have to wait before you can ping again, without being able to
+  time that wait exactly.
+- **Spec:**
+  - One **sonar capacitor**, charge 0..1, charged from the battery (P2-06: a full charge costs
+    `battery_wh_per_charge`). A ping needs and spends its kind's cost: Tick `0.15`, Sweep `0.4`, Pulse `1.0`
+    (tunable). After a Pulse you are blind the longest; a Tick comes back much sooner.
+  - **Jittered recharge:** the base time from empty to full is `full_charge_s` (default 8 s). Each recharge
+    cycle (from a ping until the next one) draws a rate factor in `1 ± rate_jitter` (default ±20 %) from the
+    `Seed`-derived stream `"vessel/sonar"` (ChaCha8Rng), so it is deterministic per seed and command log.
+    No recharge while the battery is flat. Silent running may pause charging (open question, default: no).
+  - **Approximate gauge:** the player sees only `gauge_segments` (default 5) lit segments, a lagging,
+    quantised view of the charge, and a "ready" lamp per ping kind that lights only once the charge is
+    *certainly* enough (the lamp lights up to one segment late, never early). The exact charge is never shown.
+  - A ping command with too little charge is refused: no emission, a soft "dry click" event for the audio
+    phase (P5), and a `PingRefused` entry in the fair observation.
+  - Agent parity (ADR 0008): the fair observation carries the same segments and lamps as the human HUD, not
+    the exact charge or the rate factor; those go only in the oracle channel. Capacitor state (charge, rate
+    factor, RNG stream position) is hashed in `DeterminismSystems::Contribute`.
+  - The phase-1 sandbox keeps unlimited pings (it is a tuning tool); a sandbox toggle may enable the capacitor.
+- **Acceptance:** a Pulse, then holding the Pulse command, fires the next one between `0.8 x` and `1.2 x`
+  `full_charge_s` later, and the exact time differs across seeds but is identical for the same seed and command
+  log (replay). A Tick is ready again after about `0.15 x` the full time. The ready lamp never lights while a
+  ping would be refused. A flat battery stops charging.
+- **Tests:** charge/spend arithmetic, jitter bounds and per-seed determinism (proptest), refusal path through
+  `PendingCommands`, lamp-never-early property, fair vs oracle observation contents, replay round trip.
