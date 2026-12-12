@@ -28,7 +28,7 @@ cargo run -- --headless cpu --seed 1 --ticks 600   # headless, no GPU (also: --h
 cargo run -- --headless cpu --seed 1 --ticks 600 --record out/run.pingrec   # prints checksum=…, writes a replay
 cargo run -- --headless cpu --replay out/run.pingrec  # re-runs it; exit 1 + tick on divergence
 cargo run -- --help                 # all launch options
-# planned (P2-15): cargo run -- --headless cpu --seed 1 --agent stdio
+cargo run -- --headless cpu --seed 1 --agent stdio   # serve the agent protocol (docs/agent/README.md)
 ```
 
 ## Hard rules
