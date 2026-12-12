@@ -24,6 +24,7 @@ use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{PLAYTEST_RANGE_MPS, WaveTiming};
+use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -83,6 +84,14 @@ impl Tunable for PhosphorTuning {
 
     fn validate(&self) -> Result<(), String> {
         PhosphorTuning::validate(self)
+    }
+}
+
+impl Tunable for PingTuning {
+    const NAME: &'static str = "pings";
+
+    fn validate(&self) -> Result<(), String> {
+        PingTuning::validate(self)
     }
 }
 
@@ -323,7 +332,10 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<WaveTiming>::default(),
             TunablesPlugin::<MaterialPalette>::default(),
         ))
-        .add_plugins(TunablesPlugin::<PhosphorTuning>::default());
+        .add_plugins((
+            TunablesPlugin::<PhosphorTuning>::default(),
+            TunablesPlugin::<PingTuning>::default(),
+        ));
     }
 }
 
@@ -399,6 +411,16 @@ mod tests {
             "(a: [(xreflection: 9.0, reflection: 0.25), (reflection: 0.75)])"
         );
         assert!(rewrite_ron_numbers(text, "reflection", &[1.0, 2.0, 3.0]).is_none());
+    }
+
+    #[test]
+    fn shipped_pings_parse_and_match_defaults() {
+        let path = TuningDir::default_dir().join("pings.ron");
+        let text = std::fs::read_to_string(path).expect("shipped pings.ron");
+        assert_eq!(
+            parse_tunable::<PingTuning>(&text).expect("parse"),
+            PingTuning::default()
+        );
     }
 
     #[test]

@@ -10,3 +10,13 @@ fn wave_ron_parses_and_is_playable() {
     assert!(timing.is_stable());
     assert!(PLAYTEST_RANGE_MPS.contains(&timing.sound_speed_mps));
 }
+
+#[test]
+fn pings_ron_parses_and_matches_defaults() {
+    use pinger_acoustics::waveform::PingTuning;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/tuning/pings.ron");
+    let text = std::fs::read_to_string(path).expect("read pings.ron");
+    let tuning: PingTuning = ron::from_str(&text).expect("parse pings.ron");
+    tuning.validate().expect("valid");
+    assert_eq!(tuning, PingTuning::default());
+}

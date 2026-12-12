@@ -13,7 +13,9 @@
 //!   headless readability check (P4-07). Feature `rayon` (default) adds
 //!   `WaveGrid::step_par`.
 //! * [`fixtures`]: hand-built worlds for solver tests and benchmarks.
-//! * `waveform` *(P1-03)*: band-limited ping sources (Ricker wavelets, sweep cones).
+//! * [`waveform`]: band-limited ping sources (Ricker wavelets, Tick/Sweep/Pulse,
+//!   the end-fire Sweep array) and `PingSchedule`, which turns a ping into
+//!   per-substep `GpuEmitter` samples.
 //! * [`phosphor`]: envelope → phosphor persistence (green, amber) for the CRT
 //!   display, with per-second, per-material decay. `phosphor_display.wgsl`
 //!   (P1-05) ports it; the software scope raster (P1-13) runs it.
@@ -28,3 +30,4 @@ pub mod fixtures;
 pub mod gpu;
 pub mod phosphor;
 pub mod timing;
+pub mod waveform;
