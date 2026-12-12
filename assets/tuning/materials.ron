@@ -1,0 +1,19 @@
+// Acoustic material palette (pinger_core::MaterialPalette), indexed by MaterialId.
+// reflection: 0..1 share of pressure returned at a wall.  absorption: damping per
+// FDTD substep inside the cell.  ambient_noise: self-noise (vents).  phosphor_hold:
+// relative CRT glow duration (metal lingers).  Hot-reloads under `cargo dev`.
+(
+    // A fixed-size array: RON writes it as a tuple, ( ... ).
+    entries: (
+        // 0 Water
+        (reflection: 0.0, absorption: 0.002, ambient_noise: 0.0, phosphor_hold: 1.0),
+        // 1 Rock: sharp, strong returns
+        (reflection: 0.92, absorption: 0.01, ambient_noise: 0.0, phosphor_hold: 1.0),
+        // 2 Silt: soft, weak returns
+        (reflection: 0.25, absorption: 0.15, ambient_noise: 0.0, phosphor_hold: 0.6),
+        // 3 Metal: wrecks, recorders; brightest and longest glow
+        (reflection: 0.98, absorption: 0.005, ambient_noise: 0.0, phosphor_hold: 1.8),
+        // 4 Vent: noisy, partly reflective
+        (reflection: 0.6, absorption: 0.15, ambient_noise: 0.8, phosphor_hold: 0.8),
+    ),
+)

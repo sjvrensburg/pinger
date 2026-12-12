@@ -157,7 +157,10 @@ pub fn recording(world: &World) -> pinger_agent_protocol::PingRec {
             backend: mode.label().into(),
             channel: "fair".into(),
             checksum_every: world.resource::<ChecksumSettings>().every,
-            tunables: Default::default(),
+            tunables: world
+                .get_resource::<crate::tuning::TunablesInForce>()
+                .map(|t| t.0.clone())
+                .unwrap_or_default(),
         },
         commands: world
             .resource::<crate::command::RecordedCommands>()
@@ -168,10 +171,13 @@ pub fn recording(world: &World) -> pinger_agent_protocol::PingRec {
     }
 }
 
-/// Prepare `app` to play `rec` back: replay command source, its feed and its
-/// checksum interval. Returns the number of ticks to run. The seed must
-/// already match (`build_app` with `rec.header.seed`).
-pub fn install_replay(app: &mut App, rec: &pinger_agent_protocol::PingRec) -> u64 {
+/// Prepare `app` to play `rec` back: the recorded tunables, replay command
+/// source, its feed and its checksum interval. Returns the number of ticks to
+/// run. The seed must already match (`build_app` with `rec.header.seed`).
+pub fn install_replay(app: &mut App, rec: &pinger_agent_protocol::PingRec) -> Result<u64, String> {
+    for (name, text) in &rec.header.tunables {
+        crate::tuning::apply_tunable_text(app.world_mut(), name, text)?;
+    }
     app.insert_resource(crate::command::CommandSource::Replay)
         .insert_resource(crate::command::ReplayFeed {
             log: rec.commands.clone(),
@@ -179,5 +185,5 @@ pub fn install_replay(app: &mut App, rec: &pinger_agent_protocol::PingRec) -> u6
         .insert_resource(ChecksumSettings {
             every: rec.header.checksum_every,
         });
-    rec.commands.next_tick().saturating_sub(1)
+    Ok(rec.commands.next_tick().saturating_sub(1))
 }

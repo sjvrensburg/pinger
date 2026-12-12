@@ -14,7 +14,7 @@ prints a world checksum, and two runs print the same checksum.
 | P0-02 | Dev tooling: toolchain pin, profiles, cargo aliases, `check.sh`, typos, `fetch-bevy-ref.sh` | — | — | done (scaffold) |
 | P0-03 | Binary asset policy (git-lfs) | — | — | done (decisions commit) |
 | P0-04 | CI workflow (when a remote exists) | P0-02 | — | deferred |
-| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | todo |
+| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | in progress (p0/P0-05-tunables) |
 | P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | todo |
 | P0-07 | Headless test harness helpers | P0-01 | — | done (e6fa77e) |
 | P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | done (c1653b3) |

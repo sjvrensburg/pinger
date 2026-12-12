@@ -97,7 +97,7 @@ fn in_process_replay_matches_recording() {
     assert_eq!(rec.commands.len(), 600);
 
     let mut replay = app(rec.header.seed);
-    let ticks = install_replay(&mut replay, &rec);
+    let ticks = install_replay(&mut replay, &rec).expect("install replay");
     assert_eq!(ticks, 600);
     step_fixed(&mut replay, ticks);
     let got = replay

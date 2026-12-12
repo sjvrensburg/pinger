@@ -20,6 +20,7 @@ pub mod runtime;
 pub mod sim;
 pub mod state;
 pub mod testing;
+pub mod tuning;
 
 #[cfg(feature = "dev")]
 mod dev;

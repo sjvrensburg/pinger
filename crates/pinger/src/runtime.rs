@@ -29,6 +29,7 @@ use pinger_agent_protocol::PingRec;
 use crate::cli::LaunchOptions;
 use crate::determinism::{WorldChecksum, install_replay, recording};
 use crate::sim::SimTick;
+use crate::tuning::TuningDir;
 use crate::{PingerCorePlugin, PingerPresentationPlugin};
 
 /// Which kind of process this is. Inserted as a resource so plugins can ask.
@@ -96,6 +97,12 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     }
     if mode.is_headless() {
         app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    }
+    if let Some(dir) = &opts.tunables {
+        let dir = std::env::current_dir()
+            .map(|cwd| cwd.join(dir))
+            .unwrap_or_else(|_| dir.clone());
+        app.insert_resource(TuningDir(dir));
     }
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
@@ -279,7 +286,13 @@ pub fn run_headless(opts: &LaunchOptions) -> AppExit {
         app.add_plugins(bevy::log::LogPlugin::default());
     }
     let ticks = match &replay {
-        Some(rec) => install_replay(&mut app, rec),
+        Some(rec) => match install_replay(&mut app, rec) {
+            Ok(ticks) => ticks,
+            Err(err) => {
+                eprintln!("pinger: cannot apply replay: {err}");
+                return AppExit::from_code(2);
+            }
+        },
         None => opts.ticks.unwrap_or(0),
     };
     let mut runner = HeadlessRunner::new(app);

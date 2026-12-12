@@ -26,6 +26,7 @@ impl Plugin for PingerCorePlugin {
             crate::sim::SimClockPlugin,
             crate::command::CommandPlugin,
             crate::determinism::DeterminismPlugin,
+            crate::tuning::GameTunablesPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));

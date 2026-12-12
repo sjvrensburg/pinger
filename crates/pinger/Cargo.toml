@@ -22,6 +22,8 @@ pinger_vessel.workspace = true
 pinger_agent_protocol.workspace = true
 bevy.workspace = true
 thiserror.workspace = true
+ron.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

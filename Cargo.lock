@@ -4484,6 +4484,8 @@ dependencies = [
  "pinger_core",
  "pinger_trench",
  "pinger_vessel",
+ "ron",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -4497,6 +4499,7 @@ dependencies = [
  "naga",
  "pinger_core",
  "proptest",
+ "ron",
  "serde",
 ]
 

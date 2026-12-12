@@ -50,7 +50,7 @@ pinger_procgen │            │             │
 | `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen` |
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |
 | `presentation` | 0 | cameras, placeholder screens |
-| `tuning` | P0-05 | RON tunables as hot-reloadable assets → resources |
+| `tuning` | P0-05 | `impl Tunable for T` (file name + `validate`) + `TunablesPlugin::<T>` → `Res<Tuned<T>>`. Read synchronously at build (deterministic; tick 1 has final values), hot-reload in windowed mode; `TunablesInForce` text goes into replays and checksums |
 | `wave` | 1 | GPU FDTD: buffers, substep dispatch, emitter upload (render world) |
 | `crt` | 1 | phosphor persistence, CRT post-process, screen composition |
 | `trench` | 2 | current sector, slice-window streaming to the GPU, ghost slices |
