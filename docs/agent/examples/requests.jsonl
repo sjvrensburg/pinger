@@ -17,3 +17,7 @@
 {"type":"close"}
 {"type":"act","ui":[{"type":"select","id":"sandbox"},{"type":"sandbox","action":{"type":"pan","dx_m":32.0,"dy_m":-8.0}},{"type":"sandbox","action":{"type":"set_paused","paused":true}},{"type":"sandbox","action":{"type":"step","substeps":4}},{"type":"sandbox","action":{"type":"ping_at","kind":"pulse","x_m":300.5,"y_m":220.5}}]}
 {"type":"act","pilot":{"throttle":0.3,"silent_running":true,"actions":[{"type":"retrim"}]},"ui":[{"type":"select","id":"dive"}]}
+{"type":"reset","seed":9,"channel":"fair","obs":{"scope_png":true,"fathometer_trace":false,"recent_events_s":30.0},"salient":["impact","warning"]}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_heading","heading_deg":90.0,"tolerance_deg":2.0},"max_seconds":20.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"ping_faded"},"max_seconds":10.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"impact"},"max_seconds":60.0}}

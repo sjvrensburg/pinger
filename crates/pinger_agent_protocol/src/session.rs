@@ -22,6 +22,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
+use crate::observation::{
+    FathometerFrame, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
+    OracleVessel, Severity,
+};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
 
@@ -64,10 +68,92 @@ pub enum WaitEvent {
         /// Allowed error, metres.
         tolerance_m: f32,
     },
-    /// The last ping's returns have faded from the scope (phase 1).
+    /// The heading is within `tolerance_deg` of `heading_deg` (P2-14).
+    ArrivedAtHeading {
+        /// Target compass heading, degrees clockwise from north.
+        heading_deg: f32,
+        /// Allowed error, degrees.
+        tolerance_deg: f32,
+    },
+    /// The last own ping's returns have faded from the scope: its front has
+    /// crossed the scope's edge and the longest glow has run out (P2-14; a
+    /// timer from the ping, the sound speed and the phosphor lifetimes, so it
+    /// works on both backends). True at once if nothing was pinged.
     PingFaded,
     /// The UI screen changed.
     ScreenChanged,
+    /// The hull hit something (P2-13).
+    Impact,
+}
+
+/// Event kinds that stop a macro early (ADR 0008 R6). Configured per session
+/// (`Request::Reset.salient`); the default is all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SalientEvent {
+    /// [`GameEventKind::ScreenChanged`].
+    ScreenChanged,
+    /// [`GameEventKind::Warning`] (any severity).
+    Warning,
+    /// [`GameEventKind::Impact`].
+    Impact,
+    /// A new hydrophone cue (phase 3, P3-10; never fires before then).
+    HeardCue,
+    /// A contact report (phase 3; never fires before then).
+    Contact,
+}
+
+impl SalientEvent {
+    /// Every salient kind: the default set.
+    pub const ALL: [SalientEvent; 5] = [
+        SalientEvent::ScreenChanged,
+        SalientEvent::Warning,
+        SalientEvent::Impact,
+        SalientEvent::HeardCue,
+        SalientEvent::Contact,
+    ];
+
+    /// The default set, [`SalientEvent::ALL`].
+    pub fn default_set() -> Vec<SalientEvent> {
+        Self::ALL.to_vec()
+    }
+
+    /// Whether `event` is of this kind.
+    pub fn matches(self, event: &GameEventKind) -> bool {
+        matches!(
+            (self, event),
+            (Self::ScreenChanged, GameEventKind::ScreenChanged { .. })
+                | (Self::Warning, GameEventKind::Warning { .. })
+                | (Self::Impact, GameEventKind::Impact { .. })
+        )
+    }
+}
+
+/// Why a macro returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MacroStop {
+    /// It ran its full time (`hold`, `ping_and_listen`) or timed out
+    /// (`wait_until` with `max_seconds`).
+    Elapsed,
+    /// `wait_until`'s event happened.
+    UntilMet,
+    /// A salient event fired first (see `trigger`).
+    Salient,
+    /// The game asked to exit.
+    Exited,
+}
+
+/// How a macro went. Sent on the observation that answers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MacroResult {
+    /// Fixed ticks it ran.
+    pub ticks: u64,
+    /// Why it stopped.
+    pub stop: MacroStop,
+    /// The event that stopped it (`until_met` on an event, `salient`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<GameEvent>,
 }
 
 /// Multi-tick actions so an agent needs fewer calls (ADR 0008 R6).
@@ -125,6 +211,13 @@ pub enum Request {
         /// Observation channel.
         #[serde(default)]
         channel: Channel,
+        /// What observations include (P2-14).
+        #[serde(default)]
+        obs: ObsConfig,
+        /// Events that stop macros early (P2-14). Default: all kinds; `[]`
+        /// lets macros run to the end.
+        #[serde(default = "SalientEvent::default_set")]
+        salient: Vec<SalientEvent>,
     },
     /// Current observation; time does not advance.
     Observe,
@@ -196,23 +289,49 @@ pub enum GameEventKind {
         /// New screen id.
         screen: String,
     },
-    /// A HUD warning appeared.
+    /// A cockpit warning appeared (rising edge). Ids so far: a resource
+    /// alarm `<kind>_<severity>` (`co2_warning`, `hull_critical`,
+    /// `battery_failure`, ...; kinds as in `WarningKind`), `over_depth`
+    /// (critical), and the fathometer's `ceiling_proximity` /
+    /// `floor_proximity`.
     Warning {
         /// Warning id.
         id: String,
-        /// Human-readable text.
+        /// Human-readable text, as the cockpit shows it.
         text: String,
+        /// How bad.
+        #[serde(default)]
+        severity: Severity,
+    },
+    /// The hull hit rock, as felt (P2-13).
+    Impact {
+        /// Closing speed, m/s.
+        speed_mps: f32,
+        /// Whether it hurt.
+        severity: ImpactSeverity,
+        /// Which side of the hull hit.
+        side: HullSide,
     },
 }
 
-/// The true world state, only on the oracle channel (ADR 0008 R4).
-/// Filled in from phase 2 (sub pose) and 3 (creatures).
+/// The true world state, only on the oracle channel (ADR 0008 R4). Phase 3
+/// adds creatures.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
-pub struct OracleObservation {}
+pub struct OracleObservation {
+    /// The sub's true pose and ballast, during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vessel: Option<OracleVessel>,
+    /// The sector being dived.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sector: Option<OracleSector>,
+}
 
 /// Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the
 /// basics are filled in by later phases and are absent until then.
+///
+/// Planned: `cues` (`HeardCue`s, P3-10), `ui` (the `UiScreen` model,
+/// P6-01). Each arrives as an optional field.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Observation {
@@ -224,9 +343,23 @@ pub struct Observation {
     pub channel: Channel,
     /// Current screen id (`title`, `dive`, …; the full `UiScreen` model arrives in P6-01).
     pub screen: String,
-    /// Events since the previous observation, oldest first.
+    /// Recent events, oldest first: those of the last
+    /// `ObsConfig.recent_events_s` game seconds (at most `max_events`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<GameEvent>,
+    /// How the macro this observation answers went (absent otherwise).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macro_result: Option<MacroResult>,
+    /// The cockpit gauges and lit alarms at gauge precision (P2-12), during
+    /// a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hud: Option<HudFrame>,
+    /// The fathometer strip (P2-11), during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fathometer: Option<FathometerFrame>,
+    /// Hull impacts felt this dive (P2-13), during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impact: Option<ImpactReadout>,
     /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
     /// quantised. Absent when the backend has none to give (the GPU backend
     /// shows its scope as screenshots, P1-14).
@@ -257,7 +390,7 @@ pub enum Response {
         capabilities: Vec<String>,
     },
     /// An observation (after `reset`, `observe`, `step`, `macro`).
-    Observation(Observation),
+    Observation(Box<Observation>),
     /// Accepted; time did not advance.
     Ok {
         /// Current tick.

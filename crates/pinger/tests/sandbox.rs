@@ -664,13 +664,13 @@ fn screenshot(app: &mut App) -> (u64, ScreenshotObservation) {
 fn through_the_wire(now: u64, shot: &ScreenshotObservation) -> image::RgbImage {
     use pinger_agent_protocol::codec::{decode_line, encode_line};
     use pinger_agent_protocol::{Observation, Response};
-    let line = encode_line(&Response::Observation(Observation {
+    let line = encode_line(&Response::Observation(Box::new(Observation {
         tick: now,
         time_s: now as f64 / 60.0,
         screen: "sandbox".into(),
         screenshot: Some(shot.to_frame().expect("png")),
         ..Default::default()
-    }))
+    })))
     .expect("encode");
     eprintln!(
         "screenshot observation: {} bytes of JSON for {}x{}",

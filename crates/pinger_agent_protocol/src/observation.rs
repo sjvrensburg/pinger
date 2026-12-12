@@ -1,0 +1,410 @@
+//! The parts of an [`Observation`](crate::Observation) beyond the scope and
+//! screenshot (P2-14): the cockpit gauges (P2-12), the fathometer (P2-11),
+//! felt impacts (P2-13), and the oracle-only world truth.
+//!
+//! These mirror game-side perception types (`pinger::perception`) so this
+//! crate stays engine-free; the game converts (`pinger::agent::observe`).
+//!
+//! **Fair** types hold only what a player in the sub can read off the
+//! instruments or feel, at the instruments' precision: the gauges and their
+//! alarms, the fathometer strip, the jolt of a hit. Never the sub's
+//! position, the map, creature data or values no gauge shows. **Oracle**
+//! types ([`OracleVessel`], [`OracleSector`]) carry exactly those and only
+//! ever appear inside [`OracleObservation`](crate::OracleObservation).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::command::TrimSetting;
+
+/// What an observation includes, chosen at session start (`reset`). Costly
+/// parts are opt-in.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ObsConfig {
+    /// Include the scope ([`ScopeFrame`](crate::ScopeFrame), P1-13) when the
+    /// backend has one (the CPU backend). Default on.
+    pub scope: bool,
+    /// Add the scope's PNG raster (`ScopeFrame.png`) for vision agents.
+    /// Default off.
+    pub scope_png: bool,
+    /// Include the CRT screenshot (`headless-gpu` only, P1-14). Costs a GPU
+    /// readback every tick while time runs and a PNG encode per observation.
+    /// Default off.
+    pub screenshot: bool,
+    /// Include the fathometer's 60 s trace (up to 600 samples). Without it
+    /// the fathometer still carries the caret, scale, blips and warnings.
+    /// Default on.
+    pub fathometer_trace: bool,
+    /// `Observation.events` holds the events of the last this many game
+    /// seconds. Default 10.
+    pub recent_events_s: f32,
+    /// ... and at most this many (the newest). Default 64.
+    pub max_events: u32,
+}
+
+impl Default for ObsConfig {
+    fn default() -> Self {
+        Self {
+            scope: true,
+            scope_png: false,
+            screenshot: false,
+            fathometer_trace: true,
+            recent_events_s: 10.0,
+            max_events: 64,
+        }
+    }
+}
+
+/// How bad a warning or alarm is. Ordered: `warning < critical < failure`.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    /// Amber: act soon.
+    #[default]
+    Warning,
+    /// Red: act now.
+    Critical,
+    /// The resource has run out (battery flat, O2 exhausted, CO2 blackout,
+    /// hull breached).
+    Failure,
+}
+
+/// What a cockpit alarm is about. Mirrors `pinger::perception::hud::WarningKind`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum WarningKind {
+    /// Battery charge (failure: flat).
+    Battery,
+    /// Oxygen supply.
+    Oxygen,
+    /// Cabin CO2.
+    Co2,
+    /// Hull integrity.
+    Hull,
+    /// Cabin temperature.
+    Temperature,
+    /// Deeper than the hull's rating.
+    OverDepth,
+}
+
+/// One lit alarm on the cockpit's alarm panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HudWarning {
+    /// What it is about.
+    pub kind: WarningKind,
+    /// How bad.
+    pub severity: Severity,
+}
+
+/// The ballast pump lamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PumpLamp {
+    /// The pumps are quiet.
+    #[default]
+    Idle,
+    /// Taking on water (getting heavier).
+    Filling,
+    /// Pumping water out (getting lighter).
+    Emptying,
+}
+
+/// A system switch lamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchLamp {
+    /// Switched off.
+    Off,
+    /// Switched on and running.
+    #[default]
+    On,
+    /// Switched on, but the battery is flat: not running.
+    NoPower,
+}
+
+/// The system switch panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct HudSystems {
+    /// CO2 scrubber.
+    pub scrubber: SwitchLamp,
+    /// Cabin heater.
+    pub heater: SwitchLamp,
+    /// Thrusters.
+    pub thrusters: SwitchLamp,
+}
+
+/// The impact lamp: a hull impact felt within the HUD's impact window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HudImpact {
+    /// Which side of the hull hit.
+    pub side: HullSide,
+    /// Whether it hurt.
+    pub severity: ImpactSeverity,
+}
+
+/// The ready lamps of the sonar capacitor gauge, one per ping kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SonarReady {
+    /// Enough charge for a Tick.
+    pub tick: bool,
+    /// Enough charge for a Sweep.
+    pub sweep: bool,
+    /// Enough charge for a Pulse.
+    pub pulse: bool,
+}
+
+/// The sonar capacitor's approximate gauge (P2-17): lit segments and ready
+/// lamps, never the exact charge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SonarGauge {
+    /// Segments on the gauge.
+    pub segments: u8,
+    /// Segments lit, `0..=segments`.
+    pub lit: u8,
+    /// Ready lamps.
+    pub ready: SonarReady,
+}
+
+/// The cockpit gauges (P2-12), at the precision the gauges show, during a
+/// dive. Mirrors `pinger::perception::HudState`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct HudFrame {
+    /// Depth gauge, metres (positive down), to 0.1 m.
+    pub depth_m: f32,
+    /// The hull's depth rating, metres, to 1 m.
+    pub depth_rating_m: f32,
+    /// Compass, whole degrees `0..=359` (0 = north, clockwise).
+    pub heading_deg: u16,
+    /// Speed log along the heading, m/s (astern negative), to 0.1 m/s.
+    pub speed_mps: f32,
+    /// Engine telegraph: effective throttle, percent `-100..=100`.
+    pub throttle_pct: i16,
+    /// The propeller is cavitating (loud).
+    pub cavitating: bool,
+    /// Silent running is engaged.
+    pub silent_running: bool,
+    /// Trim lever.
+    pub trim: TrimSetting,
+    /// Ballast pump lamp.
+    pub pumps: PumpLamp,
+    /// Battery charge, whole percent.
+    pub battery_pct: f32,
+    /// Ammeter, W, to 10 W.
+    pub power_w: u32,
+    /// O2 supply left, whole percent.
+    pub o2_pct: f32,
+    /// Cabin CO2, percent of the air, to 0.1 %.
+    pub co2_pct: f32,
+    /// Cabin temperature, °C, to 0.1 °C.
+    pub cabin_temp_c: f32,
+    /// Hull integrity, whole percent.
+    pub hull_pct: f32,
+    /// System switch lamps.
+    pub systems: HudSystems,
+    /// Lit alarms, at most one per kind (its worst level), in kind order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<HudWarning>,
+    /// A hull impact felt recently.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impact: Option<HudImpact>,
+    /// The sonar capacitor gauge (P2-17); absent until the capacitor exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sonar: Option<SonarGauge>,
+}
+
+/// One fathometer sounding. Mirrors `pinger::perception::TraceSample`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FathometerSample {
+    /// Game time of the sounding, seconds.
+    pub t_s: f64,
+    /// The sub's depth then, metres.
+    pub depth_m: f32,
+    /// Depth of the nearest rock above, metres; absent if open or out of range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ceiling_m: Option<f32>,
+    /// Depth of the nearest rock below, metres; absent if open or out of range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floor_m: Option<f32>,
+}
+
+/// Which way a vertical echo came back from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EchoSurface {
+    /// Rock above the sub.
+    Ceiling,
+    /// Rock below the sub.
+    Floor,
+}
+
+/// A heard vertical echo of an own ping. Mirrors `pinger::perception::EchoBlip`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FathometerBlip {
+    /// Up or down.
+    pub surface: EchoSurface,
+    /// Depth of the rock that returned it, metres.
+    pub depth_m: f32,
+    /// When the ping started, game seconds.
+    pub ping_t_s: f64,
+    /// When the return reached the sub, game seconds.
+    pub heard_t_s: f64,
+}
+
+/// The fathometer strip (P2-11), during a dive. Mirrors
+/// `pinger::perception::FathometerState`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FathometerFrame {
+    /// Game time of this state, seconds.
+    pub now_s: f64,
+    /// Seconds between soundings.
+    pub sample_period_s: f32,
+    /// Seconds of history the trace spans when full.
+    pub history_s: f32,
+    /// Soundings, oldest first (empty when `ObsConfig.fathometer_trace` is off).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub trace: Vec<FathometerSample>,
+    /// The caret: the sub's depth, metres.
+    pub depth_m: f32,
+    /// Vertical speed, m/s, positive down.
+    pub v_z_mps: f32,
+    /// Depth at the top of the auto-ranged scale, metres.
+    pub range_top_m: f32,
+    /// Depth at the bottom of the scale, metres.
+    pub range_bottom_m: f32,
+    /// The crush line (the hull's depth rating), metres.
+    pub crush_depth_m: f32,
+    /// Thermocline depths on the scale, metres, shallowest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub thermoclines_m: Vec<f32>,
+    /// Heard echoes still shown, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blips: Vec<FathometerBlip>,
+    /// Rising into the ceiling soon.
+    pub ceiling_warning: bool,
+    /// Sinking into the floor soon.
+    pub floor_warning: bool,
+}
+
+/// Whether a hit hurt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImpactSeverity {
+    /// No hull damage.
+    Scrape,
+    /// The hull lost integrity.
+    Damaging,
+}
+
+/// The side of the hull that hit, in the sub's own frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HullSide {
+    /// Ahead.
+    Bow,
+    /// Behind.
+    Stern,
+    /// Right.
+    Starboard,
+    /// Left.
+    Port,
+    /// Underneath.
+    Keel,
+    /// Above.
+    Top,
+}
+
+/// One hull impact as the pilot feels it (P2-13). Mirrors
+/// `pinger::perception::ImpactFeel`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImpactFelt {
+    /// Fixed tick of the hit.
+    pub tick: u64,
+    /// Closing speed into the wall, m/s (how hard it felt).
+    pub speed_mps: f32,
+    /// Whether it hurt.
+    pub severity: ImpactSeverity,
+    /// Which side hit.
+    pub side: HullSide,
+}
+
+/// The impacts of this dive as felt (P2-13).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ImpactReadout {
+    /// The most recent hit, if any this dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<ImpactFelt>,
+    /// Hits felt this dive (scrapes included).
+    pub count: u32,
+}
+
+/// The sub's true state (oracle only).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OracleVessel {
+    /// Hull centre, metres east.
+    pub x_m: f32,
+    /// Hull centre, metres north.
+    pub y_m: f32,
+    /// Hull centre depth, metres (positive down).
+    pub z_m: f32,
+    /// Velocity east, m/s.
+    pub vx_mps: f32,
+    /// Velocity north, m/s.
+    pub vy_mps: f32,
+    /// Velocity down, m/s.
+    pub vz_mps: f32,
+    /// Heading, compass radians (exact).
+    pub heading_rad: f32,
+    /// Ballast fill fraction, `[0, 1]`.
+    pub ballast: f32,
+    /// The fill the trim computer takes as neutral.
+    pub neutral_trim: f32,
+}
+
+/// The sector being dived (oracle only).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OracleSector {
+    /// Sector width (east), metres.
+    pub width_m: f32,
+    /// Sector height (north), metres.
+    pub height_m: f32,
+    /// Depth of the top slice, metres.
+    pub top_m: f32,
+    /// Depth of the bottom slice, metres.
+    pub bottom_m: f32,
+    /// Every thermocline depth, metres, shallowest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub thermoclines_m: Vec<f32>,
+    /// Rock density at the sub's hull centre, `[0, 1]`.
+    pub density_at_sub: f32,
+    /// Depth of the nearest rock above the sub in its column, unlimited range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ceiling_m: Option<f32>,
+    /// Depth of the nearest rock below the sub in its column, unlimited range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floor_m: Option<f32>,
+}

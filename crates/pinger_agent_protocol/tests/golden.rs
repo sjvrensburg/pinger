@@ -3,9 +3,10 @@
 
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
-    Backend, Channel, MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request,
-    Response, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue,
-    TrimSetting, UiCommand, WaitEvent,
+    Backend, Channel, GameEvent, GameEventKind, HullSide, MacroAction, MacroStop, ObsConfig,
+    Observation, PilotAction, PilotCommand, PingKind, Request, Response, SalientEvent,
+    SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue, Severity,
+    SwitchLamp, TrimSetting, UiCommand, WaitEvent, WarningKind,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -51,9 +52,27 @@ fn golden_requests_parse() {
             seed: 42,
             tunables: Default::default(),
             backend: Backend::Cpu,
-            channel: Channel::Fair
+            channel: Channel::Fair,
+            obs: ObsConfig::default(),
+            salient: SalientEvent::ALL.to_vec(),
         }
     );
+    // P2-14: observation options and the salient set; partial objects default.
+    let Request::Reset { obs, salient, .. } = &reqs[19] else {
+        panic!("expected a reset: {:?}", reqs[19])
+    };
+    assert!(obs.scope && obs.scope_png && !obs.fathometer_trace && !obs.screenshot);
+    assert_eq!((obs.recent_events_s, obs.max_events), (30.0, 64));
+    assert_eq!(salient, &[SalientEvent::Impact, SalientEvent::Warning]);
+    assert!(matches!(
+        reqs[20],
+        Request::Macro {
+            action: MacroAction::WaitUntil {
+                until: WaitEvent::ArrivedAtHeading { .. },
+                ..
+            }
+        }
+    ));
 }
 
 #[test]
@@ -91,6 +110,52 @@ fn golden_responses_parse() {
         &shot.png[..8]
     );
     assert!(obs.scope.is_none());
+    // P2-14: HUD, fathometer, impacts, events with severities, macro result.
+    let Response::Observation(obs) = &resps[10] else {
+        panic!("expected a dive observation")
+    };
+    let hud = obs.hud.as_ref().expect("hud");
+    assert_eq!(hud.heading_deg, 0);
+    assert_eq!(hud.systems.scrubber, SwitchLamp::Off);
+    assert_eq!(hud.warnings[0].kind, WarningKind::Co2);
+    let result = obs.macro_result.as_ref().expect("macro result");
+    assert_eq!(result.stop, MacroStop::Salient);
+    assert!(matches!(
+        result.trigger.as_ref().map(|t| &t.kind),
+        Some(GameEventKind::Impact {
+            side: HullSide::Bow,
+            ..
+        })
+    ));
+    assert!(matches!(
+        &obs.events[0].kind,
+        GameEventKind::Warning {
+            severity: Severity::Warning,
+            ..
+        }
+    ));
+    assert_eq!(obs.fathometer.as_ref().map(|f| f.trace.len()), Some(1));
+    assert_eq!(obs.impact.and_then(|i| i.last).map(|l| l.tick), Some(1834));
+    assert!(obs.oracle.is_none());
+    let Response::Observation(obs) = &resps[11] else {
+        panic!("expected an oracle observation")
+    };
+    let oracle = obs.oracle.as_ref().expect("oracle");
+    assert_eq!(oracle.vessel.map(|v| v.x_m), Some(110.0));
+    assert_eq!(
+        oracle.sector.as_ref().map(|s| s.thermoclines_m.len()),
+        Some(1)
+    );
+    // Old warnings without a severity still parse (default: warning).
+    let old: GameEvent =
+        serde_json::from_str(r#"{"tick":1,"type":"warning","id":"x","text":"X"}"#).expect("parse");
+    assert!(matches!(
+        old.kind,
+        GameEventKind::Warning {
+            severity: Severity::Warning,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -108,16 +173,16 @@ fn scope_frames_round_trip_in_observations() {
         amber: (0..n).map(|i| (i % 3) as u8).collect(),
         png: Some(vec![0x89, b'P', b'N', b'G', 0, 1, 2]),
     };
-    let resp = Response::Observation(Observation {
+    let resp = Response::Observation(Box::new(Observation {
         tick: 7,
         time_s: 7.0 / 60.0,
         screen: "sandbox".into(),
         scope: Some(frame),
         ..Default::default()
-    });
+    }));
     round_trip(&resp);
     let line = encode_line(&resp).expect("encode");
-    let with_screenshot = Response::Observation(Observation {
+    let with_screenshot = Response::Observation(Box::new(Observation {
         screenshot: Some(ScreenshotFrame {
             tick: 5,
             width: 960,
@@ -125,7 +190,7 @@ fn scope_frames_round_trip_in_observations() {
             png: (0..1000u32).map(|i| (i * 13 % 256) as u8).collect(),
         }),
         ..Default::default()
-    });
+    }));
     round_trip(&with_screenshot);
     // Two 128² planes: 2 · 21 848 base64 characters plus a little JSON.
     assert!(line.len() < 2 * 21_848 + 400, "{} bytes", line.len());
@@ -242,6 +307,15 @@ fn arb_request() -> impl Strategy<Value = Request> {
                     Channel::Oracle
                 } else {
                     Channel::Fair
+                },
+                obs: ObsConfig {
+                    screenshot: gpu,
+                    ..Default::default()
+                },
+                salient: if oracle {
+                    Vec::new()
+                } else {
+                    SalientEvent::default_set()
                 },
             }
         }),

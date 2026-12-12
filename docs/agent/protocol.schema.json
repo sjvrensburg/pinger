@@ -121,6 +121,21 @@
         "commands"
       ]
     },
+    "EchoSurface": {
+      "description": "Which way a vertical echo came back from.",
+      "oneOf": [
+        {
+          "description": "Rock above the sub.",
+          "type": "string",
+          "const": "ceiling"
+        },
+        {
+          "description": "Rock below the sub.",
+          "type": "string",
+          "const": "floor"
+        }
+      ]
+    },
     "ErrorCode": {
       "description": "A machine-readable error kind.",
       "oneOf": [
@@ -150,6 +165,157 @@
           "const": "internal"
         }
       ]
+    },
+    "FathometerBlip": {
+      "description": "A heard vertical echo of an own ping. Mirrors `pinger::perception::EchoBlip`.",
+      "type": "object",
+      "properties": {
+        "depth_m": {
+          "description": "Depth of the rock that returned it, metres.",
+          "type": "number",
+          "format": "float"
+        },
+        "heard_t_s": {
+          "description": "When the return reached the sub, game seconds.",
+          "type": "number",
+          "format": "double"
+        },
+        "ping_t_s": {
+          "description": "When the ping started, game seconds.",
+          "type": "number",
+          "format": "double"
+        },
+        "surface": {
+          "description": "Up or down.",
+          "$ref": "#/$defs/EchoSurface"
+        }
+      },
+      "required": [
+        "surface",
+        "depth_m",
+        "ping_t_s",
+        "heard_t_s"
+      ]
+    },
+    "FathometerFrame": {
+      "description": "The fathometer strip (P2-11), during a dive. Mirrors\n`pinger::perception::FathometerState`.",
+      "type": "object",
+      "properties": {
+        "blips": {
+          "description": "Heard echoes still shown, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FathometerBlip"
+          }
+        },
+        "ceiling_warning": {
+          "description": "Rising into the ceiling soon.",
+          "type": "boolean",
+          "default": false
+        },
+        "crush_depth_m": {
+          "description": "The crush line (the hull's depth rating), metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "depth_m": {
+          "description": "The caret: the sub's depth, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "floor_warning": {
+          "description": "Sinking into the floor soon.",
+          "type": "boolean",
+          "default": false
+        },
+        "history_s": {
+          "description": "Seconds of history the trace spans when full.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "now_s": {
+          "description": "Game time of this state, seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "range_bottom_m": {
+          "description": "Depth at the bottom of the scale, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "range_top_m": {
+          "description": "Depth at the top of the auto-ranged scale, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "sample_period_s": {
+          "description": "Seconds between soundings.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "thermoclines_m": {
+          "description": "Thermocline depths on the scale, metres, shallowest first.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "trace": {
+          "description": "Soundings, oldest first (empty when `ObsConfig.fathometer_trace` is off).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FathometerSample"
+          }
+        },
+        "v_z_mps": {
+          "description": "Vertical speed, m/s, positive down.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "FathometerSample": {
+      "description": "One fathometer sounding. Mirrors `pinger::perception::TraceSample`.",
+      "type": "object",
+      "properties": {
+        "ceiling_m": {
+          "description": "Depth of the nearest rock above, metres; absent if open or out of range.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "depth_m": {
+          "description": "The sub's depth then, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "floor_m": {
+          "description": "Depth of the nearest rock below, metres; absent if open or out of range.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "t_s": {
+          "description": "Game time of the sounding, seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      }
     },
     "GameEvent": {
       "description": "Something that happened since the previous observation.",
@@ -182,15 +348,20 @@
           ]
         },
         {
-          "description": "A HUD warning appeared.",
+          "description": "A cockpit warning appeared (rising edge). Ids so far: a resource\nalarm `<kind>_<severity>` (`co2_warning`, `hull_critical`,\n`battery_failure`, ...; kinds as in `WarningKind`), `over_depth`\n(critical), and the fathometer's `ceiling_proximity` /\n`floor_proximity`.",
           "type": "object",
           "properties": {
             "id": {
               "description": "Warning id.",
               "type": "string"
             },
+            "severity": {
+              "description": "How bad.",
+              "$ref": "#/$defs/Severity",
+              "default": "warning"
+            },
             "text": {
-              "description": "Human-readable text.",
+              "description": "Human-readable text, as the cockpit shows it.",
               "type": "string"
             },
             "type": {
@@ -203,10 +374,336 @@
             "id",
             "text"
           ]
+        },
+        {
+          "description": "The hull hit rock, as felt (P2-13).",
+          "type": "object",
+          "properties": {
+            "severity": {
+              "description": "Whether it hurt.",
+              "$ref": "#/$defs/ImpactSeverity"
+            },
+            "side": {
+              "description": "Which side of the hull hit.",
+              "$ref": "#/$defs/HullSide"
+            },
+            "speed_mps": {
+              "description": "Closing speed, m/s.",
+              "type": "number",
+              "format": "float"
+            },
+            "type": {
+              "type": "string",
+              "const": "impact"
+            }
+          },
+          "required": [
+            "type",
+            "speed_mps",
+            "severity",
+            "side"
+          ]
         }
       ],
       "required": [
         "tick"
+      ]
+    },
+    "HudFrame": {
+      "description": "The cockpit gauges (P2-12), at the precision the gauges show, during a\ndive. Mirrors `pinger::perception::HudState`.",
+      "type": "object",
+      "properties": {
+        "battery_pct": {
+          "description": "Battery charge, whole percent.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "cabin_temp_c": {
+          "description": "Cabin temperature, °C, to 0.1 °C.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "cavitating": {
+          "description": "The propeller is cavitating (loud).",
+          "type": "boolean",
+          "default": false
+        },
+        "co2_pct": {
+          "description": "Cabin CO2, percent of the air, to 0.1 %.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "depth_m": {
+          "description": "Depth gauge, metres (positive down), to 0.1 m.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "depth_rating_m": {
+          "description": "The hull's depth rating, metres, to 1 m.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "heading_deg": {
+          "description": "Compass, whole degrees `0..=359` (0 = north, clockwise).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "hull_pct": {
+          "description": "Hull integrity, whole percent.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "impact": {
+          "description": "A hull impact felt recently.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HudImpact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "o2_pct": {
+          "description": "O2 supply left, whole percent.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "power_w": {
+          "description": "Ammeter, W, to 10 W.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "pumps": {
+          "description": "Ballast pump lamp.",
+          "$ref": "#/$defs/PumpLamp",
+          "default": "idle"
+        },
+        "silent_running": {
+          "description": "Silent running is engaged.",
+          "type": "boolean",
+          "default": false
+        },
+        "sonar": {
+          "description": "The sonar capacitor gauge (P2-17); absent until the capacitor exists.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SonarGauge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed_mps": {
+          "description": "Speed log along the heading, m/s (astern negative), to 0.1 m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "systems": {
+          "description": "System switch lamps.",
+          "$ref": "#/$defs/HudSystems",
+          "default": {
+            "heater": "on",
+            "scrubber": "on",
+            "thrusters": "on"
+          }
+        },
+        "throttle_pct": {
+          "description": "Engine telegraph: effective throttle, percent `-100..=100`.",
+          "type": "integer",
+          "format": "int16",
+          "default": 0,
+          "maximum": 32767,
+          "minimum": -32768
+        },
+        "trim": {
+          "description": "Trim lever.",
+          "$ref": "#/$defs/TrimSetting",
+          "default": "neutral"
+        },
+        "warnings": {
+          "description": "Lit alarms, at most one per kind (its worst level), in kind order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HudWarning"
+          }
+        }
+      }
+    },
+    "HudImpact": {
+      "description": "The impact lamp: a hull impact felt within the HUD's impact window.",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "description": "Whether it hurt.",
+          "$ref": "#/$defs/ImpactSeverity"
+        },
+        "side": {
+          "description": "Which side of the hull hit.",
+          "$ref": "#/$defs/HullSide"
+        }
+      },
+      "required": [
+        "side",
+        "severity"
+      ]
+    },
+    "HudSystems": {
+      "description": "The system switch panel.",
+      "type": "object",
+      "properties": {
+        "heater": {
+          "description": "Cabin heater.",
+          "$ref": "#/$defs/SwitchLamp",
+          "default": "on"
+        },
+        "scrubber": {
+          "description": "CO2 scrubber.",
+          "$ref": "#/$defs/SwitchLamp",
+          "default": "on"
+        },
+        "thrusters": {
+          "description": "Thrusters.",
+          "$ref": "#/$defs/SwitchLamp",
+          "default": "on"
+        }
+      }
+    },
+    "HudWarning": {
+      "description": "One lit alarm on the cockpit's alarm panel.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is about.",
+          "$ref": "#/$defs/WarningKind"
+        },
+        "severity": {
+          "description": "How bad.",
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "required": [
+        "kind",
+        "severity"
+      ]
+    },
+    "HullSide": {
+      "description": "The side of the hull that hit, in the sub's own frame.",
+      "oneOf": [
+        {
+          "description": "Ahead.",
+          "type": "string",
+          "const": "bow"
+        },
+        {
+          "description": "Behind.",
+          "type": "string",
+          "const": "stern"
+        },
+        {
+          "description": "Right.",
+          "type": "string",
+          "const": "starboard"
+        },
+        {
+          "description": "Left.",
+          "type": "string",
+          "const": "port"
+        },
+        {
+          "description": "Underneath.",
+          "type": "string",
+          "const": "keel"
+        },
+        {
+          "description": "Above.",
+          "type": "string",
+          "const": "top"
+        }
+      ]
+    },
+    "ImpactFelt": {
+      "description": "One hull impact as the pilot feels it (P2-13). Mirrors\n`pinger::perception::ImpactFeel`.",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "description": "Whether it hurt.",
+          "$ref": "#/$defs/ImpactSeverity"
+        },
+        "side": {
+          "description": "Which side hit.",
+          "$ref": "#/$defs/HullSide"
+        },
+        "speed_mps": {
+          "description": "Closing speed into the wall, m/s (how hard it felt).",
+          "type": "number",
+          "format": "float"
+        },
+        "tick": {
+          "description": "Fixed tick of the hit.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "speed_mps",
+        "severity",
+        "side"
+      ]
+    },
+    "ImpactReadout": {
+      "description": "The impacts of this dive as felt (P2-13).",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Hits felt this dive (scrapes included).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "last": {
+          "description": "The most recent hit, if any this dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImpactFelt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ImpactSeverity": {
+      "description": "Whether a hit hurt.",
+      "oneOf": [
+        {
+          "description": "No hull damage.",
+          "type": "string",
+          "const": "scrape"
+        },
+        {
+          "description": "The hull lost integrity.",
+          "type": "string",
+          "const": "damaging"
+        }
       ]
     },
     "MacroAction": {
@@ -294,6 +791,62 @@
         }
       ]
     },
+    "MacroResult": {
+      "description": "How a macro went. Sent on the observation that answers it.",
+      "type": "object",
+      "properties": {
+        "stop": {
+          "description": "Why it stopped.",
+          "$ref": "#/$defs/MacroStop"
+        },
+        "ticks": {
+          "description": "Fixed ticks it ran.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "trigger": {
+          "description": "The event that stopped it (`until_met` on an event, `salient`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GameEvent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ticks",
+        "stop"
+      ]
+    },
+    "MacroStop": {
+      "description": "Why a macro returned.",
+      "oneOf": [
+        {
+          "description": "It ran its full time (`hold`, `ping_and_listen`) or timed out\n(`wait_until` with `max_seconds`).",
+          "type": "string",
+          "const": "elapsed"
+        },
+        {
+          "description": "`wait_until`'s event happened.",
+          "type": "string",
+          "const": "until_met"
+        },
+        {
+          "description": "A salient event fired first (see `trigger`).",
+          "type": "string",
+          "const": "salient"
+        },
+        {
+          "description": "The game asked to exit.",
+          "type": "string",
+          "const": "exited"
+        }
+      ]
+    },
     "Note": {
       "description": "Think-aloud text from the agent, stamped with the tick it was written at.",
       "type": "object",
@@ -314,8 +867,47 @@
         "text"
       ]
     },
+    "ObsConfig": {
+      "description": "What an observation includes, chosen at session start (`reset`). Costly\nparts are opt-in.",
+      "type": "object",
+      "properties": {
+        "fathometer_trace": {
+          "description": "Include the fathometer's 60 s trace (up to 600 samples). Without it\nthe fathometer still carries the caret, scale, blips and warnings.\nDefault on.",
+          "type": "boolean",
+          "default": true
+        },
+        "max_events": {
+          "description": "... and at most this many (the newest). Default 64.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 64,
+          "minimum": 0
+        },
+        "recent_events_s": {
+          "description": "`Observation.events` holds the events of the last this many game\nseconds. Default 10.",
+          "type": "number",
+          "format": "float",
+          "default": 10.0
+        },
+        "scope": {
+          "description": "Include the scope ([`ScopeFrame`](crate::ScopeFrame), P1-13) when the\nbackend has one (the CPU backend). Default on.",
+          "type": "boolean",
+          "default": true
+        },
+        "scope_png": {
+          "description": "Add the scope's PNG raster (`ScopeFrame.png`) for vision agents.\nDefault off.",
+          "type": "boolean",
+          "default": false
+        },
+        "screenshot": {
+          "description": "Include the CRT screenshot (`headless-gpu` only, P1-14). Costs a GPU\nreadback every tick while time runs and a PNG encode per observation.\nDefault off.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
     "Observation": {
-      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.",
+      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.\n\nPlanned: `cues` (`HeardCue`s, P3-10), `ui` (the `UiScreen` model,\nP6-01). Each arrives as an optional field.",
       "type": "object",
       "properties": {
         "channel": {
@@ -324,11 +916,55 @@
           "default": "fair"
         },
         "events": {
-          "description": "Events since the previous observation, oldest first.",
+          "description": "Recent events, oldest first: those of the last\n`ObsConfig.recent_events_s` game seconds (at most `max_events`).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/GameEvent"
           }
+        },
+        "fathometer": {
+          "description": "The fathometer strip (P2-11), during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FathometerFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hud": {
+          "description": "The cockpit gauges and lit alarms at gauge precision (P2-12), during\na dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HudFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "impact": {
+          "description": "Hull impacts felt this dive (P2-13), during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImpactReadout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "macro_result": {
+          "description": "How the macro this observation answers went (absent otherwise).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MacroResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "oracle": {
           "description": "Oracle data; `None` on the fair channel.",
@@ -384,8 +1020,152 @@
       }
     },
     "OracleObservation": {
-      "description": "The true world state, only on the oracle channel (ADR 0008 R4).\nFilled in from phase 2 (sub pose) and 3 (creatures).",
-      "type": "object"
+      "description": "The true world state, only on the oracle channel (ADR 0008 R4). Phase 3\nadds creatures.",
+      "type": "object",
+      "properties": {
+        "sector": {
+          "description": "The sector being dived.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleSector"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vessel": {
+          "description": "The sub's true pose and ballast, during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleVessel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OracleSector": {
+      "description": "The sector being dived (oracle only).",
+      "type": "object",
+      "properties": {
+        "bottom_m": {
+          "description": "Depth of the bottom slice, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "ceiling_m": {
+          "description": "Depth of the nearest rock above the sub in its column, unlimited range.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "density_at_sub": {
+          "description": "Rock density at the sub's hull centre, `[0, 1]`.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "floor_m": {
+          "description": "Depth of the nearest rock below the sub in its column, unlimited range.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "height_m": {
+          "description": "Sector height (north), metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "thermoclines_m": {
+          "description": "Every thermocline depth, metres, shallowest first.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "top_m": {
+          "description": "Depth of the top slice, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "width_m": {
+          "description": "Sector width (east), metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleVessel": {
+      "description": "The sub's true state (oracle only).",
+      "type": "object",
+      "properties": {
+        "ballast": {
+          "description": "Ballast fill fraction, `[0, 1]`.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "heading_rad": {
+          "description": "Heading, compass radians (exact).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "neutral_trim": {
+          "description": "The fill the trim computer takes as neutral.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vx_mps": {
+          "description": "Velocity east, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vy_mps": {
+          "description": "Velocity north, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vz_mps": {
+          "description": "Velocity down, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Hull centre, metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Hull centre, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Hull centre depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
     },
     "PilotAction": {
       "description": "A one-shot pilot action. Fires on the tick it is issued, once.",
@@ -651,6 +1431,26 @@
         "checksum_every"
       ]
     },
+    "PumpLamp": {
+      "description": "The ballast pump lamp.",
+      "oneOf": [
+        {
+          "description": "The pumps are quiet.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Taking on water (getting heavier).",
+          "type": "string",
+          "const": "filling"
+        },
+        {
+          "description": "Pumping water out (getting lighter).",
+          "type": "string",
+          "const": "emptying"
+        }
+      ]
+    },
     "Request": {
       "description": "Agent → game.",
       "oneOf": [
@@ -692,6 +1492,32 @@
               "description": "Observation channel.",
               "$ref": "#/$defs/Channel",
               "default": "fair"
+            },
+            "obs": {
+              "description": "What observations include (P2-14).",
+              "$ref": "#/$defs/ObsConfig",
+              "default": {
+                "fathometer_trace": true,
+                "max_events": 64,
+                "recent_events_s": 10.0,
+                "scope": true,
+                "scope_png": false,
+                "screenshot": false
+              }
+            },
+            "salient": {
+              "description": "Events that stop macros early (P2-14). Default: all kinds; `[]`\nlets macros run to the end.",
+              "type": "array",
+              "default": [
+                "screen_changed",
+                "warning",
+                "impact",
+                "heard_cue",
+                "contact"
+              ],
+              "items": {
+                "$ref": "#/$defs/SalientEvent"
+              }
             },
             "seed": {
               "description": "Run seed.",
@@ -958,6 +1784,36 @@
         }
       ]
     },
+    "SalientEvent": {
+      "description": "Event kinds that stop a macro early (ADR 0008 R6). Configured per session\n(`Request::Reset.salient`); the default is all of them.",
+      "oneOf": [
+        {
+          "description": "[`GameEventKind::ScreenChanged`].",
+          "type": "string",
+          "const": "screen_changed"
+        },
+        {
+          "description": "[`GameEventKind::Warning`] (any severity).",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "[`GameEventKind::Impact`].",
+          "type": "string",
+          "const": "impact"
+        },
+        {
+          "description": "A new hydrophone cue (phase 3, P3-10; never fires before then).",
+          "type": "string",
+          "const": "heard_cue"
+        },
+        {
+          "description": "A contact report (phase 3; never fires before then).",
+          "type": "string",
+          "const": "contact"
+        }
+      ]
+    },
     "SandboxAction": {
       "description": "A control of the phase-1 wave/phosphor sandbox (developer scene). Pings\nfrom the focus are ordinary [`PilotAction::Ping`]s; these are the rest.\n\nPositions are world metres, `x` east and `y` north.",
       "oneOf": [
@@ -1180,6 +2036,98 @@
         }
       ]
     },
+    "Severity": {
+      "description": "How bad a warning or alarm is. Ordered: `warning < critical < failure`.",
+      "oneOf": [
+        {
+          "description": "Amber: act soon.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Red: act now.",
+          "type": "string",
+          "const": "critical"
+        },
+        {
+          "description": "The resource has run out (battery flat, O2 exhausted, CO2 blackout,\nhull breached).",
+          "type": "string",
+          "const": "failure"
+        }
+      ]
+    },
+    "SonarGauge": {
+      "description": "The sonar capacitor's approximate gauge (P2-17): lit segments and ready\nlamps, never the exact charge.",
+      "type": "object",
+      "properties": {
+        "lit": {
+          "description": "Segments lit, `0..=segments`.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "ready": {
+          "description": "Ready lamps.",
+          "$ref": "#/$defs/SonarReady",
+          "default": {
+            "pulse": false,
+            "sweep": false,
+            "tick": false
+          }
+        },
+        "segments": {
+          "description": "Segments on the gauge.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        }
+      }
+    },
+    "SonarReady": {
+      "description": "The ready lamps of the sonar capacitor gauge, one per ping kind.",
+      "type": "object",
+      "properties": {
+        "pulse": {
+          "description": "Enough charge for a Pulse.",
+          "type": "boolean",
+          "default": false
+        },
+        "sweep": {
+          "description": "Enough charge for a Sweep.",
+          "type": "boolean",
+          "default": false
+        },
+        "tick": {
+          "description": "Enough charge for a Tick.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "SwitchLamp": {
+      "description": "A system switch lamp.",
+      "oneOf": [
+        {
+          "description": "Switched off.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "Switched on and running.",
+          "type": "string",
+          "const": "on"
+        },
+        {
+          "description": "Switched on, but the battery is flat: not running.",
+          "type": "string",
+          "const": "no_power"
+        }
+      ]
+    },
     "TickCommands": {
       "description": "Everything commanded on one fixed tick. The unit of the command log.",
       "type": "object",
@@ -1384,7 +2332,32 @@
           ]
         },
         {
-          "description": "The last ping's returns have faded from the scope (phase 1).",
+          "description": "The heading is within `tolerance_deg` of `heading_deg` (P2-14).",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "arrived_at_heading"
+            },
+            "heading_deg": {
+              "description": "Target compass heading, degrees clockwise from north.",
+              "type": "number",
+              "format": "float"
+            },
+            "tolerance_deg": {
+              "description": "Allowed error, degrees.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "event",
+            "heading_deg",
+            "tolerance_deg"
+          ]
+        },
+        {
+          "description": "The last own ping's returns have faded from the scope: its front has\ncrossed the scope's edge and the longest glow has run out (P2-14; a\ntimer from the ping, the sound speed and the phosphor lifetimes, so it\nworks on both backends). True at once if nothing was pinged.",
           "type": "object",
           "properties": {
             "event": {
@@ -1408,6 +2381,54 @@
           "required": [
             "event"
           ]
+        },
+        {
+          "description": "The hull hit something (P2-13).",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "impact"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        }
+      ]
+    },
+    "WarningKind": {
+      "description": "What a cockpit alarm is about. Mirrors `pinger::perception::hud::WarningKind`.",
+      "oneOf": [
+        {
+          "description": "Battery charge (failure: flat).",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "Oxygen supply.",
+          "type": "string",
+          "const": "oxygen"
+        },
+        {
+          "description": "Cabin CO2.",
+          "type": "string",
+          "const": "co2"
+        },
+        {
+          "description": "Hull integrity.",
+          "type": "string",
+          "const": "hull"
+        },
+        {
+          "description": "Cabin temperature.",
+          "type": "string",
+          "const": "temperature"
+        },
+        {
+          "description": "Deeper than the hull's rating.",
+          "type": "string",
+          "const": "over_depth"
         }
       ]
     }

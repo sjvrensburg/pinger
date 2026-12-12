@@ -9,6 +9,7 @@
 //! keep working when fields are added.
 //!
 //! * [`session`]: requests, responses and observations of an agent session;
+//! * [`observation`]: cockpit readouts, fathometer, impacts and oracle data in observations (P2-14);
 //! * [`scope`]: the scope image in observations (P1-13);
 //! * [`screenshot`]: the full CRT screen in observations (P1-14, `headless-gpu`);
 //! * [`bytes`]: base64 byte arrays on the wire;
@@ -23,6 +24,7 @@ pub mod bytes;
 pub mod codec;
 pub mod command;
 pub mod log;
+pub mod observation;
 pub mod replay;
 pub mod scope;
 pub mod screenshot;
@@ -37,12 +39,18 @@ pub use command::{
     UiCommand,
 };
 pub use log::{CommandLog, CommandRun};
+pub use observation::{
+    EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
+    HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
+    OracleSector, OracleVessel, PumpLamp, Severity, SonarGauge, SonarReady, SwitchLamp,
+    WarningKind,
+};
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};
 pub use screenshot::ScreenshotFrame;
 pub use session::{
-    Backend, Channel, ErrorCode, GameEvent, GameEventKind, MacroAction, Observation,
-    OracleObservation, Request, Response, WaitEvent,
+    Backend, Channel, ErrorCode, GameEvent, GameEventKind, MacroAction, MacroResult, MacroStop,
+    Observation, OracleObservation, Request, Response, SalientEvent, WaitEvent,
 };
 
 /// The whole protocol in one type, for JSON Schema generation.
