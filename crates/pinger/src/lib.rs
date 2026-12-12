@@ -24,15 +24,19 @@
 //! * [`input`]: keyboard and gamepad → commands (`bevy_enhanced_input`,
 //!   P2-08), only where a human can press keys.
 //!
+//! * [`fathometer::FathometerRenderPlugin`] (part of the presentation
+//!   plugin): draws the fathometer strip from
+//!   [`perception::FathometerState`] (P2-11).
+//!
 //! Planned plugin modules (see `docs/architecture.md`):
-//! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
-//! `dive` (phase 6).
+//! `hud` (phase 2), `ai` (phase 3), `audio` (phase 5), `dive` (phase 6).
 
 pub mod cli;
 pub mod command;
 pub mod crt;
 pub mod determinism;
 pub mod emission;
+pub mod fathometer;
 pub mod input;
 pub mod palette;
 pub mod perception;

@@ -165,6 +165,19 @@ stage. The file stays self-contained, with no `#import`: it declares only the fr
 The geometry functions (`scope_coords`, `barrel`, `rotate`, `ppi_offset`, `logical_to_storage`, `tone`) are
 mirrored one for one in `pinger::crt::mapping` and tested there. Screen pixels ↔ world use `pinger::crt::CrtLayout`.
 
+## `fathometer.wgsl`: the fathometer strip (P2-11)
+
+A `UiMaterial` **fragment** shader (`fragment`) on a `bevy_ui` node over the right `1 − scope_fraction` of the
+screen (`crates/pinger/src/fathometer/mod.rs`). Bevy's UI material pipeline supplies the vertex stage; the file
+declares its `UiVertexOutput` fragment inputs itself (no `#import`) and binds at `@group(1)`
+(`SetUiMaterialBindGroup<M, 1>`). It draws `FathometerState` (`crates/pinger/src/perception/fathometer.rs`)
+and computes nothing of its own. `crates/pinger/tests/fathometer_render.rs` pins the layout and the bindings.
+
+| Group | Binding | Name | WGSL type | Rust twin / contents |
+|---|---|---|---|---|
+| 1 | 0 | `params` | `var<uniform> FathometerParams` (400 B) | `pinger::fathometer::FathometerParams` (`#[repr(C)]` + `Pod` + `ShaderType`): scale, caret, `v_z`, crush line, thermoclines, blips, warnings, frame |
+| 1 | 1 | `trace` | `texture_2d<f32>` (`Rgba32Float`, `1024 × 1`) | trace samples newest first: `(ceiling, floor, sub depth, age_s)` in metres; open = `∓1e9` (read with `textureLoad`) |
+
 ## Scrolling: strips that enter the window (for P1-06)
 
 When the window origin moves from `old` to `new`, the CPU (`WaveGrid::scroll_to`,

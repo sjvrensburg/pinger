@@ -11,17 +11,23 @@ pub struct PingerPresentationPlugin;
 
 impl Plugin for PingerPresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::crt::CrtPlugin)
-            .add_systems(Startup, spawn_camera)
-            .add_systems(OnEnter(AppState::Title), spawn_title);
+        app.add_plugins((
+            crate::crt::CrtPlugin,
+            crate::fathometer::FathometerRenderPlugin,
+        ))
+        .add_systems(Startup, spawn_camera)
+        .add_systems(OnEnter(AppState::Title), spawn_title);
     }
 }
 
-/// The scene camera (text, sprites). It draws over the CRT composite, which
-/// renders first and clears the target (`crt::CRT_CAMERA_ORDER`).
+/// The scene camera (text, sprites, UI). It draws over the CRT composite, which
+/// renders first and clears the target (`crt::CRT_CAMERA_ORDER`). It is the
+/// default UI camera, so UI (the fathometer strip) also draws into the
+/// `headless-gpu` offscreen target, where no camera targets a window.
 fn spawn_camera(mut commands: Commands) {
     commands.spawn((
         Camera2d,
+        IsDefaultUiCamera,
         Camera {
             order: 0,
             clear_color: ClearColorConfig::None,
