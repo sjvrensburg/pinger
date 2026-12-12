@@ -107,6 +107,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
         .add_plugins(PingerCorePlugin);
+    if opts.sandbox {
+        app.insert_resource(crate::sandbox::EnterSandboxOnTitle);
+    }
     if mode.renders() {
         app.add_plugins(PingerPresentationPlugin);
     }

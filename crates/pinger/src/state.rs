@@ -15,6 +15,10 @@ pub enum AppState {
     Surface,
     /// Underwater (phases 1-6).
     Dive,
+    /// The phase-1 wave/phosphor sandbox: a developer scene in the test
+    /// cavern (P1-08b, [`crate::sandbox`]). Entered with `--sandbox`, `F5` on
+    /// the title screen, or `UiCommand::Select { id: "sandbox" }` there.
+    Sandbox,
 }
 
 /// Game rules and state machine. Must not require rendering, windowing or audio.
@@ -28,6 +32,7 @@ impl Plugin for PingerCorePlugin {
             crate::determinism::DeterminismPlugin,
             crate::tuning::GameTunablesPlugin,
             crate::wave::WavePlugin,
+            crate::sandbox::SandboxPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));

@@ -38,9 +38,6 @@ pub mod frame;
 pub mod render;
 pub mod window;
 
-#[cfg(feature = "dev")]
-pub mod dev;
-
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, SimParams, solid_density_min};

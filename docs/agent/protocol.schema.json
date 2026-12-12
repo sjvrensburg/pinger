@@ -918,6 +918,104 @@
         }
       ]
     },
+    "SandboxAction": {
+      "description": "A control of the phase-1 wave/phosphor sandbox (developer scene). Pings\nfrom the focus are ordinary [`PilotAction::Ping`]s; these are the rest.\n\nPositions are world metres, `x` east and `y` north.",
+      "oneOf": [
+        {
+          "description": "Move the sandbox focus (and with it the wave window) by this offset.",
+          "type": "object",
+          "properties": {
+            "dx_m": {
+              "description": "Metres east.",
+              "type": "number",
+              "format": "float",
+              "default": 0.0
+            },
+            "dy_m": {
+              "description": "Metres north.",
+              "type": "number",
+              "format": "float",
+              "default": 0.0
+            },
+            "type": {
+              "type": "string",
+              "const": "pan"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Freeze (`true`) or resume (`false`) the wave clock.",
+          "type": "object",
+          "properties": {
+            "paused": {
+              "description": "Frozen?",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_paused"
+            }
+          },
+          "required": [
+            "type",
+            "paused"
+          ]
+        },
+        {
+          "description": "Pause the wave clock (if running) and run this many FDTD substeps.",
+          "type": "object",
+          "properties": {
+            "substeps": {
+              "description": "Substeps to run (default 1).",
+              "type": "integer",
+              "format": "uint32",
+              "default": 1,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "step"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Fire a ping at a world position instead of the focus, facing the\nfocus heading.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "Which ping.",
+              "$ref": "#/$defs/PingKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "ping_at"
+            },
+            "x_m": {
+              "description": "Metres east.",
+              "type": "number",
+              "format": "float"
+            },
+            "y_m": {
+              "description": "Metres north.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "x_m",
+            "y_m"
+          ]
+        }
+      ]
+    },
     "SettingValue": {
       "description": "A value for [`UiCommand::SetSetting`].",
       "anyOf": [
@@ -1049,6 +1147,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "A wave/phosphor sandbox control (phase 1, `AppState::Sandbox`).\nIgnored outside the sandbox.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "description": "What to do.",
+              "$ref": "#/$defs/SandboxAction"
+            },
+            "type": {
+              "type": "string",
+              "const": "sandbox"
+            }
+          },
+          "required": [
+            "type",
+            "action"
           ]
         }
       ]

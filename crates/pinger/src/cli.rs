@@ -17,7 +17,7 @@ usage: pinger [options]
   --agent stdio|tcp:PORT  serve the agent protocol (ADR 0008; P2-15)
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec and verify its checksums (headless)
-  --sandbox               start in the wave/phosphor sandbox (phase 1)
+  --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
   -h, --help              this text
 ";
 

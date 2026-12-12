@@ -4,7 +4,7 @@
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
     Backend, Channel, MacroAction, PilotAction, PilotCommand, PingKind, Request, Response,
-    SettingValue, TrimSetting, UiCommand, WaitEvent,
+    SandboxAction, SettingValue, TrimSetting, UiCommand, WaitEvent,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -142,6 +142,18 @@ fn arb_ui() -> impl Strategy<Value = UiCommand> {
         ("[a-z.]{1,12}", "[a-z ]{0,12}").prop_map(|(key, t)| UiCommand::SetSetting {
             key,
             value: SettingValue::Text(t)
+        }),
+        (arb_f32(), arb_f32()).prop_map(|(dx_m, dy_m)| UiCommand::Sandbox {
+            action: SandboxAction::Pan { dx_m, dy_m }
+        }),
+        any::<bool>().prop_map(|paused| UiCommand::Sandbox {
+            action: SandboxAction::SetPaused { paused }
+        }),
+        any::<u32>().prop_map(|substeps| UiCommand::Sandbox {
+            action: SandboxAction::Step { substeps }
+        }),
+        (arb_ping(), arb_f32(), arb_f32()).prop_map(|(kind, x_m, y_m)| UiCommand::Sandbox {
+            action: SandboxAction::PingAt { kind, x_m, y_m }
         }),
     ]
 }

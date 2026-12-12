@@ -165,6 +165,55 @@ pub enum UiCommand {
     },
     /// Continue (dismiss a text screen, skip a briefing page).
     Advance,
+    /// A wave/phosphor sandbox control (phase 1, `AppState::Sandbox`).
+    /// Ignored outside the sandbox.
+    Sandbox {
+        /// What to do.
+        action: SandboxAction,
+    },
+}
+
+/// A control of the phase-1 wave/phosphor sandbox (developer scene). Pings
+/// from the focus are ordinary [`PilotAction::Ping`]s; these are the rest.
+///
+/// Positions are world metres, `x` east and `y` north.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SandboxAction {
+    /// Move the sandbox focus (and with it the wave window) by this offset.
+    Pan {
+        /// Metres east.
+        #[serde(default)]
+        dx_m: f32,
+        /// Metres north.
+        #[serde(default)]
+        dy_m: f32,
+    },
+    /// Freeze (`true`) or resume (`false`) the wave clock.
+    SetPaused {
+        /// Frozen?
+        paused: bool,
+    },
+    /// Pause the wave clock (if running) and run this many FDTD substeps.
+    Step {
+        /// Substeps to run (default 1).
+        #[serde(default = "one")]
+        substeps: u32,
+    },
+    /// Fire a ping at a world position instead of the focus, facing the
+    /// focus heading.
+    PingAt {
+        /// Which ping.
+        kind: PingKind,
+        /// Metres east.
+        x_m: f32,
+        /// Metres north.
+        y_m: f32,
+    },
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// Everything commanded on one fixed tick. The unit of the command log.
@@ -221,6 +270,25 @@ mod tests {
             UiCommand::SetSetting {
                 key: "wave.sound_speed_mps".into(),
                 value: SettingValue::Number(90.0)
+            }
+        );
+        let pan = serde_json::to_string(&UiCommand::Sandbox {
+            action: SandboxAction::Pan {
+                dx_m: 4.0,
+                dy_m: -1.5,
+            },
+        })
+        .expect("serialize");
+        assert_eq!(
+            pan,
+            r#"{"type":"sandbox","action":{"type":"pan","dx_m":4.0,"dy_m":-1.5}}"#
+        );
+        let step: UiCommand =
+            serde_json::from_str(r#"{"type":"sandbox","action":{"type":"step"}}"#).expect("parse");
+        assert_eq!(
+            step,
+            UiCommand::Sandbox {
+                action: SandboxAction::Step { substeps: 1 }
             }
         );
     }

@@ -20,6 +20,7 @@ pub mod determinism;
 pub mod palette;
 pub mod presentation;
 pub mod runtime;
+pub mod sandbox;
 pub mod sim;
 pub mod state;
 pub mod testing;
