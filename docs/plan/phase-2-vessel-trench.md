@@ -31,7 +31,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | done (e66e702) |
 | P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | done (890ee38) |
 | P2-18 | Passive ambient sweep: slow silent rotating beam, masked by own noise | P2-09, P2-17 | D | done (33e53ba) |
-| P2-19 | Windowed replay viewer (scope + spectator map) and automatic agent-session recording | P2-15, P2-16 | G | done (todo) |
+| P2-19 | Windowed replay viewer (scope + spectator map) and automatic agent-session recording | P2-15, P2-16 | G | done (6413286) |
 
 ---
 
