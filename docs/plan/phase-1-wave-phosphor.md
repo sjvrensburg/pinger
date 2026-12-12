@@ -28,7 +28,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | todo |
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | todo |
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | todo |
-| P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (pending merge) |
+| P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
 
 ---
 
