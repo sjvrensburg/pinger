@@ -316,3 +316,89 @@ impl Plugin for GameTunablesPlugin {
         ));
     }
 }
+
+/// Replace the numbers after successive occurrences of `field:` in RON text
+/// with `values` (in order), keeping comments and layout. Returns `None` if
+/// there are fewer occurrences than values. Used by the dev tuning panel's
+/// "save to RON", so hand-written comments in `assets/tuning` survive.
+pub fn rewrite_ron_numbers(text: &str, field: &str, values: &[f32]) -> Option<String> {
+    let key = format!("{field}:");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    for value in values {
+        // Find the next occurrence that is a whole field name, outside comments.
+        let pos = loop {
+            let i = rest.find(&key)?;
+            let line_start = rest[..i].rfind('\n').map_or(0, |n| n + 1);
+            let in_comment = rest[line_start..i].contains("//");
+            let whole = rest[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            if whole && !in_comment {
+                break i;
+            }
+            out.push_str(&rest[..i + key.len()]);
+            rest = &rest[i + key.len()..];
+        };
+        let after = pos + key.len();
+        out.push_str(&rest[..after]);
+        rest = &rest[after..];
+        let ws = rest.len() - rest.trim_start().len();
+        out.push_str(&rest[..ws]);
+        rest = &rest[ws..];
+        let num_len = rest
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')))
+            .unwrap_or(rest.len());
+        if num_len == 0 {
+            return None;
+        }
+        let mut formatted = format!("{value}");
+        if !formatted.contains(['.', 'e', 'E']) {
+            formatted.push_str(".0");
+        }
+        out.push_str(&formatted);
+        rest = &rest[num_len..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_keeps_comments_and_layout() {
+        let text = "// sound_speed_mps: 1.0 in a comment\n(\n    // speed\n    sound_speed_mps: 90.0,\n    courant: 0.5,\n)\n";
+        let out = rewrite_ron_numbers(text, "sound_speed_mps", &[120.0]).expect("rewrite");
+        assert_eq!(
+            out,
+            text.replace("sound_speed_mps: 90.0", "sound_speed_mps: 120.0")
+        );
+        let t: WaveTiming = ron::from_str(&out).expect("still parses");
+        assert_eq!(t.sound_speed_mps, 120.0);
+    }
+
+    #[test]
+    fn rewrite_successive_occurrences_and_whole_names() {
+        let text = "(a: [(xreflection: 9.0, reflection: 0.5), (reflection: -1.25e0)])";
+        let out = rewrite_ron_numbers(text, "reflection", &[0.25, 0.75]).expect("rewrite");
+        assert_eq!(
+            out,
+            "(a: [(xreflection: 9.0, reflection: 0.25), (reflection: 0.75)])"
+        );
+        assert!(rewrite_ron_numbers(text, "reflection", &[1.0, 2.0, 3.0]).is_none());
+    }
+
+    #[test]
+    fn shipped_materials_round_trip_through_rewrite() {
+        let path = TuningDir::default_dir().join("materials.ron");
+        let text = std::fs::read_to_string(path).expect("shipped materials.ron");
+        let pal = MaterialPalette::default();
+        let refl: Vec<f32> = pal.entries.iter().map(|m| m.reflection).collect();
+        let out = rewrite_ron_numbers(&text, "reflection", &refl).expect("rewrite");
+        assert_eq!(out, text, "same values must give the same text");
+        assert_eq!(parse_tunable::<MaterialPalette>(&out).expect("parse"), pal);
+    }
+}

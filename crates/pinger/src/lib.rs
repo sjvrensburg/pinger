@@ -23,7 +23,7 @@ pub mod testing;
 pub mod tuning;
 
 #[cfg(feature = "dev")]
-mod dev;
+pub mod dev;
 
 pub use cli::LaunchOptions;
 pub use presentation::PingerPresentationPlugin;

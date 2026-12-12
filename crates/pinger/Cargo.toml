@@ -12,7 +12,13 @@ default = []
 # Fast iteration: dynamic linking, asset hot-reload, Bevy dev tools, FPS overlay.
 # Use via `cargo dev`. Never ship with this enabled.
 # (Not `bevy/dev`: its render_dev_tools needs the 3D pipeline, which we do not build.)
-dev = ["bevy/dynamic_linking", "bevy/file_watcher", "bevy/debug"]
+dev = [
+    "bevy/dynamic_linking",
+    "bevy/file_watcher",
+    "bevy/debug",
+    "dep:bevy_egui",
+    "dep:bevy-inspector-egui",
+]
 
 [dependencies]
 pinger_core.workspace = true
@@ -24,6 +30,8 @@ bevy.workspace = true
 thiserror.workspace = true
 ron.workspace = true
 serde.workspace = true
+bevy_egui = { workspace = true, optional = true }
+bevy-inspector-egui = { workspace = true, optional = true }
 
 [lints]
 workspace = true

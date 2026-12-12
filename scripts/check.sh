@@ -16,6 +16,9 @@ cargo fmt --all -- --check
 step "clippy (deny warnings)"
 cargo clippy --workspace --all-targets -- -D warnings
 
+step "clippy, dev feature (egui tooling)"
+cargo clippy -p pinger --features dev --all-targets -- -D warnings
+
 if [[ $quick == 1 ]]; then
   step "tests (pure crates only)"
   cargo test --workspace --exclude pinger

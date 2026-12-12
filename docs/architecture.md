@@ -60,7 +60,7 @@ pinger_procgen │            │             │
 | `ai` | 3 | listeners, readback, perception fusion, creature brains |
 | `audio` | 5 | seedling buses, hull foley, hydrophone spatialisation |
 | `dive` | 6 | dive flow, recorders, extraction, failure |
-| `dev` (feature `dev`) | 0 | diagnostics, inspector, debug overlays |
+| `dev` (feature `dev`, windowed only) | P0-06 | F1 inspector, F2 frame time, F3 cycles `DebugOverlays` (register yours behind `cfg(feature = "dev")`), F4 playtest tuning panel with save-to-RON |
 
 ### Frame / schedule outline
 
