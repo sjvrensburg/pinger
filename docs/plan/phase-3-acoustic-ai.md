@@ -59,7 +59,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
   `territory`. Common states are Idle/Patrol → Investigate(origin) → Hunt(target estimate) → Attack/Attach →
   LoseInterest → Patrol. Brains are pure `fn tick(&mut self, inputs, dt, rng) -> Intent` (desired velocity,
   depth target, actions), and the game crate does steering. Creatures move along a navigation graph supplied by
-  the sector (chamber/chimney graph, P4-02; hand-built for `test_sector`).
+  the sector (chamber/chimney graph, P4-02; hand-built for `test_sector`, from `TestSector::passages()`; leave out its D–A ramp, which also crosses the thermocline, so the Listener changes depth band only through the chimney).
 - **Acceptance:** the brain is driven entirely by `Heard` events and time. No creature reads the player's position directly.
 - **Tests:** FSM transition tables. "Investigates the origin, not the sub": the sub moves after a ping, and the creature still
   goes to the ping origin.
