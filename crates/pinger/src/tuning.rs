@@ -22,6 +22,7 @@ use bevy::asset::io::Reader;
 use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
+use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{PLAYTEST_RANGE_MPS, WaveTiming};
 use pinger_core::MaterialPalette;
 use serde::Serialize;
@@ -74,6 +75,14 @@ impl Tunable for MaterialPalette {
             }
         }
         Ok(())
+    }
+}
+
+impl Tunable for PhosphorTuning {
+    const NAME: &'static str = "phosphor";
+
+    fn validate(&self) -> Result<(), String> {
+        PhosphorTuning::validate(self)
     }
 }
 
@@ -313,7 +322,8 @@ impl Plugin for GameTunablesPlugin {
         app.add_plugins((
             TunablesPlugin::<WaveTiming>::default(),
             TunablesPlugin::<MaterialPalette>::default(),
-        ));
+        ))
+        .add_plugins(TunablesPlugin::<PhosphorTuning>::default());
     }
 }
 
@@ -400,5 +410,14 @@ mod tests {
         let out = rewrite_ron_numbers(&text, "reflection", &refl).expect("rewrite");
         assert_eq!(out, text, "same values must give the same text");
         assert_eq!(parse_tunable::<MaterialPalette>(&out).expect("parse"), pal);
+    }
+
+    #[test]
+    fn shipped_phosphor_parses_as_default() {
+        let path = TuningDir::default_dir().join("phosphor.ron");
+        let text = std::fs::read_to_string(path).expect("shipped phosphor.ron");
+        let t = parse_tunable::<PhosphorTuning>(&text).expect("parse");
+        assert_eq!(t, PhosphorTuning::default());
+        assert!(parse_tunable::<PhosphorTuning>("(green_decay_per_s: 0.0)").is_err());
     }
 }

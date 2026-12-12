@@ -1,0 +1,20 @@
+// CRT phosphor model (pinger_acoustics::phosphor::PhosphorTuning, P1-04).
+// Brightness = wave envelope x gain; the CRT composite maps it to the screen.
+// Decays are per second and scale with each material's phosphor_hold
+// (materials.ron): after t seconds a glow keeps decay_per_s^(t / hold).
+// Hot-reloads under `cargo dev`.
+(
+    // Gain of the outgoing wavefront in open water (GDD: 0.35).
+    water_gain: 0.35,
+    // Gain of a wall return, times the wall's reflection: rock 3.0 x 0.92.
+    edge_gain: 3.0,
+    // Share of the green glow left after 1 s at hold 1.0 (metal 1.8 lingers).
+    green_decay_per_s: 0.5,
+    // Gain of the ghost-contour input (amber channel, arrives in P2-10).
+    amber_gain: 1.0,
+    // Share of the amber glow left after 1 s at hold 1.0.
+    amber_decay_per_s: 0.2,
+    // Experiment (A/B in P1-11): show a wall's glow only once its echo could
+    // have travelled back to the sub (distance / sound speed later).
+    echo_delayed_reveal: false,
+)

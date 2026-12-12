@@ -14,7 +14,9 @@
 //!   `WaveGrid::step_par`.
 //! * [`fixtures`]: hand-built worlds for solver tests and benchmarks.
 //! * `waveform` *(P1-03)*: band-limited ping sources (Ricker wavelets, sweep cones).
-//! * `phosphor` *(P1-04)*: envelope + persistence reference for the CRT display.
+//! * [`phosphor`]: envelope → phosphor persistence (green, amber) for the CRT
+//!   display, with per-second, per-material decay. `phosphor_display.wgsl`
+//!   (P1-05) ports it; the software scope raster (P1-13) runs it.
 //! * `ledger` *(P3-01)*: analytic source-level / transmission-loss model for
 //!   hearing across slices, thermoclines and outside the simulation window (ADR 0006).
 //!
@@ -24,4 +26,5 @@
 pub mod fdtd;
 pub mod fixtures;
 pub mod gpu;
+pub mod phosphor;
 pub mod timing;

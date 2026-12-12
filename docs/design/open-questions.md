@@ -13,6 +13,7 @@ work is not blocked. The owner (project lead) answers by moving the question to
 | Q3 | Moss: loyal, or complicit? | GDD 13.3 | Loyal | Phase 9 |
 | Q4 | Cockpit diegesis: CRT only, or glance away at breakers and leak patches? | GDD 13.4 | CRT only for the vertical slice | Phase 7/11 |
 | Q5 | Opt-in microphone input feeding the hull noise bus? | GDD 13.5 | Out of scope until after phase 8 | Phase 11 |
+| Q12 | Phosphor at walls (P1-04): light the water cell along the wall (1-cell outline), or also copy the edge glow onto the solid cell (2-cell outline, glow inside the rock)? | P1-04 | Water cell only; solid cells stay dark. Revisit in the P1-11 sandbox pass if outlines read too thin | P1-11 |
 
 ## Decided
 
@@ -37,3 +38,4 @@ work is not blocked. The owner (project lead) answers by moving the question to
 | — | Initial tunable load (implementation, P0-05) | Read synchronously at app build, not by waiting in Boot for an async load, so tick 1 is identical in every run | `crates/pinger/src/tuning.rs` |
 | — | Test cavern vent (implementation, P1-08a) | The vent is a solid chimney of `MaterialId::Vent` (reflects and absorbs like the palette says). The fixture emits no noise; vent noise sources come from whoever owns ambient sound, placed at `TestCavern::VENT` | `pinger_acoustics::fixtures::TestCavern` |
 | — | Test cavern fissure (implementation, P1-08a) | 12 cells wide (2 Tick wavelengths, 1 Pulse wavelength) and bent twice. A rigid-walled channel has no cutoff for its plane mode, so Sweep and Pulse still enter it; they lose more only through the bends and the wall loss along the sides. P1-03/P1-11 judge whether that reads as "Tick territory" | `pinger_acoustics::fixtures::TestCavern` |
+| — | Phosphor model (implementation, P1-04) | Edge cells take gain **and** hold from the strongest neighbouring reflector; per-frame decay factors `decay_per_s^(dt/hold)` are precomputed per palette slot in deterministic `f64` (no libm) and uploaded, so the kernel has no `pow`. `echo_delayed_reveal` delays only edge cells, never open water or amber; a stronger strike restarts the countdown. Glow starts at the end of the frame a strike happens in (≤ 1 frame of decay late, ≈ 2 % at 30 fps) | `pinger_acoustics::phosphor` |
