@@ -13,8 +13,8 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P1-01 | GPU-shared layouts: `SimParams`, `GpuEmitter`, palette upload format | P0-01 | B | todo |
-| P1-02 | CPU reference FDTD solver (toroidal, Neumann·R walls, sponge, damping) | P1-01 | B | todo |
+| P1-01 | GPU-shared layouts: `SimParams`, `GpuEmitter`, palette upload format | P0-01 | B | done (254fd1b) |
+| P1-02 | CPU reference FDTD solver (toroidal, Neumann·R walls, sponge, damping) | P1-01 | B | done (aef1c49) |
 | P1-03 | Ping waveforms: Ricker sources; Tick/Sweep/Pulse; Sweep cone | P1-02 | B | todo |
 | P1-04 | Phosphor/envelope reference model (CPU) | P1-02 | B | todo |
 | P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | todo |
