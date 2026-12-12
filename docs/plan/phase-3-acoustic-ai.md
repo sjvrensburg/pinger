@@ -12,7 +12,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
 |---|---|---|---|---|
 | P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | done (3245706) |
 | P3-02 | `sample_listeners.wgsl` + `Readback` → per-listener envelope/arrival | P1-06 | A | done (a6e4a81) |
-| P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (287cb9a) |
+| P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (965e083) |
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
 | P3-05 | Latcher | P3-04, P2-08 | E | done (965e083) |
 | P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | in progress (body effects: P3-06a) |
