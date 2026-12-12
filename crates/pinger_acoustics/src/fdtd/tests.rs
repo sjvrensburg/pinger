@@ -3,10 +3,15 @@ use crate::fixtures;
 use glam::Vec2;
 use pinger_core::{MaterialId, MaterialParams};
 
-const C: f32 = 0.5;
+/// The Courant number these tests run at: the default (P1-17), at which the
+/// per-substep tunables are specified.
+const C: f32 = crate::timing::REFERENCE_COURANT;
 
 fn timing() -> WaveTiming {
-    WaveTiming::default()
+    WaveTiming {
+        courant: C,
+        ..WaveTiming::default()
+    }
 }
 
 /// Ricker wavelet sample at step `t` with peak frequency `fp` (cycles per step), centred on `delay`.
@@ -429,8 +434,8 @@ fn sponge_absorbs_outgoing_pulse() {
         let mut e0 = 0.0;
         let mut direct_peak = 0.0f32;
         // Long enough for the wavefront to cross the corner sponge (r = 181 + 24)
-        // at the λ 6 group speed (~0.45 cells/step, now on the diagonals too:
-        // the 5-point stencil's diagonals were ~8 % faster), plus its ripple.
+        // at the λ 6 group speed (~0.45 cells/step at Courant 0.5, ~0.75 at 0.8;
+        // the same on the diagonals with the 9-point stencil), plus its ripple.
         let end = dur + 650;
         for t in 0..end {
             let em = if t < dur {
@@ -484,7 +489,7 @@ fn pulse_emitters(t: u32) -> Vec<GpuEmitter> {
     }
 }
 
-/// Scrolling: a window that scrolls by a cell or two every 10 steps holds the
+/// Scrolling: a window that scrolls by a cell or two every few steps holds the
 /// same field, in world coordinates, as a fixed window, for cells away from
 /// either window's sponge.
 #[test]
@@ -497,9 +502,11 @@ fn scroll_matches_unscrolled_run() {
     let mut fixed = WaveGrid::with_world(n, fixed_origin, &pal, params, &world);
     let mut origin = CellCoord::new(-136, -120);
     let mut moving = WaveGrid::with_world(n, origin, &pal, params, &world);
-    let steps = 150;
+    // The wavefronts travel 75 cells, clear of every window's sponge.
+    let steps = (75.0 / C) as u32;
+    let every = steps / 15;
     for t in 0..steps {
-        if t % 10 == 9 {
+        if t % every == every - 1 {
             origin = CellCoord::new(origin.0.x + 1, origin.0.y - 1);
             moving.scroll_to(origin, &world);
         }
@@ -920,11 +927,101 @@ fn sim_params_mirror_the_grid() {
     let sp = g.sim_params(&timing(), 7, 2, 5);
     assert_eq!(sp.window_origin, glam::IVec2::new(-3, 4));
     assert_eq!(sp.grid_size, 64);
-    assert_eq!(sp.courant_sq, 0.25);
+    assert_eq!(sp.courant_sq, C * C);
     assert_eq!(sp.sponge_width, 24);
+    // At the reference Courant number the tunable is used as written (P1-17).
     assert_eq!(sp.sponge_max, FdtdParams::default().sponge_max);
     assert_eq!(sp.solid_density_min, 128);
     assert_eq!((sp.frame, sp.substep, sp.emitter_count), (7, 2, 5));
+}
+
+/// The sponge is Courant-invariant (P1-17): `sponge_max` is rescaled per
+/// substep, and the CPU's outermost sponge cell and `SimParams.sponge_max`
+/// (which the shader ramps the same way) agree bit for bit at every Courant number.
+#[test]
+fn sponge_max_is_rescaled_identically_for_cpu_and_gpu() {
+    let params = FdtdParams::default();
+    for courant in [0.5f32, 0.8, 0.3, crate::timing::COURANT_LIMIT_2D] {
+        let t = WaveTiming {
+            courant,
+            ..WaveTiming::default()
+        };
+        let mut g = WaveGrid::new(
+            64,
+            CellCoord::new(-3, 4),
+            &MaterialPalette::default(),
+            params,
+        );
+        // A step syncs the grid's coefficients to the Courant number in force.
+        g.step(&t, &[emitter_at(CellCoord::new(29, 36), 1.0, 1.0)]);
+        // Storage cell of logical (0, 0): the outermost sponge cell, (d/w)^2 = 1.
+        let cpu = g.sponge((-3i32).rem_euclid(64) as usize, 4);
+        let gpu = g.sim_params(&t, 0, 0, 0).sponge_max;
+        assert_eq!(cpu.to_bits(), gpu.to_bits(), "Courant {courant}");
+        assert_eq!(gpu, damping_per_substep(params.sponge_max, courant));
+        // The same damping per metre: per substep it scales with C.
+        let per_cell = gpu / courant;
+        let reference = params.sponge_max / crate::timing::REFERENCE_COURANT;
+        assert!(
+            (per_cell - reference).abs() <= 1e-6 * reference,
+            "Courant {courant}"
+        );
+    }
+}
+
+/// Amplitude left of a periodic plane wave (λ 16 cells, default water
+/// absorption, no sponge) after it has travelled `distance` cells at `courant`.
+fn plane_wave_amplitude_after(courant: f32, distance: f32) -> f32 {
+    let n = 64u32;
+    let params = FdtdParams {
+        sponge_width: 0,
+        ..Default::default()
+    };
+    let mut g = WaveGrid::new(n, CellCoord::new(0, 0), &MaterialPalette::default(), params);
+    let k = std::f32::consts::TAU / 16.0;
+    for y in 0..n as i32 {
+        for x in 0..n as i32 {
+            let xf = x as f32;
+            // Travelling towards +x: the previous step sat `courant` cells back.
+            g.set_pressure(
+                CellCoord::new(x, y),
+                (k * xf).sin(),
+                (k * (xf + courant)).sin(),
+            );
+        }
+    }
+    let t = WaveTiming {
+        courant,
+        ..WaveTiming::default()
+    };
+    for _ in 0..(distance / courant).round() as u32 {
+        g.step(&t, &[]);
+    }
+    // Projection of one row onto the mode (phase-independent amplitude).
+    let (mut a, mut b) = (0.0f64, 0.0f64);
+    for x in 0..n as i32 {
+        let p = f64::from(g.pressure(CellCoord::new(x, 7)));
+        a += p * f64::from((k * x as f32).sin());
+        b += p * f64::from((k * x as f32).cos());
+    }
+    (2.0 * (a * a + b * b).sqrt() / f64::from(n)) as f32
+}
+
+/// Material absorption is a loss per metre, not per substep (P1-17): a plane
+/// wave loses the same share over the same distance at Courant 0.5 and 0.8
+/// (and, without the rescaling, would have lost 1.6x more at 0.5).
+#[test]
+fn absorption_loss_per_metre_is_courant_invariant() {
+    let distance = 200.0;
+    let at_08 = plane_wave_amplitude_after(0.8, distance);
+    let at_05 = plane_wave_amplitude_after(0.5, distance);
+    println!("plane wave after {distance} cells: Courant 0.8 {at_08:.4}, 0.5 {at_05:.4}");
+    // A clearly measurable loss, so the comparison means something.
+    assert!(at_08 < 0.8 && at_08 > 0.3, "{at_08}");
+    assert!(
+        (at_05 / at_08 - 1.0).abs() < 0.02,
+        "0.5: {at_05}, 0.8: {at_08}"
+    );
 }
 
 #[test]

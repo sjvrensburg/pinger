@@ -268,10 +268,10 @@ fn build_fills_slots_and_pings() {
     assert_eq!(p.window_origin, IVec2::new(-5, 7));
     assert_eq!(p.grid_size, 32);
     assert_eq!(p.solid_density_min, 128);
-    assert_eq!(p.sound_speed_mps, 60.0);
+    assert_eq!(p.sound_speed_mps, timing.sound_speed_mps);
     assert_eq!(p.echo_delayed_reveal, 0);
     assert_eq!(p.edge_gain, t.edge_gain);
-    assert_eq!(p.frame_travel_m, 1.5);
+    assert_eq!(p.frame_travel_m, 3.0 * timing.courant * CELL_SIZE_M);
     assert_eq!(
         (p.lock_fraction, p.lock_after_m, p.lock_min_peak),
         (t.lock_fraction, t.lock_after_m, t.lock_min_peak)
@@ -336,7 +336,10 @@ fn ping_reach_is_integer_and_speed_independent() {
     let timing = WaveTiming::default();
     let centre = ping.centre_substep(&timing);
     assert!(centre > 100.0 && centre < 160.0, "{centre}");
-    assert_relative_eq!(at(60.0).front_m, ((400.0 - centre) * 0.5) as f32);
+    assert_relative_eq!(
+        at(60.0).front_m,
+        ((400.0 - centre) * f64::from(timing.courant)) as f32
+    );
 }
 
 #[test]
@@ -645,14 +648,17 @@ fn amber_has_its_own_gain_and_decay() {
 // First arrival per ping
 // ---------------------------------------------------------------------------
 
-/// Feed `envs` (one per frame, 2 substeps = 1 m of travel each) to every
-/// cell of a water window, armed by `pings`; returns the texel at (3, 3).
+/// Feed `envs` (one per frame, 2 substeps at Courant 0.5 = 1 m of travel
+/// each) to every cell of a water window, armed by `pings`; returns the texel at (3, 3).
 fn feed(g: &mut PhosphorGrid, envs: &[f32], pings: &[PingFront]) -> PhosphorTexel {
     let mat = vec![Cell::WATER; (g.n() * g.n()) as usize];
     let p = params_with(
         g,
         &tuning(),
-        &WaveTiming::default(),
+        &WaveTiming {
+            courant: 0.5,
+            ..WaveTiming::default()
+        },
         1.0 / 60.0,
         Vec2::ZERO,
         pings,
@@ -800,10 +806,51 @@ fn frames_without_substeps_never_lock() {
 /// in the pre-P1-16 model (exponential decay, every return relit the glow),
 /// measured once at 60 / 90 / 120 m/s and at 30 / 60 / 144 fps (the same at
 /// each). Its last glow went out after 13.37 / 8.93 / 6.73 s at 60 / 90 /
-/// 120 m/s.
+/// 120 m/s. Measured in the P1-16 field: Courant 0.5, Pulse amplitude 0.75
+/// per substep (see [`p1_16_field`]).
 const OLD_MODEL_LIT_CELLS: usize = 28_965;
 /// Of those, water cells next to a wall.
 const OLD_MODEL_LIT_EDGE_CELLS: usize = 1_450;
+/// Cells lit by the same Pulse in the current model at the P1-17 defaults
+/// (the same numbers read at Courant 0.8: (0.5 / 0.8)^2 of the field, the
+/// shorter look the project lead chose), the same at 60 / 90 / 120 m/s.
+const P1_17_LIT_CELLS: usize = 24_738;
+/// Of those, water cells next to a wall.
+const P1_17_LIT_EDGE_CELLS: usize = 1_254;
+
+/// The field the old model was measured in (P1-16): Courant 0.5 with the
+/// pre-P1-17 numbers (the same values as today's defaults) applied per substep
+/// there. Specified at the reference Courant number, that is the Pulse
+/// amplitude divided by `source_scale` and the absorption and sponge divided
+/// by `damping_per_substep`'s factor 0.625.
+fn p1_16_field(speed: f32) -> Field {
+    let timing = WaveTiming {
+        sound_speed_mps: speed,
+        courant: 0.5,
+    };
+    let scale = 0.5 / crate::timing::REFERENCE_COURANT;
+    let mut pings = PingTuning::default();
+    pings.pulse.amplitude = (0.75 / crate::waveform::source_scale(&timing)) as f32;
+    let mut palette = MaterialPalette::default();
+    for (m, old) in palette
+        .entries
+        .iter_mut()
+        .zip([0.002, 0.01, 0.15, 0.005, 0.15])
+    {
+        m.absorption = old / scale;
+    }
+    let fdtd = FdtdParams {
+        sponge_max: 0.2 / scale,
+        ..FdtdParams::default()
+    };
+    Field {
+        timing,
+        pings,
+        palette,
+        fdtd,
+    }
+}
+
 /// "Lit": visible glow, as in the P1-11 measurements.
 const LIT: f32 = 0.02;
 
@@ -828,26 +875,42 @@ struct PulseRun {
 }
 
 /// One Pulse from `TestCavern::START` in the 512² cavern window at `speed`
-/// m/s, displayed at `fps` for `seconds`. Checks on every frame that no
-/// texel glows `lifetime` or more after its last strike.
+/// m/s (default Courant number and pings), displayed at `fps` for `seconds`.
+/// Checks on every frame that no texel glows `lifetime` or more after its last strike.
 fn cavern_pulse(speed: f32, fps: f32, seconds: f32) -> PulseRun {
-    let world = fixtures::test_cavern();
-    let palette = MaterialPalette::default();
     let timing = WaveTiming {
         sound_speed_mps: speed,
         ..Default::default()
     };
+    let field = Field {
+        timing,
+        pings: PingTuning::default(),
+        palette: MaterialPalette::default(),
+        fdtd: FdtdParams::default(),
+    };
+    cavern_pulse_in(&field, fps, seconds)
+}
+
+/// Everything that sets the wave field a Pulse makes.
+struct Field {
+    timing: WaveTiming,
+    pings: PingTuning,
+    palette: MaterialPalette,
+    fdtd: FdtdParams,
+}
+
+/// [`cavern_pulse`] in the field `field`.
+fn cavern_pulse_in(field: &Field, fps: f32, seconds: f32) -> PulseRun {
+    let world = fixtures::test_cavern();
+    let palette = field.palette.clone();
+    let timing = field.timing;
+    let pings = &field.pings;
     let t = tuning();
-    let mut wave = WaveGrid::with_world(
-        512,
-        TestCavern::WINDOW_ORIGIN,
-        &palette,
-        FdtdParams::default(),
-        &world,
-    );
+    let mut wave =
+        WaveGrid::with_world(512, TestCavern::WINDOW_ORIGIN, &palette, field.fdtd, &world);
     let mut phos = PhosphorGrid::for_wave(&wave);
     let start = TestCavern::START.center();
-    let ping = PingSchedule::new(&PingTuning::default(), PingKind::Pulse, start, Vec2::X, 0);
+    let ping = PingSchedule::new(pings, PingKind::Pulse, start, Vec2::X, 0);
     let len = 512 * 512;
     let mut max_green = vec![0.0f32; len];
     let mut struck_at = vec![f32::NEG_INFINITY; len];
@@ -958,9 +1021,28 @@ fn lifetime_of(params: &PhosphorParams, wave: &WaveGrid, i: usize) -> f32 {
 /// The P1-16 acceptance: after one Pulse, the glow outlives the last first
 /// arrival by the same time at 60, 90 and 120 m/s (within 10 %), no texel
 /// glows longer than its lifetime after its last strike, and the same cells
-/// light up as in the old model (at least 99 %).
+/// light up as in the old model (at least 99 %, in the field it was measured
+/// in; at the defaults, at least 99 % of the P1-17 measurement).
 #[test]
 fn pulse_glow_out_is_independent_of_the_sound_speed() {
+    let old_field = cavern_pulse_in(&p1_16_field(60.0), 60.0, 6.6 + 3.0);
+    println!(
+        "P1-16 field, 60 m/s: lit {} ({} edge) vs old {OLD_MODEL_LIT_CELLS} \
+         ({OLD_MODEL_LIT_EDGE_CELLS}); last visible glow {:.3} s",
+        old_field.lit, old_field.lit_edges, old_field.last_visible
+    );
+    assert!(
+        old_field.lit as f64 >= 0.99 * OLD_MODEL_LIT_CELLS as f64,
+        "lit {} cells, old model {OLD_MODEL_LIT_CELLS}",
+        old_field.lit
+    );
+    assert!(
+        old_field.lit_edges as f64 >= 0.99 * OLD_MODEL_LIT_EDGE_CELLS as f64,
+        "lit {} edge cells, old model {OLD_MODEL_LIT_EDGE_CELLS}",
+        old_field.lit_edges
+    );
+    assert!(old_field.last_visible < 0.6 * 13.37);
+
     let runs: Vec<(f32, PulseRun)> = [60.0f32, 90.0, 120.0]
         .into_iter()
         .map(|c| (c, cavern_pulse(c, 60.0, 6.6 * 60.0 / c + 3.0)))
@@ -971,8 +1053,8 @@ fn pulse_glow_out_is_independent_of_the_sound_speed() {
     for (c, r) in &runs {
         println!(
             "{c} m/s: last first arrival {:.3} s, last glow {:.3} s (+{:.3} s), last \
-             visible glow {:.3} s; lit {} ({} edge) vs old {OLD_MODEL_LIT_CELLS} \
-             ({OLD_MODEL_LIT_EDGE_CELLS})",
+             visible glow {:.3} s; lit {} ({} edge) vs P1-17 {P1_17_LIT_CELLS} \
+             ({P1_17_LIT_EDGE_CELLS})",
             r.last_strike,
             r.last_glow,
             tail(r),
@@ -990,13 +1072,13 @@ fn pulse_glow_out_is_independent_of_the_sound_speed() {
         // A glow ends at most its (hold-scaled) lifetime after the strike.
         assert!(tail(r) <= 1.8 * life + 1.0 / 60.0, "{c} m/s: {}", tail(r));
         assert!(
-            r.lit as f64 >= 0.99 * OLD_MODEL_LIT_CELLS as f64,
-            "{c} m/s: lit {} cells, old model {OLD_MODEL_LIT_CELLS}",
+            r.lit as f64 >= 0.99 * P1_17_LIT_CELLS as f64,
+            "{c} m/s: lit {} cells, P1-17 {P1_17_LIT_CELLS}",
             r.lit
         );
         assert!(
-            r.lit_edges as f64 >= 0.99 * OLD_MODEL_LIT_EDGE_CELLS as f64,
-            "{c} m/s: lit {} edge cells, old model {OLD_MODEL_LIT_EDGE_CELLS}",
+            r.lit_edges as f64 >= 0.99 * P1_17_LIT_EDGE_CELLS as f64,
+            "{c} m/s: lit {} edge cells, P1-17 {P1_17_LIT_EDGE_CELLS}",
             r.lit_edges
         );
     }

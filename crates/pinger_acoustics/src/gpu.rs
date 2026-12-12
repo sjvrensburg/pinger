@@ -14,6 +14,7 @@
 //! `wall_loss`, the solid-density threshold), so both sides start from the
 //! same bits.
 
+use crate::timing::damping_per_substep;
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec2, UVec2, Vec2};
 use pinger_core::units::SOLID_DENSITY_THRESHOLD;
@@ -261,7 +262,7 @@ impl GpuPalette {
         let mut out = Self::default();
         for (slot, m) in out.materials.iter_mut().zip(palette.entries.iter()) {
             *slot = GpuMaterial {
-                absorption: m.absorption,
+                absorption: damping_per_substep(m.absorption, courant),
                 wall_loss: wall_loss(m.reflection, courant, wall_ref_wavelength_cells),
                 reflection: m.reflection,
                 ambient_noise: m.ambient_noise,
@@ -346,6 +347,7 @@ fn sin_series(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timing::REFERENCE_COURANT;
     use approx::assert_relative_eq;
     use pinger_core::MaterialId;
     use std::mem::{offset_of, size_of};
@@ -478,11 +480,18 @@ mod tests {
     #[test]
     fn palette_pads_to_eight_slots_and_maps_ids() {
         let pal = MaterialPalette::default();
-        let gpu = GpuPalette::build(&pal, 0.5, 10.0);
+        let gpu = GpuPalette::build(&pal, REFERENCE_COURANT, 10.0);
+        let half = GpuPalette::build(&pal, 0.5, 10.0);
         for id in MaterialId::ALL {
             let m = gpu.get(id as u8);
             let src = pal.get(id);
+            // Absorption is specified at the reference Courant number and
+            // rescaled to a fixed loss per metre at others (P1-17).
             assert_eq!(m.absorption, src.absorption);
+            assert_eq!(
+                half.get(id as u8).absorption,
+                damping_per_substep(src.absorption, 0.5)
+            );
             assert_eq!(m.reflection, src.reflection);
             assert_eq!(m.phosphor_hold, src.phosphor_hold);
         }

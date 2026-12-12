@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(fronts.len(), PHOSPHOR_PINGS);
         assert_eq!(fronts[0].id, PHOSPHOR_PINGS as u32 + 3);
         let newest = q.recent.iter().next().expect("recorded").1;
-        let want = (10_700.0 - newest.centre_substep(&timing)) * 0.5;
+        let want = (10_700.0 - newest.centre_substep(&timing)) * f64::from(timing.courant);
         assert!((f64::from(fronts[0].front_m) - want).abs() < 1e-3);
         assert!(fronts.windows(2).all(|w| w[0].front_m < w[1].front_m));
         // The record is in the checksum.

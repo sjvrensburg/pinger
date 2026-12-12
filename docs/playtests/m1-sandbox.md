@@ -26,6 +26,8 @@
 
 Follow-up (P1-16): `green_decay_per_s` is gone. A glow now lives a fixed `glow_lifetime_s` (1.5 s, × the material's hold) after each ping's first arrival, and reverb no longer relights it: after one Pulse the last visible glow goes out at 6.5 s instead of 13.4 s at 60 m/s.
 
+Follow-up (P1-17): with the P1-16 phosphor the project lead tried 90 m/s again at Courant 0.8 and chose it ("beautiful"); 60 m/s had been an over-correction for what was really reverb relighting the glow. `wave.ron` is now 90 m/s, Courant 0.8 (2.8 s to the window edge, 1.875 substeps per tick). The other numbers are unchanged but now count per substep at Courant 0.8, which is the look the lead saw: dimmer pings that reach about 30 / 100 / 130 m (Tick / Sweep / Pulse) in open water. Absorption, the sponge and the sources are rescaled with the Courant number, so changing it later keeps this look (ADR 0004).
+
 The Rust defaults (`WaveTiming`, `PhosphorTuning`, `PingTuning`) match the files. Tick and Sweep are
 unchanged (60 m and 150 m). Ranges are in metres, so the speed change does not move them (ADR 0004).
 

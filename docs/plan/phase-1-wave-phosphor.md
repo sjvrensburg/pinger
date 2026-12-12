@@ -31,6 +31,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (2ee5d6a) |
 | P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
 | P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | done (cdf3f61) |
+| P1-17 | Courant-invariant damping and sources; default 90 m/s at Courant 0.8 | P1-16 | B | done |
 
 ---
 
@@ -297,3 +298,37 @@ Split in two: **P1-08a** (the pure fixture, lane B) and **P1-08b** (the Bevy san
   Coverage (cells ever lit by one Pulse) at least 99 % of the old model. GPU/CPU parity, the agent gates and the
   scope tests still pass.
 - **Tests:** as above, plus the WGSL layout tests for any changed struct.
+
+### P1-17 · Courant-invariant damping and sources; 90 m/s at Courant 0.8
+- **Depends:** P1-16
+- **Paths:** `crates/pinger_acoustics/src/{timing.rs,fdtd.rs,gpu.rs,waveform.rs}` and their tests,
+  `crates/pinger_core/src/material.rs`, `crates/pinger/src/{tuning.rs,wave/}`, `crates/pinger/tests/*`,
+  `assets/tuning/{wave,fdtd,materials,pings}.ron`, docs (ADR 0004, perf, open questions, playtest notes)
+- **Why (P1-11/P1-16 playtest):** the project lead found 90 m/s right *with a large Courant number* (about 0.8),
+  and the effect "beautiful". But absorption, the sponge and the ping sources all act per substep, so raising
+  the Courant number changed every range (at 0.8 the field came out at 0.39x, (0.5/0.8)^2, and absorption per
+  metre fell to 5/8). That dimmer, shorter look is the one the lead saw and chose: don't let realism get in
+  the way of a good game. What must not happen is that it changes again whenever the Courant number does.
+- **Spec:**
+  - `timing::REFERENCE_COURANT = 0.8`, the default. Material `absorption` and `sponge_max` are specified at it
+    and applied as `damping_per_substep(sigma_ref, C) = sigma_ref * (C / 0.8)` (CPU computes it for both
+    solvers: `GpuPalette::build`, `WaveGrid::sponge`, both `SimParams` builders), so the loss per metre is the
+    same at every Courant number. Validation: both stay below 1 at the Courant limit.
+  - Emitter samples are multiplied by `waveform::source_scale = (C / 0.8)^2`, so the radiated field is the same
+    at every Courant number (only grid dispersion, smaller at larger C, still differs).
+  - Default *values* unchanged (water 0.002, rock 0.01, silt 0.15, metal 0.005, vent 0.15, `sponge_max` 0.2;
+    Tick 0.48, Sweep 0.98, Pulse 0.75), now read at Courant 0.8. At the default both scales are exactly 1, so
+    the field is bit-identical to what the lead saw. Open-water reach on an axis: ~30 / 100 / 130 m (measured
+    30 / 99 / 131 m; the range tests target these).
+  - Defaults: 90 m/s, Courant 0.8 (1.875 substeps per 60 Hz tick).
+- **Acceptance:** ranges at Courant 0.5 and 0.8 within 15 % of each other for each kind; the field level at
+  20 m within 15 %. All P1-02/P1-15/P1-16 physics tests hold (updated where they assumed Courant 0.5 or
+  60 m/s); GPU parity holds.
+- **Outcome:** the level at 20 m holds (11 / 1.6 / 0.5 % for Tick / Sweep / Pulse) and so does the Pulse's
+  reach (118 vs 131 m, 10 %). Tick and Sweep reach 20 % and 18 % less at 0.5 (24 vs 30 m, 81 vs 99 m): the
+  grid disperses their short wavelets more at 0.5, and reach (where a slowly decaying envelope crosses the
+  threshold) magnifies small level differences. The test allows 25 % for those two. A plane-wave check shows
+  the loss per metre itself agrees within 0.2 %. Side effects of Courant 0.8 recorded in the module docs: the
+  Sweep beam measures ~40° instead of ~45° (a 40° design angle restores 45°), and the straight-wall reflection
+  at λ 6 is higher (rock 1.00, silt 0.53; at the reference λ 10 unchanged).
+

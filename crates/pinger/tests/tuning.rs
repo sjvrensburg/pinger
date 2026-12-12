@@ -47,7 +47,9 @@ fn shipped_files_load_on_tick_one() {
     let force = &app.world().resource::<TunablesInForce>().0;
     assert_eq!(force.get("wave"), Some(&wave));
     assert_eq!(force.get("materials"), Some(&materials));
-    assert_eq!(speed(&app), 60.0);
+    // The shipped wave.ron matches the default (90 m/s, P1-17).
+    assert_eq!(speed(&app), WaveTiming::default().sound_speed_mps);
+    assert_eq!(speed(&app), 90.0);
     assert_eq!(
         **app.world().resource::<Tuned<MaterialPalette>>(),
         MaterialPalette::default()
@@ -106,7 +108,7 @@ fn replay_restores_recorded_tunables() {
     let rec = recording(original.world());
     assert!(rec.header.tunables["wave"].contains("150.0"));
 
-    let mut replay = headless_app(); // default dir: 60 m/s
+    let mut replay = headless_app(); // default dir: 90 m/s
     let ticks = install_replay(&mut replay, &rec).expect("install");
     assert_eq!(speed(&replay), 150.0);
     step_fixed(&mut replay, ticks);
@@ -155,7 +157,7 @@ fn hot_reload_applies_good_edits_and_ignores_bad_ones() {
         "tuning texts never loaded through the asset loader"
     );
     app.update();
-    assert_eq!(speed(&app), 60.0);
+    assert_eq!(speed(&app), 90.0);
 
     let wave_id = {
         let texts = app.world().resource::<Assets<TuningText>>();

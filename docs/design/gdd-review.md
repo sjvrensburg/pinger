@@ -103,7 +103,10 @@ With 1 m cells at the real 1,500 m/s, a ping crosses the 256 m half-window
 in 0.17 s. That is unreadable and would need about 37 substeps per frame.
 The plan runs the simulation at a tunable **game sound speed**: 90 m/s,
 chosen 2026-12-12 (about 2.8 s to the window edge, 3 substeps per frame),
-lowered to 60 m/s after the M1 sandbox playtest (about 4.3 s, 2 substeps).
+lowered to 60 m/s after the M1 sandbox playtest (about 4.3 s, 2 substeps),
+and back to 90 m/s with Courant 0.8 after the P1-16 phosphor fix (P1-17:
+about 2.8 s, 1.875 substeps per frame; absorption, sponge and sources are
+rescaled with the Courant number, so ranges do not depend on it).
 It stays a playtest dial within 30–240 m/s. The plan also makes AI
 hearing, audio delay and echo timing use the same value. This turns the
 travel time of sound into a mechanic: creatures react when the wavefront

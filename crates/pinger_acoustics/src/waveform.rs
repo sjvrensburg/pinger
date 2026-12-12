@@ -69,41 +69,70 @@
 //! envelope the solver produces is about 10° wider, because the Ricker's low
 //! frequencies radiate more widely.
 //!
-//! Measured on the 9-point solver (P1-15; open water, envelope on a ring at
-//! r = 100 cells, λ = 8; `report_ping_measurements` test). The beam is now the
-//! same on every heading (the 5-point solver narrowed it by ~10° on diagonals):
+//! Measured on the 9-point solver at the default Courant number 0.8 (P1-17;
+//! open water, envelope on a ring at r = 100 cells, λ = 8;
+//! `report_ping_measurements` test). The beam is the same on every heading
+//! (the 5-point solver narrowed it by ~10° on diagonals). At Courant 0.5
+//! (P1-15) every beam measured ~5° wider (35° / K 8: 45.5° / 45.1°), because
+//! the grid disperses the wavelet more there:
 //!
 //! | design angle | K | beta  | half-angle, axis heading | diagonal heading | front/back energy |
 //! |--------------|---|-------|--------------------------|------------------|-------------------|
-//! | 45° | 6 | 1.128 | 56.6° | 57.0° | 14.2 / 14.6 dB |
-//! | 45° | 8 | 1.011 | 54.2° | 53.6° | 17.4 / 16.7 dB |
-//! | 35° | 4 | 1.500 | 59.1° | 58.8° | 6.8 / 6.6 dB  |
-//! | 35° | 6 | 1.295 | 49.1° | 49.3° | 11.2 / 11.4 dB |
-//! | 35° | 8 | 1.147 | 45.5° | 45.1° | 15.6 / 14.9 dB |
+//! | 45° | 6 | 1.128 | 51.2° | 51.5° | 14.1 / 14.5 dB |
+//! | 45° | 8 | 1.011 | 49.5° | 49.6° | 17.4 / 16.7 dB |
+//! | 40° | 8 | 1.076 | 45.1° | 44.4° | 16.7 / 16.0 dB |
+//! | 35° | 4 | 1.500 | 51.4° | 50.3° | 6.5 / 6.3 dB  |
+//! | 35° | 6 | 1.295 | 42.7° | 42.9° | 10.9 / 11.2 dB |
+//! | 35° | 8 | 1.147 | 40.5° | 40.2° | 15.3 / 14.7 dB |
 //!
-//! The plan's K = 4 cannot get below ~59° (beta is at its Hansen–Woodyard
-//! limit) and keeps little front/back margin. The defaults are **8 elements
-//! at a 35° design angle**, which measure 45° on every heading (tunable,
-//! `2 ..= 8` elements).
+//! The plan's K = 4 keeps little front/back margin (beta is at its
+//! Hansen–Woodyard limit). The defaults are **8 elements at a 35° design
+//! angle**, which measure 40° on every heading at Courant 0.8 (45° at 0.5; a
+//! 40° design angle gives 45° at 0.8) (tunable, `2 ..= 8` elements).
 //!
 //! # Ranges
 //!
 //! How far a ping reveals the world is set by its `amplitude` against
 //! [`PingTuning::range_threshold`], the envelope level counted as visible, and by
 //! water absorption ([`pinger_core::MaterialPalette`]). The defaults put the
-//! open-water reach along a grid axis at 60 / 150 / 205 m for Tick / Sweep /
-//! Pulse (plan target ~60 / 150 / 250 m; the M1 playtest, P1-11, cut the
-//! Pulse to ~200 m), and along a diagonal at 61 / 143 / 205 m. The omni envelope at r = 100 is 1.005 (λ 6), 1.005 (λ 8), 1.002
-//! (λ 12) times as bright on the diagonals as on the axes (P1-15, 9-point
-//! Laplacian; the 5-point stencil gave 1.64 / 1.46 / 1.12, and ranges of
-//! 93 / 192 / 298 m along a diagonal).
+//! open-water reach along a grid axis at 30 / 99 / 131 m for Tick / Sweep /
+//! Pulse, and along a diagonal at 30 / 92 / 130 m. (The plan aimed at ~60 /
+//! 150 / 250 m, and the M1 playtest, P1-11, cut the Pulse to ~205 m at Courant
+//! 0.5. P1-17: the project lead chose the shorter, dimmer look of the same
+//! numbers run at 90 m/s and Courant 0.8, where a ping radiates (0.5 / 0.8)^2
+//! of the field and water absorbs 5/8 as much per metre. Don't let realism get
+//! in the way of a good game; the Courant invariance below keeps that look if
+//! the Courant number changes.) The omni envelope at r = 100 is 0.997
+//! (λ 6), 1.013 (λ 8), 0.986 (λ 12) times as bright on the diagonals as on the
+//! axes (9-point Laplacian; 1.005 / 1.005 / 1.002 at Courant 0.5, P1-15; the
+//! 5-point stencil gave 1.64 / 1.46 / 1.12, and ranges of 93 / 192 / 298 m
+//! along a diagonal).
+//!
+//! **Courant invariance (P1-17).** Absorption and the sponge are rescaled per
+//! substep ([`crate::timing::damping_per_substep`]) and every emitter sample by
+//! [`source_scale`], so the field a ping radiates does not depend on the
+//! Courant number: 20 m out, the envelope at Courant 0.5 is within 11 % (Tick),
+//! 2 % (Sweep) and 1 % (Pulse) of the one at 0.8. Grid dispersion is larger at
+//! 0.5 and still spreads the short wavelets as they travel, so the reach there
+//! is 24 / 81 / 118 m (20 / 18 / 10 % short of the default's).
 
 use glam::Vec2;
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
 use crate::gpu::GpuEmitter;
-use crate::timing::WaveTiming;
+use crate::timing::{REFERENCE_COURANT, WaveTiming};
+
+/// Factor on every emitter sample that keeps the radiated field independent of
+/// the Courant number (P1-17). A soft source adds its sample once per substep,
+/// and the field it radiates scales with `1 / courant^2` (measured: Courant 0.8
+/// gave 0.39 = (0.5 / 0.8)^2 of the field at 0.5), so the amplitudes (tuned at
+/// [`REFERENCE_COURANT`]) are multiplied by `(C / C_ref)^2`. Evaluated
+/// in `f64`; a constant per ping, so the zero sum of each wavelet is kept.
+pub fn source_scale(timing: &WaveTiming) -> f64 {
+    let r = f64::from(timing.courant) / f64::from(REFERENCE_COURANT);
+    r * r
+}
 
 #[cfg(test)]
 mod tests;
@@ -209,7 +238,7 @@ pub struct PingTuning {
     pub sweep_spacing_wavelengths: f32,
     /// Target −6 dB half-angle of the Sweep at its peak frequency, in degrees.
     /// Sets the array's delay factor ([`sweep_delay_factor`]); the broadband
-    /// beam comes out about 10° wider (module docs).
+    /// beam comes out about 5° wider at Courant 0.8 (10° at 0.5; module docs).
     pub sweep_half_angle_deg: f32,
     /// Envelope level (solver pressure units) counted as visible when
     /// measuring how far a ping reaches; the amplitudes are tuned against it.
@@ -218,10 +247,10 @@ pub struct PingTuning {
 
 impl Default for PingTuning {
     fn default() -> Self {
-        // Amplitudes calibrated in open water (default palette, Courant 0.5,
-        // 9-point solver) so the envelope stays above `range_threshold` to
-        // ~60 / 150 / 200 m (tests; about the same along a diagonal). Source
-        // levels are placeholders until the ledger (P3-01).
+        // Amplitudes per substep at Courant 0.8 = REFERENCE_COURANT (P1-17).
+        // In open water (default palette, 9-point solver) the envelope stays
+        // above `range_threshold` to ~30 / 100 / 130 m (tests; about the same
+        // along a diagonal). Source levels are placeholders until the ledger (P3-01).
         Self {
             tick: PingSpec {
                 wavelength_cells: 6.0,
@@ -578,7 +607,7 @@ impl PingSchedule {
         elements
             .iter()
             .enumerate()
-            .map(|(k, pulse)| self.emitter(k as u32, pulse.sample(t)))
+            .map(|(k, pulse)| self.emitter(k as u32, pulse.sample(t) * source_scale(timing)))
             .collect()
     }
 
@@ -592,7 +621,7 @@ impl PingSchedule {
                 let row = pulses
                     .iter()
                     .enumerate()
-                    .map(|(k, p)| self.emitter(k as u32, p.sample(t)))
+                    .map(|(k, p)| self.emitter(k as u32, p.sample(t) * source_scale(timing)))
                     .collect();
                 (s, row)
             })

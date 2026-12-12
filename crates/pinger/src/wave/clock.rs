@@ -146,34 +146,42 @@ mod tests {
     fn default_speed_runs_whole_substeps_per_60hz_tick() {
         let t = WaveTiming::default();
         let mut clock = WaveClock::default();
-        let counts: Vec<u32> = (0..6)
+        let counts: Vec<u32> = (0..8)
             .map(|_| clock.advance(&t, 1.0 / 60.0).substeps)
             .collect();
-        // 60 m/s, Courant 0.5: dt = 8.33 ms, 2.0 substeps per tick (the
-        // remainder carries, so f32 rounding may shift one substep by a tick).
-        let per_tick = (t.sound_speed_mps / (t.courant * CELL_SIZE_M * 60.0)).round() as u32;
-        assert_eq!(per_tick, 2, "default speed changed: update this comment");
-        assert_eq!(counts.iter().sum::<u32>(), 6 * per_tick, "{counts:?}");
+        // 90 m/s, Courant 0.8 (P1-17): dt = 8.89 ms, 1.875 substeps per tick,
+        // so ticks run 1 or 2 and 8 ticks run 15 (the remainder carries; f32
+        // rounding may shift one substep by a tick).
+        let per_tick = t.sound_speed_mps / (t.courant * CELL_SIZE_M * 60.0);
         assert!(
-            counts.iter().all(|&n| n.abs_diff(per_tick) <= 1),
-            "{counts:?}"
+            (per_tick - 1.875).abs() < 1e-5,
+            "default timing changed: update this comment"
         );
+        let total = counts.iter().sum::<u32>();
+        assert!(total.abs_diff(15) <= 1, "{counts:?}");
+        assert!(counts.iter().all(|&n| n == 1 || n == 2), "{counts:?}");
     }
 
     #[test]
     fn clamps_and_drops_excess_time() {
         let t = timing(240.0);
         let mut clock = WaveClock::default();
-        // A 0.25 s stall at 240 m/s would need 120 substeps.
+        // A 0.25 s stall at 240 m/s would need 75 substeps at Courant 0.8.
+        assert!(0.25 / t.substep_dt() > 2.0 * MAX_SUBSTEPS_PER_FRAME as f32);
         let s = clock.advance(&t, 0.25);
         assert!(s.clamped);
         assert_eq!(s.substeps, MAX_SUBSTEPS_PER_FRAME);
         assert_eq!(clock.clamped_ticks, 1);
         assert!(clock.accumulator < t.substep_dt(), "excess time kept");
-        // The next normal tick is back to normal.
+        // The next normal tick is back to normal (5 substeps at Courant 0.8).
+        let per_tick = 1.0 / 60.0 / t.substep_dt();
         let s = clock.advance(&t, 1.0 / 60.0);
         assert!(!s.clamped);
-        assert!((7..=9).contains(&s.substeps), "{}", s.substeps);
+        assert!(
+            (s.substeps as f32 - per_tick).abs() <= 1.0,
+            "{} vs {per_tick}",
+            s.substeps
+        );
     }
 
     #[test]
@@ -202,7 +210,8 @@ mod tests {
     }
 
     /// Changing the speed mid-run changes the rate from the next tick on, with
-    /// the carried remainder intact (no lost or doubled substep).
+    /// the carried remainder intact (no lost or doubled substep): simulated
+    /// time is conserved across the switch.
     #[test]
     fn live_speed_change_takes_effect_next_tick() {
         let mut clock = WaveClock::default();
@@ -212,15 +221,31 @@ mod tests {
             clock.advance(&slow, 1.0 / 60.0);
         }
         let at_switch = clock.substep;
-        // 1 s at 30 m/s: 60 substeps.
-        assert!((59..=61).contains(&at_switch), "{at_switch}");
+        // 1 s at 30 m/s: 37.5 substeps at Courant 0.8.
+        let slow_rate = 1.0 / slow.substep_dt();
+        assert!(
+            (at_switch as f32 - slow_rate).abs() <= 1.0,
+            "{at_switch} vs {slow_rate}"
+        );
+        // The first fast tick runs at the fast rate (5 per tick), plus the
+        // slow remainder (under one slow substep) turned into fast substeps.
+        let fast_rate = 1.0 / fast.substep_dt();
         let s = clock.advance(&fast, 1.0 / 60.0);
-        assert!((7..=9).contains(&s.substeps), "{}", s.substeps);
+        let most = (1.0 / 60.0 + slow.substep_dt()) * fast_rate;
+        assert!(
+            s.substeps as f32 >= fast_rate / 60.0 - 1.0 && s.substeps as f32 <= most + 1.0,
+            "{}",
+            s.substeps
+        );
         for _ in 1..60 {
-            clock.advance(&fast, 1.0 / 60.0);
+            let s = clock.advance(&fast, 1.0 / 60.0);
+            assert!((s.substeps as f32 - fast_rate / 60.0).abs() <= 1.0);
         }
-        // 1 s at 240 m/s: 480 more.
-        let fast_steps = clock.substep - at_switch;
-        assert!((479..=481).contains(&fast_steps), "{fast_steps}");
+        // 2 s in all: every second of it ran as substeps or is still carried.
+        let fast_steps = (clock.substep - at_switch) as f32;
+        let simulated = at_switch as f32 * slow.substep_dt()
+            + fast_steps * fast.substep_dt()
+            + clock.accumulator;
+        assert!((simulated - 2.0).abs() < 1e-3, "{simulated} s");
     }
 }

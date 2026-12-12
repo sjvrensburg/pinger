@@ -24,7 +24,9 @@ use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::phosphor::PhosphorTuning;
-use pinger_acoustics::timing::{PLAYTEST_RANGE_MPS, WaveTiming};
+use pinger_acoustics::timing::{
+    COURANT_LIMIT_2D, PLAYTEST_RANGE_MPS, REFERENCE_COURANT, WaveTiming, damping_per_substep,
+};
 use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
 use serde::Serialize;
@@ -71,7 +73,9 @@ impl Tunable for MaterialPalette {
     fn validate(&self) -> Result<(), String> {
         for (i, m) in self.entries.iter().enumerate() {
             let ok = (0.0..=1.0).contains(&m.reflection)
-                && (0.0..1.0).contains(&m.absorption)
+                && m.absorption >= 0.0
+                // Rescaled with the Courant number (P1-17): below 1 even at the limit.
+                && damping_per_substep(m.absorption, COURANT_LIMIT_2D) < 1.0
                 && m.ambient_noise >= 0.0
                 && m.phosphor_hold > 0.0;
             if !ok {
@@ -98,8 +102,14 @@ impl Tunable for FdtdParams {
         if !(1..=64).contains(&self.sponge_width) {
             return Err(format!("sponge_width {} outside 1..=64", self.sponge_width));
         }
-        if !(self.sponge_max >= 0.0 && self.sponge_max < 1.0) {
-            return Err(format!("sponge_max {} outside [0, 1)", self.sponge_max));
+        // Rescaled with the Courant number (P1-17); it must stay below 1 even at the limit.
+        let at_limit = damping_per_substep(self.sponge_max, COURANT_LIMIT_2D);
+        if !(self.sponge_max >= 0.0 && at_limit < 1.0) {
+            return Err(format!(
+                "sponge_max {} outside [0, {:.3}) (damping {at_limit} at the Courant limit)",
+                self.sponge_max,
+                REFERENCE_COURANT / COURANT_LIMIT_2D
+            ));
         }
         if !(self.wall_ref_wavelength_cells >= 0.0 && self.wall_ref_wavelength_cells.is_finite()) {
             return Err(format!(

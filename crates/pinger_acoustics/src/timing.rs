@@ -6,8 +6,8 @@
 //! *game* sound speed instead, and every system that reasons about arrival
 //! times (AI hearing, audio delays, echo timing) uses the same value.
 //!
-//! **The speed is a playtest dial** (decision 2026-12-12, ADR 0004): 60 m/s by
-//! default, and it must stay safe to change at runtime anywhere in
+//! **The speed is a playtest dial** (decision 2026-12-12, ADR 0004): 90 m/s at
+//! Courant 0.8 by default (P1-17), and it must stay safe to change at runtime anywhere in
 //! [`PLAYTEST_RANGE_MPS`]. So: never cache a value derived from it. Read the
 //! `WaveTiming` resource each frame, and keep wavelengths and ranges in cells or
 //! metres, not in seconds or substeps.
@@ -19,6 +19,22 @@ use serde::{Deserialize, Serialize};
 /// (P1-15): `C^2 * 16/3 <= 4`, i.e. `c * dt / dx <= sqrt(3)/2 ~ 0.866` (the
 /// 5-point stencil allowed only `1/sqrt(2)`). See the `fdtd` module docs.
 pub const COURANT_LIMIT_2D: f32 = 0.866_025_4;
+
+/// Courant number at which the tunables that act per substep are specified
+/// (P1-17): material `absorption`, the sponge's `sponge_max` and the ping
+/// `amplitude`s. It is the default Courant number, so at the default those
+/// values are used as written. At another Courant number the solver rescales
+/// them ([`damping_per_substep`], `waveform::source_scale`) so that the loss per
+/// metre travelled and the radiated field stay the same; only grid dispersion
+/// (smaller at larger Courant numbers) still changes ranges slightly.
+pub const REFERENCE_COURANT: f32 = 0.8;
+
+/// Damping per substep at `courant` for a value `sigma_ref` specified at
+/// [`REFERENCE_COURANT`]. One `f32` multiply and divide, computed on the
+/// CPU for both solvers, so the CPU and GPU see the same bits.
+pub fn damping_per_substep(sigma_ref: f32, courant: f32) -> f32 {
+    sigma_ref * (courant / REFERENCE_COURANT)
+}
 
 /// Range of sound speeds playtests may explore. Every system must behave
 /// correctly anywhere inside it (tests sweep it). Its upper bound comes from the
@@ -40,12 +56,13 @@ pub struct WaveTiming {
 
 impl Default for WaveTiming {
     fn default() -> Self {
-        // ~4.3 s for a ping to reach the window edge (256 m), 2 substeps per
-        // 60 Hz frame. 90 m/s chosen 2026-12-12; lowered to 60 m/s after the
-        // M1 sandbox playtest (P1-11).
+        // ~2.8 s for a ping to reach the window edge (256 m), 1.875 substeps
+        // per 60 Hz frame. 90 m/s chosen 2026-12-12; lowered to 60 m/s at
+        // Courant 0.5 after the M1 sandbox playtest (P1-11); back to 90 m/s
+        // with Courant 0.8 = REFERENCE_COURANT after P1-16 (P1-17).
         Self {
-            sound_speed_mps: 60.0,
-            courant: 0.5,
+            sound_speed_mps: 90.0,
+            courant: 0.8,
         }
     }
 }
@@ -132,8 +149,40 @@ mod tests {
 
     #[test]
     fn travel_time_matches_speed() {
-        let t = WaveTiming::default();
+        let t = WaveTiming {
+            sound_speed_mps: 60.0,
+            ..Default::default()
+        };
         assert_relative_eq!(t.travel_time(180.0), 3.0);
+        let d = WaveTiming::default();
+        assert_relative_eq!(d.travel_time(180.0), 180.0 / d.sound_speed_mps);
+    }
+
+    /// The per-substep tunables are specified at the default Courant number,
+    /// so at the default they are used exactly as written (P1-17).
+    #[test]
+    fn default_courant_is_the_reference() {
+        let t = WaveTiming::default();
+        assert_eq!(t.courant, REFERENCE_COURANT);
+        assert_eq!(t.sound_speed_mps, 90.0);
+        for sigma in [0.002f32, 0.01, 0.15, 0.2] {
+            assert_eq!(damping_per_substep(sigma, REFERENCE_COURANT), sigma);
+        }
+        // 90 m/s at Courant 0.8 on 1 m cells: 1.875 substeps per 60 Hz tick.
+        assert_relative_eq!(1.0 / 60.0 / t.substep_dt(), 1.875, epsilon = 1e-5);
+    }
+
+    /// Damping per substep scales with the Courant number, so the damping per
+    /// metre travelled (substep damping / cells per substep) is the same.
+    #[test]
+    fn damping_per_metre_is_courant_invariant() {
+        let sigma = 0.002f32;
+        let per_cell_ref = sigma / REFERENCE_COURANT;
+        for c in [0.3f32, 0.5, 0.7, COURANT_LIMIT_2D] {
+            let per_cell = damping_per_substep(sigma, c) / c;
+            assert_relative_eq!(per_cell, per_cell_ref, max_relative = 1e-6);
+        }
+        assert_relative_eq!(damping_per_substep(sigma, 0.5), sigma * 0.625);
     }
 
     proptest! {

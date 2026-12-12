@@ -147,16 +147,22 @@
 //! `wall_loss` therefore carries over unchanged (P1-15 re-measured it).
 //!
 //! The face sits half a cell from the water cell's centre, so the reflection
-//! still depends on wavelength. Measured at Courant 0.5 with the default
-//! reference wavelength of 10 cells: rock (R 0.92) 0.87 / 0.91 / 0.92 / 0.92 at
-//! wavelengths 6 / 8 / 10 / 12 cells, metal (0.98) 0.92 / 0.97 / 0.98 / 0.98,
-//! silt (0.25) 0.41 / 0.30 / 0.27 / 0.24 (the same with both stencils).
+//! still depends on wavelength. Measured at the default Courant 0.8 with the
+//! default reference wavelength of 10 cells: rock (R 0.92) 1.00 / 0.93 / 0.92 /
+//! 0.92 at wavelengths 6 / 8 / 10 / 12 cells, metal (0.98) 1.04 / 0.99 / 0.98 /
+//! 0.98, silt (0.25) 0.53 / 0.32 / 0.27 / 0.24 (P1-17; at Courant 0.5 it was
+//! rock 0.87 / 0.91 / 0.92 / 0.92, metal 0.92 / 0.97 / 0.98 / 0.98, silt 0.41 /
+//! 0.30 / 0.27 / 0.24). At 6 cells the larger Courant number (`w dt` 0.84
+//! instead of 0.52) moves the face's phase further, and the pulse-window
+//! measurement there is blurred by dispersion (metal above 1).
 //!
 //! A 45° staircase wall (each water cell on it has two solid faces and one
-//! solid diagonal, wall term `9/6` of `wall_loss`) measures rock 0.78 / 0.89 /
-//! 0.90 / 0.90, metal 0.85 / 0.96 / 0.97 / 0.98 and silt 0.17 / 0.18 / 0.16 /
-//! 0.15 at the same wavelengths: within 10 % of `R` for hard walls at the
-//! reference wavelength, and dimmer than `R` for soft ones.
+//! solid diagonal, wall term `9/6` of `wall_loss`) measures rock 0.91 / 0.90 /
+//! 0.90 / 0.90, metal 0.98 / 0.98 / 0.98 / 0.98 and silt 0.23 / 0.19 / 0.17 /
+//! 0.15 at the same wavelengths and Courant 0.8 (0.5: rock 0.78 / 0.89 / 0.90 /
+//! 0.90, metal 0.85 / 0.96 / 0.97 / 0.98, silt 0.17 / 0.18 / 0.16 / 0.15):
+//! within 10 % of `R` for hard walls at the reference wavelength, and dimmer
+//! than `R` for soft ones.
 //!
 //! # Quiescence
 //!
@@ -179,7 +185,7 @@ use pinger_core::{Cell, CellCoord, MaterialPalette};
 use serde::{Deserialize, Serialize};
 
 use crate::gpu::{GpuEmitter, GpuPalette, SimParams, is_solid, solid_density_min};
-use crate::timing::WaveTiming;
+use crate::timing::{WaveTiming, damping_per_substep};
 
 #[cfg(test)]
 mod tests;
@@ -581,7 +587,7 @@ impl WaveGrid {
             grid_size: self.n as u32,
             courant_sq: timing.courant_sq(),
             sponge_width: self.params.sponge_width,
-            sponge_max: self.params.sponge_max,
+            sponge_max: damping_per_substep(self.params.sponge_max, timing.courant),
             solid_density_min: u32::from(self.solid_min),
             emitter_count,
             frame,
@@ -740,7 +746,7 @@ impl WaveGrid {
             0.0
         } else {
             let t = d as f32 / w as f32;
-            self.params.sponge_max * (t * t)
+            damping_per_substep(self.params.sponge_max, self.coef_courant) * (t * t)
         }
     }
 

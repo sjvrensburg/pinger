@@ -1,6 +1,7 @@
 // Acoustic material palette (pinger_core::MaterialPalette), indexed by MaterialId.
 // reflection: 0..1 share of pressure returned at a wall.  absorption: damping per
-// FDTD substep inside the cell.  ambient_noise: self-noise (vents).  phosphor_hold:
+// FDTD substep inside the cell at Courant 0.8 (rescaled to the Courant in force, so
+// it is a fixed loss per metre; P1-17; the GDD's numbers, read at 0.8).  ambient_noise: self-noise (vents).  phosphor_hold:
 // relative CRT glow duration (metal lingers).  Hot-reloads under `cargo dev`.
 (
     // A fixed-size array: RON writes it as a tuple, ( ... ).

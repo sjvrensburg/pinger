@@ -287,7 +287,7 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     ui(&mut app, SandboxAction::SetPaused { paused: false });
     step_fixed(&mut app, 10);
     assert!(!clock(&app).paused);
-    // At least one substep per tick (two at the default 60 m/s).
+    // At least one substep per tick (1.875 at the default 90 m/s, Courant 0.8).
     assert!(clock(&app).substep >= frozen.substep + 23 + 10);
 
     // '.' while running pauses and steps once.
@@ -492,8 +492,9 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
     );
 
     ping(&mut app, PingKind::Pulse);
-    // 2 s: at 60 m/s the Pulse has gone ~120 m.
-    step_fixed(&mut app, 120);
+    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    // reach is ~130 m, P1-17).
+    step_fixed(&mut app, 80);
     let field = app.world().resource::<PhosphorField>();
     assert_eq!(
         field.origin(),
@@ -544,7 +545,7 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
         wall_px.len()
     );
     // Far regions: every pixel whose cells are all > 180 m from START is
-    // dark (the disc reaches 220 m; the Pulse has gone ~120 m).
+    // dark (the disc reaches 220 m; the Pulse has gone ~120 m in 80 ticks).
     let centre = obs.geometry.centre.as_vec2();
     let start = TestCavern::START.center();
     let k = obs.cells_per_px();
@@ -591,8 +592,9 @@ fn gpu_sandbox_pulse_lights_the_walls_near_start() {
     assert!(dark.iter().all(|&g| g == 0.0), "lit before any ping");
 
     ping(&mut app, PingKind::Pulse);
-    // 2 s: at 60 m/s the Pulse has gone ~120 m.
-    step_fixed(&mut app, 120);
+    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    // reach is ~130 m, P1-17).
+    step_fixed(&mut app, 80);
     let green = read_green(&mut app);
     let origin = app.world().resource::<WaveWindow>().origin;
     assert_eq!(
@@ -731,8 +733,9 @@ fn gpu_agent_gate_screenshot_shows_the_lit_walls() {
     let dark = through_the_wire(now, &dark);
 
     ping(&mut app, PingKind::Pulse);
-    // 2 s: at 60 m/s the Pulse has gone ~120 m.
-    step_fixed(&mut app, 120);
+    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    // reach is ~130 m, P1-17).
+    step_fixed(&mut app, 80);
     let (now, shot) = screenshot(&mut app);
     let img = through_the_wire(now, &shot);
     assert_eq!(img.dimensions(), (960, 540));
@@ -798,7 +801,8 @@ fn gpu_agent_gate_cpu_and_gpu_observations_agree() {
     assert_eq!(sim_tick(&cpu), sim_tick(&gpu));
     for app in [&mut cpu, &mut gpu] {
         ping(app, PingKind::Pulse);
-        step_fixed(app, 120);
+        // ~120 m at 90 m/s.
+        step_fixed(app, 80);
     }
     cpu.world_mut().insert_resource(ScopeCapture::Once);
     step_fixed(&mut cpu, 1);

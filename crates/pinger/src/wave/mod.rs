@@ -47,7 +47,7 @@ use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, SimParams, solid_density_min};
 use pinger_acoustics::phosphor::{PhosphorFrame, PhosphorParams, PhosphorTuning, PingFront};
-use pinger_acoustics::timing::WaveTiming;
+use pinger_acoustics::timing::{WaveTiming, damping_per_substep};
 use pinger_core::{CellCoord, MaterialPalette};
 
 pub use backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend};
@@ -160,7 +160,7 @@ impl WaveTickInput {
             grid_size: self.grid_size,
             courant_sq: self.timing.courant_sq(),
             sponge_width: fdtd.sponge_width,
-            sponge_max: fdtd.sponge_max,
+            sponge_max: damping_per_substep(fdtd.sponge_max, self.timing.courant),
             solid_density_min: u32::from(solid_density_min()),
             emitter_count: self.emitter_width,
             // Integer frame counter for shader hashes; wraps after ~2 years at 60 Hz.

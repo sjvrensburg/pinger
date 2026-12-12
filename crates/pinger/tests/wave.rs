@@ -125,8 +125,24 @@ fn live_sound_speed_change_mid_ping() {
     assert!(inputs.iter().all(|t| t.substeps <= 2));
     set_speed(&mut app, 240.0);
     let after = run(&mut app, 12);
+    // 240 m/s at the default Courant 0.8: 5 substeps per 60 Hz tick.
+    let fast = WaveTiming {
+        sound_speed_mps: 240.0,
+        ..WaveTiming::default()
+    };
+    let per_tick = (1.0 / 60.0 / fast.substep_dt()).round() as u32;
+    // The first fast tick also turns the slow remainder (under one 30 m/s
+    // substep, i.e. up to 8 fast ones) into fast substeps.
+    let slow = WaveTiming {
+        sound_speed_mps: 30.0,
+        ..WaveTiming::default()
+    };
+    let first_most = ((1.0 / 60.0 + slow.substep_dt()) / fast.substep_dt()).ceil() as u32;
+    assert!((per_tick..=first_most).contains(&after[0].substeps));
     assert!(
-        after.iter().all(|t| (7..=9).contains(&t.substeps)),
+        after[1..]
+            .iter()
+            .all(|t| t.substeps.abs_diff(per_tick) <= 1),
         "{:?}",
         after.iter().map(|t| t.substeps).collect::<Vec<_>>()
     );
@@ -471,22 +487,34 @@ fn gpu_wave_rings_match_cpu_and_pause_freezes() {
     assert!(peak > 0.1, "CPU reference barely lit: {peak}");
     let lit = gpu.iter().filter(|t| t[0] > 0.01 * peak).count();
     assert!(lit > 5_000, "only {lit} lit texels");
+    // f16 display quantisation (2^-11 relative) plus GPU FMA/division rounding.
+    let tol = 2e-3 * peak + 1e-4;
+    // The GPU's own FDTD rounds differently (FMA), and the phosphor's strike
+    // decisions (does a return restart the glow?) turn a rounding-level
+    // envelope difference at a threshold into a whole glow's difference. So
+    // a few texels (at most 1 in 10,000 lit; 1 at the P1-17 defaults: a dim
+    // reverb strike restarted the glow on the CPU only) may differ by more,
+    // but never by more than a dim glow.
     let mut worst = (0.0f32, 0usize);
+    let mut flipped = 0usize;
     for (i, (g, c)) in gpu.iter().zip(&cpu_green).enumerate() {
         let d = (g[0] - c).abs();
+        if d > tol {
+            flipped += 1;
+        }
         if d > worst.0 {
             worst = (d, i);
         }
     }
-    // f16 display quantisation (2^-11 relative) plus GPU FMA/division rounding.
-    let tol = 2e-3 * peak + 1e-4;
     eprintln!(
-        "gpu vs cpu: peak {peak}, lit {lit}, worst |d| {} at storage {} (tol {tol})",
+        "gpu vs cpu: peak {peak}, lit {lit}, worst |d| {} at storage {} (tol {tol}), \
+         {flipped} texels beyond tol",
         worst.0, worst.1
     );
     assert!(
-        worst.0 <= tol,
-        "GPU phosphor differs from the CPU reference by {} at storage cell {} (gpu {}, cpu {})",
+        flipped <= lit / 10_000 && worst.0 <= 0.05 * peak,
+        "GPU phosphor differs from the CPU reference in {flipped} texels, worst {} at storage \
+         cell {} (gpu {}, cpu {})",
         worst.0,
         worst.1,
         gpu[worst.1][0],

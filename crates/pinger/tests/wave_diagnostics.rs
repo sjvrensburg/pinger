@@ -50,10 +50,12 @@ fn values(app: &App, path: &DiagnosticPath) -> Vec<f64> {
 fn headless_cpu_measures_substeps_only() {
     let mut app = app_with_diagnostics(RuntimeMode::HeadlessCpu);
     step_fixed(&mut app, 10);
-    // 60 m/s, Courant 0.5, 60 Hz: two substeps per tick.
+    // 90 m/s, Courant 0.8, 60 Hz: 1.875 substeps per tick, so 1 or 2.
     let n = values(&app, &SUBSTEPS);
     assert_eq!(n.len(), 10);
-    assert!(n.iter().all(|&v| v == 2.0), "{n:?}");
+    assert!(n.iter().all(|&v| v == 1.0 || v == 2.0), "{n:?}");
+    let total: f64 = n.iter().sum();
+    assert!((total - 18.75).abs() <= 1.0, "{n:?}");
     for path in [FDTD_MS, PHOSPHOR_MS, GPU_MS, SUBSTEP_MS] {
         assert!(values(&app, &path).is_empty(), "{path:?} without a GPU");
     }

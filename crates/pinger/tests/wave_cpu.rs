@@ -192,8 +192,8 @@ fn pulse_lights_the_west_chamber_walls() {
     focus_at_start(&mut app);
     step_fixed(&mut app, 2);
     ping(&mut app, PingKind::Pulse, None);
-    // 60 m/s: 1 m per tick; the west chamber's walls are within ~110 m.
-    step_fixed(&mut app, 140);
+    // 90 m/s: 1.5 m per tick; the west chamber's walls are within ~110 m.
+    step_fixed(&mut app, 95);
     let world = test_cavern();
     let f = field(&app);
     let start = TestCavern::START;
@@ -621,8 +621,12 @@ fn process_replay_of_a_run_with_pings_verifies() {
         }
         step_fixed(&mut app, 1);
     }
-    // The pings did move the field (the window centre is water).
-    assert!(app.world().resource::<CpuWave>().stats().substeps_stepped > 100);
+    // The pings ran through the solver. (Without a focus they fire from the
+    // window centre, which is solid in the test cavern, so only their emission
+    // substeps step: 31 + 41 at the default timing. Before P1-17 the count
+    // was ~115 only because Courant 0.5 spreads a wavelet over more substeps.)
+    let stepped = app.world().resource::<CpuWave>().stats().substeps_stepped;
+    assert!(stepped >= 60, "{stepped}");
     let rec = recording(app.world());
     assert_eq!(rec.checkpoints.len(), 5);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wave_cpu");

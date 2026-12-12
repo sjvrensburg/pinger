@@ -3,7 +3,9 @@
 (
     // Absorbing sponge along the logical window edge, in cells (ADR 0003: ~24).
     sponge_width: 24,
-    // Damping sigma per substep at the outermost sponge cell (quadratic ramp inwards).
+    // Damping sigma per substep at the outermost sponge cell (quadratic ramp
+    // inwards), specified at Courant 0.8 and rescaled to the Courant in force
+    // (P1-17). Below 0.92, so it stays under 1 at the Courant limit.
     sponge_max: 0.2,
     // Wavelength (cells) at which walls reflect with exactly their material's
     // `reflection`; the middle of the ping band. 0 = uncalibrated.

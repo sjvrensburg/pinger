@@ -125,3 +125,12 @@ The P1-12 commit (3199a11) recorded about 300× quiet, 27× in flight at 90 m/s 
 (serial 9.6× / 6.2×). The rerun matches or beats that.
 
 The budget is ≥ 50× quiet and ≥ 5× with a ping in flight. **Met**, including serially.
+
+**P1-17 (90 m/s at Courant 0.8, 1.875 substeps per tick).** The rerun gave quiet 238× / 275× (rayon /
+serial), Pulse @ 90 m/s 34.3× / 10.4×, Sweep @ 90 m/s 38.8× / 10.1×, Pulse @ 240 m/s 30.4× / 7.3× (5
+substeps per tick instead of 8: about 20–25 % faster). At 90 m/s the solver now runs 1.875 substeps per
+tick instead of 3 (at Courant 0.5), but the in-flight factor barely moves: the per-tick phosphor update
+and bookkeeping dominate there. On the GPU the cost per substep is unchanged (~0.036 ms paced, table
+above), so the default's FDTD work is about 0.07 ms per tick: 6 % less than 60 m/s at Courant 0.5 (2
+substeps) and 38 % less than 90 m/s at 0.5 (3). The bench's fixed N = 3 / 8 / 16 configurations do not
+depend on the default.
