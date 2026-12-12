@@ -21,7 +21,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | done (43e046d) |
 | P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | todo |
 | P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (e821135) |
-| P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | done (pending merge) |
+| P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | done (5346ceb) |
 | P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | done (785dec5) |
 | P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | todo |
 | P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08b | — | todo |
