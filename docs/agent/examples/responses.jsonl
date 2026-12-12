@@ -1,0 +1,8 @@
+{"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair","oracle","cpu"]}
+{"type":"observation","tick":0,"time_s":0.0,"channel":"fair","screen":"title"}
+{"type":"observation","tick":60,"time_s":1.0,"channel":"fair","screen":"dive","events":[{"tick":31,"type":"screen_changed","screen":"dive"},{"tick":58,"type":"warning","id":"hull_stress","text":"HULL STRESS"}]}
+{"type":"observation","tick":60,"time_s":1.0,"channel":"oracle","screen":"dive","oracle":{}}
+{"type":"ok","tick":60}
+{"type":"error","code":"not_ready","message":"step before reset"}
+{"type":"error","code":"version_mismatch","message":"protocol version 2, this build speaks 1"}
+{"type":"closed"}

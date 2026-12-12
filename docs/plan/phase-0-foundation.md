@@ -20,7 +20,7 @@ prints a world checksum, and two runs print the same checksum.
 | P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | done (c1653b3) |
 | P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | done (d889ee8) |
 | P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | done (2545e07) |
-| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | todo |
+| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | in progress (p0/P0-11-agent-protocol) |
 
 ---
 

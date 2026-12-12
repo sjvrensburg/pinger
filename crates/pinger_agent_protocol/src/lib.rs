@@ -8,14 +8,19 @@
 //! fields are ignored and missing fields take their defaults, so older agents
 //! keep working when fields are added.
 //!
-//! [`replay`] holds the `.pingrec` format (ADR 0008 R7).
+//! * [`session`]: requests, responses and observations of an agent session;
+//! * [`codec`]: the JSON-lines transport encoding;
+//! * [`replay`]: the `.pingrec` format (ADR 0008 R7).
 //!
-//! Planned (P0-11): requests/responses, `Observation`, the JSON-lines codec
-//! and JSON Schema export.
+//! `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json`
+//! regenerates the JSON Schema for tools in other languages; examples of every
+//! message are in `docs/agent/examples/`.
 
+pub mod codec;
 pub mod command;
 pub mod log;
 pub mod replay;
+pub mod session;
 
 /// Version of the wire format and the `.pingrec` format. Bump on any
 /// incompatible change; additive changes (new optional fields) do not need it.
@@ -26,3 +31,26 @@ pub use command::{
 };
 pub use log::{CommandLog, CommandRun};
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
+pub use session::{
+    Backend, Channel, ErrorCode, GameEvent, GameEventKind, MacroAction, Observation,
+    OracleObservation, Request, Response, WaitEvent,
+};
+
+/// The whole protocol in one type, for JSON Schema generation.
+#[derive(schemars::JsonSchema)]
+pub struct ProtocolSchema {
+    /// Agent → game.
+    pub request: Request,
+    /// Game → agent.
+    pub response: Response,
+    /// `.pingrec` file.
+    pub pingrec: PingRec,
+}
+
+/// The protocol's JSON Schema, pretty-printed (what `--bin schema` prints).
+pub fn json_schema() -> String {
+    let schema = schemars::schema_for!(ProtocolSchema);
+    let mut text = serde_json::to_string_pretty(&schema).unwrap_or_default();
+    text.push('\n');
+    text
+}

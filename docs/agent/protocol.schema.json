@@ -1,0 +1,1152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProtocolSchema",
+  "description": "The whole protocol in one type, for JSON Schema generation.",
+  "type": "object",
+  "properties": {
+    "pingrec": {
+      "description": "`.pingrec` file.",
+      "$ref": "#/$defs/PingRec"
+    },
+    "request": {
+      "description": "Agent → game.",
+      "$ref": "#/$defs/Request"
+    },
+    "response": {
+      "description": "Game → agent.",
+      "$ref": "#/$defs/Response"
+    }
+  },
+  "required": [
+    "request",
+    "response",
+    "pingrec"
+  ],
+  "$defs": {
+    "Backend": {
+      "description": "Which wave backend a session runs on (ADR 0008 decision 3).",
+      "oneOf": [
+        {
+          "description": "CPU reference solver: no GPU, bit-exact, many in parallel.",
+          "type": "string",
+          "const": "cpu"
+        },
+        {
+          "description": "Real shaders offscreen; pixel-true scope images.",
+          "type": "string",
+          "const": "gpu"
+        }
+      ]
+    },
+    "Channel": {
+      "description": "What the agent may see (ADR 0008 R4).",
+      "oneOf": [
+        {
+          "description": "Only what a human player could perceive.",
+          "type": "string",
+          "const": "fair"
+        },
+        {
+          "description": "Also the true world state. Stamped into every result and replay.",
+          "type": "string",
+          "const": "oracle"
+        }
+      ]
+    },
+    "Checkpoint": {
+      "description": "The world checksum after tick `tick`.",
+      "type": "object",
+      "properties": {
+        "checksum": {
+          "description": "`WorldChecksum` at the end of that tick.",
+          "$ref": "#/$defs/Checksum"
+        },
+        "tick": {
+          "description": "Fixed tick (1-based).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "checksum"
+      ]
+    },
+    "Checksum": {
+      "description": "64-bit checksum as 0x-prefixed lowercase hex",
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{1,16}$"
+    },
+    "CommandLog": {
+      "description": "Commands for a contiguous range of ticks starting at `first_tick`.",
+      "type": "object",
+      "properties": {
+        "first_tick": {
+          "description": "Tick of the first entry (ticks are 1-based in the game).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runs": {
+          "description": "The runs, in tick order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandRun"
+          }
+        }
+      },
+      "required": [
+        "first_tick",
+        "runs"
+      ]
+    },
+    "CommandRun": {
+      "description": "`ticks` consecutive ticks that all had the same commands.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "The commands of every tick in the run.",
+          "$ref": "#/$defs/TickCommands"
+        },
+        "ticks": {
+          "description": "Length of the run, ≥ 1.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "ticks",
+        "commands"
+      ]
+    },
+    "ErrorCode": {
+      "description": "A machine-readable error kind.",
+      "oneOf": [
+        {
+          "description": "The client speaks another protocol version.",
+          "type": "string",
+          "const": "version_mismatch"
+        },
+        {
+          "description": "The line was not a valid request.",
+          "type": "string",
+          "const": "bad_request"
+        },
+        {
+          "description": "The request is valid but not now (e.g. `step` before `reset`).",
+          "type": "string",
+          "const": "not_ready"
+        },
+        {
+          "description": "Not implemented by this build or backend.",
+          "type": "string",
+          "const": "unsupported"
+        },
+        {
+          "description": "The game failed; see the message.",
+          "type": "string",
+          "const": "internal"
+        }
+      ]
+    },
+    "GameEvent": {
+      "description": "Something that happened since the previous observation.",
+      "type": "object",
+      "properties": {
+        "tick": {
+          "description": "Fixed tick it happened on.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The UI screen / game state changed.",
+          "type": "object",
+          "properties": {
+            "screen": {
+              "description": "New screen id.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "screen_changed"
+            }
+          },
+          "required": [
+            "type",
+            "screen"
+          ]
+        },
+        {
+          "description": "A HUD warning appeared.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Warning id.",
+              "type": "string"
+            },
+            "text": {
+              "description": "Human-readable text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "warning"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "text"
+          ]
+        }
+      ],
+      "required": [
+        "tick"
+      ]
+    },
+    "MacroAction": {
+      "description": "Multi-tick actions so an agent needs fewer calls (ADR 0008 R6).",
+      "oneOf": [
+        {
+          "description": "Hold `pilot` for `seconds` (its actions fire on the first tick only).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hold"
+            },
+            "pilot": {
+              "description": "Levers (and first-tick actions).",
+              "$ref": "#/$defs/PilotCommand"
+            },
+            "seconds": {
+              "description": "Game seconds.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "kind",
+            "pilot",
+            "seconds"
+          ]
+        },
+        {
+          "description": "Keep the current commands until `until` happens or `max_seconds` pass.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "wait_until"
+            },
+            "max_seconds": {
+              "description": "Give up after this many game seconds.",
+              "type": "number",
+              "format": "float"
+            },
+            "until": {
+              "description": "The event.",
+              "$ref": "#/$defs/WaitEvent"
+            }
+          },
+          "required": [
+            "kind",
+            "until",
+            "max_seconds"
+          ]
+        },
+        {
+          "description": "Ping, then listen for `seconds`.",
+          "type": "object",
+          "properties": {
+            "aim_deg": {
+              "description": "Sweep aim, degrees clockwise from the heading.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float"
+            },
+            "kind": {
+              "type": "string",
+              "const": "ping_and_listen"
+            },
+            "ping": {
+              "description": "Which ping.",
+              "$ref": "#/$defs/PingKind"
+            },
+            "seconds": {
+              "description": "Game seconds to listen.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "kind",
+            "ping",
+            "seconds"
+          ]
+        }
+      ]
+    },
+    "Note": {
+      "description": "Think-aloud text from the agent, stamped with the tick it was written at.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "description": "Free text.",
+          "type": "string"
+        },
+        "tick": {
+          "description": "Fixed tick.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "text"
+      ]
+    },
+    "Observation": {
+      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "Channel this observation was made for.",
+          "$ref": "#/$defs/Channel",
+          "default": "fair"
+        },
+        "events": {
+          "description": "Events since the previous observation, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GameEvent"
+          }
+        },
+        "oracle": {
+          "description": "Oracle data; `None` on the fair channel.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "screen": {
+          "description": "Current screen id (`title`, `dive`, …; the full `UiScreen` model arrives in P6-01).",
+          "type": "string",
+          "default": ""
+        },
+        "tick": {
+          "description": "Fixed tick (60 per game second).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "time_s": {
+          "description": "Game time in seconds (`tick / 60`).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleObservation": {
+      "description": "The true world state, only on the oracle channel (ADR 0008 R4).\nFilled in from phase 2 (sub pose) and 3 (creatures).",
+      "type": "object"
+    },
+    "PilotAction": {
+      "description": "A one-shot pilot action. Fires on the tick it is issued, once.",
+      "oneOf": [
+        {
+          "description": "Emit a ping.",
+          "type": "object",
+          "properties": {
+            "aim_deg": {
+              "description": "Sweep aim relative to the heading, degrees clockwise. `None` = straight ahead.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float"
+            },
+            "kind": {
+              "description": "Which ping.",
+              "$ref": "#/$defs/PingKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "ping"
+            }
+          },
+          "required": [
+            "type",
+            "kind"
+          ]
+        },
+        {
+          "description": "Blow ballast (rise fast, loud).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "blow"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Flood ballast (sink fast, loud).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "flood"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Use the manipulator arm (pick up a recorder, phase 6).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "manipulator"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Release a decoy (later phases).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "decoy"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "PilotCommand": {
+      "description": "The pilot's input for one fixed tick.",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "description": "One-shot actions for this tick, in issue order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PilotAction"
+          }
+        },
+        "heater": {
+          "description": "Heater running.",
+          "type": "boolean",
+          "default": true
+        },
+        "scrubber": {
+          "description": "CO2 scrubber running.",
+          "type": "boolean",
+          "default": true
+        },
+        "throttle": {
+          "description": "Propulsion demand in `[-1, 1]`; positive is ahead.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "thrusters": {
+          "description": "Thrusters enabled (off = drift silently).",
+          "type": "boolean",
+          "default": true
+        },
+        "trim": {
+          "description": "Ballast trim target.",
+          "$ref": "#/$defs/TrimSetting",
+          "default": "neutral"
+        },
+        "yaw": {
+          "description": "Turn demand in `[-1, 1]`; positive turns clockwise (to starboard) seen from above.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "PingKind": {
+      "description": "The three ping types (GDD section 4).",
+      "oneOf": [
+        {
+          "description": "Short range, quiet.",
+          "type": "string",
+          "const": "tick"
+        },
+        {
+          "description": "Forward cone.",
+          "type": "string",
+          "const": "sweep"
+        },
+        {
+          "description": "Long range, loud.",
+          "type": "string",
+          "const": "pulse"
+        }
+      ]
+    },
+    "PingRec": {
+      "description": "A whole replay file.",
+      "type": "object",
+      "properties": {
+        "checkpoints": {
+          "description": "Checksums taken while recording.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          }
+        },
+        "commands": {
+          "description": "Every tick's commands.",
+          "$ref": "#/$defs/CommandLog"
+        },
+        "header": {
+          "description": "Run identity.",
+          "$ref": "#/$defs/PingRecHeader"
+        },
+        "notes": {
+          "description": "Agent notes.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Note"
+          }
+        }
+      },
+      "required": [
+        "header",
+        "commands"
+      ]
+    },
+    "PingRecHeader": {
+      "description": "Everything that must match for a replay to reproduce the run.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "description": "Runtime mode / wave backend: `headless-cpu`, `headless-gpu` or `windowed`.",
+          "type": "string"
+        },
+        "build": {
+          "description": "Game version (`CARGO_PKG_VERSION`) of the writer.",
+          "type": "string"
+        },
+        "channel": {
+          "description": "Observation channel: `fair` or `oracle` (ADR 0008 R4).",
+          "type": "string"
+        },
+        "checksum_every": {
+          "description": "Fixed ticks between checkpoints.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "format": {
+          "description": "Always [`PINGREC_FORMAT`].",
+          "type": "string"
+        },
+        "git_sha": {
+          "description": "Git commit of the writer, if known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol_version": {
+          "description": "[`PROTOCOL_VERSION`] of the writer.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "seed": {
+          "description": "Run seed.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tunables": {
+          "description": "Full tunables in force, by file name (P0-05 fills this in).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "required": [
+        "format",
+        "protocol_version",
+        "build",
+        "seed",
+        "backend",
+        "channel",
+        "checksum_every"
+      ]
+    },
+    "Request": {
+      "description": "Agent → game.",
+      "oneOf": [
+        {
+          "description": "Version handshake; must come first.",
+          "type": "object",
+          "properties": {
+            "client": {
+              "description": "Free-form client name, recorded in replays.",
+              "type": "string",
+              "default": ""
+            },
+            "protocol_version": {
+              "description": "The client's [`PROTOCOL_VERSION`](crate::PROTOCOL_VERSION).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "hello"
+            }
+          },
+          "required": [
+            "type",
+            "protocol_version"
+          ]
+        },
+        {
+          "description": "Start a new run. Answered with an observation at tick 0.",
+          "type": "object",
+          "properties": {
+            "backend": {
+              "description": "Wave backend.",
+              "$ref": "#/$defs/Backend",
+              "default": "cpu"
+            },
+            "channel": {
+              "description": "Observation channel.",
+              "$ref": "#/$defs/Channel",
+              "default": "fair"
+            },
+            "seed": {
+              "description": "Run seed.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "tunables": {
+              "description": "Tunables overrides: file name → RON text (P0-05).",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            },
+            "type": {
+              "type": "string",
+              "const": "reset"
+            }
+          },
+          "required": [
+            "type",
+            "seed"
+          ]
+        },
+        {
+          "description": "Current observation; time does not advance.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "observe"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Set the commands for the next ticks; time does not advance.",
+          "type": "object",
+          "properties": {
+            "pilot": {
+              "description": "New lever positions (and one-shot actions). `None` keeps the levers.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PilotCommand"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "act"
+            },
+            "ui": {
+              "description": "Menu actions.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UiCommand"
+              }
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Advance `ticks` fixed ticks (60 per game second), then observe.",
+          "type": "object",
+          "properties": {
+            "ticks": {
+              "description": "Ticks to run.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "step"
+            }
+          },
+          "required": [
+            "type",
+            "ticks"
+          ]
+        },
+        {
+          "description": "Run a macro action, then observe.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "description": "The macro.",
+              "$ref": "#/$defs/MacroAction"
+            },
+            "type": {
+              "type": "string",
+              "const": "macro"
+            }
+          },
+          "required": [
+            "type",
+            "action"
+          ]
+        },
+        {
+          "description": "Think-aloud note, stored in the replay at the current tick.",
+          "type": "object",
+          "properties": {
+            "text": {
+              "description": "Text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "note"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "description": "Write the `.pingrec` of this run.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "description": "Destination path on the game's machine.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "save_replay"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "End the session.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "Response": {
+      "description": "Game → agent.",
+      "oneOf": [
+        {
+          "description": "Answer to [`Request::Hello`].",
+          "type": "object",
+          "properties": {
+            "build": {
+              "description": "Game version.",
+              "type": "string"
+            },
+            "capabilities": {
+              "description": "Supported features, e.g. `\"fair\"`, `\"oracle\"`, `\"gpu\"`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "protocol_version": {
+              "description": "The game's [`PROTOCOL_VERSION`](crate::PROTOCOL_VERSION).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "hello"
+            }
+          },
+          "required": [
+            "type",
+            "protocol_version",
+            "build",
+            "capabilities"
+          ]
+        },
+        {
+          "description": "An observation (after `reset`, `observe`, `step`, `macro`).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "observation"
+            }
+          },
+          "$ref": "#/$defs/Observation",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Accepted; time did not advance.",
+          "type": "object",
+          "properties": {
+            "tick": {
+              "description": "Current tick.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "type",
+            "tick"
+          ]
+        },
+        {
+          "description": "The request failed; the session continues unless the code says otherwise.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "Kind.",
+              "$ref": "#/$defs/ErrorCode"
+            },
+            "message": {
+              "description": "Detail for humans and logs.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "error"
+            }
+          },
+          "required": [
+            "type",
+            "code",
+            "message"
+          ]
+        },
+        {
+          "description": "Answer to [`Request::Close`].",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "closed"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "SettingValue": {
+      "description": "A value for [`UiCommand::SetSetting`].",
+      "anyOf": [
+        {
+          "description": "On/off.",
+          "type": "boolean"
+        },
+        {
+          "description": "A number (sliders, the sound-speed dial).",
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "description": "Anything else (choices, key names).",
+          "type": "string"
+        }
+      ]
+    },
+    "TickCommands": {
+      "description": "Everything commanded on one fixed tick. The unit of the command log.",
+      "type": "object",
+      "properties": {
+        "pilot": {
+          "description": "Pilot input.",
+          "$ref": "#/$defs/PilotCommand",
+          "default": {
+            "heater": true,
+            "scrubber": true,
+            "throttle": 0.0,
+            "thrusters": true,
+            "trim": "neutral",
+            "yaw": 0.0
+          }
+        },
+        "ui": {
+          "description": "Menu actions, in issue order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiCommand"
+          }
+        }
+      }
+    },
+    "TrimSetting": {
+      "description": "Ballast trim target (GDD section 5). Mirrors `pinger_vessel::TrimState`.",
+      "oneOf": [
+        {
+          "description": "Lighter than water: rise.",
+          "type": "string",
+          "const": "positive"
+        },
+        {
+          "description": "Hold depth.",
+          "type": "string",
+          "const": "neutral"
+        },
+        {
+          "description": "Heavier than water: sink.",
+          "type": "string",
+          "const": "negative"
+        }
+      ]
+    },
+    "UiCommand": {
+      "description": "A semantic menu action (ADR 0008 R1). Ids come from the `UiScreen` model (P6-01).",
+      "oneOf": [
+        {
+          "description": "Activate the item with this id on the current screen.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Item id, e.g. `\"start_dive\"`.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "select"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "description": "Go back / cancel.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "back"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Change a setting.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "Setting key, e.g. `\"audio.master\"`.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_setting"
+            },
+            "value": {
+              "description": "New value.",
+              "$ref": "#/$defs/SettingValue"
+            }
+          },
+          "required": [
+            "type",
+            "key",
+            "value"
+          ]
+        },
+        {
+          "description": "Continue (dismiss a text screen, skip a briefing page).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "advance"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "WaitEvent": {
+      "description": "Something worth an agent's attention, for `wait_until`.",
+      "oneOf": [
+        {
+          "description": "Just wait the time out.",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "timeout"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "description": "The hydrophone produced a cue not heard before (phase 3).",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "heard_new_cue"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "description": "A HUD warning was raised (phase 2).",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "warning_raised"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "description": "The sub is within `tolerance_m` of `depth_m` (phase 2).",
+          "type": "object",
+          "properties": {
+            "depth_m": {
+              "description": "Target depth, metres (positive down).",
+              "type": "number",
+              "format": "float"
+            },
+            "event": {
+              "type": "string",
+              "const": "arrived_at_depth"
+            },
+            "tolerance_m": {
+              "description": "Allowed error, metres.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "event",
+            "depth_m",
+            "tolerance_m"
+          ]
+        },
+        {
+          "description": "The last ping's returns have faded from the scope (phase 1).",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "ping_faded"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "description": "The UI screen changed.",
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "screen_changed"
+            }
+          },
+          "required": [
+            "event"
+          ]
+        }
+      ]
+    }
+  }
+}

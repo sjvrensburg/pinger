@@ -1,0 +1,206 @@
+//! P0-11: golden samples in docs/agent/examples parse and round-trip, every
+//! type round-trips through JSON, and the committed JSON Schema is current.
+
+use pinger_agent_protocol::codec::{decode_line, encode_line};
+use pinger_agent_protocol::{
+    Backend, Channel, MacroAction, PilotAction, PilotCommand, PingKind, Request, Response,
+    SettingValue, TrimSetting, UiCommand, WaitEvent,
+};
+use proptest::prelude::*;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(v: &T) {
+    let line = encode_line(v).expect("encode");
+    assert!(line.ends_with('\n') && line.matches('\n').count() == 1);
+    let back: T = decode_line(&line).expect("decode");
+    assert_eq!(&back, v);
+}
+
+fn golden<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(file: &str) -> Vec<T> {
+    let text = std::fs::read_to_string(format!("{ROOT}/docs/agent/examples/{file}")).expect("read");
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let v: T = decode_line(l).unwrap_or_else(|e| panic!("{file}: {e}\n{l}"));
+            round_trip(&v);
+            v
+        })
+        .collect()
+}
+
+#[test]
+fn golden_requests_parse() {
+    let reqs: Vec<Request> = golden("requests.jsonl");
+    assert!(reqs.len() >= 15);
+    assert!(matches!(
+        reqs[2],
+        Request::Reset {
+            backend: Backend::Gpu,
+            channel: Channel::Oracle,
+            ..
+        }
+    ));
+    // Defaults for omitted fields.
+    assert_eq!(
+        reqs[1],
+        Request::Reset {
+            seed: 42,
+            tunables: Default::default(),
+            backend: Backend::Cpu,
+            channel: Channel::Fair
+        }
+    );
+}
+
+#[test]
+fn golden_responses_parse() {
+    let resps: Vec<Response> = golden("responses.jsonl");
+    assert!(resps.len() >= 8);
+    let Response::Observation(obs) = &resps[2] else {
+        panic!("expected an observation")
+    };
+    assert_eq!(obs.events.len(), 2);
+    assert!(obs.oracle.is_none());
+}
+
+#[test]
+fn committed_schema_is_current() {
+    let path = format!("{ROOT}/docs/agent/protocol.schema.json");
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == pinger_agent_protocol::json_schema(),
+        "{path} is stale: cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json"
+    );
+}
+
+// --- property round trips -------------------------------------------------
+
+fn arb_f32() -> impl Strategy<Value = f32> {
+    prop_oneof![Just(0.0f32), -1.0f32..1.0, -1e6f32..1e6]
+}
+
+fn arb_ping() -> impl Strategy<Value = PingKind> {
+    prop_oneof![
+        Just(PingKind::Tick),
+        Just(PingKind::Sweep),
+        Just(PingKind::Pulse)
+    ]
+}
+
+fn arb_action() -> impl Strategy<Value = PilotAction> {
+    prop_oneof![
+        (arb_ping(), proptest::option::of(arb_f32()))
+            .prop_map(|(kind, aim_deg)| PilotAction::Ping { kind, aim_deg }),
+        Just(PilotAction::Blow),
+        Just(PilotAction::Flood),
+        Just(PilotAction::Manipulator),
+        Just(PilotAction::Decoy),
+    ]
+}
+
+fn arb_pilot() -> impl Strategy<Value = PilotCommand> {
+    (
+        arb_f32(),
+        arb_f32(),
+        prop_oneof![
+            Just(TrimSetting::Positive),
+            Just(TrimSetting::Neutral),
+            Just(TrimSetting::Negative)
+        ],
+        any::<[bool; 3]>(),
+        prop::collection::vec(arb_action(), 0..3),
+    )
+        .prop_map(
+            |(throttle, yaw, trim, [scrubber, heater, thrusters], actions)| PilotCommand {
+                throttle,
+                yaw,
+                trim,
+                scrubber,
+                heater,
+                thrusters,
+                actions,
+            },
+        )
+}
+
+fn arb_ui() -> impl Strategy<Value = UiCommand> {
+    prop_oneof![
+        "[a-z_]{1,12}".prop_map(|id| UiCommand::Select { id }),
+        Just(UiCommand::Back),
+        Just(UiCommand::Advance),
+        ("[a-z.]{1,12}", any::<bool>()).prop_map(|(key, b)| UiCommand::SetSetting {
+            key,
+            value: SettingValue::Bool(b)
+        }),
+        ("[a-z.]{1,12}", -1e6f64..1e6).prop_map(|(key, n)| UiCommand::SetSetting {
+            key,
+            value: SettingValue::Number(n)
+        }),
+        ("[a-z.]{1,12}", "[a-z ]{0,12}").prop_map(|(key, t)| UiCommand::SetSetting {
+            key,
+            value: SettingValue::Text(t)
+        }),
+    ]
+}
+
+fn arb_request() -> impl Strategy<Value = Request> {
+    prop_oneof![
+        (any::<u32>(), ".{0,16}").prop_map(|(protocol_version, client)| Request::Hello {
+            protocol_version,
+            client
+        }),
+        (any::<u64>(), any::<bool>(), any::<bool>()).prop_map(|(seed, gpu, oracle)| {
+            Request::Reset {
+                seed,
+                tunables: [("wave".to_string(), "(courant: 0.5)".to_string())].into(),
+                backend: if gpu { Backend::Gpu } else { Backend::Cpu },
+                channel: if oracle {
+                    Channel::Oracle
+                } else {
+                    Channel::Fair
+                },
+            }
+        }),
+        Just(Request::Observe),
+        (
+            proptest::option::of(arb_pilot()),
+            prop::collection::vec(arb_ui(), 0..3)
+        )
+            .prop_map(|(pilot, ui)| Request::Act { pilot, ui }),
+        any::<u64>().prop_map(|ticks| Request::Step { ticks }),
+        (arb_pilot(), arb_f32()).prop_map(|(pilot, seconds)| Request::Macro {
+            action: MacroAction::Hold { pilot, seconds }
+        }),
+        (arb_f32(), arb_f32()).prop_map(|(depth_m, max_seconds)| Request::Macro {
+            action: MacroAction::WaitUntil {
+                until: WaitEvent::ArrivedAtDepth {
+                    depth_m,
+                    tolerance_m: 1.0
+                },
+                max_seconds
+            }
+        }),
+        (arb_ping(), proptest::option::of(arb_f32()), arb_f32()).prop_map(
+            |(ping, aim_deg, seconds)| Request::Macro {
+                action: MacroAction::PingAndListen {
+                    ping,
+                    aim_deg,
+                    seconds
+                }
+            }
+        ),
+        ".{0,64}".prop_map(|text| Request::Note { text }),
+        "[a-z/.]{1,20}".prop_map(|path| Request::SaveReplay { path }),
+        Just(Request::Close),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn requests_round_trip(req in arb_request()) {
+        round_trip(&req);
+    }
+}

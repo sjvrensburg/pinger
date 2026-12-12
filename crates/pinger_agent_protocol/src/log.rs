@@ -4,12 +4,13 @@
 //! thousands of ticks compresses to a few hundred runs. The log is the body of
 //! a `.pingrec` replay (P0-11).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::TickCommands;
 
 /// `ticks` consecutive ticks that all had the same commands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommandRun {
     /// Length of the run, ≥ 1.
     pub ticks: u64,
@@ -18,7 +19,7 @@ pub struct CommandRun {
 }
 
 /// Commands for a contiguous range of ticks starting at `first_tick`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct CommandLog {
     /// Tick of the first entry (ticks are 1-based in the game).
     pub first_tick: u64,

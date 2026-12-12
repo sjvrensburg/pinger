@@ -15,7 +15,7 @@ crates/
 ├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
 ├── pinger_procgen     pure   generation pipeline + `trenchgen` CLI
-├── pinger_agent_protocol pure  PilotCommand/UiCommand, RLE CommandLog (P0-09); observations, codec, .pingrec (P0-11)
+├── pinger_agent_protocol pure  commands, RLE CommandLog, Request/Response/Observation, JSON-lines codec, .pingrec, schema (docs/agent/)
 └── pinger             Bevy   the game: plugins adapting the pure crates; runtime modes; agent session
 ```
 

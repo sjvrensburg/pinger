@@ -9,6 +9,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::PROTOCOL_VERSION;
@@ -25,6 +26,20 @@ pub struct Checksum(pub u64);
 impl fmt::Display for Checksum {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "0x{:016x}", self.0)
+    }
+}
+
+impl JsonSchema for Checksum {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Checksum".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{1,16}$",
+            "description": "64-bit checksum as 0x-prefixed lowercase hex"
+        })
     }
 }
 
@@ -47,7 +62,7 @@ impl<'de> Deserialize<'de> for Checksum {
 }
 
 /// The world checksum after tick `tick`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Checkpoint {
     /// Fixed tick (1-based).
     pub tick: u64,
@@ -56,7 +71,7 @@ pub struct Checkpoint {
 }
 
 /// Think-aloud text from the agent, stamped with the tick it was written at.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Note {
     /// Fixed tick.
     pub tick: u64,
@@ -65,7 +80,7 @@ pub struct Note {
 }
 
 /// Everything that must match for a replay to reproduce the run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PingRecHeader {
     /// Always [`PINGREC_FORMAT`].
     pub format: String,
@@ -90,7 +105,7 @@ pub struct PingRecHeader {
 }
 
 /// A whole replay file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PingRec {
     /// Run identity.
     pub header: PingRecHeader,

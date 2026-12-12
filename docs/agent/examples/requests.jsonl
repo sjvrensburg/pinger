@@ -1,0 +1,17 @@
+{"type":"hello","protocol_version":1,"client":"example-bot"}
+{"type":"reset","seed":42}
+{"type":"reset","seed":7,"backend":"gpu","channel":"oracle","tunables":{"wave":"(sound_speed_mps: 120.0, courant: 0.5)"}}
+{"type":"observe"}
+{"type":"act","pilot":{"throttle":0.5,"yaw":-0.25,"trim":"negative"}}
+{"type":"act","pilot":{"throttle":0.5,"actions":[{"type":"ping","kind":"sweep","aim_deg":30.0}]}}
+{"type":"act","pilot":{"scrubber":false,"heater":false,"thrusters":false,"actions":[{"type":"blow"}]}}
+{"type":"act","ui":[{"type":"select","id":"start_dive"}]}
+{"type":"act","ui":[{"type":"set_setting","key":"wave.sound_speed_mps","value":90.0},{"type":"back"},{"type":"advance"}]}
+{"type":"step","ticks":60}
+{"type":"macro","action":{"kind":"hold","pilot":{"throttle":1.0},"seconds":5.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_depth","depth_m":120.0,"tolerance_m":2.0},"max_seconds":30.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"heard_new_cue"},"max_seconds":10.0}}
+{"type":"macro","action":{"kind":"ping_and_listen","ping":"pulse","seconds":4.0}}
+{"type":"note","text":"Something big passed to the east. Going dark."}
+{"type":"save_replay","path":"playtest_logs/run-42.pingrec"}
+{"type":"close"}

@@ -10,10 +10,11 @@
 //!
 //! [`UiCommand`]s are semantic menu actions (never screen coordinates).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Ballast trim target (GDD section 5). Mirrors `pinger_vessel::TrimState`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TrimSetting {
     /// Lighter than water: rise.
@@ -26,7 +27,7 @@ pub enum TrimSetting {
 }
 
 /// The three ping types (GDD section 4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PingKind {
     /// Short range, quiet.
@@ -38,7 +39,7 @@ pub enum PingKind {
 }
 
 /// A one-shot pilot action. Fires on the tick it is issued, once.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PilotAction {
     /// Emit a ping.
@@ -60,7 +61,7 @@ pub enum PilotAction {
 }
 
 /// The pilot's input for one fixed tick.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct PilotCommand {
     /// Propulsion demand in `[-1, 1]`; positive is ahead.
@@ -133,7 +134,7 @@ fn clamp_unit(v: f32) -> f32 {
 }
 
 /// A value for [`UiCommand::SetSetting`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum SettingValue {
     /// On/off.
@@ -145,7 +146,7 @@ pub enum SettingValue {
 }
 
 /// A semantic menu action (ADR 0008 R1). Ids come from the `UiScreen` model (P6-01).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiCommand {
     /// Activate the item with this id on the current screen.
@@ -167,7 +168,7 @@ pub enum UiCommand {
 }
 
 /// Everything commanded on one fixed tick. The unit of the command log.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TickCommands {
     /// Pilot input.
