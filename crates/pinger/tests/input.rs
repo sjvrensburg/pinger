@@ -249,3 +249,60 @@ fn dive_controls_exist_only_in_a_dive() {
     assert_eq!(q.iter(app.world()).count(), 0);
     assert!(tap(&mut app, KeyCode::Digit2).is_empty());
 }
+
+#[test]
+fn a_felt_impact_rumbles_each_gamepad_once() {
+    use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
+    use pinger::perception::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
+    use pinger::tuning::Tuned;
+    use pinger::vessel::ImpactTuning;
+
+    #[derive(Resource, Default)]
+    struct Rumbles(Vec<GamepadRumbleRequest>);
+    let mut app = app();
+    app.init_resource::<ImpactObservation>()
+        .insert_resource(Tuned(ImpactTuning::default()))
+        .init_resource::<Rumbles>()
+        .add_systems(
+            Last,
+            |mut r: MessageReader<GamepadRumbleRequest>, mut out: ResMut<Rumbles>| {
+                out.0.extend(r.read().cloned());
+            },
+        );
+    go(&mut app, AppState::Dive);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    assert!(app.world().resource::<Rumbles>().0.is_empty());
+
+    app.world_mut()
+        .resource_mut::<ImpactObservation>()
+        .feel(ImpactFeel {
+            tick: 10,
+            speed_mps: 3.0,
+            severity: ImpactSeverity::Damaging,
+            side: ImpactSide::Bow,
+        });
+    app.update();
+    app.update();
+    let rumbles = &app.world().resource::<Rumbles>().0;
+    let (strength, secs) = ImpactTuning::default().rumble(3.0).expect("felt");
+    assert_eq!(rumbles.len(), 1, "once per impact");
+    match rumbles[0] {
+        GamepadRumbleRequest::Add {
+            gamepad,
+            intensity,
+            duration,
+        } => {
+            assert_eq!(gamepad, pad);
+            assert_eq!(
+                intensity,
+                GamepadRumbleIntensity {
+                    strong_motor: strength,
+                    weak_motor: strength,
+                }
+            );
+            assert_eq!(duration, std::time::Duration::from_secs_f32(secs));
+        }
+        GamepadRumbleRequest::Stop { .. } => panic!("a stop request"),
+    }
+}

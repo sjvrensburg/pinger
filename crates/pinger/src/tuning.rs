@@ -37,6 +37,7 @@ use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::perception::ScopeTuning;
 use crate::runtime::RuntimeMode;
+use crate::vessel::ImpactTuning;
 
 /// A struct loaded from `assets/tuning/<NAME>.ron`.
 pub trait Tunable:
@@ -170,6 +171,14 @@ impl Tunable for NoiseTuning {
 
     fn validate(&self) -> Result<(), String> {
         NoiseTuning::validate(self)
+    }
+}
+
+impl Tunable for ImpactTuning {
+    const NAME: &'static str = "impact";
+
+    fn validate(&self) -> Result<(), String> {
+        ImpactTuning::validate(self)
     }
 }
 
@@ -421,6 +430,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<MotionTuning>::default(),
             TunablesPlugin::<ResourceTuning>::default(),
             TunablesPlugin::<NoiseTuning>::default(),
+            TunablesPlugin::<ImpactTuning>::default(),
         ));
     }
 }
@@ -576,6 +586,11 @@ mod tests {
         assert!(parse_tunable::<MotionTuning>("(mass_kg: -1.0)").is_err());
         assert!(parse_tunable::<ResourceTuning>("(battery_capacity_wh: 0.0)").is_err());
         assert!(parse_tunable::<NoiseTuning>("(sweep_half_angle_deg: 0.0)").is_err());
+        assert_eq!(
+            parse_tunable::<ImpactTuning>(&read("impact")).expect("parse"),
+            ImpactTuning::default()
+        );
+        assert!(parse_tunable::<ImpactTuning>("(rumble_strength_max: 2.0)").is_err());
     }
 
     #[test]

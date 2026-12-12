@@ -44,7 +44,10 @@
 //!   [`CrtTuning::effects_off`] is the clean image to compare against.
 //! * Phase 2 heading-up: set [`CrtView::rotation`].
 //! * P2-11: the right `1 − scope_fraction` of the screen is left black.
+//! * P2-13: [`jolt`] shakes the CRT quads after a hull impact (their
+//!   `Transform`; nothing else may move them).
 
+pub mod jolt;
 pub mod layout;
 pub mod mapping;
 pub mod params;
@@ -59,6 +62,7 @@ use bevy::render::RenderApp;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{Material2d, Material2dPlugin};
+use bevy::transform::TransformSystems;
 
 pub use layout::CrtLayout;
 pub use params::{CrtFrameInputs, CrtParams, view_centre};
@@ -145,7 +149,11 @@ impl Plugin for CrtPlugin {
             .init_resource::<CrtView>()
             .init_resource::<CrtLayout>()
             .add_systems(Startup, spawn_default_view)
-            .add_systems(PostUpdate, update_crt.after(CameraUpdateSystems));
+            .add_systems(PostUpdate, update_crt.after(CameraUpdateSystems))
+            .add_systems(
+                PostUpdate,
+                jolt::apply_jolt.before(TransformSystems::Propagate),
+            );
     }
 }
 

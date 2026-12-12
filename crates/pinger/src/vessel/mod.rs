@@ -30,7 +30,9 @@
 //! 4. [`pinger_vessel::emissions`] with the powered switches → one
 //!    [`SoundEmitted`] message per sound; the alarms → one [`ResourceAlarm`]
 //!    each.
-//! 5. The sub's [`WaveFocus`] follows: position, heading as a unit vector
+//! 5. An impact in the step also becomes a [`HullImpact`] message (P2-13,
+//!    [`impact`]): its speed, the hull it cost, the contact point and normal.
+//! 6. The sub's [`WaveFocus`] follows: position, heading as a unit vector
 //!    (`(sin h, cos h)`: north `+y`, clockwise), depth `z`.
 //!
 //! The wave fires the sub's pings from its ping emissions
@@ -43,6 +45,7 @@
 //! The whole [`Vessel`] is hashed into the determinism checksum.
 
 pub mod dive;
+pub mod impact;
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{PilotAction, PilotCommand, TrimSetting};
@@ -55,6 +58,7 @@ use pinger_vessel::{
 };
 
 pub use dive::{DIVE_SELECT_ID, EnterDiveOnTitle, SPAWN_HEADING_RAD};
+pub use impact::{HullImpact, ImpactTuning};
 
 use crate::command::{CommandSystems, CurrentCommands};
 use crate::determinism::{DeterminismSystems, StateHash};
@@ -77,8 +81,8 @@ pub struct Vessel {
     pub noise: NoiseState,
     /// The pilot's switches as last commanded (before power gating).
     pub switches: SystemSwitches,
-    /// What the last step reported (blow, flood, pumping, impact). P2-13
-    /// reads the impact.
+    /// What the last step reported (blow, flood, pumping, impact). The
+    /// impact also goes out as a [`HullImpact`].
     pub last_events: StepEvents,
 }
 
@@ -175,6 +179,7 @@ impl Plugin for VesselPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<SoundEmitted>()
             .add_message::<ResourceAlarm>()
+            .add_message::<HullImpact>()
             .configure_sets(
                 FixedUpdate,
                 VesselSystems::Step
@@ -302,7 +307,7 @@ pub fn tick_vessel(
 }
 
 /// `FixedUpdate` ([`VesselSystems::Step`], in a dive): run [`tick_vessel`]
-/// for the sub, send its sounds and alarms, move its focus.
+/// for the sub, send its sounds, alarms and impact, move its focus.
 #[allow(clippy::too_many_arguments)]
 fn step_vessel(
     cmds: Res<CurrentCommands>,
@@ -314,8 +319,10 @@ fn step_vessel(
     mut subs: Query<(&mut Vessel, &mut WaveFocus)>,
     mut sounds: MessageWriter<SoundEmitted>,
     mut alarms: MessageWriter<ResourceAlarm>,
+    mut impacts: MessageWriter<HullImpact>,
 ) {
     for (mut vessel, mut focus) in &mut subs {
+        let hull_before = vessel.resources.hull_pct;
         let (emitted, fired) = tick_vessel(
             &mut vessel,
             &cmds.pilot,
@@ -327,6 +334,9 @@ fn step_vessel(
         );
         sounds.write_batch(emitted.into_iter().map(SoundEmitted));
         alarms.write_batch(fired.into_iter().map(ResourceAlarm));
+        if let Some(hit) = vessel.last_events.impact {
+            impacts.write(HullImpact::new(tick.0, &hit, hull_before, &resources));
+        }
         *focus = vessel.focus();
     }
 }

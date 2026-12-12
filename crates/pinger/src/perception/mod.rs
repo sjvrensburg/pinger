@@ -1,28 +1,34 @@
 //! Everything the player can perceive, as data (ADR 0008 R3).
 //!
 //! Renderers and audio draw these; agents get them serialised in their
-//! observations. Perception systems run last in `FixedUpdate`, after the wave
-//! backend ([`PerceptionSystems`]), and read only what the player could see or
-//! hear: never materials, hidden pending state or other world truth.
+//! observations. Perception systems run late in `FixedUpdate`, after the
+//! systems whose output they read ([`PerceptionSystems`]: the wave backend,
+//! the vessel step), and read only what the player could see, hear or feel:
+//! never materials, hidden pending state or other world truth.
 //!
 //! | Module | Data | Since |
 //! |---|---|---|
 //! | [`scope`] | [`ScopeObservation`]: the phosphor persistence of the wave window, downsampled and quantised | P1-13 |
 //! | [`screenshot`] | [`ScreenshotObservation`]: the whole CRT screen read back from the GPU (`headless-gpu`), as PNG on the wire | P1-14 |
+//! | [`impact`] | [`ImpactObservation`]: the last hull impact as felt (when, how hard, which side, whether it hurt) and a count | P2-13 |
 //!
 //! The fathometer and HUD (phase 2), `HeardCue`s (P3-10) and the `UiScreen`
 //! (P6-01) follow.
 
+pub mod impact;
 pub mod scope;
 pub mod screenshot;
 
 use bevy::prelude::*;
 
+pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
 };
 
+use crate::state::AppState;
+use crate::vessel::VesselSystems;
 use crate::wave::WaveSystems;
 
 /// Perception systems in `FixedUpdate`, after [`WaveSystems::Backend`].
@@ -30,6 +36,9 @@ use crate::wave::WaveSystems;
 pub enum PerceptionSystems {
     /// [`scope::capture_scope`]: builds the [`ScopeObservation`] on request.
     Scope,
+    /// [`ImpactObservation`] from this tick's hull impacts, right after
+    /// [`VesselSystems::Step`].
+    Impact,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -50,6 +59,7 @@ impl Plugin for PerceptionPlugin {
             .init_resource::<LatestScope>()
             .init_resource::<ScreenshotCapture>()
             .init_resource::<LatestScreenshot>()
+            .init_resource::<ImpactObservation>()
             .add_systems(
                 Last,
                 screenshot::request_screenshot.run_if(screenshot::screenshot_requested),
@@ -57,7 +67,15 @@ impl Plugin for PerceptionPlugin {
             .add_observer(screenshot::receive_screenshot)
             .configure_sets(
                 FixedUpdate,
-                PerceptionSystems::Scope.after(WaveSystems::Backend),
+                (
+                    PerceptionSystems::Scope.after(WaveSystems::Backend),
+                    PerceptionSystems::Impact.after(VesselSystems::Step),
+                ),
+            )
+            .add_systems(OnEnter(AppState::Dive), impact::reset_impacts)
+            .add_systems(
+                FixedUpdate,
+                impact::feel_impacts.in_set(PerceptionSystems::Impact),
             )
             .add_systems(
                 FixedUpdate,
