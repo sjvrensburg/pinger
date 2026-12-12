@@ -4885,6 +4885,8 @@ dependencies = [
  "glam",
  "naga",
  "pinger_core",
+ "pinger_trench",
+ "pinger_vessel",
  "proptest",
  "rand_chacha",
  "rayon",

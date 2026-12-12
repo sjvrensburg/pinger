@@ -10,7 +10,7 @@ each choice was made is in [`docs/adr/`](adr/). *What* the game is lives in the
 ```
 crates/
 ├── pinger_core        pure   units, coordinates, Cell/MaterialId/MaterialPalette, Seed
-├── pinger_acoustics   pure   WaveTiming; CPU FDTD reference; waveforms; phosphor ref; passive ambient sweep; ledger
+├── pinger_acoustics   pure   WaveTiming; CPU FDTD reference; waveforms; phosphor ref; passive ambient sweep; acoustic ledger (received level, arrival time, masking)
 │                             + tests/wgsl_validate.rs (naga validation of assets/shaders)
 ├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
@@ -35,6 +35,9 @@ pinger_procgen │            │             │
    ├────► pinger_trench  pinger_vessel  pinger_acoustics
    └──────────────┴────────────┴─────────────┴──► pinger_core
 ```
+
+`pinger_acoustics` also depends on `pinger_trench`: the acoustic ledger (P3-01) reads the sector's
+thermoclines and samples its volume for occlusion.
 
 `pinger_fauna` (pure creature brains) is expected in phase 3.
 

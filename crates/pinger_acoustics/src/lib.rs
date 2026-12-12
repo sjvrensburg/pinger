@@ -25,8 +25,9 @@
 //!   masked by the sub's own noise.
 //! * [`ghost`]: which cells of the window lie on a dashed ghost contour of
 //!   the slices above and below (P2-10); the phosphor lights them amber.
-//! * `ledger` *(P3-01)*: analytic source-level / transmission-loss model for
-//!   hearing across slices, thermoclines and outside the simulation window (ADR 0006).
+//! * [`ledger`] *(P3-01)*: analytic source-level / transmission-loss model for
+//!   hearing across slices, thermoclines and outside the simulation window
+//!   (ADR 0006): received level, arrival time and masking per listener.
 //!
 //! `tests/wgsl_validate.rs` parses and validates every shader in `assets/shaders`
 //! with naga, so shader syntax and type errors fail `cargo test` without a GPU.
@@ -37,6 +38,7 @@ pub mod fdtd;
 pub mod fixtures;
 pub mod ghost;
 pub mod gpu;
+pub mod ledger;
 pub mod passive;
 pub mod phosphor;
 pub mod timing;

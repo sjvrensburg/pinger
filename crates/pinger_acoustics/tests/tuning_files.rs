@@ -20,3 +20,16 @@ fn pings_ron_parses_and_matches_defaults() {
     tuning.validate().expect("valid");
     assert_eq!(tuning, PingTuning::default());
 }
+
+#[test]
+fn acoustics_ron_parses_and_matches_defaults() {
+    use pinger_acoustics::ledger::LedgerTuning;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/tuning/acoustics.ron"
+    );
+    let text = std::fs::read_to_string(path).expect("read acoustics.ron");
+    let tuning: LedgerTuning = ron::from_str(&text).expect("parse acoustics.ron");
+    tuning.validate().expect("valid");
+    assert_eq!(tuning, LedgerTuning::default());
+}

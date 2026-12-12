@@ -24,6 +24,7 @@ use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
+use pinger_acoustics::ledger::LedgerTuning;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{
@@ -206,6 +207,14 @@ impl Tunable for PassiveTuning {
 
     fn validate(&self) -> Result<(), String> {
         PassiveTuning::validate(self)
+    }
+}
+
+impl Tunable for LedgerTuning {
+    const NAME: &'static str = "acoustics";
+
+    fn validate(&self) -> Result<(), String> {
+        LedgerTuning::validate(self)
     }
 }
 
@@ -474,6 +483,7 @@ impl Plugin for GameTunablesPlugin {
         .add_plugins((
             TunablesPlugin::<SonarTuning>::default(),
             TunablesPlugin::<PassiveTuning>::default(),
+            TunablesPlugin::<LedgerTuning>::default(),
         ));
     }
 }
@@ -640,6 +650,18 @@ mod tests {
         );
         assert!(parse_tunable::<SonarTuning>("(rate_jitter: 1.0)").is_err());
         assert!(parse_tunable::<SonarTuning>("(gauge_segments: 0)").is_err());
+    }
+
+    #[test]
+    fn shipped_acoustics_parses_as_default() {
+        let path = TuningDir::default_dir().join("acoustics.ron");
+        let text = std::fs::read_to_string(path).expect("shipped acoustics.ron");
+        assert_eq!(
+            parse_tunable::<LedgerTuning>(&text).expect("parse"),
+            LedgerTuning::default()
+        );
+        assert!(parse_tunable::<LedgerTuning>("(occlusion_step_m: 0.0)").is_err());
+        assert!(parse_tunable::<LedgerTuning>("(cone_off_axis_db: -1.0)").is_err());
     }
 
     #[test]

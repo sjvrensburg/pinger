@@ -1,0 +1,46 @@
+// Acoustic ledger (pinger_acoustics::ledger::LedgerTuning, P3-01): who hears which
+// emission, how loud and when (ADR 0006). RL = SL - TL, with
+// TL = 20 log10(max(r, 1)) [10 log10 in a SOFAR channel] + absorption * r
+//      + thermocline crossings (each layer's own strength, 0.95 -> 13 dB, 0.98 -> 17 dB)
+//      + min(occlusion_db_per_m * metres of rock, occlusion_max_db) + cone loss.
+// Heard if RL > max(threshold_db, ambient(band) + snr_min_db).
+// Ranges in metres, levels in dB (re the noise model, noise.ron); nothing here
+// depends on the sound speed (ADR 0004). Hot-reloads under `cargo dev`.
+// Defaults: open question Q31.
+(
+    // Absorption per band, dB per metre. Clicks and hisses (High) die fastest.
+    // With the default listener (68 dB needed in Low): scrubber @ 100 m 52.5 dB
+    // (not heard), full thrust @ 100 m 82.5 dB (heard), Pulse @ 2 km 74.0 dB
+    // (heard), the same across a 0.95 thermocline 61.0 dB (not heard).
+    absorption_db_per_m: (
+        low: 0.025,
+        mid: 0.04,
+        high: 0.08,
+    ),
+    // Loss per metre of solid rock on the straight path, dB/m. Deliberately
+    // coarse: the straight line does not see passages or diffraction.
+    occlusion_db_per_m: 1.5,
+    // Step of the occlusion march along the path, metres (>= 0.25).
+    occlusion_step_m: 2.0,
+    // Most occlusion one path can charge, dB (sound gets round somehow).
+    occlusion_max_db: 30.0,
+    // Loss of a directional emission (the Sweep) outside its cone, dB. The
+    // wave simulation measures ~15 dB front/back for the Sweep (Q13).
+    cone_off_axis_db: 15.0,
+    // The loss rises linearly over this many degrees past the cone's
+    // half-angle (0 = a step).
+    cone_rolloff_deg: 15.0,
+    // The default creature listener (creatures override it per species).
+    default_listener: (
+        // Quietest level it hears at all, dB.
+        threshold_db: 60.0,
+        // How far above the ambient a sound must be to stand out, dB.
+        snr_min_db: 6.0,
+        // Ambient noise per band, dB (vents will add more later).
+        ambient_db: (
+            low: 62.0,
+            mid: 56.0,
+            high: 50.0,
+        ),
+    ),
+)
