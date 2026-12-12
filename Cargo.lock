@@ -4863,6 +4863,7 @@ dependencies = [
  "naga",
  "pinger_acoustics",
  "pinger_agent_protocol",
+ "pinger_bots",
  "pinger_core",
  "pinger_trench",
  "pinger_vessel",
@@ -4896,6 +4897,16 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "pinger_bots"
+version = "0.1.0"
+dependencies = [
+ "pinger_agent_protocol",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -126,6 +126,47 @@ into `Err`.
 Other languages: write one JSON object per line, read one per line. The JSON
 Schema below describes every message.
 
+## Bots
+
+Scripted bots live in the engine-free crate `crates/pinger_bots` (P2-16):
+
+- `Policy`: `act(&Observation) -> Vec<Request>`, plus `status()` (running,
+  done, failed) and `progress()` (grows while the bot gets somewhere).
+- `run(transport, policy, config)`: says `hello`, `reset`s (seed, `obs`,
+  `salient` from `RunConfig`), feeds the policy every new observation, and
+  ends the run on completion, a crash (transport error, game error, policy
+  panic), a stall (no progress for `stall_s` game seconds), too much hull
+  damage or a timeout. Every run then gets a `note` with the verdict and a
+  `save_replay` to `RunConfig.replay_path`; the `RunReport` names the replay
+  and the speed-up (game seconds per wall second).
+- Transports: the protocol `Client`/`ProcessClient` (stdio, TCP), or
+  `FnTransport` around any closure, e.g. the game crate's
+  `agent::transport::Server::handle` for an in-process run.
+- `Briefing`: a route on paper (start, then per leg a kind, compass bearing,
+  distance and depth from the previous waypoint), never coordinates.
+- `waypoint_pilot`: flies a briefing from the fair channel only. It keeps a
+  dead-reckoned plot (speed log along compass heading) and an occupancy map
+  of scope returns per 5 m depth band (green byte ≥ 60 rock, lit below that
+  water), sweeps ahead when the way is unknown or its last look is stale and
+  the Sweep lamp is lit, holds the briefed depth clamped 4 m off the
+  fathometer's ceiling and floor with the trim lever (flood/blow for big
+  changes, retrim on drift), and finds a shaft by pulsing at its charted
+  position and fitting a circle to the amber rim contour below, which also
+  fixes the plot.
+
+The phase-2 gate test, `crates/pinger/tests/agent_waypoint_pilot.rs`
+(`agent_waypoint_pilot`, gated: `PINGER_AGENT_TESTS=1 scripts/check.sh`), flies
+the test sector A → B → chimney → C → D → ramp → A over stdio, then checks the
+replay with an oracle session (chambers in order, the thermocline crossed both
+ways) and `pinger --replay`. It writes the sector's briefing to
+`target/tmp/agent-waypoint-pilot/briefing.json`. To fly a briefing by hand:
+
+```bash
+cargo build --release -p pinger
+cargo run --release -p pinger_bots --example fly -- --game target/release/pinger \
+    --briefing route.json --seed 1 --replay out/run.pingrec --verbose
+```
+
 ## Files
 
 | File | What |

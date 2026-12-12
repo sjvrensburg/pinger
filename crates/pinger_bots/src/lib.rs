@@ -1,0 +1,48 @@
+//! Scripted bots for PINGER (ADR 0008, P2-16). Engine-free: bots speak the
+//! agent protocol (`pinger_agent_protocol`) and nothing else.
+//!
+//! * [`policy`]: the [`Policy`] trait (observation in, requests out);
+//! * [`runner`]: drives a policy over any [`Transport`] (the game as a child
+//!   process over stdio, TCP, or in process), judges crashes, stalls and
+//!   hull damage, and saves the replay of every run;
+//! * [`briefing`]: a route on paper (bearings, distances, depths);
+//! * [`map`]: a crude occupancy map from the scope and fathometer;
+//! * [`nav`]: dead reckoning from compass and speed log;
+//! * [`waypoint_pilot`]: the phase-2 gate bot, which flies a briefing from
+//!   the fair channel only.
+//!
+//! ```no_run
+//! use std::process::Command;
+//! use pinger_agent_protocol::client::ProcessClient;
+//! use pinger_bots::{Briefing, RunConfig, WaypointPilot, run};
+//!
+//! # fn briefing() -> Briefing { unimplemented!() }
+//! let mut cmd = Command::new("pinger");
+//! cmd.args(["--agent", "stdio", "--headless", "cpu"]);
+//! let mut game = ProcessClient::spawn(cmd)?;
+//! let mut pilot = WaypointPilot::new(briefing());
+//! let report = run(&mut game, &mut pilot, &RunConfig {
+//!     replay_path: Some("out/waypoint.pingrec".into()),
+//!     ..WaypointPilot::run_config(1)
+//! });
+//! println!("{report}");
+//! game.close()?;
+//! # Ok::<(), pinger_agent_protocol::client::ClientError>(())
+//! ```
+
+pub mod briefing;
+pub mod geom;
+pub mod map;
+pub mod nav;
+pub mod policy;
+pub mod runner;
+pub mod transport;
+pub mod waypoint_pilot;
+
+pub use briefing::{Briefing, Leg, LegKind, Waypoint};
+pub use geom::Xy;
+pub use map::{MapConfig, Occupancy, OccupancyMap};
+pub use policy::{Policy, PolicyStatus};
+pub use runner::{RunConfig, RunLimits, RunOutcome, RunReport, run, run_with_hook};
+pub use transport::{FnTransport, Transport, TransportError};
+pub use waypoint_pilot::{PilotConfig, WaypointPilot};

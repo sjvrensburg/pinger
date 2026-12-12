@@ -1,0 +1,16 @@
+[package]
+name = "pinger_bots"
+description = "PINGER scripted bots (ADR 0008): the Policy trait, a transport-agnostic runner, briefings and the waypoint_pilot. No engine dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pinger_agent_protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

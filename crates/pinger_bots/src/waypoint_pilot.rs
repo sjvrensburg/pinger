@@ -1,0 +1,1096 @@
+//! `waypoint_pilot`: flies a [`Briefing`] from the fair channel only (P2-16).
+//!
+//! # What it perceives
+//! The cockpit gauges (compass, speed log, depth, trim, sonar ready lamps),
+//! the fathometer (ceiling and floor straight above and below, vertical
+//! speed, proximity warnings), the scope (green active-slice returns, amber
+//! ghost contours), and felt impacts. Never the oracle, never coordinates.
+//!
+//! # How it navigates
+//! * **Dead reckoning** ([`DeadReckoner`]): speed log along compass heading,
+//!   from the start of the briefing. The briefing's legs become waypoints in
+//!   that frame.
+//! * **Occupancy map** ([`OccupancyMap`]): every observation's scope is read
+//!   into a per-depth-band grid (rock / water / unknown). Before committing
+//!   to a heading the pilot looks along it in the map and turns toward the
+//!   clearest heading near the one it wants; it slows down where rock is
+//!   close ahead.
+//! * **Pings**: a Sweep, aimed where it wants to go, whenever what lies ahead
+//!   is uncertain (unknown in the map, or the last look is old, far behind,
+//!   or at another depth) and the Sweep ready lamp is lit. It never pings on
+//!   an unlit lamp. A Pulse to find a shaft's rim, Ticks to stay centred in it.
+//! * **Depth**: the target depth (the briefing's, interpolated along
+//!   passages) is clamped to stay [`PilotConfig::depth_margin_m`] off the
+//!   fathometer's ceiling and floor, then held with the trim lever on the
+//!   depth predicted from the vertical speed; flood or blow for big changes,
+//!   retrim when neutral drifts.
+//! * **Shafts**: at the charted shaft position it stops, pulses, and fits a
+//!   circle to the amber rim contour below (the hole's ghost outline); the
+//!   offset of that circle from where the plot puts the shaft is a **fix**
+//!   that corrects the plot. It confirms the hole with the fathometer (the
+//!   floor drops away), centres over it, and sinks through, keeping centred
+//!   with Tick returns from the shaft wall.
+//! * **Impacts**: back off from the side that hit and mark the rock in the map.
+
+use pinger_agent_protocol::{
+    GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, ObsConfig, Observation,
+    PilotAction, PilotCommand, PingKind, Request, SalientEvent, TrimSetting,
+};
+
+use crate::briefing::{Briefing, LegKind, Waypoint};
+use crate::geom::{Track, Xy, turn_deg, wrap_deg};
+use crate::map::{MapConfig, OccupancyMap, Plane, ScopeView, fit_circle_robust};
+use crate::nav::DeadReckoner;
+use crate::policy::{Policy, PolicyStatus, enter_dive};
+use crate::runner::{RunConfig, RunLimits};
+
+/// The pilot's knobs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PilotConfig {
+    /// Game seconds per decision (one `hold` macro).
+    pub step_s: f32,
+    /// Throttle in open water (below the cavitation threshold, 0.8).
+    pub cruise_throttle: f32,
+    /// Throttle when the way ahead is not known.
+    pub cautious_throttle: f32,
+    /// A transit leg is done within this distance of its end, metres.
+    pub arrive_m: f32,
+    /// Stop this close to a shaft's mouth before looking for it, metres.
+    pub shaft_arrive_m: f32,
+    /// Ping again after this many seconds ...
+    pub sweep_every_s: f32,
+    /// ... or this many metres ...
+    pub sweep_every_m: f32,
+    /// ... but never more often than this, seconds.
+    pub sweep_min_gap_s: f32,
+    /// Keep at least this far off the fathometer's ceiling and floor, metres.
+    pub depth_margin_m: f32,
+    /// Trim dead band on the predicted depth error, metres.
+    pub depth_deadband_m: f32,
+    /// Depth prediction lead (`depth + v_z · lead`), seconds.
+    pub vz_lead_s: f32,
+    /// Flood or blow when this far from the target depth, metres ...
+    pub flood_blow_err_m: f32,
+    /// ... at most once per this many seconds.
+    pub flood_blow_every_s: f32,
+    /// Steer back onto a passage's centre line at this many degrees per
+    /// metre off it ...
+    pub line_gain_deg_per_m: f32,
+    /// ... up to this many degrees.
+    pub line_max_deg: f32,
+    /// Hull half-beam plus margin used when looking for rock, metres.
+    pub inflate_m: f32,
+    /// Fix tolerance: a shaft rim fit is accepted within this many metres of
+    /// the plotted shaft.
+    pub fix_max_m: f32,
+    /// Occupancy map settings.
+    pub map: MapConfig,
+}
+
+impl Default for PilotConfig {
+    fn default() -> Self {
+        Self {
+            step_s: 0.5,
+            cruise_throttle: 0.75,
+            cautious_throttle: 0.4,
+            arrive_m: 6.0,
+            shaft_arrive_m: 2.5,
+            sweep_every_s: 6.0,
+            sweep_every_m: 12.0,
+            sweep_min_gap_s: 3.0,
+            depth_margin_m: 4.0,
+            depth_deadband_m: 1.0,
+            vz_lead_s: 2.5,
+            flood_blow_err_m: 12.0,
+            flood_blow_every_s: 15.0,
+            line_gain_deg_per_m: 5.0,
+            line_max_deg: 35.0,
+            inflate_m: 2.0,
+            fix_max_m: 9.0,
+            map: MapConfig::default(),
+        }
+    }
+}
+
+/// What the pilot is doing within a leg.
+#[derive(Debug, Clone, PartialEq)]
+enum Mode {
+    /// Following a transit or passage leg.
+    Cruise,
+    /// At a shaft's charted position: look for its rim.
+    Locate {
+        /// When the look-around Pulse went out.
+        pinged_s: Option<f64>,
+        /// Amber rim points seen since.
+        points: Vec<Xy>,
+        /// Where to look from: an index into [`SEARCH`].
+        search: usize,
+    },
+    /// Over the shaft: centre on it.
+    Centre {
+        /// Attempts so far (from Locate).
+        search: usize,
+    },
+    /// Sinking or rising through the shaft.
+    Shaft {
+        /// Flood/blow already used.
+        kicked: bool,
+    },
+}
+
+/// Offsets (bearing, metres) from the plotted shaft to look from when the
+/// first look finds nothing.
+const SEARCH: [(f32, f32); 9] = [
+    (0.0, 0.0),
+    (0.0, 7.0),
+    (90.0, 7.0),
+    (180.0, 7.0),
+    (270.0, 7.0),
+    (45.0, 12.0),
+    (135.0, 12.0),
+    (225.0, 12.0),
+    (315.0, 12.0),
+];
+
+/// A short manoeuvre after a hull impact.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Recovery {
+    until_s: f64,
+    throttle: Option<f32>,
+    yaw: f32,
+    depth_bias_m: f32,
+}
+
+/// Counters for reports.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PilotStats {
+    /// Landmark fixes applied to the plot.
+    pub fixes: u32,
+    /// Sum of the fix corrections, metres (how far the plot had drifted).
+    pub fix_correction_m: f32,
+    /// Impacts handled.
+    pub impacts: u32,
+    /// Floods and blows.
+    pub flood_blows: u32,
+    /// Retrims.
+    pub retrims: u32,
+}
+
+/// What one decision asks for.
+#[derive(Debug, Clone, Copy)]
+struct Plan {
+    heading: Option<f32>,
+    throttle: f32,
+    depth: f32,
+    ping: Option<(PingKind, Option<f32>)>,
+    hold_s: f32,
+}
+
+/// The gauges read this decision.
+#[derive(Debug, Clone, Copy)]
+struct Gauges {
+    t: f64,
+    pos: Xy,
+    depth: f32,
+    heading: f32,
+    speed: f32,
+    vz: f32,
+    ceiling: Option<f32>,
+    floor: Option<f32>,
+    floor_warning: bool,
+    ceiling_warning: bool,
+    ready_tick: bool,
+    ready_sweep: bool,
+    ready_pulse: bool,
+}
+
+/// The waypoint pilot. See the [module docs](self).
+#[derive(Debug, Clone)]
+pub struct WaypointPilot {
+    cfg: PilotConfig,
+    briefing: Briefing,
+    route: Vec<Waypoint>,
+    leg: usize,
+    mode: Mode,
+    leg_initial: f32,
+    status: PolicyStatus,
+    progress: f64,
+    dr: DeadReckoner,
+    map: OccupancyMap,
+    last_heading: Option<(f64, f32)>,
+    yaw_rate: f32,
+    trim: TrimSetting,
+    last_flood_blow_s: f64,
+    last_retrim_s: f64,
+    last_sweep: Option<(f64, Xy, i32)>,
+    last_tick_s: f64,
+    last_event_tick: u64,
+    recovery: Option<Recovery>,
+    boarding: u32,
+    notes: Vec<String>,
+    stats: PilotStats,
+    started: bool,
+}
+
+impl WaypointPilot {
+    /// A pilot for `briefing` with default settings.
+    pub fn new(briefing: Briefing) -> Self {
+        Self::with_config(briefing, PilotConfig::default())
+    }
+
+    /// A pilot for `briefing` with `cfg`.
+    pub fn with_config(briefing: Briefing, cfg: PilotConfig) -> Self {
+        let route = briefing.waypoints();
+        Self {
+            map: OccupancyMap::new(cfg.map),
+            cfg,
+            briefing,
+            route,
+            leg: 0,
+            mode: Mode::Cruise,
+            leg_initial: 1.0,
+            status: PolicyStatus::Running,
+            progress: 0.0,
+            dr: DeadReckoner::new(),
+            last_heading: None,
+            yaw_rate: 0.0,
+            trim: TrimSetting::Neutral,
+            last_flood_blow_s: f64::NEG_INFINITY,
+            last_retrim_s: f64::NEG_INFINITY,
+            last_sweep: None,
+            last_tick_s: f64::NEG_INFINITY,
+            last_event_tick: 0,
+            recovery: None,
+            boarding: 0,
+            notes: Vec::new(),
+            stats: PilotStats::default(),
+            started: false,
+        }
+    }
+
+    /// The run settings this pilot is made for: scope and fathometer trace
+    /// on, macros interrupted only by impacts and screen changes (warnings
+    /// are read from the gauges instead), seed `seed`.
+    pub fn run_config(seed: u64) -> RunConfig {
+        RunConfig {
+            seed: Some(seed),
+            obs: ObsConfig {
+                scope: true,
+                scope_png: false,
+                screenshot: false,
+                fathometer_trace: true,
+                recent_events_s: 5.0,
+                max_events: 32,
+            },
+            salient: vec![SalientEvent::Impact, SalientEvent::ScreenChanged],
+            limits: RunLimits {
+                max_game_s: 1500.0,
+                stall_s: 120.0,
+                max_hull_loss_pct: 25.0,
+                max_idle_batches: 50,
+            },
+            ..RunConfig::default()
+        }
+    }
+
+    /// The occupancy map so far.
+    pub fn map(&self) -> &OccupancyMap {
+        &self.map
+    }
+
+    /// Where the plot puts the sub (bot frame).
+    pub fn position(&self) -> Xy {
+        self.dr.position()
+    }
+
+    /// Index of the leg being flown (`legs.len()` when done).
+    pub fn leg(&self) -> usize {
+        self.leg
+    }
+
+    /// Counters.
+    pub fn stats(&self) -> PilotStats {
+        self.stats
+    }
+
+    /// The briefing being flown.
+    pub fn briefing(&self) -> &Briefing {
+        &self.briefing
+    }
+
+    fn note(&mut self, text: impl Into<String>) {
+        self.notes.push(text.into());
+    }
+
+    fn start_leg(&mut self, i: usize, g: &Gauges) {
+        self.leg = i;
+        let Some(wp) = self.route.get(i) else {
+            self.status = PolicyStatus::Done;
+            self.progress = self.route.len() as f64;
+            self.note("route complete");
+            return;
+        };
+        let leg = wp.leg.clone();
+        self.mode = match leg.kind {
+            LegKind::Shaft => Mode::Locate {
+                pinged_s: None,
+                points: Vec::new(),
+                search: 0,
+            },
+            _ => Mode::Cruise,
+        };
+        self.leg_initial = match leg.kind {
+            LegKind::Shaft => (leg.depth_m - g.depth).abs().max(1.0),
+            _ => g.pos.distance(wp.to).max(1.0),
+        };
+        self.progress = self.progress.max(i as f64);
+        let pos = g.pos;
+        self.note(format!(
+            "leg {}/{} {}: {:?} {:03.0} deg {:.0} m to {:.0} m (plot at {:.0},{:.0}, {:.1} m)",
+            i + 1,
+            self.route.len(),
+            leg.name,
+            leg.kind,
+            leg.bearing_deg,
+            leg.distance_m,
+            leg.depth_m,
+            pos.x,
+            pos.y,
+            g.depth
+        ));
+    }
+
+    fn next_leg(&mut self, g: &Gauges) {
+        if let Some(c) = self
+            .route
+            .get(self.leg)
+            .and_then(|w| w.leg.arrives_in.clone())
+        {
+            self.note(format!("arrived in {c}"));
+        }
+        self.start_leg(self.leg + 1, g);
+    }
+
+    /// Leg progress in `[0, 1]` from a remaining amount.
+    fn leg_fraction(&mut self, remaining: f32) {
+        let f = (1.0 - remaining / self.leg_initial).clamp(0.0, 1.0);
+        self.progress = self.progress.max(self.leg as f64 + f64::from(f) * 0.99);
+    }
+
+    fn read_gauges(&mut self, obs: &Observation, hud: &HudFrame) -> Gauges {
+        let t = obs.time_s;
+        let heading = f32::from(hud.heading_deg);
+        self.dr.update(t, hud.speed_mps, heading);
+        if let Some((t0, h0)) = self.last_heading {
+            let dt = (t - t0) as f32;
+            if dt > 1e-3 {
+                self.yaw_rate = turn_deg(h0, heading) / dt;
+            }
+        }
+        self.last_heading = Some((t, heading));
+        let fath = obs.fathometer.as_ref();
+        let last = fath.and_then(|f| f.trace.last());
+        let ready = hud.sonar.map(|s| s.ready).unwrap_or_default();
+        Gauges {
+            t,
+            pos: self.dr.position(),
+            depth: hud.depth_m,
+            heading,
+            speed: hud.speed_mps,
+            vz: fath.map_or(0.0, |f| f.v_z_mps),
+            ceiling: last.and_then(|s| s.ceiling_m),
+            floor: last.and_then(|s| s.floor_m),
+            floor_warning: fath.is_some_and(|f| f.floor_warning),
+            ceiling_warning: fath.is_some_and(|f| f.ceiling_warning),
+            ready_tick: ready.tick,
+            ready_sweep: ready.sweep,
+            ready_pulse: ready.pulse,
+        }
+    }
+
+    /// `want` kept [`PilotConfig::depth_margin_m`] off the fathometer's rock.
+    fn clamp_depth(&self, want: f32, g: &Gauges) -> f32 {
+        let m = self.cfg.depth_margin_m;
+        match (g.ceiling, g.floor) {
+            (Some(c), Some(f)) => {
+                let m = m.min(((f - c) / 2.0 - 0.5).max(0.0));
+                let (lo, hi) = (c + m, f - m);
+                if lo > hi {
+                    (c + f) / 2.0
+                } else {
+                    want.clamp(lo, hi)
+                }
+            }
+            (Some(c), None) => want.max(c + m),
+            (None, Some(f)) => want.min(f - m),
+            (None, None) => want,
+        }
+    }
+
+    fn handle_events(&mut self, obs: &Observation, g: &Gauges) {
+        let mut newest = self.last_event_tick;
+        let mut hits = Vec::new();
+        for e in &obs.events {
+            if e.tick <= self.last_event_tick {
+                continue;
+            }
+            newest = newest.max(e.tick);
+            if let GameEventKind::Impact {
+                speed_mps,
+                severity,
+                side,
+            } = &e.kind
+            {
+                hits.push((*speed_mps, *severity, *side));
+            }
+        }
+        self.last_event_tick = newest;
+        for (speed, severity, side) in hits {
+            self.stats.impacts += 1;
+            let ahead = |deg: f32| g.pos + Xy::from_bearing(g.heading + deg, 4.0);
+            let rec = match side {
+                HullSide::Bow => {
+                    self.map.mark_wall(ahead(0.0), g.depth, g.t as f32);
+                    Recovery {
+                        until_s: g.t + 1.5,
+                        throttle: Some(-0.35),
+                        yaw: 0.0,
+                        depth_bias_m: 0.0,
+                    }
+                }
+                HullSide::Stern => {
+                    self.map.mark_wall(ahead(180.0), g.depth, g.t as f32);
+                    Recovery {
+                        until_s: g.t + 1.0,
+                        throttle: Some(0.3),
+                        yaw: 0.0,
+                        depth_bias_m: 0.0,
+                    }
+                }
+                HullSide::Port => {
+                    self.map.mark_wall(ahead(-90.0), g.depth, g.t as f32);
+                    Recovery {
+                        until_s: g.t + 1.0,
+                        throttle: None,
+                        yaw: 0.4,
+                        depth_bias_m: 0.0,
+                    }
+                }
+                HullSide::Starboard => {
+                    self.map.mark_wall(ahead(90.0), g.depth, g.t as f32);
+                    Recovery {
+                        until_s: g.t + 1.0,
+                        throttle: None,
+                        yaw: -0.4,
+                        depth_bias_m: 0.0,
+                    }
+                }
+                HullSide::Keel => Recovery {
+                    until_s: g.t + 5.0,
+                    throttle: None,
+                    yaw: 0.0,
+                    depth_bias_m: -3.0,
+                },
+                HullSide::Top => Recovery {
+                    until_s: g.t + 5.0,
+                    throttle: None,
+                    yaw: 0.0,
+                    depth_bias_m: 3.0,
+                },
+            };
+            if severity == ImpactSeverity::Damaging {
+                self.note(format!(
+                    "hit rock hard ({side:?}, {speed:.1} m/s): backing off"
+                ));
+            }
+            self.recovery = Some(rec);
+        }
+    }
+
+    /// The clearest heading within `max_dev` of `want`, looking `look_m`.
+    fn avoid(&self, want: f32, g: &Gauges, look_m: f32, max_dev: f32) -> f32 {
+        let t = g.t as f32;
+        let free = |h: f32| {
+            self.map
+                .clearance(g.pos, h, g.depth, t, look_m, self.cfg.inflate_m)
+                .free_m
+        };
+        if free(want) >= look_m - 0.01 {
+            return want;
+        }
+        let mut best = want;
+        let mut best_score = f32::NEG_INFINITY;
+        let mut dev = 0.0;
+        while dev <= max_dev + 0.01 {
+            for h in [wrap_deg(want + dev), wrap_deg(want - dev)] {
+                let score = free(h) / look_m - 0.5 * dev / max_dev.max(1.0);
+                if score > best_score + 1e-4 {
+                    best_score = score;
+                    best = h;
+                }
+            }
+            dev += 5.0;
+        }
+        best
+    }
+
+    /// Steer to `target` and stop on it (shafts). Returns heading and throttle.
+    fn station_keep(&self, target: Xy, tol_m: f32, g: &Gauges) -> (Option<f32>, f32) {
+        let d = g.pos.distance(target);
+        let brake = (-0.8 * g.speed).clamp(-0.4, 0.4);
+        if d < tol_m {
+            return (None, brake);
+        }
+        let b = g.pos.bearing_to(target);
+        let err = turn_deg(g.heading, b);
+        if err.abs() > 110.0 && d < 10.0 {
+            // Behind and close: back onto it.
+            let h = wrap_deg(b + 180.0);
+            let power = (-0.07 * d - 0.5 * g.speed).clamp(-0.4, 0.4);
+            return (
+                Some(h),
+                if turn_deg(g.heading, h).abs() > 25.0 {
+                    brake
+                } else {
+                    power
+                },
+            );
+        }
+        if err.abs() > 25.0 {
+            return (Some(b), brake);
+        }
+        (Some(b), (0.07 * d - 0.5 * g.speed).clamp(-0.4, 0.4))
+    }
+
+    /// Whether the scene ahead is uncertain enough to sweep, and the ping.
+    fn maybe_sweep(&mut self, heading_cmd: f32, g: &Gauges) -> Option<(PingKind, Option<f32>)> {
+        let band = self.map.band(g.depth);
+        let since = self
+            .last_sweep
+            .map(|(t, p, b)| (g.t - t, g.pos.distance(p), b));
+        let ahead = self
+            .map
+            .clearance(g.pos, heading_cmd, g.depth, g.t as f32, 25.0, 0.0);
+        let uncertain = match since {
+            None => true,
+            Some((dt, dist, b)) => {
+                dt > f64::from(self.cfg.sweep_every_s)
+                    || dist > self.cfg.sweep_every_m
+                    || b != band
+                    || ahead.unknown_frac > 0.5
+            }
+        };
+        let gap_ok = since.is_none_or(|(dt, ..)| dt >= f64::from(self.cfg.sweep_min_gap_s));
+        if uncertain && gap_ok && g.ready_sweep {
+            self.last_sweep = Some((g.t, g.pos, band));
+            let aim = turn_deg(g.heading, heading_cmd).clamp(-45.0, 45.0);
+            return Some((PingKind::Sweep, (aim.abs() >= 3.0).then_some(aim)));
+        }
+        None
+    }
+
+    fn cruise(&mut self, wp: &Waypoint, stop_at_end: bool, g: &Gauges) -> Plan {
+        let track = Track {
+            from: wp.from,
+            to: wp.to,
+        };
+        let len = track.length();
+        let along = track.along(g.pos);
+        let dist = g.pos.distance(wp.to);
+        self.leg_fraction(dist);
+        let passage = wp.leg.kind == LegKind::Passage;
+
+        let arrived = if stop_at_end {
+            dist < self.cfg.shaft_arrive_m && g.speed.abs() < 0.3
+        } else if passage {
+            along >= len - 2.0 || dist < self.cfg.arrive_m
+        } else {
+            dist < self.cfg.arrive_m || along >= len
+        };
+        if arrived {
+            self.next_leg(g);
+        }
+
+        let goal = if passage && len - along > 10.0 {
+            let cross = track.cross(g.pos);
+            let corr = (cross * self.cfg.line_gain_deg_per_m)
+                .clamp(-self.cfg.line_max_deg, self.cfg.line_max_deg);
+            wrap_deg(track.bearing_deg() - corr)
+        } else if dist > 1.0 {
+            g.pos.bearing_to(wp.to)
+        } else {
+            g.heading
+        };
+        let frac = if len > 1.0 {
+            (along / len).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let want_depth = if passage {
+            wp.from_depth_m + (wp.leg.depth_m - wp.from_depth_m) * frac
+        } else {
+            wp.leg.depth_m
+        };
+        let depth = self.clamp_depth(want_depth, g);
+
+        let look = dist.clamp(8.0, 30.0);
+        let max_dev = if passage { 20.0 } else { 60.0 };
+        let heading = self.avoid(goal, g, look, max_dev);
+
+        let mut throttle = self.cfg.cruise_throttle;
+        let herr = turn_deg(g.heading, heading).abs();
+        if herr > 60.0 {
+            throttle = 0.0;
+        } else if herr > 25.0 {
+            throttle = throttle.min(0.3);
+        }
+        let ahead = self.map.clearance(
+            g.pos,
+            g.heading,
+            g.depth,
+            g.t as f32,
+            20.0,
+            self.cfg.inflate_m - 0.5,
+        );
+        if ahead.free_m < 5.0 {
+            throttle = throttle.min(0.1);
+        } else if ahead.free_m < 10.0 {
+            throttle = throttle.min(0.3);
+        } else if ahead.free_m < 16.0 {
+            throttle = throttle.min(0.5);
+        }
+        let dz = (g.depth - depth).abs();
+        if dz > 6.0 {
+            throttle = throttle.min(0.15);
+        } else if dz > 3.0 {
+            throttle = throttle.min(0.4);
+        }
+        let ping = self.maybe_sweep(heading, g);
+        if ping.is_none() && ahead.unknown_frac > 0.6 {
+            throttle = throttle.min(self.cfg.cautious_throttle);
+        }
+        if stop_at_end && dist < 25.0 {
+            // Come to a stop on the end point.
+            let (h, power) = self.station_keep(wp.to, self.cfg.shaft_arrive_m * 0.6, g);
+            let v_want = (0.15 * dist).clamp(0.3, 2.0);
+            let power = if dist < 6.0 {
+                power
+            } else {
+                (0.2 * v_want + 0.4 * (v_want - g.speed)).clamp(-0.4, throttle)
+            };
+            return Plan {
+                heading: h.or(Some(heading)),
+                throttle: power,
+                depth,
+                ping,
+                hold_s: 0.25,
+            };
+        }
+        Plan {
+            heading: Some(heading),
+            throttle,
+            depth,
+            ping,
+            hold_s: if herr > 20.0 { 0.25 } else { self.cfg.step_s },
+        }
+    }
+
+    fn shaft(&mut self, wp: &Waypoint, obs: &Observation, g: &Gauges) -> Plan {
+        let centre = wp.to;
+        let radius = wp.leg.radius_m.unwrap_or(10.0);
+        let down = wp.leg.depth_m > wp.from_depth_m;
+        let hold_depth = self.clamp_depth(wp.from_depth_m, g);
+        let leg = self.leg;
+        let mode = std::mem::replace(&mut self.mode, Mode::Cruise);
+        let (mode, plan) = match mode {
+            Mode::Locate {
+                pinged_s,
+                mut points,
+                search,
+            } => {
+                let (b, r) = SEARCH[search.min(SEARCH.len() - 1)];
+                let spot = centre + Xy::from_bearing(b, r);
+                let (heading, throttle) = self.station_keep(spot, 2.0, g);
+                let mut plan = Plan {
+                    heading,
+                    throttle,
+                    depth: hold_depth,
+                    ping: None,
+                    hold_s: 0.25,
+                };
+                match pinged_s {
+                    None => {
+                        let settled = g.pos.distance(spot) < 3.0 && g.speed.abs() < 0.25;
+                        if settled && g.ready_pulse {
+                            plan.ping = Some((PingKind::Pulse, None));
+                            (
+                                Mode::Locate {
+                                    pinged_s: Some(g.t),
+                                    points,
+                                    search,
+                                },
+                                plan,
+                            )
+                        } else {
+                            (
+                                Mode::Locate {
+                                    pinged_s,
+                                    points,
+                                    search,
+                                },
+                                plan,
+                            )
+                        }
+                    }
+                    Some(t0) => {
+                        if let Some(scope) = &obs.scope {
+                            let view = ScopeView::new(scope);
+                            points.extend(view.points(
+                                Plane::Amber,
+                                40,
+                                g.pos,
+                                centre,
+                                radius + 6.0,
+                            ));
+                        }
+                        if g.t - t0 < 1.6 {
+                            (
+                                Mode::Locate {
+                                    pinged_s,
+                                    points,
+                                    search,
+                                },
+                                plan,
+                            )
+                        } else {
+                            self.finish_locate(points, search, centre, radius, down, g, plan)
+                        }
+                    }
+                }
+            }
+            Mode::Centre { search } => {
+                let (heading, throttle) = self.station_keep(centre, 1.5, g);
+                let plan = Plan {
+                    heading,
+                    throttle,
+                    depth: hold_depth,
+                    ping: None,
+                    hold_s: 0.25,
+                };
+                if g.pos.distance(centre) < 1.5 && g.speed.abs() < 0.2 {
+                    if self.opens_ahead(down, g) {
+                        self.note("over the shaft: going through");
+                        (Mode::Shaft { kicked: false }, plan)
+                    } else {
+                        self.note("no open water through here: searching");
+                        (
+                            Mode::Locate {
+                                pinged_s: None,
+                                points: Vec::new(),
+                                search: search + 1,
+                            },
+                            plan,
+                        )
+                    }
+                } else {
+                    (Mode::Centre { search }, plan)
+                }
+            }
+            Mode::Shaft { mut kicked } => {
+                let (heading, throttle) = self.station_keep(centre, 2.0, g);
+                let target = self.clamp_depth(wp.leg.depth_m, g);
+                self.leg_fraction((wp.leg.depth_m - g.depth).abs());
+                let mut plan = Plan {
+                    heading,
+                    throttle,
+                    depth: target,
+                    ping: None,
+                    hold_s: 0.25,
+                };
+                if !kicked && (target - g.depth).abs() > self.cfg.flood_blow_err_m {
+                    kicked = true;
+                    // The depth controller floods or blows on the big error.
+                    self.last_flood_blow_s = f64::NEG_INFINITY;
+                }
+                // Keep centred on the shaft wall's Tick returns.
+                if let Some(scope) = &obs.scope {
+                    let view = ScopeView::new(scope);
+                    let pts = view.points(
+                        Plane::Green,
+                        self.cfg.map.wall_min,
+                        g.pos,
+                        centre,
+                        radius + 5.0,
+                    );
+                    if let Some((c, r)) = fit_circle_robust(&pts)
+                        && (0.6 * radius..=1.5 * radius).contains(&r)
+                        && c.distance(centre) < 6.0
+                        && c.distance(centre) > 0.75
+                    {
+                        self.fix(centre - c, "shaft wall");
+                    }
+                }
+                if g.t - self.last_tick_s > 3.0 && g.ready_tick {
+                    self.last_tick_s = g.t;
+                    plan.ping = Some((PingKind::Tick, None));
+                }
+                if (g.depth - wp.leg.depth_m).abs() < 2.0 && g.vz.abs() < 0.4 {
+                    self.next_leg(g);
+                }
+                (Mode::Shaft { kicked }, plan)
+            }
+            Mode::Cruise => (
+                Mode::Locate {
+                    pinged_s: None,
+                    points: Vec::new(),
+                    search: 0,
+                },
+                Plan {
+                    heading: None,
+                    throttle: 0.0,
+                    depth: hold_depth,
+                    ping: None,
+                    hold_s: 0.25,
+                },
+            ),
+        };
+        // `next_leg` may have moved on; only keep the shaft mode if not.
+        if self.leg == leg {
+            self.mode = mode;
+        }
+        plan
+    }
+
+    /// Whether the fathometer shows open water through the shaft (the floor
+    /// far below for a way down, the ceiling far above for a way up).
+    fn opens_ahead(&self, down: bool, g: &Gauges) -> bool {
+        if down {
+            g.floor.is_none_or(|f| f - g.depth > 15.0)
+        } else {
+            g.ceiling.is_none_or(|c| g.depth - c > 15.0)
+        }
+    }
+
+    fn finish_locate(
+        &mut self,
+        points: Vec<Xy>,
+        search: usize,
+        centre: Xy,
+        radius: f32,
+        down: bool,
+        g: &Gauges,
+        plan: Plan,
+    ) -> (Mode, Plan) {
+        let fit = fit_circle_robust(&points).filter(|(c, r)| {
+            (0.6 * radius..=1.5 * radius).contains(r) && c.distance(centre) <= self.cfg.fix_max_m
+        });
+        if let Some((c, r)) = fit {
+            self.note(format!(
+                "shaft rim seen ({} points, radius {r:.1} m)",
+                points.len()
+            ));
+            self.fix(centre - c, "shaft rim");
+            return (Mode::Centre { search }, plan);
+        }
+        if self.opens_ahead(down, g) {
+            self.note("no clear rim, but the fathometer shows the hole");
+            let here = g.pos;
+            self.fix(centre - here, "fathometer hole");
+            return (Mode::Centre { search }, plan);
+        }
+        let next = search + 1;
+        if next >= SEARCH.len() {
+            self.status = PolicyStatus::Failed(format!(
+                "could not find the shaft of leg {} after {} looks",
+                self.leg + 1,
+                SEARCH.len()
+            ));
+        } else {
+            self.note(format!(
+                "no shaft rim in {} amber points: looking again",
+                points.len()
+            ));
+        }
+        (
+            Mode::Locate {
+                pinged_s: None,
+                points: Vec::new(),
+                search: next,
+            },
+            plan,
+        )
+    }
+
+    /// Correct the plot by `correction` (from a landmark).
+    fn fix(&mut self, correction: Xy, what: &str) {
+        self.dr.correct(correction);
+        self.stats.fixes += 1;
+        self.stats.fix_correction_m += correction.length();
+        if correction.length() > 1.0 {
+            self.note(format!(
+                "fix on {what}: plot moved {:.1} m toward {:03.0}",
+                correction.length(),
+                correction.bearing_deg()
+            ));
+        }
+    }
+
+    /// Trim and one-shot ballast actions to reach `target`.
+    fn depth_control(
+        &mut self,
+        target: f32,
+        g: &Gauges,
+        actions: &mut Vec<PilotAction>,
+    ) -> TrimSetting {
+        let pred = g.depth + g.vz * self.cfg.vz_lead_s;
+        let e = target - pred;
+        let db = self.cfg.depth_deadband_m;
+        let mut trim = if e > db {
+            TrimSetting::Negative
+        } else if e < -db {
+            TrimSetting::Positive
+        } else {
+            TrimSetting::Neutral
+        };
+        if g.floor_warning && target <= g.depth + 0.5 {
+            trim = TrimSetting::Positive;
+        }
+        if g.ceiling_warning && target >= g.depth - 0.5 {
+            trim = TrimSetting::Negative;
+        }
+        let big = target - g.depth;
+        if g.t - self.last_flood_blow_s > f64::from(self.cfg.flood_blow_every_s) {
+            if big > self.cfg.flood_blow_err_m && g.vz < 0.6 && !g.floor_warning {
+                actions.push(PilotAction::Flood);
+                self.last_flood_blow_s = g.t;
+                self.stats.flood_blows += 1;
+            } else if big < -self.cfg.flood_blow_err_m && g.vz > -0.6 && !g.ceiling_warning {
+                actions.push(PilotAction::Blow);
+                self.last_flood_blow_s = g.t;
+                self.stats.flood_blows += 1;
+            }
+        }
+        if trim == TrimSetting::Neutral
+            && self.trim == TrimSetting::Neutral
+            && g.vz.abs() > 0.2
+            && big.abs() < 1.5
+            && g.t - self.last_retrim_s > 5.0
+        {
+            actions.push(PilotAction::Retrim);
+            self.last_retrim_s = g.t;
+            self.stats.retrims += 1;
+        }
+        self.trim = trim;
+        trim
+    }
+
+    fn command(&mut self, plan: Plan, g: &Gauges) -> PilotCommand {
+        let mut actions = Vec::new();
+        let mut plan = plan;
+        let mut yaw_bias = 0.0;
+        if let Some(r) = self.recovery {
+            if g.t < r.until_s {
+                if let Some(power) = r.throttle {
+                    plan.throttle = power;
+                }
+                yaw_bias = r.yaw;
+                plan.depth += r.depth_bias_m;
+            } else {
+                self.recovery = None;
+            }
+        }
+        if let Some((kind, aim_deg)) = plan.ping {
+            actions.push(PilotAction::Ping { kind, aim_deg });
+        }
+        let trim = self.depth_control(plan.depth, g, &mut actions);
+        let yaw = match plan.heading {
+            Some(h) => {
+                let err = turn_deg(g.heading, h);
+                (err / 30.0 - self.yaw_rate / 60.0).clamp(-1.0, 1.0)
+            }
+            None => (-self.yaw_rate / 30.0).clamp(-1.0, 1.0),
+        };
+        PilotCommand {
+            throttle: plan.throttle.clamp(-1.0, 0.8),
+            yaw: (yaw + yaw_bias).clamp(-1.0, 1.0),
+            trim,
+            actions,
+            ..Default::default()
+        }
+    }
+}
+
+impl Policy for WaypointPilot {
+    fn name(&self) -> &str {
+        "waypoint_pilot"
+    }
+
+    fn act(&mut self, obs: &Observation) -> Vec<Request> {
+        let Some(hud) = obs.hud.as_ref().filter(|_| obs.screen == "dive") else {
+            self.boarding += 1;
+            if self.boarding > 20 {
+                self.status = PolicyStatus::Failed(format!(
+                    "could not start a dive (screen {:?})",
+                    obs.screen
+                ));
+            }
+            return enter_dive();
+        };
+        let g = self.read_gauges(obs, hud);
+        if let Some(scope) = &obs.scope {
+            self.map.integrate_scope(scope, g.pos, g.depth, g.t as f32);
+        }
+        if let Some(f) = &obs.fathometer {
+            self.map.integrate_fathometer(f, g.pos, g.t as f32);
+        }
+        if !self.started {
+            self.started = true;
+            self.note(format!("briefing: {}", self.briefing.describe()));
+            self.start_leg(0, &g);
+        }
+        self.handle_events(obs, &g);
+
+        let plan = match self.route.get(self.leg).cloned() {
+            Some(wp) if self.status == PolicyStatus::Running => {
+                // Stop dead on the mouth of a shaft and at the end of the route.
+                let stop_at_end = self
+                    .route
+                    .get(self.leg + 1)
+                    .is_none_or(|w| w.leg.kind == LegKind::Shaft);
+                match wp.leg.kind {
+                    LegKind::Shaft => self.shaft(&wp, obs, &g),
+                    _ => self.cruise(&wp, stop_at_end, &g),
+                }
+            }
+            _ => Plan {
+                heading: None,
+                throttle: (-0.8 * g.speed).clamp(-0.4, 0.4),
+                depth: g.depth,
+                ping: None,
+                hold_s: 1.0,
+            },
+        };
+        let hold_s = plan.hold_s;
+        let pilot = self.command(plan, &g);
+        let mut out: Vec<Request> = self
+            .notes
+            .drain(..)
+            .map(|text| Request::Note { text })
+            .collect();
+        out.push(Request::Macro {
+            action: MacroAction::Hold {
+                pilot,
+                seconds: hold_s,
+            },
+        });
+        out
+    }
+
+    fn status(&self) -> PolicyStatus {
+        self.status.clone()
+    }
+
+    fn progress(&self) -> f64 {
+        self.progress
+    }
+}
