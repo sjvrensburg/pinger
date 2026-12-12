@@ -13,7 +13,9 @@ serde.workspace = true
 
 [dev-dependencies]
 approx.workspace = true
+pinger_trench.workspace = true
 proptest.workspace = true
+ron.workspace = true
 
 [lints]
 workspace = true

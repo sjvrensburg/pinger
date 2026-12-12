@@ -4916,7 +4916,9 @@ dependencies = [
  "approx 0.7.0",
  "glam",
  "pinger_core",
+ "pinger_trench",
  "proptest",
+ "ron",
  "serde",
 ]
 
