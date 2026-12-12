@@ -1004,6 +1004,17 @@
             }
           ]
         },
+        "sonar": {
+          "description": "Pings refused for lack of capacitor charge this dive (P2-17), during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SonarReadout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "tick": {
           "description": "Fixed tick (60 per game second).",
           "type": "integer",
@@ -1028,6 +1039,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/OracleSector"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sonar": {
+          "description": "The sonar capacitor's exact charge and cycle factor (P2-17), during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleSonar"
             },
             {
               "type": "null"
@@ -1103,6 +1125,24 @@
           "description": "Sector width (east), metres.",
           "type": "number",
           "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleSonar": {
+      "description": "The sonar capacitor's hidden state (oracle only, P2-17).",
+      "type": "object",
+      "properties": {
+        "charge": {
+          "description": "Exact charge, `[0, 1]`.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "cycle_factor": {
+          "description": "This recharge cycle's jittered duration factor (`1 ± rate_jitter`).",
+          "type": "number",
+          "format": "double",
           "default": 0.0
         }
       }
@@ -1429,6 +1469,26 @@
         "backend",
         "channel",
         "checksum_every"
+      ]
+    },
+    "PingRefusal": {
+      "description": "One ping that did not fire for lack of capacitor charge (P2-17): the\npilot heard a dry click instead.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The ping kind that did not fire.",
+          "$ref": "#/$defs/PingKind"
+        },
+        "tick": {
+          "description": "The fixed tick of the refusal.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "kind"
       ]
     },
     "PumpLamp": {
@@ -2083,6 +2143,30 @@
           "format": "uint8",
           "default": 0,
           "maximum": 255,
+          "minimum": 0
+        }
+      }
+    },
+    "SonarReadout": {
+      "description": "Refused pings this dive, as the pilot perceives them (P2-17). The\ncapacitor gauge itself is [`HudFrame::sonar`]; the exact charge is oracle\ndata ([`OracleSonar`]).",
+      "type": "object",
+      "properties": {
+        "last_refused": {
+          "description": "The most recent refusal this dive, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PingRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused_count": {
+          "description": "Pings refused this dive.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
           "minimum": 0
         }
       }

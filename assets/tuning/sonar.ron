@@ -20,6 +20,6 @@
     gauge_segments: 5,
     // A rising gauge lights at most one more segment per this many seconds.
     gauge_lag_s: 0.25,
-    // Silent running pauses charging (open question Q23; default false).
+    // Silent running pauses charging (open question Q24; default false).
     pause_when_silent: false,
 )

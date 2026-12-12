@@ -15,7 +15,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::command::TrimSetting;
+use crate::command::{PingKind, TrimSetting};
 
 /// What an observation includes, chosen at session start (`reset`). Costly
 /// parts are opt-in.
@@ -358,6 +358,39 @@ pub struct ImpactReadout {
     pub last: Option<ImpactFelt>,
     /// Hits felt this dive (scrapes included).
     pub count: u32,
+}
+
+/// One ping that did not fire for lack of capacitor charge (P2-17): the
+/// pilot heard a dry click instead.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PingRefusal {
+    /// The fixed tick of the refusal.
+    pub tick: u64,
+    /// The ping kind that did not fire.
+    pub kind: PingKind,
+}
+
+/// Refused pings this dive, as the pilot perceives them (P2-17). The
+/// capacitor gauge itself is [`HudFrame::sonar`]; the exact charge is oracle
+/// data ([`OracleSonar`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SonarReadout {
+    /// The most recent refusal this dive, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_refused: Option<PingRefusal>,
+    /// Pings refused this dive.
+    pub refused_count: u32,
+}
+
+/// The sonar capacitor's hidden state (oracle only, P2-17).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OracleSonar {
+    /// Exact charge, `[0, 1]`.
+    pub charge: f64,
+    /// This recharge cycle's jittered duration factor (`1 ± rate_jitter`).
+    pub cycle_factor: f64,
 }
 
 /// The sub's true state (oracle only).

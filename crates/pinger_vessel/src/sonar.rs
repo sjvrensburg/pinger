@@ -19,7 +19,7 @@
 //!   [`ResourceState::draw_wh`] at `battery_wh_per_charge` Wh per full
 //!   charge. A flat battery gives nothing, so charging stops; a nearly flat
 //!   one gives what it has. Silent running does not pause charging unless
-//!   `pause_when_silent` is set (open question Q23, default no).
+//!   `pause_when_silent` is set (open question Q24, default no).
 //! * **Jitter.** Every accepted ping starts a new recharge cycle and draws a
 //!   new `cycle_factor` uniformly in `[1 − rate_jitter, 1 + rate_jitter)`
 //!   from the sub-stream [`SONAR_STREAM`] of the run seed (ChaCha8). The
@@ -90,7 +90,7 @@ pub struct SonarTuning {
     /// A rising gauge lights at most one more segment per this many
     /// seconds, `>= 0` (`0` = no lag; it still quantises).
     pub gauge_lag_s: f32,
-    /// Silent running pauses charging (open question Q23, default `false`).
+    /// Silent running pauses charging (open question Q24, default `false`).
     pub pause_when_silent: bool,
 }
 

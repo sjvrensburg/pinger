@@ -643,3 +643,50 @@ fn reset_starts_the_same_run_again_and_tunables_apply() {
     assert!(s.reset_with(cfg).is_err(), "invalid tunables are refused");
     assert!(s.tick() > 0, "the old game is kept");
 }
+
+/// P2-17 through the session: a refused ping shows up in the fair `sonar`
+/// readout (when and which kind, never the charge), the gauge is in the HUD,
+/// and the exact charge is oracle-only.
+#[test]
+fn refused_pings_and_the_capacitor_in_observations() {
+    for channel in [Channel::Fair, Channel::Oracle] {
+        let mut s = session(SessionMode::HeadlessCpu, channel);
+        enter_dive(&mut s);
+        let pulse = |s: &mut AgentSession| {
+            s.act(PilotCommand {
+                actions: vec![pinger_agent_protocol::PilotAction::Ping {
+                    kind: PingKind::Pulse,
+                    aim_deg: None,
+                }],
+                ..Default::default()
+            });
+            s.step(1);
+        };
+        pulse(&mut s); // a full capacitor: fires and empties it
+        pulse(&mut s); // nothing left: refused
+        let obs = s.observe();
+        let sonar = obs.sonar.expect("sonar readout in a dive");
+        assert_eq!(sonar.refused_count, 1);
+        let refused = sonar.last_refused.expect("one refusal");
+        assert_eq!(refused.kind, PingKind::Pulse);
+        assert_eq!(refused.tick, s.tick());
+        let gauge = obs.hud.as_ref().and_then(|h| h.sonar).expect("gauge");
+        assert!(!gauge.ready.pulse && gauge.lit < gauge.segments);
+
+        let keys = observed_keys(&obs);
+        let hidden = ["charge", "cycle_factor"];
+        match channel {
+            Channel::Fair => {
+                assert!(obs.oracle.is_none());
+                for k in hidden {
+                    assert!(!keys.contains(k), "fair observation leaks {k}");
+                }
+            }
+            Channel::Oracle => {
+                let o = obs.oracle.and_then(|o| o.sonar).expect("oracle sonar");
+                assert!((0.0..0.1).contains(&o.charge), "charge {}", o.charge);
+                assert!((0.8..=1.2).contains(&o.cycle_factor));
+            }
+        }
+    }
+}

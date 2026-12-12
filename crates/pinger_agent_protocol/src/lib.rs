@@ -42,8 +42,8 @@ pub use log::{CommandLog, CommandRun};
 pub use observation::{
     EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
     HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
-    OracleSector, OracleVessel, PumpLamp, Severity, SonarGauge, SonarReady, SwitchLamp,
-    WarningKind,
+    OracleSector, OracleSonar, OracleVessel, PingRefusal, PumpLamp, Severity, SonarGauge,
+    SonarReadout, SonarReady, SwitchLamp, WarningKind,
 };
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
     FathometerFrame, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
-    OracleVessel, Severity,
+    OracleSonar, OracleVessel, Severity, SonarReadout,
 };
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
@@ -325,6 +325,9 @@ pub struct OracleObservation {
     /// The sector being dived.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sector: Option<OracleSector>,
+    /// The sonar capacitor's exact charge and cycle factor (P2-17), during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sonar: Option<OracleSonar>,
 }
 
 /// Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the
@@ -360,6 +363,9 @@ pub struct Observation {
     /// Hull impacts felt this dive (P2-13), during a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub impact: Option<ImpactReadout>,
+    /// Pings refused for lack of capacitor charge this dive (P2-17), during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sonar: Option<SonarReadout>,
     /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
     /// quantised. Absent when the backend has none to give (the GPU backend
     /// shows its scope as screenshots, P1-14).

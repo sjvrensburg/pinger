@@ -13,19 +13,21 @@
 //!   model state.
 //! * `fathometer`: [`FathometerState`](crate::perception::FathometerState) as is.
 //! * `impact`: [`ImpactObservation`] as is.
+//! * `sonar`: [`SonarObservation`] (P2-17): refused pings only; the gauge is in `hud`.
 //! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
 //!
 //! # Oracle
 //! Only with [`Channel::Oracle`]: `oracle.vessel` (true position, velocity,
 //! exact heading, ballast) and `oracle.sector` (sector bounds, thermoclines,
-//! density and the unlimited-range column at the sub).
+//! density and the unlimited-range column at the sub) and `oracle.sonar` (the
+//! capacitor's exact charge and cycle factor, P2-17).
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{
     Channel, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
     HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
-    Observation, OracleObservation, OracleSector, OracleVessel, PumpLamp, Severity, SonarGauge,
-    SonarReady, SwitchLamp, TrimSetting, WarningKind,
+    Observation, OracleObservation, OracleSector, OracleSonar, OracleVessel, PingRefusal, PumpLamp,
+    Severity, SonarGauge, SonarReadout, SonarReady, SwitchLamp, TrimSetting, WarningKind,
 };
 use pinger_core::DensityField;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
@@ -36,7 +38,7 @@ use crate::crt::CrtTuning;
 use crate::perception::hud;
 use crate::perception::{
     Fathometer, FathometerState, HudState, ImpactObservation, LatestScreenshot, ScopeObservation,
-    ScopeTuning,
+    ScopeTuning, SonarObservation,
 };
 use crate::perception::{ImpactFeel, ImpactSide};
 use crate::sim::SimTick;
@@ -253,7 +255,18 @@ pub fn oracle(world: &World) -> OracleObservation {
         }
         out
     });
-    OracleObservation { vessel, sector }
+    let sonar = sub.map(|v| {
+        let o = v.sonar.oracle();
+        OracleSonar {
+            charge: o.charge,
+            cycle_factor: o.cycle_factor,
+        }
+    });
+    OracleObservation {
+        vessel,
+        sector,
+        sonar,
+    }
 }
 
 /// The sub, if a dive is on.
@@ -321,6 +334,15 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
             last: i.last.as_ref().map(impact_felt),
             count: i.count,
         });
+    let sonar = sub
+        .and_then(|_| world.get_resource::<SonarObservation>())
+        .map(|s| SonarReadout {
+            last_refused: s.last_refused.map(|r| PingRefusal {
+                tick: r.tick,
+                kind: r.kind,
+            }),
+            refused_count: s.refused_count,
+        });
 
     Observation {
         tick,
@@ -334,6 +356,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         hud,
         fathometer,
         impact,
+        sonar,
         oracle: (channel == Channel::Oracle).then(|| oracle(world)),
     }
 }
