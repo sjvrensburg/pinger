@@ -46,11 +46,15 @@
 //! * P2-11: the right `1 − scope_fraction` of the screen is left black.
 //! * P2-13: [`jolt`] shakes the CRT quads after a hull impact (their
 //!   `Transform`; nothing else may move them).
+//! * P2-18: [`passive`] draws the passive ambient sweep (faint dots and the
+//!   beam line) in a dive: its own uniform and texture (bindings 3 and 4),
+//!   never [`CrtOverlay`].
 
 pub mod jolt;
 pub mod layout;
 pub mod mapping;
 pub mod params;
+pub mod passive;
 pub mod tuning;
 
 use bevy::asset::RenderAssetUsages;
@@ -66,6 +70,7 @@ use bevy::transform::TransformSystems;
 
 pub use layout::CrtLayout;
 pub use params::{CrtFrameInputs, CrtParams, view_centre};
+pub use passive::{CrtPassive, PASSIVE_DOTS_IMAGE, PassiveParams};
 pub use tuning::CrtTuning;
 
 use crate::runtime::RunSeed;
@@ -96,7 +101,8 @@ pub struct CrtOverlay {
     pub alpha: f32,
 }
 
-/// The composite material: the uniform, the phosphor display texture and the overlay.
+/// The composite material: the uniform, the phosphor display texture, the
+/// overlay, and the passive ambient sweep (P2-18).
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct CrtMaterial {
     /// `@group(2) @binding(0)`.
@@ -108,6 +114,14 @@ pub struct CrtMaterial {
     /// `@group(2) @binding(2)`: the [`CrtOverlay`] texture (read with `textureLoad`).
     #[texture(2)]
     pub overlay: Handle<Image>,
+    /// `@group(2) @binding(3)`: the passive sweep's beam and texture layout
+    /// ([`CrtPassive`]; all zero: off).
+    #[uniform(3)]
+    pub passive: PassiveParams,
+    /// `@group(2) @binding(4)`: the passive sweep's dots
+    /// ([`PASSIVE_DOTS_IMAGE`], read with `textureLoad`).
+    #[texture(4)]
+    pub passive_dots: Handle<Image>,
 }
 
 impl Material2d for CrtMaterial {
@@ -148,8 +162,16 @@ impl Plugin for CrtPlugin {
         app.add_plugins(Material2dPlugin::<CrtMaterial>::default())
             .init_resource::<CrtView>()
             .init_resource::<CrtLayout>()
-            .add_systems(Startup, spawn_default_view)
-            .add_systems(PostUpdate, update_crt.after(CameraUpdateSystems))
+            .add_systems(
+                Startup,
+                (passive::init_passive_image, spawn_default_view).chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                (passive::paint_passive, update_crt)
+                    .chain()
+                    .after(CameraUpdateSystems),
+            )
             .add_systems(
                 PostUpdate,
                 jolt::apply_jolt.before(TransformSystems::Propagate),
@@ -195,6 +217,8 @@ pub fn spawn_crt_view(
             params: CrtParams::default(),
             phosphor,
             overlay,
+            passive: PassiveParams::default(),
+            passive_dots: PASSIVE_DOTS_IMAGE,
         })),
         Transform::default(),
         RenderLayers::layer(layer),
@@ -263,6 +287,7 @@ fn update_crt(
     cameras: Query<&Camera, With<CrtCamera>>,
     primary: Option<Res<CrtPrimaryView>>,
     overlay: Option<Res<CrtOverlay>>,
+    passive: Option<Res<CrtPassive>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
 ) {
@@ -301,12 +326,14 @@ fn update_crt(
                 *layout = new;
             }
         }
+        let sweep = passive.as_deref().copied().unwrap_or_default().0;
         if materials
             .get(&material.0)
-            .is_some_and(|m| m.params != params)
+            .is_some_and(|m| m.params != params || m.passive != sweep)
             && let Some(mut m) = materials.get_mut(&material.0)
         {
             m.params = params;
+            m.passive = sweep;
         }
     }
 }

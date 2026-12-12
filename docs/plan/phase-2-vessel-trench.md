@@ -30,6 +30,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | done (852c731) |
 | P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | done (e66e702) |
 | P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | done (890ee38) |
+| P2-18 | Passive ambient sweep: slow silent rotating beam, masked by own noise | P2-09, P2-17 | D | todo |
 
 ---
 
@@ -240,3 +241,43 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
   ping would be refused. A flat battery stops charging.
 - **Tests:** charge/spend arithmetic, jitter bounds and per-seed determinism (proptest), refusal path through
   `PendingCommands`, lamp-never-early property, fair vs oracle observation contents, replay round trip.
+
+### P2-18 · Passive ambient sweep
+- **Depends:** P2-09 (the streamed active slice), P2-17 (the dive's sound and capacitor loop it complements).
+- **Paths:** `crates/pinger_acoustics/src/passive.rs`, `crates/pinger/src/perception/passive.rs`,
+  `crates/pinger/src/crt/passive.rs`, `assets/shaders/crt_composite.wgsl`, `crates/pinger/src/perception/scope.rs`,
+  `crates/pinger_agent_protocol/src/observation.rs`, `crates/pinger/src/agent/observe.rs`, `assets/tuning/passive.ron`
+- **Why (the user's first dive, 2026-12-12; decided by the project lead and the user):** between pings the scope
+  was completely black, which was too intimidating to play. Of three options the user chose an **ambient sweep**
+  (rejected: "contacts only", bearing smears of noise sources without walls; "quiet auto-ping", a weak periodic
+  ping creatures can hear), **masked by the sub's own noise** (rejected: a fixed range; "off while thrusting").
+  The feel stays darkness between pings, short glow, partial information and waiting: the sweep is a reassurance,
+  not a light (open questions Q27, Q28; GDD review B11).
+- **Spec:**
+  - A slow, silent beam: one turn per `period_s` (10 s), clockwise north-up from bearing 0, cut into
+    `rays_per_turn` (720) fixed rays. It makes no `Emission`. Each ray marches the **active slice** (the trench's
+    streamed window, so identical on the CPU and GPU backends) to the **first** solid cell (occlusion) within the
+    range. A hit paints a world-anchored dot unless it drops out; the dot is jittered (uniform in a disc), its
+    strength `dot_brightness · reflection^reflectivity_exponent · (1 − range_falloff · (d / range)²) ·
+    (1 ± brightness_jitter)` (silt dimmer than rock, metal a little brighter, from `materials.ron`), and it fades
+    linearly to dark over `fade_s` (8 s, at most `period_s`).
+  - **Masking:** the power sum in dB of the sub's own emissions in force this tick (continuous sources, plus
+    impulses within their `duration_s`, own pings included) sets the range, linear in dB from `full_range_m`
+    (30 m) at ≤ `quiet_db` (102) to `min_range_m` (4 m) at ≥ `deaf_db` (130); dropout and jitter grow with it from
+    a quiet floor. A sound is the sub's own when it starts within a hull length of the sub.
+  - All randomness from a ChaCha8 stream per tick, `seed.derive("perception/passive").derive_index(tick)`. The
+    sweep state (beam, range, dots, impulses in force) is hashed.
+  - The scope draws the dots and a barely visible beam line in green by `max` with the phosphor, through the same
+    tone curve, mapping and curvature (its own uniform and texture; not `CrtOverlay`). The CPU scope raster draws
+    them the same way. Outside a dive, or with both brightnesses 0, nothing changes.
+  - Fair observation `passive`: beam bearing (1°), range (0.5 m), visible dots relative to the sub (east, north,
+    0.5 m) with their displayed brightness byte; `ObsConfig.passive_dots` turns the dot list off. Never the
+    material or an unjittered wall position, never anything beyond the range.
+- **Acceptance:** sitting still near a wall of `test_sector`, dots appear on it within a turn and none behind it;
+  full throttle shrinks the observed range; dots are gone `fade_s` after they were painted; same seed and commands
+  give identical observations, and replays match. The `waypoint_pilot` gate still passes.
+- **Tests:** range vs dB (quiet, half, full, clamp), own-noise sum and impulse durations, a ping deafening it, ray
+  marching, occlusion, range limit, fade, material brightness, determinism, bounded buffer, `validate`; layout of
+  `PassiveParams` against the WGSL (naga); headless `crates/pinger/tests/passive_sweep.rs` through commands
+  (wall within a turn, nothing behind it, throttle and ping shrink the range, fade, determinism and replay,
+  checksum, CPU raster draws it).

@@ -1,0 +1,44 @@
+// Passive ambient sweep (pinger_acoustics::passive::PassiveTuning, P2-18).
+// A slow, silent beam turns clockwise (north-up) and faintly paints nearby
+// walls as grainy dots that fade before it comes round again. Game fiction
+// ("ambient-noise imaging"): orientation without clarity; pings stay the only
+// way to see clearly, and the sweep stays far dimmer than any ping glow.
+// The sub's own noise masks it: the louder the sub, the shorter and grainier.
+// Ranges in metres, levels in dB (re the noise model, noise.ron).
+// Hot-reloads under `cargo dev`.
+(
+    // Seconds per full turn of the beam.
+    period_s: 10.0,
+    // Range when the sub is quiet: at or below quiet_db. An idle sub with
+    // scrubber, heater and thrusters on is about 101.5 dB.
+    full_range_m: 30.0,
+    quiet_db: 102.0,
+    // Range when deafened: at or above deaf_db. Linear in dB between:
+    // half throttle (~112.5 dB) ~20 m, full throttle (~125 dB) ~9 m.
+    min_range_m: 4.0,
+    deaf_db: 130.0,
+    // Seconds a dot takes to fade linearly to dark (at most period_s).
+    fade_s: 8.0,
+    // Strength of a fresh dot, phosphor persistence units (ping returns near
+    // the sub are 0.5-3; the CRT shows 1 - exp(-1.5 x), so 0.08 is ~11 %).
+    dot_brightness: 0.08,
+    // Dots at the edge of the range are this much dimmer (quadratic).
+    range_falloff: 0.5,
+    // Random strength per dot: x (1 +- brightness_jitter).
+    brightness_jitter: 0.4,
+    // Strength x reflection^exponent (materials.ron): silt paints dimmer
+    // than rock, metal a little brighter.
+    reflectivity_exponent: 0.5,
+    // Share of wall hits that paint nothing, quiet -> deaf (grain).
+    dropout_quiet: 0.35,
+    dropout_deaf: 0.85,
+    // Random offset radius of a dot, metres, quiet -> deaf (grain).
+    jitter_quiet_m: 0.35,
+    jitter_deaf_m: 1.5,
+    // Rays per turn (720: one every 0.5 degrees).
+    rays_per_turn: 720,
+    // Blur of a dot on the scope, metres (Gaussian sigma).
+    dot_blur_m: 0.5,
+    // The beam line from the centre out to the range, persistence units.
+    sweep_line_brightness: 0.02,
+)

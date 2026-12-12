@@ -29,6 +29,12 @@
 // curvature, scanlines, vignette, glow (bright-pass, 4 taps), noise floor,
 // flicker, graticule. Noise and flicker hash the frame counter and a seed
 // from the run seed: reproducible, never wall-clock.
+//
+// Passive ambient sweep (P2-18, `crates/pinger/src/crt/passive.rs`): in a
+// dive, faint dots (an R8 texture of displayed brightness centred on the PPI
+// centre, `texel_cells` per texel) and a one-pixel beam line from the centre
+// out to the range, both blended into the green channel by `max` so a ping's
+// glow over a dot does not add up. `texel_cells` 0 switches it off.
 
 // keep in sync with pinger::crt::params::CrtParams (160 bytes)
 struct CrtParams {
@@ -62,10 +68,25 @@ struct CrtParams {
     overlay_alpha: f32,
 }
 
+// keep in sync with pinger::crt::passive::PassiveParams (32 bytes)
+struct PassiveParams {
+    bearing: f32,
+    range_cells: f32,
+    line: f32,
+    texel_cells: f32,
+    half: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+
 @group(2) @binding(0) var<uniform> params: CrtParams;
 @group(2) @binding(1) var phosphor: texture_2d<f32>;
 // Presentation overlay (pinger::crt::CrtOverlay), same storage order as `phosphor`.
 @group(2) @binding(2) var overlay: texture_2d<f32>;
+// Passive ambient sweep (pinger::crt::passive): beam and dot texture.
+@group(2) @binding(3) var<uniform> passive: PassiveParams;
+@group(2) @binding(4) var passive_dots: texture_2d<f32>;
 
 struct FragmentIn {
     @builtin(position) position: vec4<f32>,
@@ -163,6 +184,28 @@ fn line(d: f32, w: f32) -> f32 {
     return 1.0 - smoothstep(0.5 * w, 1.5 * w, abs(d));
 }
 
+// Passive sweep brightness (after the tone curve) at `offset` cells from the
+// PPI centre (x east, y north): the dot texture and the beam line.
+fn passive_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
+    if passive.texel_cells <= 0.0 {
+        return 0.0;
+    }
+    var b = 0.0;
+    let side = i32(2u * passive.half);
+    let t = vec2<i32>(floor(offset / passive.texel_cells)) + vec2<i32>(i32(passive.half));
+    if t.x >= 0 && t.y >= 0 && t.x < side && t.y < side {
+        b = textureLoad(passive_dots, t, 0).r;
+    }
+    if passive.line > 0.0 {
+        let dir = vec2<f32>(sin(passive.bearing), cos(passive.bearing));
+        let along = dot(offset, dir);
+        let across = offset.x * dir.y - offset.y * dir.x;
+        let on = select(0.0, 1.0, along >= 0.0 && along <= passive.range_cells);
+        b = max(b, passive.line * on * line(across / cells_per_px, 1.0));
+    }
+    return b;
+}
+
 @fragment
 fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let res = params.resolution;
@@ -180,8 +223,13 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let inside = select(0.0, 1.0, ppi.ok);
     let logical = params.view_centre + ppi.offset;
 
-    // Phosphor, palette, glow.
-    var colour = palette(phosphor_at(logical)) * inside;
+    // Phosphor (with the passive sweep in green), palette, glow.
+    var lit = phosphor_at(logical);
+    if ppi.ok {
+        let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
+        lit.x = max(lit.x, passive_at(ppi.offset, cells_per_px));
+    }
+    var colour = palette(lit) * inside;
     if params.glow_intensity > 0.0 && ppi.ok {
         let r = params.glow_radius_cells;
         let k = vec3<f32>(params.glow_threshold);

@@ -153,6 +153,7 @@ also gives AI tests a deterministic oracle.
 | B8 | **The Thermocline Drop needs a thermocline below the player.** | Procgen constraint: every chamber with a Listener patrol has a thermocline within 40 m of its floor, or a chimney through one. | P4-05/06 |
 | B9 | **Sector size vs dive length.** A 1 km² × 500 m sector at crawl speed. | Vertical slice uses one 200 m band (GDD section 12). Campaign scale is re-planned after the playtest gate. | P6-08 |
 | B10 | **Mimic false echoes vs no automap.** Players cannot tell a real wall from a fake one. | Mimic echoes get a learnable tell (a timing jitter and a slight spectral shift on the audio side). | Phase 8 |
+| B11 | **Departure: passive listening is "safe but dim", not "safe but blind"** (pillar 2). In the user's first dive (2026-12-12) the scope was completely black between pings, which was too intimidating to play. | **Decided 2026-12-12:** a slow, silent ambient sweep faintly paints walls within ~30 m between pings, masked by the sub's own noise (the louder the sub, the shorter and grainier). It is far dimmer and less informative than any ping, and makes no sound, so pillar 1 ("to see is to be heard") still holds for seeing clearly. Open questions Q27, Q28. | P2-18 |
 
 ## C. Things that are good and should not be lost
 

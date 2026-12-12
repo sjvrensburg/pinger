@@ -65,7 +65,10 @@
 //! [`CrtTuning`] gains), times the palette's [`PHOSPHOR`] / [`AMBER`] in
 //! linear light, added, clamped, sRGB-encoded. No scanlines, curvature, glow,
 //! noise or graticule. An observation with `size` = `view_cells` is the
-//! full-resolution raster (one cell per pixel).
+//! full-resolution raster (one cell per pixel). In a dive the passive ambient
+//! sweep (P2-18) is drawn into the green channel as the composite draws it
+//! ([`ScopeObservation::with_passive`]: the brightest of the dot raster and
+//! the beam line, by `max`); it is not one of the wire planes.
 //!
 //! # When it is built
 //! [`capture_scope`] runs in `FixedUpdate`
@@ -78,12 +81,14 @@
 
 use bevy::prelude::*;
 use image::ImageEncoder;
+use pinger_acoustics::passive::PassiveTuning;
 use pinger_acoustics::phosphor::PhosphorTexel;
 use pinger_agent_protocol::{ScopeFrame, ScopeOrientation};
 use pinger_core::CellCoord;
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
+use super::passive::{AmbientSweep, PassiveRaster, SweepLine};
 use crate::crt::CrtTuning;
 use crate::crt::mapping::tone;
 use crate::palette::{AMBER, PHOSPHOR};
@@ -264,6 +269,12 @@ pub struct ScopeObservation {
     pub green: Vec<u8>,
     /// Amber persistence, same layout.
     pub amber: Vec<u8>,
+    /// The passive ambient sweep (P2-18) as displayed, same layout: the
+    /// brightness after the tone curve `[0, 1]` as a byte (max over the
+    /// pixel's samples), with the beam line. Empty when not drawn
+    /// ([`Self::with_passive`]). Only the raster shows it; it is not a wire
+    /// plane (agents read the sweep as `Observation.passive`).
+    pub passive: Vec<u8>,
 }
 
 impl ScopeObservation {
@@ -332,7 +343,69 @@ impl ScopeObservation {
             gamma,
             green,
             amber,
+            passive: Vec::new(),
         }
+    }
+
+    /// Draw the passive ambient sweep into [`Self::passive`], as the CRT
+    /// composite does: per pixel the brightest of `raster` at the same
+    /// sample points as the phosphor (world cells → metres), and the beam
+    /// `line` one pixel wide.
+    pub fn with_passive(mut self, raster: &PassiveRaster, line: Option<&SweepLine>) -> Self {
+        let g = self.geometry;
+        let size = self.size;
+        let (up, right) = (g.up, g.right());
+        let k = g.span_cells / size as f32;
+        let s = (k.ceil() as i64).max(1);
+        let step = g.span_cells / (2 * i64::from(size) * s) as f32;
+        let offset =
+            |x: u32, a: i64| (2 * (i64::from(x) * s + a) + 1 - i64::from(size) * s) as f32 * step;
+        let r2 = (g.span_cells * 0.5).powi(2);
+        let centre = g.centre.as_vec2();
+        let half_px_m = 0.5 * k * CELL_SIZE_M;
+        let mut out = Vec::with_capacity((size as usize).pow(2));
+        for y in 0..size {
+            for x in 0..size {
+                let mut b = 0.0f32;
+                for bb in 0..s {
+                    let yv = -offset(y, bb);
+                    for c in 0..s {
+                        let xv = offset(x, c);
+                        if xv * xv + yv * yv > r2 {
+                            continue;
+                        }
+                        let at = (centre + xv * right + yv * up) * CELL_SIZE_M;
+                        b = b.max(raster.brightness(at));
+                    }
+                }
+                if let Some(line) = line {
+                    // The pixel centre, relative to the sub.
+                    let px = (x as f32 + 0.5 - size as f32 * 0.5) * k;
+                    let py = (size as f32 * 0.5 - y as f32 - 0.5) * k;
+                    if px * px + py * py <= r2 {
+                        let world = (centre + px * right + py * up) * CELL_SIZE_M;
+                        b = b.max(line.at(world - raster.centre, half_px_m));
+                    }
+                }
+                out.push((b * 255.0).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        self.passive = out;
+        self
+    }
+
+    /// [`Self::with_passive`] for the sweep `sweep` of a sub at `sub`
+    /// (metres) at this observation's tick.
+    pub fn with_sweep(
+        self,
+        sweep: &AmbientSweep,
+        sub: Vec2,
+        tuning: &PassiveTuning,
+        green_gain: f32,
+    ) -> Self {
+        let raster = PassiveRaster::paint(sweep, sub, self.tick, tuning, green_gain);
+        let line = SweepLine::new(sweep, tuning, green_gain);
+        self.with_passive(&raster, Some(&line))
     }
 
     /// Build from the backend's [`PhosphorField`] for a focus pose and the
@@ -423,8 +496,9 @@ impl ScopeObservation {
         let green = PHOSPHOR.to_linear();
         let amber = AMBER.to_linear();
         let mut out = Vec::with_capacity(self.green.len() * 3);
-        for (&g, &a) in self.green.iter().zip(&self.amber) {
-            let (g, a) = (tone_g[usize::from(g)], tone_a[usize::from(a)]);
+        for (i, (&g, &a)) in self.green.iter().zip(&self.amber).enumerate() {
+            let p = self.passive.get(i).map_or(0.0, |&p| f32::from(p) / 255.0);
+            let (g, a) = (tone_g[usize::from(g)].max(p), tone_a[usize::from(a)]);
             let lin = LinearRgba::rgb(
                 (g * green.red + a * amber.red).min(1.0),
                 (g * green.green + a * amber.green).min(1.0),
@@ -493,6 +567,8 @@ pub(super) fn capture_scope(
     crt: Res<Tuned<CrtTuning>>,
     field: Res<PhosphorField>,
     focus: Query<&WaveFocus>,
+    sweep: Option<Res<AmbientSweep>>,
+    passive: Res<Tuned<PassiveTuning>>,
     mut capture: ResMut<ScopeCapture>,
     mut latest: ResMut<LatestScope>,
 ) {
@@ -500,7 +576,14 @@ pub(super) fn capture_scope(
         *capture = ScopeCapture::Off;
     }
     // On the CPU backend the field is this tick's (`PhosphorField::tick`).
-    latest.0 = ScopeObservation::from_field(&field, focus.single().ok(), crt.view_cells, &tuning);
+    let focus = focus.single().ok();
+    latest.0 =
+        ScopeObservation::from_field(&field, focus, crt.view_cells, &tuning).map(|obs| {
+            match (sweep.as_deref(), focus) {
+                (Some(sweep), Some(f)) => obs.with_sweep(sweep, f.pos, &passive, crt.green_gain),
+                _ => obs,
+            }
+        });
 }
 
 #[cfg(test)]

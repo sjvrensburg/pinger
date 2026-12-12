@@ -14,6 +14,10 @@
 //! * `fathometer`: [`FathometerState`](crate::perception::FathometerState) as is.
 //! * `impact`: [`ImpactObservation`] as is.
 //! * `sonar`: [`SonarObservation`] (P2-17): refused pings only; the gauge is in `hud`.
+//! * `passive`: [`PassiveObservation`] (P2-18): the ambient sweep's beam
+//!   bearing, range and visible dots relative to the sub, quantised (dots
+//!   only with `ObsConfig.passive_dots`). The scope's PNG raster draws the
+//!   same dots and beam line ([`ScopeObservation::with_sweep`]).
 //! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
 //!
 //! # Oracle
@@ -23,11 +27,13 @@
 //! capacitor's exact charge and cycle factor, P2-17).
 
 use bevy::prelude::*;
+use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
     Channel, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
     HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
-    Observation, OracleObservation, OracleSector, OracleSonar, OracleVessel, PingRefusal, PumpLamp,
-    Severity, SonarGauge, SonarReadout, SonarReady, SwitchLamp, TrimSetting, WarningKind,
+    Observation, OracleObservation, OracleSector, OracleSonar, OracleVessel, PassiveDot,
+    PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
+    SwitchLamp, TrimSetting, WarningKind,
 };
 use pinger_core::DensityField;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
@@ -36,9 +42,10 @@ use pinger_vessel::ResourceKind;
 use super::events::AgentEvents;
 use crate::crt::CrtTuning;
 use crate::perception::hud;
+use crate::perception::passive::{DOT_QUANTUM_M, RANGE_QUANTUM_M};
 use crate::perception::{
-    Fathometer, FathometerState, HudState, ImpactObservation, LatestScreenshot, ScopeObservation,
-    ScopeTuning, SonarObservation,
+    AmbientSweep, Fathometer, FathometerState, HudState, ImpactObservation, LatestScreenshot,
+    PassiveObservation, ScopeObservation, ScopeTuning, SonarObservation,
 };
 use crate::perception::{ImpactFeel, ImpactSide};
 use crate::sim::SimTick;
@@ -298,7 +305,15 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
             let crt = world.get_resource::<Tuned<CrtTuning>>()?;
             let tuning = world.get_resource::<Tuned<ScopeTuning>>()?;
             let focus = the_focus(world);
-            let obs = ScopeObservation::from_field(field, focus.as_ref(), crt.view_cells, tuning)?;
+            let mut obs =
+                ScopeObservation::from_field(field, focus.as_ref(), crt.view_cells, tuning)?;
+            if let (Some(sweep), Some(f), Some(passive)) = (
+                world.get_resource::<AmbientSweep>(),
+                focus.as_ref(),
+                world.get_resource::<Tuned<PassiveTuning>>(),
+            ) {
+                obs = obs.with_sweep(sweep, f.pos, passive, crt.green_gain);
+            }
             match obs.to_frame(cfg.scope_png.then_some(&crt.0)) {
                 Ok(frame) => Some(frame),
                 Err(err) => {
@@ -344,6 +359,15 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
             refused_count: s.refused_count,
         });
 
+    let passive = sub.and_then(|v| {
+        let sweep = world.get_resource::<AmbientSweep>()?;
+        let tuning = world.get_resource::<Tuned<PassiveTuning>>()?;
+        let crt = world.get_resource::<Tuned<CrtTuning>>()?;
+        let pos = Vec2::new(v.state.pos.x, v.state.pos.y);
+        let seen = PassiveObservation::new(sweep, pos, tick, tuning, crt.green_gain);
+        Some(passive_readout(&seen, cfg.passive_dots))
+    });
+
     Observation {
         tick,
         time_s: tick as f64 / FIXED_TICK_HZ,
@@ -357,6 +381,27 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         fathometer,
         impact,
         sonar,
+        passive,
         oracle: (channel == Channel::Oracle).then(|| oracle(world)),
+    }
+}
+
+/// The passive ambient sweep on the wire (`dots`: include the dots).
+pub fn passive_readout(seen: &PassiveObservation, dots: bool) -> PassiveReadout {
+    PassiveReadout {
+        bearing_deg: seen.bearing_deg,
+        range_m: seen.range_q as f32 * RANGE_QUANTUM_M,
+        dots: if dots {
+            seen.dots
+                .iter()
+                .map(|d| PassiveDot {
+                    east_m: d.east_q as f32 * DOT_QUANTUM_M,
+                    north_m: d.north_q as f32 * DOT_QUANTUM_M,
+                    intensity: d.intensity,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
     }
 }

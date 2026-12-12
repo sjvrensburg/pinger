@@ -20,6 +20,9 @@
 //!   display: a fixed glow lifetime after each ping's first arrival (P1-16).
 //!   `phosphor_display.wgsl` (P1-05) ports it; the software scope raster
 //!   (P1-13) runs it.
+//! * [`passive`]: the passive ambient sweep (P2-18): a slow, silent beam
+//!   that faintly paints the walls near the sub between pings, its range
+//!   masked by the sub's own noise.
 //! * [`ghost`]: which cells of the window lie on a dashed ghost contour of
 //!   the slices above and below (P2-10); the phosphor lights them amber.
 //! * `ledger` *(P3-01)*: analytic source-level / transmission-loss model for
@@ -34,6 +37,7 @@ pub mod fdtd;
 pub mod fixtures;
 pub mod ghost;
 pub mod gpu;
+pub mod passive;
 pub mod phosphor;
 pub mod timing;
 pub mod waveform;

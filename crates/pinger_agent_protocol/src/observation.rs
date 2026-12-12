@@ -41,6 +41,10 @@ pub struct ObsConfig {
     pub recent_events_s: f32,
     /// ... and at most this many (the newest). Default 64.
     pub max_events: u32,
+    /// Include the visible dots of the passive ambient sweep
+    /// ([`PassiveReadout::dots`], P2-18; a few hundred near walls). Without
+    /// them the readout still carries the beam bearing and range. Default on.
+    pub passive_dots: bool,
 }
 
 impl Default for ObsConfig {
@@ -52,6 +56,7 @@ impl Default for ObsConfig {
             fathometer_trace: true,
             recent_events_s: 10.0,
             max_events: 64,
+            passive_dots: true,
         }
     }
 }
@@ -381,6 +386,40 @@ pub struct SonarReadout {
     pub last_refused: Option<PingRefusal>,
     /// Pings refused this dive.
     pub refused_count: u32,
+}
+
+/// One dot of the passive ambient sweep as the scope shows it (P2-18):
+/// where it is relative to the sub, already jittered and quantised, and how
+/// bright.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct PassiveDot {
+    /// Metres east of the sub (west negative), to 0.5 m.
+    pub east_m: f32,
+    /// Metres north of the sub (south negative), to 0.5 m.
+    pub north_m: f32,
+    /// Displayed brightness `1..=255` (the CRT's tone of its fading glow;
+    /// even a fresh dot on rock stays far below a ping's glow).
+    pub intensity: u8,
+}
+
+/// The passive ambient sweep (P2-18), during a dive: a slow, silent beam
+/// (one turn every ~10 s, clockwise from north) that faintly paints walls
+/// near the sub between pings. The sub's own noise masks it: the louder the
+/// sub, the shorter the beam and the grainier the dots. Dots are world-
+/// anchored and fade before the beam comes round again. Never the material
+/// or the true wall position, never anything beyond the range.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct PassiveReadout {
+    /// Beam bearing, whole degrees `0..=359` (0 north, clockwise).
+    pub bearing_deg: u16,
+    /// How far the beam reaches now (the length of its line on the scope),
+    /// metres, to 0.5 m.
+    pub range_m: f32,
+    /// Visible dots, oldest first (absent with `ObsConfig.passive_dots` off).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dots: Vec<PassiveDot>,
 }
 
 /// The sonar capacitor's hidden state (oracle only, P2-17).

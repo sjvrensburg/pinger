@@ -116,6 +116,9 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 - **Acceptance:** a cue appears for every sound the P5 audio would play, and none for inaudible ones. Running
   dark lets quieter contacts appear (self-noise masking works).
 - **Tests:** masking table tests; arrival-delay test; quantisation test.
+- **Note (P2-18):** heard contacts should also smear their bearing on the passive ambient sweep (a faint
+  streak along the cue's quantised bearing, masked like the sweep by own noise), so a listening pilot sees where a
+  sound came from without seeing the creature. Not specified yet; decide with the P3 playtest.
 
 ### P3-11 Â· Oracle channel
 - **Depends:** P2-14, P3-06

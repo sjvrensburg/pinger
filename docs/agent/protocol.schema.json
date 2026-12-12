@@ -883,6 +883,11 @@
           "default": 64,
           "minimum": 0
         },
+        "passive_dots": {
+          "description": "Include the visible dots of the passive ambient sweep\n([`PassiveReadout::dots`], P2-18; a few hundred near walls). Without\nthem the readout still carries the beam bearing and range. Default on.",
+          "type": "boolean",
+          "default": true
+        },
         "recent_events_s": {
           "description": "`Observation.events` holds the events of the last this many game\nseconds. Default 10.",
           "type": "number",
@@ -971,6 +976,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/OracleObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "passive": {
+          "description": "The passive ambient sweep (P2-18): beam bearing, range and the faint\ndots it painted, during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PassiveReadout"
             },
             {
               "type": "null"
@@ -1201,6 +1217,59 @@
         },
         "z_m": {
           "description": "Hull centre depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "PassiveDot": {
+      "description": "One dot of the passive ambient sweep as the scope shows it (P2-18):\nwhere it is relative to the sub, already jittered and quantised, and how\nbright.",
+      "type": "object",
+      "properties": {
+        "east_m": {
+          "description": "Metres east of the sub (west negative), to 0.5 m.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "intensity": {
+          "description": "Displayed brightness `1..=255` (the CRT's tone of its fading glow;\neven a fresh dot on rock stays far below a ping's glow).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "north_m": {
+          "description": "Metres north of the sub (south negative), to 0.5 m.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "PassiveReadout": {
+      "description": "The passive ambient sweep (P2-18), during a dive: a slow, silent beam\n(one turn every ~10 s, clockwise from north) that faintly paints walls\nnear the sub between pings. The sub's own noise masks it: the louder the\nsub, the shorter the beam and the grainier the dots. Dots are world-\nanchored and fade before the beam comes round again. Never the material\nor the true wall position, never anything beyond the range.",
+      "type": "object",
+      "properties": {
+        "bearing_deg": {
+          "description": "Beam bearing, whole degrees `0..=359` (0 north, clockwise).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "dots": {
+          "description": "Visible dots, oldest first (absent with `ObsConfig.passive_dots` off).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PassiveDot"
+          }
+        },
+        "range_m": {
+          "description": "How far the beam reaches now (the length of its line on the scope),\nmetres, to 0.5 m.",
           "type": "number",
           "format": "float",
           "default": 0.0
@@ -1577,6 +1646,7 @@
               "default": {
                 "fathometer_trace": true,
                 "max_events": 64,
+                "passive_dots": true,
                 "recent_events_s": 10.0,
                 "scope": true,
                 "scope_png": false,

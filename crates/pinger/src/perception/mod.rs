@@ -14,12 +14,14 @@
 //! | [`fathometer`] | [`FathometerState`]: the vertical echo sounder's trace, caret, crush line, thermoclines and echo blips, in a dive | P2-11 |
 //! | [`hud`] | [`HudState`]: the cockpit gauges and lit alarms, at gauge precision (the sonar capacitor gauge since P2-17) | P2-12 |
 //! | [`sonar`] | [`SonarObservation`]: pings refused for lack of charge (the "dry click"): the last one and a count | P2-17 |
+//! | [`passive`] | [`AmbientSweep`] / [`PassiveObservation`]: the passive ambient sweep, a slow silent beam that faintly paints nearby walls, masked by the sub's own noise; [`PassiveRaster`] is how the scope shows it | P2-18 |
 //!
 //! `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
 
 pub mod fathometer;
 pub mod hud;
 pub mod impact;
+pub mod passive;
 pub mod scope;
 pub mod screenshot;
 pub mod sonar;
@@ -32,6 +34,7 @@ pub use fathometer::{
 };
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
+pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
 pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
@@ -40,7 +43,7 @@ pub use sonar::{PingRefused, SonarObservation};
 
 use crate::determinism::DeterminismSystems;
 use crate::state::AppState;
-use crate::trench::CurrentSector;
+use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
 use crate::vessel::VesselSystems;
 use crate::wave::WaveSystems;
 
@@ -61,6 +64,12 @@ pub enum PerceptionSystems {
     /// [`SonarObservation`] from this tick's refused pings, right after
     /// [`VesselSystems::Step`].
     Sonar,
+    /// [`passive::sweep_passive`]: the [`AmbientSweep`], in a dive, after
+    /// [`VesselSystems::Step`] (the sub has moved and made this tick's
+    /// sounds) and [`TrenchSystems::Stream`] (the active slice is this
+    /// tick's). Before [`PerceptionSystems::Scope`], so the scope raster
+    /// shows this tick's dots.
+    Passive,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -73,7 +82,8 @@ pub enum PerceptionSystems {
 ///
 /// The scope and screenshots are derived from hashed state and add nothing to
 /// the determinism checksum. The [`Fathometer`] carries history (its trace and
-/// the echoes in flight), so it is hashed.
+/// the echoes in flight), so it is hashed, and so is the [`AmbientSweep`]
+/// (its dots, beam and the own impulses still sounding).
 pub struct PerceptionPlugin;
 
 impl Plugin for PerceptionPlugin {
@@ -136,6 +146,29 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedLast,
                 fathometer::hash_fathometer.in_set(DeterminismSystems::Contribute),
+            )
+            .configure_sets(
+                FixedUpdate,
+                (
+                    PerceptionSystems::Passive
+                        .after(VesselSystems::Step)
+                        .after(TrenchSystems::Stream),
+                    PerceptionSystems::Scope.after(PerceptionSystems::Passive),
+                ),
+            )
+            .add_systems(OnEnter(AppState::Dive), passive::start_sweep)
+            .add_systems(OnExit(AppState::Dive), passive::stop_sweep)
+            .add_systems(
+                FixedUpdate,
+                passive::sweep_passive
+                    .in_set(PerceptionSystems::Passive)
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(resource_exists::<AmbientSweep>)
+                    .run_if(resource_exists::<SliceStream>),
+            )
+            .add_systems(
+                FixedLast,
+                passive::hash_passive.in_set(DeterminismSystems::Contribute),
             );
     }
 }

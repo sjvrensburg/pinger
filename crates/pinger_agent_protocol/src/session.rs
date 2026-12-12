@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
     FathometerFrame, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
-    OracleSonar, OracleVessel, Severity, SonarReadout,
+    OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
 };
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
@@ -369,6 +369,10 @@ pub struct Observation {
     /// Pings refused for lack of capacitor charge this dive (P2-17), during a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sonar: Option<SonarReadout>,
+    /// The passive ambient sweep (P2-18): beam bearing, range and the faint
+    /// dots it painted, during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passive: Option<PassiveReadout>,
     /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
     /// quantised. Absent when the backend has none to give (the GPU backend
     /// shows its scope as screenshots, P1-14).

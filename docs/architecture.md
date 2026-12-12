@@ -10,7 +10,7 @@ each choice was made is in [`docs/adr/`](adr/). *What* the game is lives in the
 ```
 crates/
 ├── pinger_core        pure   units, coordinates, Cell/MaterialId/MaterialPalette, Seed
-├── pinger_acoustics   pure   WaveTiming; CPU FDTD reference; waveforms; phosphor ref; ledger
+├── pinger_acoustics   pure   WaveTiming; CPU FDTD reference; waveforms; phosphor ref; passive ambient sweep; ledger
 │                             + tests/wgsl_validate.rs (naga validation of assets/shaders)
 ├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
@@ -76,7 +76,7 @@ Render world:
   RenderGraph (before camera_driver)
       fdtd substeps ×N  →  per-frame envelope  →  listener sampling  →  phosphor persistence
   Readback (async, ~1 frame late) → ReadbackComplete observer → AI perception (main world)
-Camera pass                  CRT composite (phosphor + ghost contours + fathometer + HUD)
+Camera pass                  CRT composite (phosphor + ghost contours + passive sweep + fathometer + HUD)
   headless-gpu: Readback of OffscreenTarget on request → LatestScreenshot (frame of tick T after update T+2, P1-14)
 ```
 

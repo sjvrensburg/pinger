@@ -338,6 +338,7 @@ fn obs_2x2(saturation: f32) -> ScopeObservation {
         gamma: 1.0,
         green: vec![0, 255, 0, 255],
         amber: vec![0, 0, 255, 255],
+        passive: Vec::new(),
     }
 }
 

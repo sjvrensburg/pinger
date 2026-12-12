@@ -281,6 +281,8 @@ impl WaypointPilot {
                 fathometer_trace: true,
                 recent_events_s: 5.0,
                 max_events: 32,
+                // It flies by pings and the fathometer, not the sweep (P2-18).
+                passive_dots: false,
             },
             salient: vec![SalientEvent::Impact, SalientEvent::ScreenChanged],
             limits: RunLimits {

@@ -23,6 +23,7 @@ use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
+use pinger_acoustics::passive::PassiveTuning;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{
     COURANT_LIMIT_2D, PLAYTEST_RANGE_MPS, REFERENCE_COURANT, WaveTiming, damping_per_substep,
@@ -196,6 +197,14 @@ impl Tunable for ImpactTuning {
 
     fn validate(&self) -> Result<(), String> {
         ImpactTuning::validate(self)
+    }
+}
+
+impl Tunable for PassiveTuning {
+    const NAME: &'static str = "passive";
+
+    fn validate(&self) -> Result<(), String> {
+        PassiveTuning::validate(self)
     }
 }
 
@@ -459,7 +468,10 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<FathometerTuning>::default(),
             TunablesPlugin::<HudTuning>::default(),
         ))
-        .add_plugins(TunablesPlugin::<SonarTuning>::default());
+        .add_plugins((
+            TunablesPlugin::<SonarTuning>::default(),
+            TunablesPlugin::<PassiveTuning>::default(),
+        ));
     }
 }
 

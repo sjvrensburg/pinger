@@ -9,7 +9,7 @@ use std::path::Path;
 use bevy::prelude::*;
 use naga::{AddressSpace, TypeInner};
 use pinger::LaunchOptions;
-use pinger::crt::{CrtCamera, CrtParams, CrtScreen, CrtTuning};
+use pinger::crt::{CrtCamera, CrtParams, CrtScreen, CrtTuning, PassiveParams};
 use pinger::runtime::RuntimeMode;
 use pinger::testing::{headless_app_with, step_fixed};
 use pinger::tuning::Tuned;
@@ -92,6 +92,35 @@ fn crt_params_match_the_wgsl_struct() {
 }
 
 #[test]
+fn passive_params_match_the_wgsl_struct() {
+    let module = shader();
+    let (_, ty) = module
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("PassiveParams"))
+        .expect("struct PassiveParams");
+    let TypeInner::Struct { members, span } = &ty.inner else {
+        panic!("PassiveParams is not a struct");
+    };
+    assert_eq!(*span as usize, size_of::<PassiveParams>());
+    let rust: &[(&str, usize)] = &[
+        ("bearing", offset_of!(PassiveParams, bearing)),
+        ("range_cells", offset_of!(PassiveParams, range_cells)),
+        ("line", offset_of!(PassiveParams, line)),
+        ("texel_cells", offset_of!(PassiveParams, texel_cells)),
+        ("half", offset_of!(PassiveParams, half)),
+        ("_pad0", offset_of!(PassiveParams, _pad0)),
+        ("_pad1", offset_of!(PassiveParams, _pad1)),
+        ("_pad2", offset_of!(PassiveParams, _pad2)),
+    ];
+    assert_eq!(members.len(), rust.len(), "member count");
+    for (m, (name, offset)) in members.iter().zip(rust) {
+        assert_eq!(m.name.as_deref(), Some(*name), "member order");
+        assert_eq!(m.offset as usize, *offset, "PassiveParams.{name} offset");
+    }
+}
+
+#[test]
 fn crt_bindings_are_the_material_group() {
     let module = shader();
     let group = bevy::sprite_render::MATERIAL_2D_BIND_GROUP_INDEX as u32;
@@ -102,11 +131,15 @@ fn crt_bindings_are_the_material_group() {
         found.push((b.binding, var.name.clone().expect("named"), var.space));
     }
     found.sort_by_key(|f| f.0);
-    assert_eq!(found.len(), 3);
+    assert_eq!(found.len(), 5);
     assert_eq!((found[0].0, found[0].1.as_str()), (0, "params"));
     assert_eq!(found[0].2, AddressSpace::Uniform);
     assert_eq!((found[1].0, found[1].1.as_str()), (1, "phosphor"));
     assert_eq!((found[2].0, found[2].1.as_str()), (2, "overlay"));
+    // P2-18: the passive ambient sweep.
+    assert_eq!((found[3].0, found[3].1.as_str()), (3, "passive"));
+    assert_eq!(found[3].2, AddressSpace::Uniform);
+    assert_eq!((found[4].0, found[4].1.as_str()), (4, "passive_dots"));
     let ep: Vec<_> = module
         .entry_points
         .iter()

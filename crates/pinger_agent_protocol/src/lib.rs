@@ -9,7 +9,7 @@
 //! keep working when fields are added.
 //!
 //! * [`session`]: requests, responses and observations of an agent session;
-//! * [`observation`]: cockpit readouts, fathometer, impacts and oracle data in observations (P2-14);
+//! * [`observation`]: cockpit readouts, fathometer, impacts, the passive ambient sweep (P2-18) and oracle data in observations (P2-14);
 //! * [`scope`]: the scope image in observations (P1-13);
 //! * [`screenshot`]: the full CRT screen in observations (P1-14, `headless-gpu`);
 //! * [`bytes`]: base64 byte arrays on the wire;
@@ -45,8 +45,8 @@ pub use log::{CommandLog, CommandRun};
 pub use observation::{
     EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
     HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
-    OracleSector, OracleSonar, OracleVessel, PingRefusal, PumpLamp, Severity, SonarGauge,
-    SonarReadout, SonarReady, SwitchLamp, WarningKind,
+    OracleSector, OracleSonar, OracleVessel, PassiveDot, PassiveReadout, PingRefusal, PumpLamp,
+    Severity, SonarGauge, SonarReadout, SonarReady, SwitchLamp, WarningKind,
 };
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};

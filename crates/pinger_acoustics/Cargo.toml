@@ -10,6 +10,7 @@ publish.workspace = true
 pinger_core.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
+rand_chacha.workspace = true
 serde.workspace = true
 rayon = { workspace = true, optional = true }
 
