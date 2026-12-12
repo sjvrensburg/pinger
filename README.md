@@ -4,7 +4,7 @@
 ping that lets them see tells something else exactly where they are.*
 
 A 2.5D top-down sonar horror / stealth exploration game, in Rust with Bevy 0.20.
-**Status:** scaffold. Phase 0 is done, and phase 1 (wave and phosphor sandbox) is next.
+**Status:** phase 0 (foundation, headless agent plumbing) is done; phase 1 (wave and phosphor sandbox) is in progress.
 
 - Design: [`docs/design/pinger_game_design_document_v0_2.md`](docs/design/pinger_game_design_document_v0_2.md)
   and its [review](docs/design/gdd-review.md)
