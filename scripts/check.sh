@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# The gate every change must pass before commit. Agents: run this, not a subset.
+#   scripts/check.sh          full check
+#   scripts/check.sh --quick  skip the Bevy crate's tests (pure crates only)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+quick=0
+[[ "${1:-}" == "--quick" ]] && quick=1
+
+step() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
+
+step "rustfmt"
+cargo fmt --all -- --check
+
+step "clippy (deny warnings)"
+cargo clippy --workspace --all-targets -- -D warnings
+
+if [[ $quick == 1 ]]; then
+  step "tests (pure crates only)"
+  cargo test --workspace --exclude pinger
+else
+  step "tests"
+  cargo test --workspace
+fi
+
+if command -v typos >/dev/null 2>&1; then
+  step "typos"
+  typos
+else
+  echo "(typos not installed; skipping spell check: cargo install typos-cli)"
+fi
+
+if [[ "${PINGER_GPU_TESTS:-0}" == "1" ]]; then
+  step "GPU tests (PINGER_GPU_TESTS=1)"
+  cargo test --workspace -- --ignored gpu_
+fi
+
+step "all checks passed"

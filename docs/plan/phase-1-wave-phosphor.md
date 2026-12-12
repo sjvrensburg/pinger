@@ -1,0 +1,163 @@
+# Phase 1: Wave & phosphor sandbox (GDD M1)
+
+Goal: a pannable, hand-built 2D cavern on the CRT. Tick, Sweep and Pulse
+pings propagate through it, light up rock, silt and metal differently, and
+fade like phosphor. The CPU reference and the GPU kernel agree.
+
+Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
+`compute_shader_game_of_life.rs` (`scripts/fetch-bevy-ref.sh`).
+
+| ID | Task | Depends | Lane | Status |
+|---|---|---|---|---|
+| P1-01 | GPU-shared layouts: `SimParams`, `GpuEmitter`, palette upload format | P0-01 | B | todo |
+| P1-02 | CPU reference FDTD solver (toroidal, Neumann·R walls, sponge, damping) | P1-01 | B | todo |
+| P1-03 | Ping waveforms: Ricker sources; Tick/Sweep/Pulse; Sweep cone | P1-02 | B | todo |
+| P1-04 | Phosphor/envelope reference model (CPU) | P1-02 | B | todo |
+| P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | todo |
+| P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | todo |
+| P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | todo |
+| P1-08 | Test cavern fixture + sandbox scene and controls | P1-01 | A/B | todo |
+| P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | todo |
+| P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | todo |
+| P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08 | — | todo |
+
+---
+
+### P1-01 · GPU-shared layouts
+- **Paths:** `crates/pinger_acoustics/src/gpu.rs`
+- **Spec:** `#[repr(C)] Pod` structs mirroring WGSL exactly (std140 for uniforms, std430 for storage):
+  - `SimParams { window_origin: IVec2, grid_size: u32, courant_sq: f32, sponge_width: u32,
+    sponge_max: f32, frame: u32, emitter_count: u32, ... }` padded to 16 B multiples.
+  - `GpuEmitter { pos: Vec2 (world m), amplitude: f32 (this substep's sample), radius: f32 }`.
+    The CPU evaluates waveforms and uploads one sample per emitter per substep (an array
+    `[substep][emitter]`), so the GPU never evaluates waveforms. That makes parity trivial.
+  - Palette upload: `[MaterialParams; 8]` (pad the 5 materials to 8).
+- **Acceptance:** each struct has a size + field-offset test, and a doc comment naming its WGSL twin.
+- **Tests:** layout tests.
+
+### P1-02 · CPU reference FDTD solver  ⟵ critical path
+- **Paths:** `crates/pinger_acoustics/src/fdtd.rs`, `src/fixtures.rs`
+- **Spec:**
+  - `WaveGrid { n, origin: CellCoord, p: Vec<f32>, p_prev: Vec<f32>, material: Vec<Cell>, envelope: Vec<f32> }`,
+    all indexed toroidally (`CellCoord::toroidal_index`, ADR 0003).
+  - A cell is solid if `density ≥ SOLID_DENSITY_THRESHOLD`. Solid cells hold `p = 0`.
+  - Update for each water cell `i`, with neighbours `j ∈ {N,S,E,W}`:
+    `p_j_eff = solid(j) ? R(mat_j) · p_i : p_j` (rigid wall scaled by reflection);
+    `L = Σ p_j_eff − 4 p_i`;
+    `σ_i = absorption(mat_i) + sponge(i)`;
+    `p_next = (2 p_i − (1 − σ_i) p_prev_i + C² L) / (1 + σ_i)`.
+  - The sponge is quadratic, `sponge_max · (d/w)²`, within `w` cells of the **logical** window edge.
+  - Soft sources: after the update, add `amplitude · max(0, 1 − dist/radius)` to water cells within `radius`.
+  - `envelope[i] = max(envelope[i], |p_next|)`. `begin_frame()` zeroes the envelope.
+  - `scroll_to(new_origin, &impl Fn(CellCoord) -> Cell)` clears and refills only the wrapped strips.
+  - Floating-point operations follow the exact order of the WGSL (document it), so parity holds.
+  - No `unsafe`. Rayon is optional behind a feature, and the serial path is canonical.
+- **Acceptance:**
+  - Stability: 10,000 steps in a closed rock box at the default Courant number stay bounded (max |p| does not grow).
+  - Wave speed: a pulse's arrival at 100 cells matches `100 / (C)` steps within ±3 %.
+  - Isotropy: arrival-time difference between the axis and the diagonal at r = 100 is under 3 %.
+  - Reflection: a wavefront hitting a straight wall returns amplitude ratio within ±10 % of `R` for rock, silt and metal.
+  - The sponge absorbs ≥ 95 % of the energy of a pulse leaving the window (no visible wrap-around).
+  - Scrolling by k cells gives the same field (in world coordinates) as a run without scrolling,
+    for cells away from the sponge.
+  - Deterministic: two runs produce bit-identical buffers.
+  - Throughput: a 512² step takes ≤ 4 ms in `--release` on the dev box (the procgen check depends on it).
+- **Tests:** one test per acceptance point. Use `fixtures::closed_box`, `fixtures::straight_wall`.
+
+### P1-03 · Ping waveforms
+- **Paths:** `crates/pinger_acoustics/src/waveform.rs`
+- **Spec:**
+  - `ricker(t_steps, f_peak_cycles_per_step, delay)`. Zero mean, duration ±3σ.
+  - `PingKind { Tick, Sweep, Pulse }` with tunables: wavelength in cells (Tick 6, Sweep 8,
+    Pulse 12; never below 6, because of grid dispersion), amplitude, source radius, and the game-side
+    source level in dB (for the ledger).
+  - The Sweep is an end-fire array: K = 4 point sources spaced λ/4 along the heading, each
+    delayed by `spacing / (C)` steps, so energy goes forward.
+    Tunable `sweep_half_angle_deg` (target about 45° at −6 dB).
+  - `PingSchedule` produces `(substep, Vec<GpuEmitter>)` samples for a ping starting at a given substep.
+- **Acceptance:** Ricker sums to ≈ 0 (|Σ| < 1e-3·peak). Its spectrum peaks at the requested frequency ±5 %.
+  The Sweep's forward-to-backward energy at r = 100 is ≥ 6 dB. Tick, Sweep and Pulse reach visibly different ranges in
+  the cavern fixture (the envelope above threshold extends ~60 / 150 / 250 m; tunable).
+- **Tests:** as listed, running on the P1-02 solver.
+
+### P1-04 · Phosphor / envelope reference
+- **Paths:** `crates/pinger_acoustics/src/phosphor.rs`
+- **Spec:**
+  - Input: the frame's `envelope`, material window, palette. Output: persistence `(green, amber)` per cell.
+  - `return = envelope · (near_wall ? edge_gain · R(wall_mat) : water_gain)`, where "near wall" means a water
+    cell with a solid 4-neighbour and `wall_mat` is the strongest reflector among them.
+  - Decay is **per second**, not per frame: `green = max(green · decay_per_s^(dt / hold(mat)), return)`.
+    Metal holds longest (`phosphor_hold`).
+  - Amber (ghost) channel: same rule with its own gain and decay. Its input comes in P2-10.
+  - Experiment flag `echo_delayed_reveal`: a wall cell's glow is revealed only after the echo has had time
+    to travel back to the sub (`dist / c` later). Implement it as a per-cell "reveal time" so P1-11 can A/B it.
+- **Acceptance:** results do not depend on frame rate (30 and 144 fps give the same brightness at t = 2 s, ±2 %).
+  Metal glow outlasts rock, which outlasts silt.
+- **Tests:** as above.
+
+### P1-05 · WGSL port
+- **Paths:** `assets/shaders/fdtd_wave_step.wgsl`, `assets/shaders/phosphor_display.wgsl`,
+  `assets/shaders/README.md`. Delete `smoke.wgsl`.
+- **Spec:** A literal port of P1-02 and P1-04. Storage buffers: `state_in/state_out: array<vec2<f32>>`
+  (p, p_prev) ping-pong; `material: array<u32>` (one cell per u32: `material | density << 8`);
+  `envelope: array<f32>` (read_write); `emitters: array<GpuEmitter>` plus a per-substep offset in
+  `SimParams`. Use a uniform `palette`. Workgroup 16×16. Phosphor writes an `rgba16float` storage texture,
+  toroidally addressed. Toroidal indexing and the sponge are single functions, copied verbatim into both shaders
+  with a `// keep in sync with pinger_acoustics::...` comment.
+- **Acceptance:** `wgsl_validate` passes. A side-by-side line map from the CPU functions to the WGSL functions is in the shader header.
+- **Tests:** `wgsl_validate` (existing). P1-09 does the numeric check.
+
+### P1-06 · `WavePlugin` (Bevy render integration)
+- **Paths:** `crates/pinger/src/wave/{mod,render}.rs`
+- **Spec:** Follow ADR 0002.
+  - Main world: `WaveSimSettings` (from `wave.ron`), a `WaveClock` accumulator computing N substeps per
+    frame (`WaveTiming::substeps_for_frame`, clamped to ≤ 16 with a warning), a `PendingEmissions`
+    queue, and a `WaveWindow { origin }` that follows a `WaveFocus` entity (the sub, or the sandbox camera).
+  - Extract: N, emitter samples `[N][≤64]`, window origin, palette, the dirty strips of the material window.
+  - Render world: `RenderStartup` creates the pipelines and buffers. `Render/Prepare` uploads.
+    A `RenderGraph` system (before `camera_driver`) clears the envelope, then dispatches the FDTD N times
+    (swapping bind groups) and the phosphor once.
+  - The phosphor texture is an `Image` handle shared with the main world for display (P1-07).
+- **Acceptance:** The sandbox shows propagating rings. There are no validation errors with `WGPU_VALIDATION=1`.
+  Pausing (N = 0) freezes the field. The substep rate stays correct at 30, 60 and 144 fps.
+- **Tests:** a headless test of the `WaveClock` and extraction logic (no GPU).
+
+### P1-07 · CRT composite
+- **Paths:** `crates/pinger/src/crt/`, `assets/shaders/crt_composite.wgsl`
+- **Spec:** Use a full-screen pass (see `examples/shader_advanced/fullscreen_material.rs` at v0.20.1) or a
+  `Material2d` on a quad. Layout: the scope fills the left 88 %, and the right 12 % is reserved for the
+  fathometer (P2-11). The composite maps the logical window to toroidal texels, applies the phosphor palette
+  (green, amber, red per `palette.rs`), scanlines, barrel curvature, vignette, a cheap glow (two-tap blur
+  of bright texels) and a faint noise floor. Every effect is tunable in `crt.ron`, including a
+  `flicker_intensity` (photosensitivity, B6).
+- **Acceptance:** It looks like an old PPI scope. Turning every effect to 0 gives a clean image. ≤ 1 ms at 1600×900.
+
+### P1-08 · Test cavern fixture + sandbox
+- **Paths:** `crates/pinger_acoustics/src/fixtures.rs` (code-defined maps), `crates/pinger/src/sandbox.rs`,
+  `AppState::Sandbox` (dev-only entry, `--sandbox` CLI arg or `F5` from Title)
+- **Spec:** `fixtures::test_cavern()` returns a 512² `Cell` grid with a rock cavern, two chambers joined by
+  a passage, a silt floor patch, a metal wreck, a vent, and a narrow fissure (Tick territory). It is
+  deterministic and code-defined, so CPU tests and the sandbox share it. Controls: `1/2/3` Tick, Sweep or
+  Pulse from the focus point; `LMB` Pulse at the cursor; arrows pan the window (exercises scrolling);
+  `Space` pause; `.` single substep; `Tab` toggles a material overlay.
+- **Acceptance:** all controls work. Panning does not tear or wrap waves.
+
+### P1-09 · GPU ↔ CPU parity
+- **Paths:** `crates/pinger/tests/gpu_parity.rs`, `wgpu = "30"` dev-dependency (the same major version Bevy uses)
+- **Spec:** A headless wgpu device (skip with a message if there is no adapter). Load the same WGSL. Run 300 steps
+  with a Pulse in `test_cavern`, then compare `p` and `envelope` against the CPU solver. Marked `#[ignore]`.
+- **Acceptance:** max |Δ| ≤ 1e-3 · peak |p|. `PINGER_GPU_TESTS=1 scripts/check.sh` runs it.
+
+### P1-10 · GPU timing + perf budget
+- **Paths:** `crates/pinger/src/wave/diagnostics.rs`, `docs/perf.md`
+- **Spec:** Time the FDTD batch and the phosphor pass separately, using Bevy's render diagnostics if 0.20 exposes
+  per-pass GPU spans, otherwise wgpu timestamp queries. Show them in the dev overlay (P0-06).
+- **Acceptance:** numbers recorded in `docs/perf.md` for 4 and 8 substeps on the dev box. They meet the
+  budgets in `docs/architecture.md`, or a follow-up task is filed.
+
+### P1-11 · Sandbox tuning pass
+- **Paths:** `assets/tuning/*.ron`, `docs/playtests/m1-sandbox.md`
+- **Spec:** Tune sound speed, wavelengths, decay, edge gain and the sponge. A/B test `echo_delayed_reveal`.
+  Write a short checklist: can a tester tell rock, silt and metal apart? Do they understand the Sweep's direction?
+  Is the Pulse overwhelming?
+- **Acceptance:** chosen defaults are committed, with notes. Open questions are added to `open-questions.md`.

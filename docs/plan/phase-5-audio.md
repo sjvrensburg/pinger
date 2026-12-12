@@ -1,0 +1,66 @@
+# Phase 5: Dual-bus spatial audio (GDD M5)
+
+Goal: listening is a skill. Internal hull sounds are dry and close. External
+sounds are spatialised (HRTF), occluded and muffled by thermoclines, and
+each creature has a learnable signature.
+
+| ID | Task | Depends | Lane | Status |
+|---|---|---|---|---|
+| P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | todo |
+| P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | todo |
+| P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | todo |
+| P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | todo |
+| P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | todo |
+| P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | todo |
+| P5-07 | Haptics (gamepad rumble) | P2-13 | F | todo |
+| P5-08 | Audio scheduling tests | P5-03 | F | todo |
+| P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | todo |
+
+---
+
+### P5-01 · Seedling integration
+- **Paths:** `crates/pinger/src/audio/`, enable `bevy_seedling` features `hrtf, ogg, wav, cpal, reflect`
+- **Spec:** ADR 0007. Two buses feed the master: `HullBus` (dry) and `HydrophoneBus` (external). Volumes come from
+  settings. With no audio device (CI or headless), the plugin must degrade to a no-op without panicking.
+- **Acceptance:** a test tone plays on each bus, and the headless tests still pass.
+
+### P5-02 · Hull foley
+- **Spec:** Loops or procedural nodes for the scrubber hum, heater ticks, pumps, vent hiss, manipulator whine,
+  hull creaks (rate and pitch rise with depth stress) and leak hiss. Parameters are driven by the vessel state every frame.
+- **Acceptance:** each sound starts and stops with its system. Creaks audibly intensify past the rated depth.
+
+### P5-03 · External emitters
+- **Spec:** Each external `Emission` (creatures, decoys, echoes of the sub's own pings) becomes a spatial
+  sampler in the `HydrophoneBus`, with HRTF, distance gain consistent with the ledger TL, a per-emitter low-pass whose
+  cutoff falls with occlusion and thermocline crossings, and playback **delayed by the arrival time** (ADR 0004).
+  The listener orientation is the sub's heading.
+- **Acceptance:** a blindfold test: a tester identifies the bearing of a looping contact within ±30° in ≥ 80 % of trials.
+
+### P5-04 · Thermocline crossing
+- **Spec:** As the sub crosses a thermocline: a steep low-pass sweep on the HydrophoneBus (about 0.5 s), a burst of
+  CRT static (respecting the flicker setting), and a brief comms dropout hook (used by P6-03).
+- **Acceptance:** it is noticeable but not jarring, and it is tunable.
+
+### P5-05 · Creature signatures
+- **Paths:** `docs/design/signatures.md`
+- **Spec:** Latcher: an irregular wet scrape plus a low tick cadence. Listener: a sub-bass presence felt more than
+  heard, rising when near. Each signature is defined by a cadence, a frequency band and a rhythm, written up in a
+  "signature sheet" so recorders (phase 9) can teach them.
+- **Acceptance:** testers can tell the two apart blind after one exposure.
+
+### P5-06 · Bearing ring
+- **Spec:** An optional ring around the sub showing loud passive contacts as arcs quantised to 30°, with intensity
+  by received level. It is driven by the ledger (what the **sub** hears), not by true positions. Off by default.
+- **Acceptance:** it shows the same contacts a hearing player would hear, no more.
+
+### P5-07 · Haptics
+- **Spec:** Rumble (via gilrs, through Bevy) on impacts, ballast blows and Listener proximity (low-frequency pulse). Toggle in settings.
+
+### P5-08 · Audio scheduling tests
+- **Spec:** Pure tests of the emission → (delay, gain, cutoff) mapping. No audio device is needed.
+
+### P5-09 · Licences & placeholder sounds
+- **Paths:** `assets/LICENSES.md`, `assets/audio/`
+- **Spec:** Every audio file has a row (source, licence, author, modifications). Prefer CC0 or self-made.
+  NOAA recordings are generally US public domain, but check each one. Check the IRCAM HRTF data licence (Q10).
+  Install git-lfs first (P0-03).

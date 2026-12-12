@@ -1,0 +1,16 @@
+# Linking: Rust >= 1.90 uses rust-lld by default on x86_64-unknown-linux-gnu,
+# so no mold/lld setup is needed for fast incremental links.
+
+[alias]
+# Run the game with dynamic linking, asset hot-reload and dev tools.
+dev = "run -p pinger --features dev"
+# Lint everything exactly as scripts/check.sh does.
+lint = "clippy --workspace --all-targets -- -D warnings"
+# Procedural generation CLI (see crates/pinger_procgen).
+trenchgen = "run -p pinger_procgen --release --bin trenchgen --"
+
+[env]
+# Bevy resolves `assets/` relative to this when started through cargo, so every
+# crate (and `cargo run -p pinger`) shares the one workspace-level assets/ dir.
+# Shipped builds fall back to the directory next to the executable.
+BEVY_ASSET_ROOT = { value = "", relative = true }

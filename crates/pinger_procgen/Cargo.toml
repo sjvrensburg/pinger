@@ -1,0 +1,19 @@
+[package]
+name = "pinger_procgen"
+description = "Procedural trench sector generation and headless acoustic readability checks for PINGER."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pinger_core.workspace = true
+pinger_acoustics.workspace = true
+pinger_trench.workspace = true
+# Added as phase 4 needs them: petgraph, noise, rand, rand_chacha, rayon, image.
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,137 @@
+# Architecture
+
+How the code is organised and which conventions every crate follows. *Why*
+each choice was made is in [`docs/adr/`](adr/). *What* the game is lives in the
+[GDD](design/pinger_game_design_document_v0_2.md), with corrections in the
+[review](design/gdd-review.md).
+
+## Crate map
+
+```
+crates/
+├── pinger_core        pure   units, coordinates, Cell/MaterialId/MaterialPalette, Seed
+├── pinger_acoustics   pure   WaveTiming; CPU FDTD reference; waveforms; phosphor ref; ledger
+│                             + tests/wgsl_validate.rs (naga validation of assets/shaders)
+├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
+├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
+├── pinger_procgen     pure   generation pipeline + `trenchgen` CLI
+└── pinger             Bevy   the game: plugins adapting the pure crates
+```
+
+Dependency direction (no cycles, and no `bevy` below the line):
+
+```
+                pinger (Bevy)
+   ┌──────────┬─────┴──────┬─────────────┐
+pinger_procgen │            │             │
+   ├────► pinger_trench  pinger_vessel  pinger_acoustics
+   └──────────────┴────────────┴─────────────┴──► pinger_core
+```
+
+`pinger_fauna` (pure creature brains) is expected in phase 3.
+
+## Game crate plugin layout (target)
+
+| Module / plugin | Phase | Responsibility |
+|---|---|---|
+| `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
+| `presentation` | 0 | cameras, placeholder screens |
+| `tuning` | P0-05 | RON tunables as hot-reloadable assets → resources |
+| `wave` | 1 | GPU FDTD: buffers, substep dispatch, emitter upload (render world) |
+| `crt` | 1 | phosphor persistence, CRT post-process, screen composition |
+| `trench` | 2 | current sector, slice-window streaming to the GPU, ghost slices |
+| `vessel` | 2 | input → `pinger_vessel` model in `FixedUpdate`; emissions |
+| `fathometer`, `hud` | 2 | right-hand 12 % strip, gauges |
+| `emission` | 2–3 | the single `Emission` event stream (ADR 0006) |
+| `ai` | 3 | listeners, readback, perception fusion, creature brains |
+| `audio` | 5 | seedling buses, hull foley, hydrophone spatialisation |
+| `dive` | 6 | dive flow, recorders, extraction, failure |
+| `dev` (feature `dev`) | 0 | diagnostics, inspector, debug overlays |
+
+### Frame / schedule outline
+
+```
+FixedUpdate (60 Hz)          input → vessel model → collisions → emissions → ledger → AI brains
+Update                       slice-window streaming, HUD/fathometer, audio parameter updates
+Render world:
+  Render/Prepare             upload emitters, material window strips, listener positions
+  Render/PrepareBindGroups   bind groups
+  RenderGraph (before camera_driver)
+      fdtd substeps ×N  →  per-frame envelope  →  listener sampling  →  phosphor persistence
+  Readback (async, ~1 frame late) → ReadbackComplete observer → AI perception (main world)
+Camera pass                  CRT composite (phosphor + ghost contours + fathometer + HUD)
+```
+
+## Conventions
+
+**Units and axes.** SI throughout: metres, seconds, kilograms. `x` grows east
+and `y` north (screen up). **`z` is depth in metres, positive downward.**
+Horizontal cells are 1 m. Slices are 5 m apart. Constants live in
+`pinger_core::units`. Acoustic levels are dB relative to an arbitrary
+reference that is fixed for the whole project (`0 dB` = the quietest sound a
+default hydrophone resolves).
+
+**Bevy transforms.** A `Transform` is for drawing only. Authoritative position
+is a `TrenchPos` component (or `pinger_vessel` state). Screen-space is a
+projection that the presentation code owns.
+
+**Time.** Simulation rules run in `FixedUpdate`. Anything about acoustic arrival
+time uses `pinger_acoustics::timing::WaveTiming` (ADR 0004).
+
+**Determinism.** All randomness derives from `pinger_core::Seed` through labelled
+sub-streams (`derive("sector/3/carve")`), fed into `rand_chacha::ChaCha8Rng`.
+`thread_rng`/`rand::rng()`, `HashMap` iteration order and wall-clock time never
+influence generated content. Rayon parallelism must give the same output for
+every thread count (seed per work item; collect in index order).
+
+**GPU ↔ CPU layouts.** Every struct shared with WGSL is `#[repr(C)]` + `Pod`, has a
+size/offset test, and has a comment naming the WGSL struct it mirrors. WGSL files
+are self-contained (no `#import`) so naga validates them offline.
+
+**Tunables.** Gameplay numbers do not live in code as magic constants. They live
+in a `serde` struct with a `Default` and, from P0-05, a RON file under
+`assets/tuning/`.
+
+**Errors.** Pure crates return `Result` with `thiserror` enums for recoverable
+errors and `debug_assert!` for internal invariants. There is no `unwrap()` outside
+tests (clippy warns). Use `expect("why this cannot fail")` when it truly cannot.
+
+**Logging.** Use `tracing` macros through Bevy (`info!`, `warn!`). Pure crates do not log.
+They return data.
+
+## Testing strategy
+
+| Layer | Tool | Where | Runs in |
+|---|---|---|---|
+| Unit | `#[test]`, `approx` | each pure crate | `check.sh --quick` |
+| Invariants | `proptest` | pure crates (coords, storage, procgen) | `check.sh --quick` |
+| Shader validity | naga 30 | `pinger_acoustics/tests/wgsl_validate.rs` | `check.sh --quick` |
+| Determinism and snapshots | `insta` hashes of generated sectors | `pinger_procgen/tests` | `check.sh --quick` |
+| Headless ECS scenarios | `MinimalPlugins` + `StatesPlugin` + plugins | `crates/pinger/tests` | `check.sh` |
+| GPU parity | raw `wgpu` 30, same WGSL, compared with the CPU reference | `#[ignore]`d tests named `gpu_*` | `PINGER_GPU_TESTS=1 scripts/check.sh` |
+| Manual | playtest checklists in `docs/playtests/` | — | phase gates |
+
+## Performance budgets (dev box: Radeon 8060S iGPU, 60 Hz)
+
+| Item | Budget |
+|---|---|
+| FDTD 512², up to 8 substeps + envelope | ≤ 2.0 ms GPU |
+| Phosphor + CRT composite at 1600×900 | ≤ 1.0 ms GPU |
+| Listener sampling + readback (≤ 64) | ≤ 0.2 ms GPU, ≤ 1 frame latency |
+| FixedUpdate (vessel + AI + ledger) | ≤ 1.0 ms CPU |
+| Sector generation incl. readability check | ≤ 10 s (background task) |
+| Sector memory | ≤ 100 MB |
+
+## Dev environment
+
+- Toolchain pinned in `rust-toolchain.toml` (1.99.1, plus the `x86_64-pc-windows-gnu` target).
+- Linker: rust-lld is the default on x86_64 Linux, so nothing to configure.
+- Linux system packages (Fedora): `alsa-lib-devel systemd-devel libxkbcommon-devel
+  wayland-devel vulkan-loader-devel` (all present on the dev box).
+  Debian/Ubuntu: `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev`.
+- `cargo dev`: run with dynamic linking, asset hot-reload and frame diagnostics.
+- `cargo lint`, `scripts/check.sh [--quick]`, `cargo trenchgen --seed N`.
+- `BEVY_ASSET_ROOT` is set in `.cargo/config.toml`, so every crate uses the
+  workspace-level `assets/`.
+- Bevy API reference for the pinned version: `scripts/fetch-bevy-ref.sh` → `target/bevy-ref/`.
+- Windows cross-builds need `mingw64-gcc` (not installed yet, see P6-07).

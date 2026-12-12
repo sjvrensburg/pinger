@@ -1,0 +1,33 @@
+//! Top-level application states and the headless-safe core plugin.
+
+use bevy::prelude::*;
+
+/// Top-level flow. Phase 6 (P6-01) fills in Briefing/Extraction/Debrief and
+/// failure states; phase 7 adds the Ostrander hub.
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AppState {
+    /// Load tuning assets and shaders (P0-05).
+    #[default]
+    Boot,
+    /// Title / placeholder screen.
+    Title,
+    /// On the support vessel between dives (phase 7).
+    Surface,
+    /// Underwater (phases 1-6).
+    Dive,
+}
+
+/// Game rules and state machine. Must not require rendering, windowing or audio.
+pub struct PingerCorePlugin;
+
+impl Plugin for PingerCorePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_state::<AppState>()
+            .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));
+    }
+}
+
+/// Placeholder: nothing to load yet, so leave Boot immediately.
+fn finish_boot(mut next: ResMut<NextState<AppState>>) {
+    next.set(AppState::Title);
+}

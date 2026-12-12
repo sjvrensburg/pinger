@@ -1,0 +1,52 @@
+# Roadmap after the vertical slice (phases 7–12)
+
+These phases are deliberately **not** broken into tasks yet. At gate P6-08 the
+project lead turns each phase into a `phase-N-*.md` file with tasks in the
+standard format, adjusted for what the playtest showed. Agents should not
+start these phases before then, except for research spikes that are explicitly assigned.
+
+## Phase 7: Campaign meta & the Ostrander
+- The **Ostrander hub**: the only lit, safe space. Use a different visual register (warm, readable UI) from the CRT.
+- Contracts per dive: depth target, recorder quota, pay. Halvorsen paperwork as UI flavour.
+- **Save/load** between dives (RON in the platform data dir, versioned with migrations).
+- Depth-band progression across 10–15 dives. The descent spine persists across dives (GDD section 9).
+- Losing the sub: a replacement hull, fees and standing; the **old wreck persists** at its (x, y, z) with its pinger
+  and cargo (open question Q2, hardcore mode).
+- Risks: save compatibility while the procgen is still changing. Mitigation: version the generator, and store the
+  generator version with each save.
+
+## Phase 8: Fauna roster
+- **Chatterers:** colonies raise the ambient noise field (a material `ambient_noise` plus ledger masking). They
+  scatter on pings, which injects a bright noisy ripple. "Stealth by rhythm" needs a cadence that the player can learn.
+- **Mimics:** delayed false echoes (fake emitters plus transient phantom material in the wave window), copies of the
+  scrubber hum, and later the Tern's pinger and comms fragments. They need a learnable tell (B10).
+- **Latcher** (full) and **Listener** (full): multi-slice presence, chimney travel, boldness scaling with depth/act.
+- Risks: Mimic phantoms undermining trust in the display. This needs focused playtesting.
+
+## Phase 9: Narrative & story through sound
+- A **recorder playback console** on the Ostrander, with a waterfall/spectrogram view, scrubbing and bookmarks.
+  The recorders teach creature signatures (signature sheet, P5-05).
+- **Moss comms system:** degradation, delays, and later the wrong-bearing voice on the hydrophone (Q3).
+- The **Tern pinger** and the second, out-of-phase pinger past 3000 m.
+- Crew conversations between dives; crew morale as the narrative clock.
+- The three-act beats and the ending (Q1).
+- Pipeline: script in `assets/text/`, then placeholder voice (local TTS is fine), then final VO. Subtitles for everything.
+
+## Phase 10: World scale & procgen content
+- A multi-sector campaign trench, sector streaming, and the descent spine.
+- SOFAR channels, vent fields, chatterer colonies, wreck sites, the Tern's site.
+- Per-act generator configs. The readability check is extended to SOFAR and vent conditions.
+- Memory: keep at most 2 sectors resident. Cache them on disk.
+
+## Phase 11: Upgrades & systems depth (GDD section 11)
+- Quiet propeller, variable-buoyancy micro-pump, better hydrophone, waterfall display, narrow-beam sonar, sonar
+  plotter, clatter charges (if not in the vertical slice), electric deterrent, hull reinforcement, battery bank.
+- Each upgrade is a tunables delta plus, where needed, a UI module. Every one is a trade-off, never a flat buff.
+- Optional: microphone input (Q5) and cockpit glance-away (Q4).
+
+## Phase 12: Polish & release
+- Full accessibility pass: remapping, subtitles, bearing ring, haptics, photosensitivity, colour-blind-safe danger cues.
+- Localisation-ready strings.
+- Options, performance on the minimum spec (Q9), shader warm-up and pipeline cache.
+- Packaging for Linux (AppImage/Flatpak, or tarball for Steam) and Windows. Optional Steam integration.
+- Licences and credits (`assets/LICENSES.md`, the dependency licences via `cargo-about`, which is installed on the dev box).

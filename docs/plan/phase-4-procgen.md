@@ -1,0 +1,92 @@
+# Phase 4: Procedural 2.5D band & validation (GDD M4)
+
+Goal: from one seed, generate a sector band (vertical slice: 6–8 chambers over
+200 m, with loops, chimneys and one thermocline) that is deterministic,
+navigable and acoustically readable. Reject the seeds that are not.
+
+Can start once P2-01/P2-04 (storage) exist. P4-07 needs P1-02 (CPU FDTD).
+
+| ID | Task | Depends | Lane | Status |
+|---|---|---|---|---|
+| P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | todo |
+| P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | todo |
+| P4-03 | Carving: SDF + noise + cellular automata into slices | P4-02 | C | todo |
+| P4-04 | Acoustic material pass | P4-03 | C | todo |
+| P4-05 | Thermocline / SOFAR placement | P4-02 | C | todo |
+| P4-06 | Placement: spawn, recorders, extraction buoy, creature territories, nav graph | P4-03, P4-05 | C | todo |
+| P4-07 | Headless readability check (CPU FDTD pings) | P4-04, P1-03 | B/C | todo |
+| P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | todo |
+| P4-09 | Determinism & snapshot tests | P4-06 | C | todo |
+| P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | todo |
+
+---
+
+### P4-01 · Config, RNG, output type
+- **Paths:** `crates/pinger_procgen/src/{config,output}.rs`, add `rand`, `rand_chacha`, `petgraph`, `noise`, `rayon`
+- **Spec:** `GenConfig` (serde/RON, `assets/tuning/procgen.ron`) holds the band depth range, chamber count, radii
+  ranges, loop count and noise parameters. `generate(seed, sector_index, &GenConfig) -> Result<GeneratedSector, GenError>`.
+  `GeneratedSector { volume, graph, placements, thermoclines, metrics }`. Each stage uses
+  `stage_seed(campaign, sector, "<stage>")` with `ChaCha8Rng`.
+- **Acceptance:** the pipeline skeleton compiles and returns an empty-but-valid sector. Every stage is a separate function.
+
+### P4-02 · Macro graph
+- **Spec:** Chambers are 3D points with radii, placed by Poisson-disc sampling in the band. Edges are a
+  relative-neighbourhood graph or a Delaunay subset, plus extra edges until the graph is **2-edge-connected** on the
+  main component (every chamber lies on a cycle, which gives flanking and escape routes). Some edges are marked
+  *chimney* (mostly vertical, ≥ 15 m clearance). At least one chimney crosses every thermocline. The entry chamber is
+  near the top of the band.
+- **Acceptance (proptest over 256 seeds):** connected; no bridges on the main component; chamber count within config;
+  ≥ 1 chimney per thermocline.
+
+### P4-03 · Carving
+- **Spec:** Build a signed distance from capsules along edges (radius tapered, perturbed with 3D noise) and
+  ellipsoids for chambers. Write density = smoothstep(SDF) into slices. Apply 2–3 cellular-automata smoothing passes
+  per slice, never closing main passages (protected by an SDF margin). Overhangs come from offsetting chamber
+  ellipsoid centres between slices. Rayon over slices; the output must not depend on thread count.
+- **Acceptance:** 3D flood fill from the entry reaches every chamber. Main passages and chimneys keep ≥ 15 m vertical /
+  ≥ 8 m horizontal clearance. Carving a band takes ≤ 3 s in `--release`.
+
+### P4-04 · Acoustic material pass
+- **Spec:** Silt on floor cells with a low gradient (horizontal floors). Vents along 1–2 "fault lines" (noise-based
+  curves) and only on walls. Metal wreckage near survey waypoints (as placements, small clusters). Everything else is
+  rock. Proportions are tunable.
+- **Acceptance:** proportions are within the configured ranges. Vents are never placed in the spawn chamber.
+
+### P4-05 · Thermoclines / SOFAR
+- **Spec:** For the vertical slice, one thermocline inside the band (energy loss 0.95–0.98), never inside a
+  chamber's middle third (so the drop is a deliberate move). SOFAR channel: optional, off for the vertical slice
+  (config flag). Constraint B8: every Listener patrol chamber has a thermocline within 40 m below its floor, or a chimney through one.
+- **Acceptance:** the constraints hold across 256 seeds.
+
+### P4-06 · Placement
+- **Spec:** Spawn in the entry chamber. The extraction buoy sits near the upper thermocline. Three recorders go in
+  distinct chambers with path distance ≥ 150 m between them and at least one below the thermocline. Latcher
+  territory goes in a silt basin. The Listener patrol loop spans ≥ 3 chambers including a chimney. Also output a
+  navigation graph (chamber nodes, passage edges with clearance) for creature steering (P3-04).
+- **Acceptance:** every placement is reachable, and the constraints hold across 256 seeds.
+
+### P4-07 · Headless readability check
+- **Paths:** `crates/pinger_procgen/src/readability.rs`
+- **Spec:** For each chamber: sample the slice at the chamber centre depth, then run a Sweep (4 headings) and a Pulse
+  from the centre with the CPU solver (P1-02) on a cropped window, 2 m cells if needed for speed (document the scale
+  factor). Metrics: **coverage** = fraction of chamber-boundary cells whose envelope exceeds the threshold;
+  **clutter** = late reverberation energy over direct energy; **dead zones** = boundary arcs > 20 m never lit.
+  Reject if any chamber falls outside the thresholds (`procgen.ron`).
+- **Acceptance:** ≤ 6 s per band on the dev box (rayon over chambers). Metrics are reported in `GeneratedSector.metrics`.
+
+### P4-08 · `trenchgen` CLI
+- **Spec:** `trenchgen --seed N [--out dir] [--slices a..b] [--batch K] [--config path]`. Writes slice PNG images
+  (material colours), ghost previews, `graph.dot`, `metrics.json`. Batch mode generates K seeds and prints the
+  acceptance rate and the metric distributions. Use it to tune thresholds.
+- **Acceptance:** the acceptance rate is ≥ 70 % with tuned defaults. The full batch of 100 runs in < 10 min.
+
+### P4-09 · Determinism & snapshots
+- **Spec:** `insta` snapshots of a hash (FNV over volume bytes + graph + placements) for 5 fixed seeds. The test runs
+  generation with `RAYON_NUM_THREADS=1` and with the default thread count, and compares.
+- **Acceptance:** stable across runs and thread counts. Changing the generator updates snapshots deliberately (reviewed).
+
+### P4-10 · In-game integration
+- **Spec:** A new dive generates the sector on `AsyncComputeTaskPool` with a CRT-styled loading screen
+  ("CALIBRATING HYDROPHONE…"). On rejection, retry with `seed.derive("retry/<n>")` up to 8 times, then fall back
+  to `test_sector`. `--seed N` CLI flag.
+- **Acceptance:** the main thread never stalls more than 50 ms during generation.

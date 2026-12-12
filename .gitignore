@@ -1,0 +1,22 @@
+/target/
+**/*.rs.bk
+*.profraw
+*.profdata
+perf.data*
+flamegraph.svg
+
+# Generated output from tools
+/out/
+/trenchgen_out/
+/playtest_logs/
+
+# Local env / secrets
+.env
+.env.*
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store

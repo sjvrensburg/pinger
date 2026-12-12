@@ -1,0 +1,25 @@
+[package]
+name = "pinger"
+description = "PINGER: 2.5D top-down sonar horror. The Bevy game crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "pinger"
+
+[features]
+default = []
+# Fast iteration: dynamic linking, asset hot-reload, Bevy dev tools, FPS overlay.
+# Use via `cargo dev`. Never ship with this enabled.
+# (Not `bevy/dev`: its render_dev_tools needs the 3D pipeline, which we do not build.)
+dev = ["bevy/dynamic_linking", "bevy/file_watcher", "bevy/debug"]
+
+[dependencies]
+pinger_core.workspace = true
+pinger_acoustics.workspace = true
+pinger_trench.workspace = true
+pinger_vessel.workspace = true
+bevy.workspace = true
+
+[lints]
+workspace = true

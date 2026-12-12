@@ -1,0 +1,16 @@
+# Architecture decision records
+
+One file per decision: context, decision, consequences. Status is one of
+*Proposed*, *Accepted*, *Superseded by NNNN*. Agents may **propose** an ADR in
+a task branch. Only the project lead marks one *Accepted*. Proposed ADRs are
+followed as defaults until they are answered.
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-workspace-and-pure-core.md) | Cargo workspace with engine-free core crates | Accepted (scaffold) |
+| [0002](0002-bevy-020-render-schedule.md) | GPU work as Bevy 0.20 `RenderGraph`-schedule systems | Accepted (scaffold) |
+| [0003](0003-toroidal-wave-window.md) | World-anchored toroidal wave window with sponge border | Proposed |
+| [0004](0004-acoustic-time-scale.md) | Game sound speed instead of real speed of sound | Proposed |
+| [0005](0005-trench-storage.md) | 2-byte cells, tiled slices, material palette | Proposed |
+| [0006](0006-hybrid-acoustic-perception.md) | One emission pipeline; analytic ledger + GPU readback | Proposed |
+| [0007](0007-audio-stack.md) | bevy_seedling (Firewheel) with built-in HRTF; no bevy_audio | Proposed |

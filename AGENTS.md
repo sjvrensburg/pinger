@@ -1,0 +1,64 @@
+# AGENTS.md: working on PINGER
+
+PINGER is a 2.5D top-down sonar horror game written in Rust with **Bevy 0.20.1**.
+The screen is a CRT sonar display, and what the player sees comes from a GPU wave
+simulation. Every ping that reveals the world also tells creatures where you are.
+
+## Read before you write code
+1. `docs/plan/README.md`: the phased plan, the task format and the definition of done. **Pick a task from there.**
+2. `docs/architecture.md`: crate map, conventions (units, **z = depth, positive down**), testing, budgets.
+3. `docs/design/gdd-review.md`: where the implementation departs from the GDD, and why.
+4. `docs/adr/`: decisions. Follow *Proposed* ADRs as defaults.
+5. The GDD (`docs/design/pinger_game_design_document_v0_2.md`) is for intent. **Do not implement its
+   section 10 shader code literally**: it has known bugs (review section A3/A4).
+
+## Commands
+```bash
+scripts/check.sh            # THE gate: fmt + clippy -D warnings + all tests + typos
+scripts/check.sh --quick    # pure crates only (seconds); use while iterating
+cargo dev                   # run the game (dynamic linking, hot reload, diagnostics)
+cargo run                   # run the game (normal build)
+cargo test -p pinger_acoustics      # one crate
+cargo trenchgen --seed 42           # procgen CLI
+scripts/fetch-bevy-ref.sh   # Bevy examples at the pinned version → target/bevy-ref/
+PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a GPU)
+```
+
+## Hard rules
+- **Pure crates never depend on `bevy`.** That means `pinger_core`, `pinger_acoustics`, `pinger_trench`,
+  `pinger_vessel`, `pinger_procgen` (and `pinger_fauna`, when it exists). Only `crates/pinger` uses Bevy.
+- **Bevy 0.20 APIs only.** Render/compute passes are systems in the `RenderGraph` *schedule*, and GPU→CPU readback
+  is the `Readback` component (ADR 0002). Do not copy older tutorials (the `Node` trait, `RenderLabel`,
+  `add_render_graph_node`, manual `map_async`). When unsure, read `target/bevy-ref/examples/`.
+  Do not change pinned crate versions without an ADR.
+- **Determinism:** all randomness goes through `pinger_core::Seed` → `ChaCha8Rng`. No `thread_rng`, no wall-clock
+  time, and no `HashMap` iteration order in generated content.
+- **Shaders:** plain, self-contained `.wgsl` in `assets/shaders/` (no `#import`). Each Rust struct shared with
+  WGSL is `#[repr(C)]` + `Pod`, with a layout test. The CPU reference in `pinger_acoustics` is canonical, and the GPU must match it.
+- **Tunables, not magic numbers:** gameplay values live in serde structs with `Default`, loaded from
+  `assets/tuning/*.ron` (P0-05).
+- **Tests come with the code.** Every task lists the tests it needs. Untested work is not done.
+- **No `unwrap()` outside tests.** Use `expect("reason")` for true invariants, and `Result` otherwise.
+- **Stay in scope.** Touch the paths your task names. Put design questions in `docs/design/open-questions.md` with a
+  default, implement the default, and move on. Do not edit the GDD.
+- **Binary assets:** do not commit audio or art over 1 MB until git-lfs is set up (P0-03). Record every asset's
+  licence in `assets/LICENSES.md`.
+
+## Git workflow
+- Local repository, no remote yet. `main` is always green.
+- One branch per task: `p<phase>/<ID>-<slug>`, for example `p1/P1-02-cpu-fdtd`. When agents run in parallel,
+  use separate git worktrees.
+- Commit message subject: `P1-02: CPU reference FDTD solver`. The body says what, why, and any departures.
+- Update your task's row in the phase status table (and only that row) in the same branch.
+- Run `scripts/check.sh` before every commit you intend to merge.
+
+## Repository map
+```
+assets/            shaders/, tuning/ (RON), maps/, audio/ (later), LICENSES.md
+crates/            pinger_core, pinger_acoustics, pinger_trench, pinger_vessel, pinger_procgen, pinger (Bevy)
+docs/design/       GDD, review, open questions
+docs/adr/          architecture decision records
+docs/plan/         phased plan (phase-*.md) + roadmap
+docs/playtests/    playtest protocols and reports (from phase 1)
+scripts/           check.sh, fetch-bevy-ref.sh
+```

@@ -1,0 +1,87 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# `cargo run` / `cargo build` with no -p builds the game.
+default-members = ["crates/pinger"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1" # Bevy 0.20 MSRV
+publish = false
+
+[workspace.dependencies]
+# --- internal crates ---
+pinger_core = { path = "crates/pinger_core" }
+pinger_acoustics = { path = "crates/pinger_acoustics" }
+pinger_trench = { path = "crates/pinger_trench" }
+pinger_vessel = { path = "crates/pinger_vessel" }
+pinger_procgen = { path = "crates/pinger_procgen" }
+
+# --- engine (only the `pinger` crate may depend on these) ---
+# No default features: we take 2D + UI and leave out 3D and bevy_audio
+# (audio goes through bevy_seedling / Firewheel, see docs/adr/0007).
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "png"] }
+# Pinned for later phases; versions checked against bevy 0.20.1 on 2026-12-12.
+bevy_seedling = { version = "0.9.0", default-features = false }
+bevy_enhanced_input = "0.27.2"
+bevy_egui = "0.43.2"
+bevy-inspector-egui = "0.38.0"
+
+# --- pure-Rust deps (usable by any crate) ---
+# glam must match the version bevy_math uses so types cross the boundary for free.
+glam = { version = "0.33", features = ["serde", "bytemuck"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+thiserror = "2"
+rand = { version = "0.10", default-features = false }
+rand_chacha = "0.10"
+petgraph = "0.8"
+noise = "0.9"
+rayon = "1.12"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# --- test / tooling ---
+# naga must match the wgpu/naga that bevy 0.20.1 uses (30.x) so offline WGSL
+# validation agrees with what the game will accept at runtime.
+naga = { version = "30", features = ["wgsl-in"] }
+proptest = "1.12"
+approx = "0.7"
+insta = "1.49"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "allow"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Bevy systems routinely take many params and complex query types.
+too_many_arguments = "allow"
+type_complexity = "allow"
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# ---------------------------------------------------------------------------
+# Profiles
+# ---------------------------------------------------------------------------
+[profile.dev]
+opt-level = 1
+
+# Optimise dependencies (Bevy, wgpu, naga...) even in dev builds; skip their debuginfo.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# `cargo build --profile profiling` : release speed with symbols for perf/tracy.
+[profile.profiling]
+inherits = "release"
+debug = true
+lto = "off"
+codegen-units = 16

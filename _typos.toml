@@ -1,0 +1,8 @@
+[default.extend-words]
+# Domain terms
+thermocline = "thermocline"
+fathometer = "fathometer"
+SOFAR = "SOFAR"
+
+[files]
+extend-exclude = ["target", "assets/**/*.png", "assets/**/*.ogg", "assets/**/*.wav"]
