@@ -21,7 +21,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-06 | Vessel resources: battery, O2/CO2, heater, hull, depth rating | P2-05 | D | done (53e3994) |
 | P2-07 | `Emission` type + vessel noise signature model | P2-05 | D | done (3772233) |
 | P2-08 | Bevy vessel bridge: input actions, FixedUpdate model, emissions → wave | P2-05, P2-07, P1-06 | D | done (b71817c) |
-| P2-09 | Slice-window streaming to the GPU (z changes, strip scrolling) | P2-02, P1-06 | A | todo |
+| P2-09 | Slice-window streaming to the GPU (z changes, strip scrolling) | P2-02, P1-06 | A | done (b16e878) |
 | P2-10 | Ghost contours (amber, dashed, world-anchored) | P2-09, P1-07 | A | todo |
 | P2-11 | Fathometer strip | P2-03, P2-08, P1-07 | A | todo |
 | P2-12 | Cockpit HUD gauges + phosphor typography | P2-06, P2-08 | D | todo |
