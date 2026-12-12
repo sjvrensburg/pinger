@@ -1,17 +1,19 @@
 //! Requests, responses and observations of an agent session (ADR 0008).
 //!
 //! One request gets exactly one response. The simulation is paused between
-//! requests (R6): only `step`, `macro` and `reset` advance time.
+//! requests (R6): only `step`, `macro` and `reset` advance time. On the wire
+//! each message is wrapped in an [`Envelope`]: an optional integer `id` next
+//! to `type`, echoed in the response (P2-15).
 //!
 //! ```text
-//! → {"type":"hello","protocol_version":1,"client":"my-bot"}
-//! ← {"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair"]}
-//! → {"type":"reset","seed":42}
-//! ← {"type":"observation","tick":0,...}
-//! → {"type":"act","pilot":{"throttle":0.5,"actions":[{"type":"ping","kind":"tick"}]}}
-//! ← {"type":"ok","tick":0}
-//! → {"type":"step","ticks":60}
-//! ← {"type":"observation","tick":60,...}
+//! → {"id":1,"type":"hello","protocol_version":1,"client":"my-bot"}
+//! ← {"id":1,"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair"]}
+//! → {"id":2,"type":"reset","seed":42}
+//! ← {"id":2,"type":"observation","tick":0,...}
+//! → {"id":3,"type":"act","pilot":{"throttle":0.5,"actions":[{"type":"ping","kind":"tick"}]}}
+//! ← {"id":3,"type":"ok","tick":0}
+//! → {"id":4,"type":"step","ticks":60}
+//! ← {"id":4,"type":"observation","tick":60,...}
 //! ```
 //!
 //! Fields added in later phases are optional, so older agents keep working.
@@ -200,14 +202,15 @@ pub enum Request {
     },
     /// Start a new run. Answered with an observation at tick 0.
     Reset {
-        /// Run seed.
-        seed: u64,
+        /// Run seed. Absent: the server's default (`pinger --seed`, else 0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<u64>,
         /// Tunables overrides: file name → RON text (P0-05).
         #[serde(default)]
         tunables: BTreeMap<String, String>,
-        /// Wave backend.
-        #[serde(default)]
-        backend: Backend,
+        /// Wave backend. Absent: the server's (`pinger --headless cpu|gpu`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backend: Option<Backend>,
         /// Observation channel.
         #[serde(default)]
         channel: Channel,
@@ -380,6 +383,30 @@ pub struct Observation {
     /// Oracle data; `None` on the fair channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleObservation>,
+}
+
+/// One message on the wire: a [`Request`] or [`Response`] with an optional
+/// request id beside its `type` (P2-15).
+///
+/// The id is the client's: any non-negative integer, echoed unchanged in the
+/// response to that request (absent if the request had none, or if the line
+/// was not JSON at all). Responses come in request order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "{T}Line")]
+pub struct Envelope<T> {
+    /// Request id, echoed in the response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    /// The message.
+    #[serde(flatten)]
+    pub msg: T,
+}
+
+impl<T> Envelope<T> {
+    /// `msg` with `id`.
+    pub fn new(id: Option<u64>, msg: T) -> Self {
+        Self { id, msg }
+    }
 }
 
 /// Game → agent.

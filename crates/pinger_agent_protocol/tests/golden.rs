@@ -40,7 +40,7 @@ fn golden_requests_parse() {
     assert!(matches!(
         reqs[2],
         Request::Reset {
-            backend: Backend::Gpu,
+            backend: Some(Backend::Gpu),
             channel: Channel::Oracle,
             ..
         }
@@ -49,9 +49,9 @@ fn golden_requests_parse() {
     assert_eq!(
         reqs[1],
         Request::Reset {
-            seed: 42,
+            seed: Some(42),
             tunables: Default::default(),
-            backend: Backend::Cpu,
+            backend: None,
             channel: Channel::Fair,
             obs: ObsConfig::default(),
             salient: SalientEvent::ALL.to_vec(),
@@ -300,9 +300,13 @@ fn arb_request() -> impl Strategy<Value = Request> {
         }),
         (any::<u64>(), any::<bool>(), any::<bool>()).prop_map(|(seed, gpu, oracle)| {
             Request::Reset {
-                seed,
+                seed: seed.is_multiple_of(2).then_some(seed),
                 tunables: [("wave".to_string(), "(courant: 0.5)".to_string())].into(),
-                backend: if gpu { Backend::Gpu } else { Backend::Cpu },
+                backend: match seed % 3 {
+                    0 => None,
+                    _ if gpu => Some(Backend::Gpu),
+                    _ => Some(Backend::Cpu),
+                },
                 channel: if oracle {
                     Channel::Oracle
                 } else {

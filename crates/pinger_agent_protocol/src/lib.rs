@@ -14,6 +14,8 @@
 //! * [`screenshot`]: the full CRT screen in observations (P1-14, `headless-gpu`);
 //! * [`bytes`]: base64 byte arrays on the wire;
 //! * [`codec`]: the JSON-lines transport encoding;
+//! * [`client`]: a blocking JSON-lines client, over a child process's
+//!   stdin/stdout (`pinger --agent stdio`) or TCP (P2-15);
 //! * [`replay`]: the `.pingrec` format (ADR 0008 R7).
 //!
 //! `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json`
@@ -21,6 +23,7 @@
 //! message are in `docs/agent/examples/`.
 
 pub mod bytes;
+pub mod client;
 pub mod codec;
 pub mod command;
 pub mod log;
@@ -49,17 +52,17 @@ pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeade
 pub use scope::{ScopeFrame, ScopeOrientation};
 pub use screenshot::ScreenshotFrame;
 pub use session::{
-    Backend, Channel, ErrorCode, GameEvent, GameEventKind, MacroAction, MacroResult, MacroStop,
-    Observation, OracleObservation, Request, Response, SalientEvent, WaitEvent,
+    Backend, Channel, Envelope, ErrorCode, GameEvent, GameEventKind, MacroAction, MacroResult,
+    MacroStop, Observation, OracleObservation, Request, Response, SalientEvent, WaitEvent,
 };
 
 /// The whole protocol in one type, for JSON Schema generation.
 #[derive(schemars::JsonSchema)]
 pub struct ProtocolSchema {
-    /// Agent → game.
-    pub request: Request,
-    /// Game → agent.
-    pub response: Response,
+    /// Agent → game: one line.
+    pub request: Envelope<Request>,
+    /// Game → agent: one line.
+    pub response: Envelope<Response>,
     /// `.pingrec` file.
     pub pingrec: PingRec,
 }

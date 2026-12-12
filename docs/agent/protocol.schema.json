@@ -9,12 +9,12 @@
       "$ref": "#/$defs/PingRec"
     },
     "request": {
-      "description": "Agent → game.",
-      "$ref": "#/$defs/Request"
+      "description": "Agent → game: one line.",
+      "$ref": "#/$defs/RequestLine"
     },
     "response": {
-      "description": "Game → agent.",
-      "$ref": "#/$defs/Response"
+      "description": "Game → agent: one line.",
+      "$ref": "#/$defs/ResponseLine"
     }
   },
   "required": [
@@ -1511,8 +1511,20 @@
         }
       ]
     },
-    "Request": {
-      "description": "Agent → game.",
+    "RequestLine": {
+      "description": "One message on the wire: a [`Request`] or [`Response`] with an optional\nrequest id beside its `type` (P2-15).\n\nThe id is the client's: any non-negative integer, echoed unchanged in the\nresponse to that request (absent if the request had none, or if the line\nwas not JSON at all). Responses come in request order.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Request id, echoed in the response.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
       "oneOf": [
         {
           "description": "Version handshake; must come first.",
@@ -1544,9 +1556,15 @@
           "type": "object",
           "properties": {
             "backend": {
-              "description": "Wave backend.",
-              "$ref": "#/$defs/Backend",
-              "default": "cpu"
+              "description": "Wave backend. Absent: the server's (`pinger --headless cpu|gpu`).",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Backend"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "channel": {
               "description": "Observation channel.",
@@ -1580,8 +1598,11 @@
               }
             },
             "seed": {
-              "description": "Run seed.",
-              "type": "integer",
+              "description": "Run seed. Absent: the server's default (`pinger --seed`, else 0).",
+              "type": [
+                "integer",
+                "null"
+              ],
               "format": "uint64",
               "minimum": 0
             },
@@ -1599,8 +1620,7 @@
             }
           },
           "required": [
-            "type",
-            "seed"
+            "type"
           ]
         },
         {
@@ -1736,8 +1756,20 @@
         }
       ]
     },
-    "Response": {
-      "description": "Game → agent.",
+    "ResponseLine": {
+      "description": "One message on the wire: a [`Request`] or [`Response`] with an optional\nrequest id beside its `type` (P2-15).\n\nThe id is the client's: any non-negative integer, echoed unchanged in the\nresponse to that request (absent if the request had none, or if the line\nwas not JSON at all). Responses come in request order.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Request id, echoed in the response.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
       "oneOf": [
         {
           "description": "Answer to [`Request::Hello`].",

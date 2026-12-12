@@ -1,27 +1,221 @@
 # Agent protocol
 
 How AI agents and scripted bots play PINGER headlessly (ADR 0008). The Rust
-types are the source of truth: `crates/pinger_agent_protocol`.
+types are the source of truth: `crates/pinger_agent_protocol`
+(`session.rs` for requests, responses and observations). The game serves them
+through `crates/pinger/src/agent/transport.rs`.
 
-- **Transport:** JSON lines. One request per line, one response per request.
-  `pinger --headless cpu --agent stdio` (P2-15) speaks it on stdin/stdout.
-  Logs go to stderr.
-- **Handshake:** the first request is `hello` with `protocol_version`. A mismatch
-  answers `{"type":"error","code":"version_mismatch",…}`.
+## Connecting
+
+```bash
+echo '{"id":1,"type":"hello","protocol_version":1}' | pinger --agent stdio --headless cpu
+# {"id":1,"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair","oracle","cpu"]}
+```
+
+(From a checkout: `cargo run -- --agent stdio --headless cpu`.)
+
+- **stdio:** `pinger --agent stdio --headless cpu|gpu`. One request per line on
+  stdin, one response per line on stdout. **stdout carries only responses**;
+  logs go to stderr (`RUST_LOG` filters them). End of input or `close` ends the
+  process with exit code 0.
+- **TCP:** `pinger --agent tcp:PORT --headless cpu|gpu`. Each connection is its
+  own session with its own game, on its own thread, so one process can serve
+  many agents at once. It listens on `127.0.0.1` only, unless
+  `--agent-bind ADDR` names another address (`0.0.0.0` exposes the game, and
+  `save_replay` writes files on the game's machine: only do this on a trusted
+  network). Once bound it prints `listening=ADDR:PORT` on stdout; `tcp:0` picks
+  a free port. `close` or end of input ends that connection only. The server
+  runs until it is killed.
+- `--agent` needs `--headless cpu|gpu`. The launch options are **defaults for
+  every `reset`**:
+
+  | Option | In an agent session |
+  |---|---|
+  | `--headless cpu\|gpu` | The backend of a `reset` without `backend`. A `cpu` server runs CPU games only (`backend: gpu` is answered `unsupported`); a `gpu` server runs both and lists `gpu` in its capabilities. |
+  | `--seed N` | The seed of a `reset` without `seed` (default 0). |
+  | `--tunables DIR` | Every game loads its tunables from `DIR`; `reset.tunables` overrides files on top. |
+  | `--wave-threads N` | CPU wave solver threads per game (use 1 when running many sessions). |
+  | `--screen-size WxH` | Screenshot size of GPU games. |
+
+  `--ticks`, `--record`, `--replay`, `--dive`, `--sandbox` and `--wave-backend`
+  are refused with `--agent`: use `step`, `save_replay`, the `ui` command
+  `select` and `reset.backend` instead.
+
+## Messages
+
+- **JSON lines.** One compact JSON object per line. Each message is an
+  envelope: the message's fields with its `type`, plus an optional `id`.
+- **Ids.** `id` is the client's: a non-negative integer, echoed unchanged in
+  the response to that request. Requests are answered one at a time, in order.
+  A response has no `id` if the request had none, or if the line was not JSON
+  (or its `id` was not a non-negative integer).
+- **Handshake.** The first request is `hello` with `protocol_version` (this
+  build: 1). A mismatch is answered `version_mismatch`; send `hello` again with
+  the right version.
 - **Time** is paused between requests. Only `reset`, `step` and `macro`
-  advance it (60 ticks per game second).
-- **Forward compatibility:** unknown fields are ignored and missing optional
+  advance it, 60 fixed ticks per game second.
+- **Forward compatibility.** Unknown fields are ignored and missing optional
   fields take defaults. Agents should skip event types they do not know.
-- **Fair vs oracle:** observations are player-fair unless `reset` asked for
-  `"channel":"oracle"`. Oracle runs are stamped as such in replays and reports.
 
-Files:
+| Request | Answer | What it does |
+|---|---|---|
+| `hello` | `hello` | Version handshake: `protocol_version`, game `build`, `capabilities`. |
+| `reset` | `observation` at tick 0 | Starts a new game: `seed`, `backend`, `channel`, `obs` (what observations include), `salient` (events that stop macros), `tunables`. Again later: a fresh game (notes cleared). If it fails, the old game is kept. |
+| `observe` | `observation` | The current observation. Never changes the game. |
+| `act` | `ok` with the tick | `pilot`: new lever positions, held until the next `pilot`, and one-shot `actions` (pings, blow, flood, ...) for the next tick. `ui`: menu commands for the next tick. |
+| `step` | `observation` | Runs `ticks` fixed ticks with the current commands. |
+| `macro` | `observation` with `macro_result` | Runs a multi-tick action (below). |
+| `note` | `ok` | A think-aloud note, stored in the replay at the current tick. |
+| `save_replay` | `ok` | Writes the run's `.pingrec` to `path` on the game's machine (relative to its working directory). |
+| `close` | `closed` | Ends the session (stdio: the process exits). |
+
+## Errors
+
+Errors never end the session. They are answered with
+`{"id":…,"type":"error","code":…,"message":…}`:
+
+| `code` | When |
+|---|---|
+| `bad_request` | The line is not JSON, not UTF-8, or not a request (unknown `type`, missing or mistyped field), or an argument is invalid (negative seconds, bad tunables RON). |
+| `not_ready` | Valid, but not now: anything but `hello` or `close` before `hello`; anything that needs a game before `reset`. |
+| `version_mismatch` | `hello` with another `protocol_version`. |
+| `unsupported` | Not available in this process, e.g. `backend: gpu` on a `--headless cpu` server. |
+| `internal` | The game failed: a replay could not be written, or the game panicked. After a panic the game is gone: send `reset`. |
+
+## Fair vs oracle
+
+Observations are player-fair unless `reset` asked for `"channel":"oracle"`:
+they carry what a human could perceive (screen, cockpit gauges, fathometer,
+felt impacts, the scope, events) at gauge precision. The oracle channel adds
+the true state under `oracle`. The channel is stamped into every observation
+and replay, so oracle runs never pass as fair ones.
+
+## Macros
+
+`{"type":"macro","action":{"kind":…}}` runs tick by tick and answers one
+observation whose `macro_result` says how many ticks ran and why it stopped:
+
+- `hold`: hold `pilot` for `seconds` (its actions fire on the first tick; the
+  levers stay set afterwards);
+- `wait_until`: keep the current commands until `until` happens
+  (`arrived_at_depth`, `arrived_at_heading`, `ping_faded`, `warning_raised`,
+  `screen_changed`, `impact`, ...) or `max_seconds` pass;
+- `ping_and_listen`: fire `ping` (aimed `aim_deg` for the sweep), then listen
+  for `seconds`.
+
+`stop` is `elapsed`, `until_met`, `salient` (an event of the session's
+`salient` set fired first, default: all kinds; `trigger` is the event) or
+`exited`.
+
+## Replays
+
+`save_replay` writes the run so far (seed, backend, tunables in force,
+channel, the command stream, checksums and notes) as a `.pingrec`.
+`pinger --headless cpu --replay FILE` re-runs it and exits 1 at the first
+divergent checksum.
+
+## Clients
+
+Rust: `pinger_agent_protocol::client` (no engine, std only).
+`ProcessClient::spawn(cmd)` starts `pinger --agent stdio ...` as a child
+process, `TcpClient::connect(addr)` connects to a TCP server. Both number
+their requests and check the ids: `request(&Request) -> Response`, plus
+`hello`, `request_observation` and `request_ok`, which turn error responses
+into `Err`.
+
+Other languages: write one JSON object per line, read one per line. The JSON
+Schema below describes every message.
+
+## Files
 
 | File | What |
 |---|---|
-| [`protocol.schema.json`](protocol.schema.json) | JSON Schema of requests, responses and `.pingrec`. Regenerate with `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json` (a test fails when it is stale). |
+| [`protocol.schema.json`](protocol.schema.json) | JSON Schema of request and response lines and `.pingrec`. Regenerate with `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json` (a test fails when it is stale). |
+| [`examples/transcript.jsonl`](examples/transcript.jsonl) | a session as it went over stdio: request, response, request, ... |
 | [`examples/requests.jsonl`](examples/requests.jsonl) | one example of every request |
 | [`examples/responses.jsonl`](examples/responses.jsonl) | example responses |
 
-Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; fathometer/HUD in phase 2,
+Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; HUD, fathometer and impacts in phase 2,
 `HeardCue`s in P3-10, `UiScreen` in P6-01). Every new field is optional.
+
+## Examples
+
+<!-- BEGIN GENERATED EXAMPLES -->
+<!-- Generated from docs/agent/examples by the test crates/pinger_agent_protocol/tests/examples.rs; do not edit by hand. Rewrite: PINGER_BLESS=1 cargo test -p pinger_agent_protocol --test examples -->
+
+### A session (`examples/transcript.jsonl`)
+
+`→` is a line the agent sent, `←` the game's answer.
+
+```text
+→ {"id":1,"type":"hello","protocol_version":1,"client":"example-bot"}
+← {"id":1,"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair","oracle","cpu"]}
+→ {"id":2,"type":"step","ticks":60}
+← {"id":2,"type":"error","code":"not_ready","message":"step before reset"}
+→ {"id":3,"type":"reset","seed":42,"obs":{"scope":false,"fathometer_trace":false}}
+← {"id":3,"type":"observation","tick":0,"time_s":0.0,"channel":"fair","screen":"boot"}
+→ {"id":4,"type":"act","ui":[{"type":"select","id":"dive"}]}
+← {"id":4,"type":"ok","tick":0}
+→ {"id":5,"type":"step","ticks":3}
+← {"id":5,"type":"observation","tick":3,"time_s":0.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"hud":{"depth_m":3040.0,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.0,"throttle_pct":0,"cavitating":false,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":100.0,"power_w":680,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":5,"ready":{"tick":true,"sweep":true,"pulse":true}}},"fathometer":{"now_s":0.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.0,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0}}
+→ {"id":6,"type":"act","pilot":{"throttle":0.5,"trim":"negative"}}
+← {"id":6,"type":"ok","tick":3}
+→ {"id":7,"type":"macro","action":{"kind":"ping_and_listen","ping":"sweep","aim_deg":30.0,"seconds":2.0}}
+← {"id":7,"type":"observation","tick":123,"time_s":2.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"macro_result":{"ticks":120,"stop":"elapsed"},"hud":{"depth_m":3040.4001,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.90000004,"throttle_pct":50,"cavitating":false,"silent_running":false,"trim":"negative","pumps":"idle","battery_pct":100.0,"power_w":1280,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":3,"ready":{"tick":true,"sweep":true,"pulse":false}}},"fathometer":{"now_s":2.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.3784,"v_z_mps":0.48016527,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"ceiling","depth_m":3020.542,"ping_t_s":0.05,"heard_t_s":0.48240013123334696},{"surface":"floor","depth_m":3059.458,"ping_t_s":0.05,"heard_t_s":0.48240013123334696}],"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0}}
+→ {"id":8,"type":"note","text":"Wall to the north-east."}
+← {"id":8,"type":"ok","tick":123}
+→ {"id":9,"type":"teleport"}
+← {"id":9,"type":"error","code":"bad_request","message":"bad message: unknown variant `teleport`, expected one of `hello`, `reset`, `observe`, `act`, `step`, `macro`, `note`, `save_replay`, `close`"}
+→ {"id":10,"type":"save_replay","path":"out/run-42.pingrec"}
+← {"id":10,"type":"ok","tick":123}
+→ {"id":11,"type":"close"}
+← {"id":11,"type":"closed"}
+```
+
+### Every request (`examples/requests.jsonl`)
+
+Shown without ids; on the wire each may carry one.
+
+```json
+{"type":"hello","protocol_version":1,"client":"example-bot"}
+{"type":"reset","seed":42}
+{"type":"reset","seed":7,"backend":"gpu","channel":"oracle","tunables":{"wave":"(sound_speed_mps: 120.0, courant: 0.5)"}}
+{"type":"observe"}
+{"type":"act","pilot":{"throttle":0.5,"yaw":-0.25,"trim":"negative"}}
+{"type":"act","pilot":{"throttle":0.5,"actions":[{"type":"ping","kind":"sweep","aim_deg":30.0}]}}
+{"type":"act","pilot":{"scrubber":false,"heater":false,"thrusters":false,"actions":[{"type":"blow"}]}}
+{"type":"act","ui":[{"type":"select","id":"start_dive"}]}
+{"type":"act","ui":[{"type":"set_setting","key":"wave.sound_speed_mps","value":90.0},{"type":"back"},{"type":"advance"}]}
+{"type":"step","ticks":60}
+{"type":"macro","action":{"kind":"hold","pilot":{"throttle":1.0},"seconds":5.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_depth","depth_m":120.0,"tolerance_m":2.0},"max_seconds":30.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"heard_new_cue"},"max_seconds":10.0}}
+{"type":"macro","action":{"kind":"ping_and_listen","ping":"pulse","seconds":4.0}}
+{"type":"note","text":"Something big passed to the east. Going dark."}
+{"type":"save_replay","path":"playtest_logs/run-42.pingrec"}
+{"type":"close"}
+{"type":"act","ui":[{"type":"select","id":"sandbox"},{"type":"sandbox","action":{"type":"pan","dx_m":32.0,"dy_m":-8.0}},{"type":"sandbox","action":{"type":"set_paused","paused":true}},{"type":"sandbox","action":{"type":"step","substeps":4}},{"type":"sandbox","action":{"type":"ping_at","kind":"pulse","x_m":300.5,"y_m":220.5}}]}
+{"type":"act","pilot":{"throttle":0.3,"silent_running":true,"actions":[{"type":"retrim"}]},"ui":[{"type":"select","id":"dive"}]}
+{"type":"reset","seed":9,"channel":"fair","obs":{"scope_png":true,"fathometer_trace":false,"recent_events_s":30.0},"salient":["impact","warning"]}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_heading","heading_deg":90.0,"tolerance_deg":2.0},"max_seconds":20.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"ping_faded"},"max_seconds":10.0}}
+{"type":"macro","action":{"kind":"wait_until","until":{"event":"impact"},"max_seconds":60.0}}
+```
+
+### Responses (`examples/responses.jsonl`)
+
+```json
+{"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair","oracle","cpu"]}
+{"type":"observation","tick":0,"time_s":0.0,"channel":"fair","screen":"title"}
+{"type":"observation","tick":60,"time_s":1.0,"channel":"fair","screen":"dive","events":[{"tick":31,"type":"screen_changed","screen":"dive"},{"tick":58,"type":"warning","id":"hull_stress","text":"HULL STRESS"}]}
+{"type":"observation","tick":60,"time_s":1.0,"channel":"oracle","screen":"dive","oracle":{}}
+{"type":"observation","tick":120,"time_s":2.0,"channel":"fair","screen":"sandbox","scope":{"size":4,"orientation":"north_up","up_deg":0.0,"metres_per_px":110.0,"saturation":1.0,"gamma":1.0,"green":"AAAAAAAoyAAA/1oAAAAAAA==","amber":"AAAAAAAAAAAAAAAAAAAAAA=="}}
+{"type":"observation","tick":122,"time_s":2.033333333333333,"channel":"fair","screen":"sandbox","screenshot":{"tick":120,"width":2,"height":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR42mNgYGAw/p8GAAMEAZkVUatGAAAAAElFTkSuQmCC"}}
+{"type":"ok","tick":60}
+{"type":"error","code":"not_ready","message":"step before reset"}
+{"type":"error","code":"version_mismatch","message":"protocol version 2, this build speaks 1"}
+{"type":"closed"}
+{"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"fair","screen":"dive","events":[{"tick":1777,"type":"warning","id":"co2_warning","text":"CO2 HIGH","severity":"warning"},{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}],"macro_result":{"ticks":412,"stop":"salient","trigger":{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}},"hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":99.0,"co2_pct":2.0,"cabin_temp_c":14.0,"hull_pct":85.0,"systems":{"scrubber":"off","heater":"on","thrusters":"on"},"warnings":[{"kind":"co2","severity":"warning"}],"impact":{"side":"bow","severity":"damaging"}},"fathometer":{"now_s":30.566666666666666,"sample_period_s":0.1,"history_s":60.0,"trace":[{"t_s":30.5,"depth_m":3040.1,"ceiling_m":3021.2,"floor_m":3059.4}],"depth_m":3040.1,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"floor","depth_m":3059.4,"ping_t_s":29.0,"heard_t_s":29.43}],"ceiling_warning":false,"floor_warning":false},"impact":{"last":{"tick":1834,"speed_mps":2.9,"severity":"damaging","side":"bow"},"count":1}}
+{"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.0,"y_m":299.1,"z_m":3040.1,"vx_mps":0.0,"vy_mps":-0.4,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5},"sector":{"width_m":512.0,"height_m":512.0,"top_m":3000.0,"bottom_m":3195.0,"thermoclines_m":[3100.0],"density_at_sub":0.0,"ceiling_m":3020.0,"floor_m":3060.0}}}
+```
+<!-- END GENERATED EXAMPLES -->

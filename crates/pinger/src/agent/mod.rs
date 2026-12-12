@@ -7,13 +7,14 @@
 //!   [`Observation`](pinger_agent_protocol::Observation) (fair, plus the
 //!   oracle channel);
 //! * [`events`]: screen changes, cockpit warnings and felt impacts as
-//!   protocol [`GameEvent`](pinger_agent_protocol::GameEvent)s.
-//!
-//! The JSON-lines transport (`--agent stdio|tcp:PORT`, P2-15) wraps a session.
+//!   protocol [`GameEvent`](pinger_agent_protocol::GameEvent)s;
+//! * [`transport`]: the JSON-lines transport (`pinger --agent
+//!   stdio|tcp:PORT`, P2-15) serving sessions to out-of-process agents.
 
 pub mod events;
 pub mod observe;
 pub mod session;
+pub mod transport;
 
 pub use events::{AgentEvents, AgentEventsPlugin};
 pub use session::{

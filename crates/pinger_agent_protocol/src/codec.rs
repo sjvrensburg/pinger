@@ -1,7 +1,10 @@
 //! JSON-lines codec: one JSON value per `\n`-terminated line (ADR 0008).
 //!
 //! Compact JSON never contains a raw newline (newlines inside strings are
-//! escaped), so a line is always exactly one message.
+//! escaped), so a line is always exactly one message. Transports wrap each
+//! message in an [`Envelope`] (request id + message, P2-15):
+//! [`decode_envelope`] reads one and keeps the id even when the message
+//! itself is bad, so the error response can carry it.
 
 use std::io::{BufRead, Write};
 
@@ -9,7 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::PROTOCOL_VERSION;
-use crate::session::{ErrorCode, Request, Response};
+use crate::session::{Envelope, ErrorCode, Request, Response};
 
 /// A codec failure.
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +23,9 @@ pub enum CodecError {
     /// The line is not a valid message.
     #[error("bad message: {0}")]
     Json(#[from] serde_json::Error),
+    /// The `id` is not a non-negative integer.
+    #[error("bad id {0}: expected a non-negative integer")]
+    BadId(String),
     /// The peer speaks another protocol version.
     #[error("protocol version {found}, this build speaks {expected}")]
     Version {
@@ -35,7 +41,7 @@ impl CodecError {
     pub fn to_response(&self) -> Response {
         let code = match self {
             Self::Version { .. } => ErrorCode::VersionMismatch,
-            Self::Json(_) => ErrorCode::BadRequest,
+            Self::Json(_) | Self::BadId(_) => ErrorCode::BadRequest,
             Self::Io(_) => ErrorCode::Internal,
         };
         Response::Error {
@@ -55,6 +61,42 @@ pub fn encode_line<T: Serialize>(msg: &T) -> Result<String, CodecError> {
 /// Decode one line (trailing whitespace allowed).
 pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, CodecError> {
     Ok(serde_json::from_str(line.trim_end())?)
+}
+
+/// A line that is not a valid message, with the id it carried if that much
+/// could be read.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct BadLine {
+    /// The line's `id`, if it was a JSON object with a valid one.
+    pub id: Option<u64>,
+    /// What was wrong.
+    pub error: CodecError,
+}
+
+impl BadLine {
+    /// The error response to send back, with the id.
+    pub fn to_response(&self) -> Envelope<Response> {
+        Envelope::new(self.id, self.error.to_response())
+    }
+}
+
+/// Decode one enveloped line (`{"id":7,"type":...}`; trailing whitespace
+/// allowed). The id is read first, so a bad message with a good id still
+/// reports the id; a missing or `null` id is `None`.
+pub fn decode_envelope<T: DeserializeOwned>(line: &str) -> Result<Envelope<T>, BadLine> {
+    let bad = |id, error| BadLine { id, error };
+    let mut value: serde_json::Value =
+        serde_json::from_str(line.trim_end()).map_err(|e| bad(None, e.into()))?;
+    let id = match value.as_object_mut().and_then(|m| m.remove("id")) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => match v.as_u64() {
+            Some(id) => Some(id),
+            None => return Err(bad(None, CodecError::BadId(v.to_string()))),
+        },
+    };
+    let msg = T::deserialize(value).map_err(|e| bad(id, e.into()))?;
+    Ok(Envelope { id, msg })
 }
 
 /// Write one message and flush.
@@ -136,6 +178,47 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn envelopes_keep_the_id_even_when_the_message_is_bad() {
+        let ok: Envelope<Request> =
+            decode_envelope(r#"{"id":7,"type":"step","ticks":5}"#).expect("ok");
+        assert_eq!(ok, Envelope::new(Some(7), Request::Step { ticks: 5 }));
+        let line = encode_line(&ok).expect("encode");
+        assert_eq!(line, "{\"id\":7,\"type\":\"step\",\"ticks\":5}\n");
+        // The derived (flatten) decoder agrees.
+        assert_eq!(decode_line::<Envelope<Request>>(&line).expect("decode"), ok);
+        let no_id: Envelope<Request> =
+            decode_envelope(r#"{"type":"observe","id":null}"#).expect("ok");
+        assert_eq!(no_id, Envelope::new(None, Request::Observe));
+
+        let cases = [
+            (r#"{"id":3,"type":"teleport"}"#, Some(3)),
+            (r#"{"id":4,"type":"step"}"#, Some(4)),
+            (r#"{"id":5,"Hello":{}}"#, Some(5)),
+            (r#"{"id":"x","type":"observe"}"#, None),
+            (r#"{"id":-1,"type":"observe"}"#, None),
+            (r#"{"id":1,"type":"#, None),
+            ("[1,2]", None),
+            ("not json", None),
+        ];
+        for (line, id) in cases {
+            let err = decode_envelope::<Request>(line).expect_err(line);
+            assert_eq!(err.id, id, "{line}");
+            let resp = err.to_response();
+            assert_eq!(resp.id, id);
+            assert!(
+                matches!(
+                    resp.msg,
+                    Response::Error {
+                        code: ErrorCode::BadRequest,
+                        ..
+                    }
+                ),
+                "{line}: {resp:?}"
+            );
+        }
     }
 
     #[test]

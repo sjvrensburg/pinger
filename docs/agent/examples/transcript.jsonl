@@ -1,0 +1,22 @@
+{"id":1,"type":"hello","protocol_version":1,"client":"example-bot"}
+{"id":1,"type":"hello","protocol_version":1,"build":"0.1.0","capabilities":["fair","oracle","cpu"]}
+{"id":2,"type":"step","ticks":60}
+{"id":2,"type":"error","code":"not_ready","message":"step before reset"}
+{"id":3,"type":"reset","seed":42,"obs":{"scope":false,"fathometer_trace":false}}
+{"id":3,"type":"observation","tick":0,"time_s":0.0,"channel":"fair","screen":"boot"}
+{"id":4,"type":"act","ui":[{"type":"select","id":"dive"}]}
+{"id":4,"type":"ok","tick":0}
+{"id":5,"type":"step","ticks":3}
+{"id":5,"type":"observation","tick":3,"time_s":0.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"hud":{"depth_m":3040.0,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.0,"throttle_pct":0,"cavitating":false,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":100.0,"power_w":680,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":5,"ready":{"tick":true,"sweep":true,"pulse":true}}},"fathometer":{"now_s":0.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.0,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0}}
+{"id":6,"type":"act","pilot":{"throttle":0.5,"trim":"negative"}}
+{"id":6,"type":"ok","tick":3}
+{"id":7,"type":"macro","action":{"kind":"ping_and_listen","ping":"sweep","aim_deg":30.0,"seconds":2.0}}
+{"id":7,"type":"observation","tick":123,"time_s":2.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"macro_result":{"ticks":120,"stop":"elapsed"},"hud":{"depth_m":3040.4001,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.90000004,"throttle_pct":50,"cavitating":false,"silent_running":false,"trim":"negative","pumps":"idle","battery_pct":100.0,"power_w":1280,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":3,"ready":{"tick":true,"sweep":true,"pulse":false}}},"fathometer":{"now_s":2.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.3784,"v_z_mps":0.48016527,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"ceiling","depth_m":3020.542,"ping_t_s":0.05,"heard_t_s":0.48240013123334696},{"surface":"floor","depth_m":3059.458,"ping_t_s":0.05,"heard_t_s":0.48240013123334696}],"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0}}
+{"id":8,"type":"note","text":"Wall to the north-east."}
+{"id":8,"type":"ok","tick":123}
+{"id":9,"type":"teleport"}
+{"id":9,"type":"error","code":"bad_request","message":"bad message: unknown variant `teleport`, expected one of `hello`, `reset`, `observe`, `act`, `step`, `macro`, `note`, `save_replay`, `close`"}
+{"id":10,"type":"save_replay","path":"out/run-42.pingrec"}
+{"id":10,"type":"ok","tick":123}
+{"id":11,"type":"close"}
+{"id":11,"type":"closed"}

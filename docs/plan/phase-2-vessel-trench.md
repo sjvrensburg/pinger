@@ -193,7 +193,9 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
   `--agent-bind` is given. Responses carry the request id. Malformed requests get an error response, not a
   crash. `docs/agent/README.md` documents the protocol with examples (generated from the P0-11 golden files).
 - **Acceptance:** a Python-free smoke test (`crates/pinger_agent_protocol` process client) runs a session through
-  stdio. `echo '{"id":1,"Hello":{}}' | pinger --agent stdio --headless cpu` prints a hello response.
+  stdio. `echo '{"id":1,"type":"hello","protocol_version":1}' | pinger --agent stdio --headless cpu` prints a
+  hello response. (The wire format is the P0-11 one, `type`-tagged snake_case, plus an optional `id` beside
+  `type`; this line originally read `{"id":1,"Hello":{}}`, from before P0-11.)
 
 ### P2-16 · `pinger_bots` + `waypoint_pilot`
 - **Depends:** P2-15

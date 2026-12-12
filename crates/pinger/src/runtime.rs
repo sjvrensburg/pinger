@@ -177,7 +177,7 @@ fn windowed_plugins(screen_size: Option<UVec2>) -> impl PluginGroup {
 }
 
 fn offscreen_plugins() -> impl PluginGroup {
-    DefaultPlugins
+    let plugins = DefaultPlugins
         // Bevy expects WindowPlugin to exist even with no windows.
         .set(WindowPlugin {
             primary_window: None,
@@ -191,7 +191,14 @@ fn offscreen_plugins() -> impl PluginGroup {
         })
         .set(ImagePlugin::default_nearest())
         // We own the update loop.
-        .disable::<WinitPlugin>()
+        .disable::<WinitPlugin>();
+    // An agent server (P2-15) installs the process logger once and builds a
+    // game per session; another LogPlugin could only complain that one is set.
+    if bevy::log::tracing::dispatcher::has_been_set() {
+        plugins.disable::<bevy::log::LogPlugin>()
+    } else {
+        plugins
+    }
 }
 
 /// Creates [`OffscreenTarget`] and points every camera that would render to
@@ -317,13 +324,13 @@ impl HeadlessRunner {
 }
 
 /// Run a headless process to completion as described by `opts` (the `pinger --headless` entry point).
+/// With `--agent` it serves agent sessions instead ([`crate::agent::transport::run_agent`]).
 ///
 /// stdout gets one machine-readable result line; diagnostics go to stderr.
 /// Exit codes: 0 success, 1 replay divergence or failed write, 2 bad input.
 pub fn run_headless(opts: &LaunchOptions) -> AppExit {
     if opts.agent.is_some() {
-        eprintln!("pinger: --agent is not implemented yet (P2-15)");
-        return AppExit::from_code(2);
+        return crate::agent::transport::run_agent(opts);
     }
     let replay = match &opts.replay {
         None => None,

@@ -1,6 +1,7 @@
 //! Command-line launch options (P0-08). Hand-rolled: the surface is small and
 //! agents and scripts depend on it, so every flag is listed in [`USAGE`].
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use bevy::math::UVec2;
@@ -20,7 +21,12 @@ usage: pinger [options]
   --wave-backend cpu|gpu  wave simulation backend (default: cpu in headless-cpu, else gpu;
                           headless-cpu has no gpu)
   --wave-threads N        CPU wave solver threads (default 0: all cores; 1: serial)
-  --agent stdio|tcp:PORT  serve the agent protocol (ADR 0008; P2-15)
+  --agent stdio|tcp:PORT  serve the agent protocol (ADR 0008, docs/agent/README.md): JSON lines
+                          on stdin/stdout (logs on stderr), or one session per TCP connection
+                          (tcp:0 picks a free port, printed as listening=ADDR). Needs --headless;
+                          --headless, --seed, --tunables, --wave-threads and --screen-size are
+                          the defaults of every reset
+  --agent-bind ADDR       IP address for --agent tcp (default 127.0.0.1)
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec and verify its checksums (headless)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
@@ -30,12 +36,13 @@ usage: pinger [options]
   -h, --help              this text
 ";
 
-/// How an agent connects (ADR 0008; implemented in P2-15).
+/// How an agent connects (ADR 0008, P2-15: [`crate::agent::transport`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentTransport {
     /// JSON lines on stdin/stdout.
     Stdio,
-    /// JSON lines over TCP on `127.0.0.1:<port>`.
+    /// JSON lines over TCP on `127.0.0.1:<port>` (or `--agent-bind`); port
+    /// 0 lets the OS pick one.
     Tcp(u16),
 }
 
@@ -52,6 +59,8 @@ pub struct LaunchOptions {
     pub tunables: Option<PathBuf>,
     /// Serve the agent protocol.
     pub agent: Option<AgentTransport>,
+    /// Address `--agent tcp` binds (`None`: `127.0.0.1`).
+    pub agent_bind: Option<IpAddr>,
     /// Replay file to play back and verify.
     pub replay: Option<PathBuf>,
     /// Write a replay of this run here.
@@ -145,6 +154,13 @@ impl LaunchOptions {
                         },
                     });
                 }
+                "--agent-bind" => {
+                    let v = value("--agent-bind")?;
+                    opts.agent_bind = Some(
+                        v.parse()
+                            .map_err(|_| bad("--agent-bind", v, "expected an IP address"))?,
+                    );
+                }
                 "--sandbox" => opts.sandbox = true,
                 "--dive" => opts.dive = true,
                 "--wave-backend" => {
@@ -197,6 +213,27 @@ impl LaunchOptions {
         }
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
+        }
+        if self.agent_bind.is_some() && !matches!(self.agent, Some(AgentTransport::Tcp(_))) {
+            return Err(CliError::Conflict("--agent-bind needs --agent tcp:PORT"));
+        }
+        if self.agent.is_some() {
+            if !self.mode.is_headless() {
+                return Err(CliError::Conflict(
+                    "--agent needs --headless cpu|gpu (watching an agent in a window comes later)",
+                ));
+            }
+            if self.ticks.is_some() || self.record.is_some() || self.sandbox || self.dive {
+                return Err(CliError::Conflict(
+                    "--agent sessions are driven by requests: use step, save_replay and ui \
+                     select instead of --ticks, --record, --sandbox and --dive",
+                ));
+            }
+            if self.wave_backend.is_some() {
+                return Err(CliError::Conflict(
+                    "--agent picks the wave backend per reset (backend: cpu|gpu), not --wave-backend",
+                ));
+            }
         }
         if !self.mode.is_headless() && (self.replay.is_some() || self.record.is_some()) {
             return Err(CliError::Conflict(
@@ -276,10 +313,38 @@ mod tests {
         assert_eq!(o.agent, Some(AgentTransport::Tcp(7777)));
         let o = parse("--headless cpu --agent stdio").expect("valid");
         assert_eq!(o.agent, Some(AgentTransport::Stdio));
+        assert_eq!(o.agent_bind, None);
         assert!(matches!(
             parse("--agent tcp:x"),
             Err(CliError::BadValue { .. })
         ));
+        let o = parse("--headless cpu --agent tcp:0 --agent-bind 0.0.0.0").expect("valid");
+        assert_eq!(o.agent, Some(AgentTransport::Tcp(0)));
+        assert_eq!(o.agent_bind, Some(IpAddr::from([0, 0, 0, 0])));
+        let o = parse("--headless cpu --agent tcp:9 --agent-bind ::1").expect("valid");
+        assert_eq!(o.agent_bind, Some("::1".parse().expect("ip")));
+        assert!(matches!(
+            parse("--headless cpu --agent tcp:9 --agent-bind localhost"),
+            Err(CliError::BadValue { .. })
+        ));
+        for conflict in [
+            "--headless cpu --agent stdio --agent-bind 127.0.0.1",
+            "--headless cpu --ticks 5 --agent-bind 127.0.0.1",
+            "--agent stdio",
+            "--headless cpu --agent stdio --ticks 5",
+            "--headless cpu --agent stdio --record r.pingrec",
+            "--headless cpu --agent stdio --dive",
+            "--headless cpu --agent stdio --sandbox",
+            "--headless gpu --agent stdio --wave-backend cpu",
+        ] {
+            assert!(
+                matches!(parse(conflict), Err(CliError::Conflict(_))),
+                "{conflict}"
+            );
+        }
+        let o = parse("--headless gpu --agent stdio --seed 3 --tunables t --wave-threads 1")
+            .expect("defaults for resets");
+        assert_eq!((o.seed, o.wave_threads), (3, Some(1)));
     }
 
     #[test]
