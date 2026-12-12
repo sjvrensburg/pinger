@@ -7,10 +7,12 @@
 //!   (ADR 0004).
 //! * [`gpu`]: `#[repr(C)]` layouts shared with the WGSL kernels (`SimParams`,
 //!   `GpuEmitter`, the palette upload).
-//! * `fdtd` *(phase 1, P1-02)*: CPU 2D FDTD solver on a toroidal window. It must
+//! * [`fdtd`]: CPU 2D FDTD solver on a toroidal window. It must
 //!   match `assets/shaders/fdtd_wave_step.wgsl` step for step; the GPU parity
 //!   test (P1-09) compares them. The procedural generator also uses it for the
-//!   headless readability check (P4-07).
+//!   headless readability check (P4-07). Feature `rayon` (default) adds
+//!   `WaveGrid::step_par`.
+//! * [`fixtures`]: hand-built worlds for solver tests and benchmarks.
 //! * `waveform` *(P1-03)*: band-limited ping sources (Ricker wavelets, sweep cones).
 //! * `phosphor` *(P1-04)*: envelope + persistence reference for the CRT display.
 //! * `ledger` *(P3-01)*: analytic source-level / transmission-loss model for
@@ -19,5 +21,7 @@
 //! `tests/wgsl_validate.rs` parses and validates every shader in `assets/shaders`
 //! with naga, so shader syntax and type errors fail `cargo test` without a GPU.
 
+pub mod fdtd;
+pub mod fixtures;
 pub mod gpu;
 pub mod timing;

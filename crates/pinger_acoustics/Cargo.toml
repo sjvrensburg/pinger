@@ -11,6 +11,12 @@ pinger_core.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 serde.workspace = true
+rayon = { workspace = true, optional = true }
+
+[features]
+# Parallel FDTD stepping (`WaveGrid::step_par`). The serial path stays canonical.
+default = ["rayon"]
+rayon = ["dep:rayon"]
 
 [dev-dependencies]
 approx.workspace = true
