@@ -44,7 +44,8 @@
 //!
 //! # Kinds
 //!
-//! [`PingKind`] here is the acoustics-side kind. `pinger_agent_protocol` has a
+//! [`PingKind`] is `pinger_core::PingKind`, re-exported (it moved there in
+//! P2-07 so the vessel noise model shares it). `pinger_agent_protocol` has a
 //! `PingKind` with the same variants for commands; this crate must not depend
 //! on the protocol crate, so the game crate maps one onto the other.
 //!
@@ -149,22 +150,9 @@ pub const RICKER_HALF_WIDTH_SIGMAS: f64 = 4.5;
 /// Most elements a Sweep array may have (keeps the emitter upload small).
 pub const MAX_SWEEP_ELEMENTS: u32 = 8;
 
-/// Acoustics-side ping kind (the protocol crate has its own twin; the game
-/// crate maps between them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum PingKind {
-    /// Short-range, quiet, omnidirectional.
-    Tick,
-    /// Forward cone (end-fire array along the heading).
-    Sweep,
-    /// Long-range, loud, omnidirectional.
-    Pulse,
-}
-
-impl PingKind {
-    /// Every kind, in declaration order.
-    pub const ALL: [PingKind; 3] = [PingKind::Tick, PingKind::Sweep, PingKind::Pulse];
-}
+/// The engine-side ping kind lives in `pinger_core` (P2-07) so the vessel
+/// noise model can name it too; re-exported here under its old path.
+pub use pinger_core::PingKind;
 
 /// Tunables of one ping kind.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

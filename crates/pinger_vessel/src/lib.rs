@@ -9,20 +9,25 @@
 //! * [`tuning`] *(P2-05)*: [`MotionTuning`], every constant of the motion
 //!   model (serde, `#[serde(default)]`, [`MotionTuning::validate`]).
 //! * [`systems`]: the switches and trim lever the pilot controls.
+//! * [`noise`] *(P2-07)*: the noise signature, the [`Emission`](pinger_core::Emission)s
+//!   the sub makes each tick from its state, switches, [`StepEvents`], pings
+//!   and over-depth (hull creaks). Entry point: [`emissions`]; constants in
+//!   [`NoiseTuning`] (serde, `#[serde(default)]`, [`NoiseTuning::validate`]).
 //!
 //! Planned modules:
 //!
 //! * `resources` *(P2-06)*: battery, O2, CO2, hull integrity, heater, depth
 //!   rating. It owns the hull temperature and feeds
 //!   [`MotionInput::cold_factor`] through [`MotionTuning::cold_factor`].
-//! * `noise` *(P2-07)*: per-system emissions (source level in dB) from the
-//!   vessel state ([`VesselState::throttle`], [`VesselState::cavitating`],
-//!   [`VesselState::pump_flow`]) and [`StepEvents`] (blow, flood, impacts).
 
 pub mod motion;
+pub mod noise;
 pub mod systems;
 pub mod tuning;
 
 pub use motion::{Impact, MotionInput, StepEvents, VesselState, effective_throttle, step};
+pub use noise::{
+    ContinuousSpec, ImpulseSpec, NoiseInput, NoiseState, NoiseTuning, PingFired, emissions,
+};
 pub use systems::{SystemSwitches, TrimState};
 pub use tuning::MotionTuning;
