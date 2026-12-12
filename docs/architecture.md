@@ -91,6 +91,12 @@ default hydrophone resolves).
 at the sector's `z_origin`. Every read outside the sector returns solid rock, so neighbour lookups need no bounds
 checks. Write large regions with `fill_box`, then call `compact()` before handing a sector to the game.
 
+**Terrain queries (P2-03).** Movement code sees terrain as `pinger_core::DensityField`: density in `[0, 1]`
+(solid at or above `SOLID_DENSITY_THRESHOLD`) and its gradient in 1/m, `(x east, y north, z down)`. **The gradient
+points into rock**, so `-gradient` pushes out of a wall. The volume's field interpolates trilinearly between cell
+centres `(x + 0.5, y + 0.5)` and slice depths, and is closed (rock outside the sector). The fathometer's
+`pinger_trench::column` profile is open instead: no crossing within the stored slices means `None`.
+
 **Bevy transforms.** A `Transform` is for drawing only. Authoritative position
 is a `TrenchPos` component (or `pinger_vessel` state). Screen-space is a
 projection that the presentation code owns.

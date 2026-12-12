@@ -11,9 +11,11 @@ pub mod coords;
 pub mod hash;
 pub mod material;
 pub mod seed;
+pub mod terrain;
 pub mod units;
 
 pub use coords::{CellCoord, SliceSample, TrenchPos};
 pub use hash::StableHasher;
 pub use material::{Cell, MaterialId, MaterialPalette, MaterialParams};
 pub use seed::Seed;
+pub use terrain::DensityField;
