@@ -1,0 +1,22 @@
+// Fathometer (crates/pinger/src/perception/fathometer.rs, P2-11): the vertical echo sounder on
+// the right 12 % of the screen and in agent observations. Hot-reloads under `cargo dev`.
+(
+    // Soundings of the column at the sub per second (at most 60, the fixed tick rate).
+    sample_hz: 10.0,
+    // Seconds of trace kept and drawn (history_s * sample_hz <= 1024 samples).
+    history_s: 60.0,
+    // The depth scale shows this many metres above and below its centre.
+    half_range_m: 50.0,
+    // The scale's centre snaps to multiples of this, metres (0 = follows the sub exactly).
+    range_step_m: 10.0,
+    // Rock farther than this from the sub, metres, is not reported (trace reads open, no blip).
+    sounder_range_m: 100.0,
+    // Seconds an echo blip of an own ping stays on the strip after it is heard.
+    blip_lifetime_s: 4.0,
+    // Ceiling / floor warning when the hull would hit it within this many seconds at the current v_z ...
+    warning_lead_s: 4.0,
+    // ... and is closing faster than this, m/s.
+    warning_min_speed_mps: 0.1,
+    // The strip's v_z vector points to where the caret will be in this many seconds.
+    vz_vector_s: 5.0,
+)

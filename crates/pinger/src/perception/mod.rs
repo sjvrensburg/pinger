@@ -11,23 +11,30 @@
 //! | [`scope`] | [`ScopeObservation`]: the phosphor persistence of the wave window, downsampled and quantised | P1-13 |
 //! | [`screenshot`] | [`ScreenshotObservation`]: the whole CRT screen read back from the GPU (`headless-gpu`), as PNG on the wire | P1-14 |
 //! | [`impact`] | [`ImpactObservation`]: the last hull impact as felt (when, how hard, which side, whether it hurt) and a count | P2-13 |
+//! | [`fathometer`] | [`FathometerState`]: the vertical echo sounder's trace, caret, crush line, thermoclines and echo blips, in a dive | P2-11 |
 //!
-//! The fathometer and HUD (phase 2), `HeardCue`s (P3-10) and the `UiScreen`
-//! (P6-01) follow.
+//! The HUD (phase 2), `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
 
+pub mod fathometer;
 pub mod impact;
 pub mod scope;
 pub mod screenshot;
 
 use bevy::prelude::*;
 
+pub use fathometer::{
+    DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
+    FathometerTuning, TraceSample,
+};
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
 };
 
+use crate::determinism::DeterminismSystems;
 use crate::state::AppState;
+use crate::trench::CurrentSector;
 use crate::vessel::VesselSystems;
 use crate::wave::WaveSystems;
 
@@ -39,6 +46,9 @@ pub enum PerceptionSystems {
     /// [`ImpactObservation`] from this tick's hull impacts, right after
     /// [`VesselSystems::Step`].
     Impact,
+    /// [`fathometer::update_fathometer`]: the [`Fathometer`], in a dive,
+    /// after [`VesselSystems::Step`] (the sub has moved, its pings are out).
+    Fathometer,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -49,8 +59,9 @@ pub enum PerceptionSystems {
 /// `headless-gpu`); elsewhere [`ScreenshotCapture`] does nothing and
 /// [`LatestScreenshot`] stays empty.
 ///
-/// Perception data is derived from hashed state and is not gameplay state, so
-/// it adds nothing to the determinism checksum.
+/// The scope and screenshots are derived from hashed state and add nothing to
+/// the determinism checksum. The [`Fathometer`] carries history (its trace and
+/// the echoes in flight), so it is hashed.
 pub struct PerceptionPlugin;
 
 impl Plugin for PerceptionPlugin {
@@ -82,6 +93,24 @@ impl Plugin for PerceptionPlugin {
                 scope::capture_scope
                     .in_set(PerceptionSystems::Scope)
                     .run_if(scope::capture_requested),
+            )
+            .configure_sets(
+                FixedUpdate,
+                PerceptionSystems::Fathometer.after(VesselSystems::Step),
+            )
+            .add_systems(OnEnter(AppState::Dive), fathometer::start_fathometer)
+            .add_systems(OnExit(AppState::Dive), fathometer::stop_fathometer)
+            .add_systems(
+                FixedUpdate,
+                fathometer::update_fathometer
+                    .in_set(PerceptionSystems::Fathometer)
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(resource_exists::<Fathometer>)
+                    .run_if(resource_exists::<CurrentSector>),
+            )
+            .add_systems(
+                FixedLast,
+                fathometer::hash_fathometer.in_set(DeterminismSystems::Contribute),
             );
     }
 }
