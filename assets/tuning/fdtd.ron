@@ -1,0 +1,14 @@
+// FDTD wave solver (pinger_acoustics::fdtd::FdtdParams, P1-02; tunable since P1-06).
+// Used by the GPU wave plugin and the CPU backend alike. Hot-reloads under `cargo dev`.
+(
+    // Absorbing sponge along the logical window edge, in cells (ADR 0003: ~24).
+    sponge_width: 24,
+    // Damping sigma per substep at the outermost sponge cell (quadratic ramp inwards).
+    sponge_max: 0.2,
+    // Wavelength (cells) at which walls reflect with exactly their material's
+    // `reflection`; the middle of the ping band. 0 = uncalibrated.
+    wall_ref_wavelength_cells: 10.0,
+    // The CPU solver skips substeps while max |p| (or max |dp|) is below this
+    // and no emitter is active. The GPU never skips.
+    quiet_epsilon: 1.0e-5,
+)

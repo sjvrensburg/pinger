@@ -5,6 +5,7 @@
 //! | F1 | world inspector (`bevy-inspector-egui`) |
 //! | F2 | frame rate / frame time |
 //! | F3 | cycle the registered [`DebugOverlays`] (none → first → … → none) |
+//! | 1 / 2 / 3 | fire a Tick / Sweep / Pulse (temporary wave debug view, `wave::dev`, until P1-07/P1-08b) |
 //! | F4 | playtest tuning: sound speed (with 60 / 90 / 120 m/s presets), Courant number, material reflection and absorption; "save to RON" writes `assets/tuning/*.ron` keeping comments |
 //!
 //! This file may read the keyboard directly (it is exempt from the command-stream
@@ -73,6 +74,7 @@ impl Plugin for DevPlugin {
             EguiPlugin::default(),
             WorldInspectorPlugin::new().run_if(|p: Res<DevPanels>| p.inspector),
         ))
+        .add_plugins(crate::wave::dev::WaveDebugViewPlugin)
         .init_resource::<DevPanels>()
         .init_resource::<DebugOverlays>()
         .add_systems(Update, toggle_panels)

@@ -6,8 +6,11 @@
 //!   + `StatesPlugin`; safe for headless integration tests.
 //! * [`PingerPresentationPlugin`]: cameras, rendering, UI. Needs `DefaultPlugins`.
 //!
-//! Planned plugin modules (see `docs/architecture.md`): `wave` (GPU FDTD +
-//! phosphor, phase 1), `trench` (slice streaming, phase 2), `vessel` (phase 2),
+//! * [`wave::WavePlugin`] (part of the core plugin): the fixed-tick wave clock,
+//!   pings and window in every mode, plus the GPU backend when the runtime renders.
+//!
+//! Planned plugin modules (see `docs/architecture.md`): `crt` (CRT composite,
+//! phase 1), `trench` (slice streaming, phase 2), `vessel` (phase 2),
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
 
@@ -21,6 +24,7 @@ pub mod sim;
 pub mod state;
 pub mod testing;
 pub mod tuning;
+pub mod wave;
 
 #[cfg(feature = "dev")]
 pub mod dev;

@@ -22,6 +22,7 @@ use bevy::asset::io::Reader;
 use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
+use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{PLAYTEST_RANGE_MPS, WaveTiming};
 use pinger_acoustics::waveform::PingTuning;
@@ -84,6 +85,30 @@ impl Tunable for PhosphorTuning {
 
     fn validate(&self) -> Result<(), String> {
         PhosphorTuning::validate(self)
+    }
+}
+
+impl Tunable for FdtdParams {
+    const NAME: &'static str = "fdtd";
+
+    fn validate(&self) -> Result<(), String> {
+        // The window is 512 cells (ADR 0003); the sponge must leave most of it usable.
+        if !(1..=64).contains(&self.sponge_width) {
+            return Err(format!("sponge_width {} outside 1..=64", self.sponge_width));
+        }
+        if !(self.sponge_max >= 0.0 && self.sponge_max < 1.0) {
+            return Err(format!("sponge_max {} outside [0, 1)", self.sponge_max));
+        }
+        if !(self.wall_ref_wavelength_cells >= 0.0 && self.wall_ref_wavelength_cells.is_finite()) {
+            return Err(format!(
+                "wall_ref_wavelength_cells {} must be >= 0",
+                self.wall_ref_wavelength_cells
+            ));
+        }
+        if !(self.quiet_epsilon >= 0.0 && self.quiet_epsilon.is_finite()) {
+            return Err(format!("quiet_epsilon {} must be >= 0", self.quiet_epsilon));
+        }
+        Ok(())
     }
 }
 
@@ -335,6 +360,7 @@ impl Plugin for GameTunablesPlugin {
         .add_plugins((
             TunablesPlugin::<PhosphorTuning>::default(),
             TunablesPlugin::<PingTuning>::default(),
+            TunablesPlugin::<FdtdParams>::default(),
         ));
     }
 }
@@ -432,6 +458,18 @@ mod tests {
         let out = rewrite_ron_numbers(&text, "reflection", &refl).expect("rewrite");
         assert_eq!(out, text, "same values must give the same text");
         assert_eq!(parse_tunable::<MaterialPalette>(&out).expect("parse"), pal);
+    }
+
+    #[test]
+    fn shipped_fdtd_parses_as_default() {
+        let path = TuningDir::default_dir().join("fdtd.ron");
+        let text = std::fs::read_to_string(path).expect("shipped fdtd.ron");
+        assert_eq!(
+            parse_tunable::<FdtdParams>(&text).expect("parse"),
+            FdtdParams::default()
+        );
+        assert!(parse_tunable::<FdtdParams>("(sponge_width: 0)").is_err());
+        assert!(parse_tunable::<FdtdParams>("(sponge_max: 1.5)").is_err());
     }
 
     #[test]

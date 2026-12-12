@@ -1,0 +1,218 @@
+//! The toroidal wave window (ADR 0003): where it is, what it follows, and
+//! which world it is filled from.
+
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use pinger_acoustics::fixtures::test_cavern;
+use pinger_acoustics::gpu::ClearRect;
+use pinger_core::{Cell, CellCoord, StableHasher};
+
+use super::WaveSimSettings;
+
+/// The entity the wave window centres on and pings fire from: the sub (phase 2),
+/// or the sandbox camera (P1-08b). At most one should exist.
+///
+/// Authoritative data, not a `Transform` (`docs/architecture.md`): its owner
+/// updates it in `FixedUpdate` before [`super::WaveSystems::Window`].
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct WaveFocus {
+    /// Position in world metres (`x` east, `y` north).
+    pub pos: Vec2,
+    /// Facing (any non-zero vector; normalised where used). A Sweep fires
+    /// along it, turned by the command's `aim_deg`.
+    pub heading: Vec2,
+}
+
+impl WaveFocus {
+    /// A focus at `pos` facing east (`+x`).
+    pub fn at(pos: Vec2) -> Self {
+        Self {
+            pos,
+            heading: Vec2::X,
+        }
+    }
+}
+
+/// Where the wave window is, and which strips entered it this tick.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct WaveWindow {
+    /// World cell of the window's logical `(0, 0)` corner.
+    pub origin: CellCoord,
+    /// Rectangles of world cells that entered the window this tick (to be
+    /// cleared and refilled from [`WaveWorldSource`]). On the first tick, and
+    /// after the world source changes, this is the whole window.
+    pub entered: Vec<ClearRect>,
+    /// [`WaveWorldSource::generation`] the window was last filled from
+    /// (`None` before the first tick).
+    pub filled_from: Option<u64>,
+}
+
+impl Default for WaveWindow {
+    fn default() -> Self {
+        Self {
+            // The test cavern fits a window at the origin exactly.
+            origin: pinger_acoustics::fixtures::TestCavern::WINDOW_ORIGIN,
+            entered: Vec::new(),
+            filled_from: None,
+        }
+    }
+}
+
+impl WaveWindow {
+    /// Window origin that centres an `n`-cell window on world point `pos`.
+    pub fn origin_for(pos: Vec2, n: u32) -> CellCoord {
+        let half = (n / 2) as i32;
+        let c = CellCoord::from_world(pos);
+        CellCoord::new(c.0.x - half, c.0.y - half)
+    }
+
+    /// World-metre centre of the window.
+    pub fn centre(&self, n: u32) -> Vec2 {
+        let half = (n / 2) as i32;
+        CellCoord::new(self.origin.0.x + half, self.origin.0.y + half)
+            .0
+            .as_vec2()
+            * pinger_core::units::CELL_SIZE_M
+    }
+
+    /// Move to `new` for a world of generation `generation`, recording the
+    /// strips that entered.
+    pub fn move_to(&mut self, new: CellCoord, generation: u64, n: u32) {
+        self.entered = if self.filled_from == Some(generation) {
+            ClearRect::scroll_strips(self.origin, new, n)
+        } else {
+            vec![ClearRect {
+                origin: new.0,
+                size: UVec2::splat(n),
+                grid_size: n,
+                _pad: [0; 3],
+            }]
+        };
+        self.origin = new;
+        self.filled_from = Some(generation);
+    }
+
+    /// Feed the window's state into a determinism checksum.
+    pub fn hash_into(&self, h: &mut StableHasher) {
+        h.write_i64(i64::from(self.origin.0.x))
+            .write_i64(i64::from(self.origin.0.y))
+            .write_u64(self.filled_from.unwrap_or(u64::MAX));
+    }
+}
+
+/// A world as a function of the cell: what fills the window's material.
+pub type CellFn = dyn Fn(CellCoord) -> Cell + Send + Sync;
+
+/// The world the wave window is filled from.
+///
+/// Phase 1 uses `fixtures::test_cavern()`; the trench (P2-09) replaces it.
+/// Replace it with [`WaveWorldSource::set`], which bumps the generation so the
+/// whole window is refilled on the next tick. The function must be
+/// deterministic: both backends call it, at different times.
+#[derive(Resource, Clone)]
+pub struct WaveWorldSource {
+    cell: Arc<CellFn>,
+    generation: u64,
+}
+
+impl std::fmt::Debug for WaveWorldSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WaveWorldSource")
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for WaveWorldSource {
+    fn default() -> Self {
+        Self::new(test_cavern())
+    }
+}
+
+impl WaveWorldSource {
+    /// A source for `cell`, generation 0.
+    pub fn new(cell: impl Fn(CellCoord) -> Cell + Send + Sync + 'static) -> Self {
+        Self {
+            cell: Arc::new(cell),
+            generation: 0,
+        }
+    }
+
+    /// Replace the world; the whole window is refilled on the next tick.
+    pub fn set(&mut self, cell: impl Fn(CellCoord) -> Cell + Send + Sync + 'static) {
+        self.cell = Arc::new(cell);
+        self.generation += 1;
+    }
+
+    /// The cell at world cell `at`.
+    pub fn cell(&self, at: CellCoord) -> Cell {
+        (self.cell)(at)
+    }
+
+    /// The world function itself (for `WaveGrid::scroll_to` in the CPU backend).
+    pub fn cell_fn(&self) -> &Arc<CellFn> {
+        &self.cell
+    }
+
+    /// Bumped by every [`WaveWorldSource::set`].
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+/// `FixedUpdate`: centre the window on the [`WaveFocus`] (or keep it where it
+/// is without one) and record the strips that entered.
+pub(super) fn follow_focus(
+    settings: Res<WaveSimSettings>,
+    focus: Query<&WaveFocus>,
+    source: Res<WaveWorldSource>,
+    mut window: ResMut<WaveWindow>,
+) {
+    let n = settings.grid_size;
+    let target = match focus.single() {
+        Ok(f) => WaveWindow::origin_for(f.pos, n),
+        Err(_) => window.origin,
+    };
+    window.move_to(target, source.generation(), n);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_move_fills_the_whole_window_then_scrolls() {
+        let n = 64;
+        let mut w = WaveWindow::default();
+        w.move_to(CellCoord::new(3, -2), 0, n);
+        assert_eq!(w.entered.len(), 1);
+        assert_eq!(w.entered[0].origin, IVec2::new(3, -2));
+        assert_eq!(w.entered[0].size, UVec2::splat(n));
+        w.move_to(CellCoord::new(3, -2), 0, n);
+        assert!(w.entered.is_empty());
+        w.move_to(CellCoord::new(5, -3), 0, n);
+        assert_eq!(
+            w.entered,
+            ClearRect::scroll_strips(CellCoord::new(3, -2), CellCoord::new(5, -3), n)
+        );
+        // A new world refills everything even without moving.
+        w.move_to(CellCoord::new(5, -3), 1, n);
+        assert_eq!(w.entered.len(), 1);
+        assert_eq!(w.entered[0].size, UVec2::splat(n));
+    }
+
+    #[test]
+    fn origin_centres_the_window() {
+        assert_eq!(
+            WaveWindow::origin_for(Vec2::new(256.5, 256.5), 512),
+            CellCoord::new(0, 0)
+        );
+        assert_eq!(
+            WaveWindow::origin_for(Vec2::new(-0.5, 10.0), 512),
+            CellCoord::new(-257, -246)
+        );
+        let w = WaveWindow::default();
+        assert_eq!(w.centre(512), Vec2::new(256.0, 256.0));
+    }
+}

@@ -51,7 +51,7 @@ pinger_procgen │            │             │
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |
 | `presentation` | 0 | cameras, placeholder screens |
 | `tuning` | P0-05 | `impl Tunable for T` (file name + `validate`) + `TunablesPlugin::<T>` → `Res<Tuned<T>>`. Read synchronously at build (deterministic; tick 1 has final values), hot-reload in windowed mode; `TunablesInForce` text goes into replays and checksums |
-| `wave` | 1 | GPU FDTD: buffers, substep dispatch, emitter upload (render world) |
+| `wave` | 1 | `WavePlugin` (part of the core plugin, every mode): in `FixedUpdate`, chained `WaveSystems::{Commands, Window, Clock, Emit, Backend}` turn `PilotAction::Ping` into `PingSchedule`s, move the toroidal `WaveWindow` with the `WaveFocus` entity, advance the `WaveClock` (N substeps per tick) and build the per-tick `WaveTickInput` (`Res<WaveTick>`): **the backend seam**, consumed in `WaveSystems::Backend` by the GPU backend (`wave::render`, render modes only: render-world buffers, uploads, `RenderGraph` dispatch, display texture `WavePhosphorImage`) and the CPU backend (P1-12). The envelope and phosphor run once per fixed tick, never per rendered frame |
 | `crt` | 1 | phosphor persistence, CRT post-process, screen composition |
 | `trench` | 2 | current sector, slice-window streaming to the GPU, ghost slices |
 | `vessel` | 2 | input → `pinger_vessel` model in `FixedUpdate`; emissions |
