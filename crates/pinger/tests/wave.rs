@@ -224,6 +224,7 @@ fn ping_commands_become_schedules_at_the_focus() {
     app.world_mut().spawn(WaveFocus {
         pos,
         heading: Vec2::Y,
+        depth: 0.0,
     });
     let start = app.world().resource::<WaveClock>().substep;
     ping(&mut app, PingKind::Sweep, Some(90.0));

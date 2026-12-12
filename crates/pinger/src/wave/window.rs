@@ -22,6 +22,10 @@ pub struct WaveFocus {
     /// Facing (any non-zero vector; normalised where used). A Sweep fires
     /// along it, turned by the command's `aim_deg`.
     pub heading: Vec2,
+    /// Depth in metres, positive down: the trench slice the window shows
+    /// (P2-09 resamples it as this changes). The phase-1 sandbox is flat and
+    /// leaves it at 0.
+    pub depth: f32,
 }
 
 impl WaveFocus {
@@ -30,6 +34,7 @@ impl WaveFocus {
         Self {
             pos,
             heading: Vec2::X,
+            depth: 0.0,
         }
     }
 }

@@ -15,7 +15,9 @@
 //! * [`perception::PerceptionPlugin`] (part of the core plugin): what the
 //!   player perceives, as data (the scope observation, P1-13).
 //!
-//! Planned plugin modules (see `docs/architecture.md`): `trench` (slice streaming, phase 2), `vessel` (phase 2),
+//! * [`trench`]: the [`trench::CurrentSector`] being dived (P2-09 adds slice streaming).
+//!
+//! Planned plugin modules (see `docs/architecture.md`): `vessel` (phase 2),
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
 
@@ -31,6 +33,7 @@ pub mod sandbox;
 pub mod sim;
 pub mod state;
 pub mod testing;
+pub mod trench;
 pub mod tuning;
 pub mod wave;
 

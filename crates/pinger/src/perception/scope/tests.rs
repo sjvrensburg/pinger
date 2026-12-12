@@ -37,6 +37,7 @@ fn build(t: &[PhosphorTexel], heading: Option<Vec2>, tuning: &ScopeTuning) -> Sc
     let focus = heading.map(|heading| WaveFocus {
         pos: centre().as_vec2(),
         heading,
+        depth: 0.0,
     });
     let g = ScopeGeometry::new(focus.as_ref(), ORIGIN, N, N as f32, tuning.orientation);
     ScopeObservation::from_texels(9, N, ORIGIN, t, g, tuning)
@@ -304,6 +305,7 @@ fn only_the_ppi_disc_is_observed() {
     let focus = WaveFocus {
         pos: Vec2::new(ORIGIN.0.x as f32 + 20.4, ORIGIN.0.y as f32 + 40.6),
         heading: Vec2::X,
+        depth: 0.0,
     };
     set_green(&mut t, at(25, 41), 0.5); // 5 cells east of the focus: inside
     set_green(&mut t, at(20, 54), 1.0); // 13 cells north: outside the 12-cell radius
