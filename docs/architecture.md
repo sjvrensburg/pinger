@@ -16,6 +16,7 @@ crates/
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
 ├── pinger_procgen     pure   generation pipeline + `trenchgen` CLI
 ├── pinger_agent_protocol pure  commands, RLE CommandLog, Request/Response/Observation, JSON-lines codec, .pingrec, schema (docs/agent/)
+├── pinger_fauna       pure   creature brains: Heard estimates (P3-03 math), memory/interest, brain FSM, nav graph (test_sector graph), fauna.ron
 └── pinger             Bevy   the game: plugins adapting the pure crates; runtime modes; agent session
 ```
 
@@ -39,7 +40,9 @@ pinger_procgen │            │             │
 `pinger_acoustics` also depends on `pinger_trench`: the acoustic ledger (P3-01) reads the sector's
 thermoclines and samples its volume for occlusion.
 
-`pinger_fauna` (pure creature brains) is expected in phase 3.
+`pinger_fauna` (pure creature brains, P3-04) depends on `pinger_acoustics` (it turns ledger receptions into
+`Heard` estimates) and `pinger_trench` (the `test_sector` navigation graph). Brains read only `Heard`s, time and
+their own state; `BrainInputs` has no field for the sub's position.
 
 ## Game crate plugin layout (target)
 

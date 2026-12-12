@@ -4928,6 +4928,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinger_fauna"
+version = "0.1.0"
+dependencies = [
+ "approx 0.7.0",
+ "glam",
+ "pinger_acoustics",
+ "pinger_core",
+ "pinger_trench",
+ "proptest",
+ "rand_chacha",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "pinger_procgen"
 version = "0.1.0"
 dependencies = [

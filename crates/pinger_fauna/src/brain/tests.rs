@@ -1,0 +1,523 @@
+use super::*;
+use crate::nav::{DepthBand, EdgeKind, NodeKind};
+use pinger_core::{Band, EmissionKind, PingKind};
+use rand_chacha::rand_core::SeedableRng;
+
+const T1: TrenchPos = TrenchPos::new(10.0, 0.0, 3050.0);
+const T2: TrenchPos = TrenchPos::new(20.0, 0.0, 3050.0);
+
+#[test]
+fn transition_table() {
+    use BrainState as S;
+    use Stimulus as E;
+    let states = [
+        S::Idle,
+        S::Patrol { leg: 1 },
+        S::Investigate { target: T1 },
+        S::Hunt { target: T1 },
+        S::Attack,
+        S::LoseInterest,
+    ];
+    let stimuli = [
+        E::Noticed(T2),
+        E::Alarmed(T2),
+        E::Arrived,
+        E::Silence,
+        E::Contact,
+        E::Released,
+        E::Settled,
+    ];
+    let inv = S::Investigate { target: T2 };
+    let hunt = S::Hunt { target: T2 };
+    // Rows: states; columns: Noticed, Alarmed, Arrived, Silence, Contact, Released, Settled.
+    // Patrol length 3.
+    let expected: [[BrainState; 7]; 6] = [
+        // Idle
+        [inv, hunt, S::Idle, S::Idle, S::Attack, S::Idle, S::Idle],
+        // Patrol(1)
+        [
+            inv,
+            hunt,
+            S::Patrol { leg: 2 },
+            S::Patrol { leg: 1 },
+            S::Attack,
+            S::Patrol { leg: 1 },
+            S::Patrol { leg: 1 },
+        ],
+        // Investigate(T1)
+        [
+            inv,
+            hunt,
+            S::Investigate { target: T1 },
+            S::LoseInterest,
+            S::Attack,
+            S::Investigate { target: T1 },
+            S::Investigate { target: T1 },
+        ],
+        // Hunt(T1)
+        [
+            hunt,
+            hunt,
+            S::Hunt { target: T1 },
+            S::LoseInterest,
+            S::Attack,
+            S::Hunt { target: T1 },
+            S::Hunt { target: T1 },
+        ],
+        // Attack
+        [
+            S::Attack,
+            S::Attack,
+            S::Attack,
+            S::LoseInterest,
+            S::Attack,
+            S::LoseInterest,
+            S::Attack,
+        ],
+        // LoseInterest
+        [
+            inv,
+            hunt,
+            S::LoseInterest,
+            S::LoseInterest,
+            S::LoseInterest,
+            S::LoseInterest,
+            S::Patrol { leg: 0 },
+        ],
+    ];
+    for (row, state) in states.iter().enumerate() {
+        for (col, stimulus) in stimuli.iter().enumerate() {
+            assert_eq!(
+                transition(*state, *stimulus, 3),
+                expected[row][col],
+                "{state:?} x {stimulus:?}"
+            );
+        }
+    }
+    // Without a patrol: settling goes home, and a patrol leg wraps.
+    assert_eq!(transition(S::LoseInterest, E::Settled, 0), S::Idle);
+    assert_eq!(
+        transition(S::Patrol { leg: 2 }, E::Arrived, 3),
+        S::Patrol { leg: 0 }
+    );
+    assert_eq!(
+        transition(S::Patrol { leg: 0 }, E::Arrived, 0),
+        S::Patrol { leg: 0 }
+    );
+}
+
+#[test]
+fn tuning_validates() {
+    let ok = BrainTuning::default();
+    ok.validate().expect("defaults");
+    for bad in [
+        BrainTuning {
+            hunt_interest: 0.1,
+            ..ok.clone()
+        },
+        BrainTuning {
+            hunt_interest: 1.5,
+            ..ok.clone()
+        },
+        BrainTuning {
+            interest_decay_per_s: -1.0,
+            ..ok.clone()
+        },
+        BrainTuning {
+            lose_interest_after_s: 0.0,
+            ..ok.clone()
+        },
+        BrainTuning {
+            linger_jitter: 1.0,
+            ..ok.clone()
+        },
+        BrainTuning {
+            attack_hold_s: Some(f32::NAN),
+            ..ok.clone()
+        },
+        BrainTuning {
+            hunt_speed_mps: f32::INFINITY,
+            ..ok.clone()
+        },
+    ] {
+        assert!(bad.validate().is_err(), "{bad:?}");
+    }
+    let negative_snr = BrainTuning {
+        min_snr_db: -3.0,
+        ..ok
+    };
+    negative_snr
+        .validate()
+        .expect("a negative SNR floor is allowed");
+}
+
+// --- CreatureBrain -----------------------------------------------------------
+
+const DT: f32 = 1.0 / 60.0;
+
+/// Three nodes on a line in open water: 0 (0,0), 1 (50,0), 2 (100,0).
+fn line_nav() -> NavGraph {
+    let mut g = NavGraph::new(&[]);
+    for (i, x) in [0.0, 50.0, 100.0].into_iter().enumerate() {
+        g.add_node(
+            format!("n{i}"),
+            TrenchPos::new(x, 0.0, 3050.0),
+            DepthBand::new(3000.0, 3100.0),
+            NodeKind::Chamber,
+        );
+    }
+    for (a, b) in [(0, 1), (1, 2)] {
+        g.add_edge(NodeId(a), NodeId(b), EdgeKind::Tunnel)
+            .expect("edge");
+    }
+    g
+}
+
+fn ping_from(at: TrenchPos, snr_db: f32, t: f64) -> Heard {
+    Heard {
+        emission_kind: EmissionKind::Ping(PingKind::Pulse),
+        band: Band::Low,
+        origin_estimate: at,
+        sigma_m: 2.0,
+        level_db: 62.0 + snr_db,
+        snr_db,
+        t_arrival_s: t,
+        duration_s: 0.1,
+    }
+}
+
+/// A creature and a world for it: it moves at the intent's speed.
+struct Sim {
+    brain: CreatureBrain,
+    pos: TrenchPos,
+    nav: NavGraph,
+    tuning: BrainTuning,
+    tick: u64,
+    rng: ChaCha8Rng,
+}
+
+impl Sim {
+    fn new(territory: Territory, pos: TrenchPos) -> Self {
+        Self {
+            brain: CreatureBrain::new(territory),
+            pos,
+            nav: line_nav(),
+            tuning: BrainTuning::default(),
+            tick: 0,
+            rng: ChaCha8Rng::seed_from_u64(5),
+        }
+    }
+
+    fn time(&self) -> f64 {
+        self.tick as f64 / 60.0
+    }
+
+    fn step(&mut self, heard: &[Heard], touch: Touch) -> Intent {
+        self.tick += 1;
+        let inputs = BrainInputs {
+            time_s: self.time(),
+            own: OwnState { pos: self.pos },
+            heard,
+            touch,
+            nav: &self.nav,
+            tuning: &self.tuning,
+        };
+        let intent = self.brain.tick(&inputs, DT, &mut self.rng);
+        if let Some(w) = intent.waypoint {
+            let d = distance(self.pos, w);
+            let step = intent.speed_mps * DT;
+            let k = if d <= step { 1.0 } else { step / d };
+            self.pos = TrenchPos::new(
+                self.pos.x + (w.x - self.pos.x) * k,
+                self.pos.y + (w.y - self.pos.y) * k,
+                self.pos.z + (w.z - self.pos.z) * k,
+            );
+        }
+        intent
+    }
+
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds * 60.0).round() as u32 {
+            self.step(&[], Touch::None);
+        }
+    }
+
+    fn hear(&mut self, h: Heard) -> Intent {
+        self.step(&[h], Touch::None)
+    }
+}
+
+fn home() -> TrenchPos {
+    TrenchPos::new(0.0, 0.0, 3050.0)
+}
+
+#[test]
+fn starts_idle_or_patrolling() {
+    assert_eq!(
+        CreatureBrain::new(Territory::home(home())).state(),
+        BrainState::Idle
+    );
+    let patrol = Territory {
+        home: home(),
+        patrol: vec![NodeId(2), NodeId(0)],
+    };
+    assert_eq!(
+        CreatureBrain::new(patrol).state(),
+        BrainState::Patrol { leg: 0 }
+    );
+}
+
+#[test]
+fn one_ping_makes_it_investigate_two_make_it_hunt() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    let p = TrenchPos::new(90.0, 0.0, 3050.0);
+    let intent = sim.hear(ping_from(p, 60.0, sim.time()));
+    assert_eq!(sim.brain.state(), BrainState::Investigate { target: p });
+    assert_eq!(intent.speed_mps, sim.tuning.investigate_speed_mps);
+    assert_eq!(intent.depth_target_m, intent.waypoint.map(|w| w.z));
+    sim.run(1.0);
+    let q = TrenchPos::new(91.0, 0.0, 3050.0);
+    sim.hear(ping_from(q, 60.0, sim.time()));
+    let BrainState::Hunt { target } = sim.brain.state() else {
+        panic!("{:?}", sim.brain.state());
+    };
+    // The target is the fused track (two σ 2 m estimates 1 s apart).
+    assert!(
+        distance(target, q) < 1.0 && distance(target, p) < 1.0,
+        "{target:?}"
+    );
+    // A faint sound below min_snr_db changes nothing.
+    let before = sim.brain.clone();
+    sim.step(&[ping_from(home(), 3.0, sim.time())], Touch::None);
+    assert_eq!(sim.brain.state(), before.state());
+    assert_eq!(sim.brain.memory().track, before.memory().track);
+}
+
+#[test]
+fn loses_interest_after_t_seconds_of_silence() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    let t_lose = sim.tuning.lose_interest_after_s;
+    // A sound right here: it is at the spot at once and listens.
+    let here = TrenchPos::new(3.0, 0.0, 3050.0);
+    sim.hear(ping_from(here, 30.0, sim.time()));
+    assert!(sim.brain.state().engaged());
+    // A fresh sound just before T refreshes it.
+    sim.run(t_lose - 1.0);
+    assert!(sim.brain.state().engaged());
+    let interest_before = sim.brain.memory().interest;
+    sim.hear(ping_from(here, 30.0, sim.time()));
+    assert!(sim.brain.memory().interest > interest_before);
+    sim.run(t_lose - 0.1);
+    assert!(sim.brain.state().engaged(), "{:?}", sim.brain.state());
+    sim.run(0.2);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+    // Lingers linger_s ± 25 %, holding still, then goes home.
+    let intent = sim.step(&[], Touch::None);
+    assert_eq!(intent, Intent::HOLD);
+    sim.run(sim.tuning.linger_s * 1.25 + 0.1);
+    assert_eq!(sim.brain.state(), BrainState::Idle);
+    sim.run(120.0);
+    assert!(distance(sim.pos, home()) <= sim.tuning.arrive_radius_m);
+    assert_eq!(sim.step(&[], Touch::None), Intent::HOLD, "rests at home");
+}
+
+#[test]
+fn an_investigation_listens_at_the_spot_but_a_hunt_dies_en_route() {
+    let far = TrenchPos::new(100.0, 0.0, 3050.0);
+    let t_lose = BrainTuning::default().lose_interest_after_s;
+    // 100 m at 2 m/s is ≈ 48 s, more than T: it still gets there, then
+    // listens T seconds.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.hear(ping_from(far, 30.0, sim.time()));
+    assert_eq!(sim.brain.state(), BrainState::Investigate { target: far });
+    let mut gave_up = None;
+    for tick in 1..(60 * 120) {
+        sim.step(&[], Touch::None);
+        if sim.brain.state() == BrainState::LoseInterest {
+            gave_up = Some((tick as f32 / 60.0, sim.pos));
+            break;
+        }
+    }
+    let (secs, pos) = gave_up.expect("gives up in the end");
+    assert!(distance(pos, far) <= sim.tuning.arrive_radius_m, "{pos:?}");
+    assert!(secs > 40.0 + t_lose, "{secs}");
+    // A hunt ends T seconds after the last sound, wherever it is.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning.hunt_interest = 0.2;
+    sim.hear(ping_from(far, 30.0, sim.time()));
+    assert_eq!(sim.brain.state(), BrainState::Hunt { target: far });
+    sim.run(t_lose - 0.1);
+    assert_eq!(sim.brain.state(), BrainState::Hunt { target: far });
+    sim.run(0.2);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+    assert!(distance(sim.pos, far) > 20.0, "{:?}", sim.pos);
+}
+
+#[test]
+fn patrols_its_loop_and_resumes_at_the_nearest_node() {
+    let territory = Territory {
+        home: home(),
+        patrol: vec![NodeId(0), NodeId(2)],
+    };
+    let mut sim = Sim::new(territory, TrenchPos::new(10.0, 0.0, 3050.0));
+    sim.tuning.patrol_speed_mps = 10.0;
+    let mut legs = Vec::new();
+    for _ in 0..(60 * 60) {
+        sim.step(&[], Touch::None);
+        if let BrainState::Patrol { leg } = sim.brain.state()
+            && legs.last() != Some(&leg)
+        {
+            legs.push(leg);
+        }
+    }
+    assert!(legs.len() >= 5, "{legs:?}");
+    assert!(legs.windows(2).all(|w| w[1] == (w[0] + 1) % 2), "{legs:?}");
+    // Interrupt near node 2, give up, and resume toward node 2 (leg 1).
+    let near_2 = TrenchPos::new(90.0, 0.0, 3050.0);
+    sim.pos = near_2;
+    sim.hear(ping_from(near_2, 30.0, sim.time()));
+    assert!(sim.brain.state().engaged());
+    let mut resumed = None;
+    for _ in 0..(60 * 40) {
+        sim.step(&[], Touch::None);
+        if let BrainState::Patrol { leg } = sim.brain.state() {
+            resumed = Some(leg);
+            break;
+        }
+    }
+    assert_eq!(resumed, Some(1));
+}
+
+#[test]
+fn strike_hits_once_then_recoils() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.hear(ping_from(
+        TrenchPos::new(5.0, 0.0, 3050.0),
+        30.0,
+        sim.time(),
+    ));
+    let intent = sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+    assert!(intent.actions.strike);
+    assert!(!intent.actions.attach);
+    let again = sim.step(&[], Touch::Contact);
+    assert!(!again.actions.strike, "one strike per contact");
+    sim.run(sim.tuning.attack_hold_s.expect("strike hold"));
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+    // Still touching the hull while recoiling: no second strike.
+    let recoil = sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+    assert_eq!(recoil.actions, Actions::default());
+    // The next sound re-engages it.
+    sim.hear(ping_from(
+        TrenchPos::new(5.0, 0.0, 3050.0),
+        30.0,
+        sim.time(),
+    ));
+    assert!(sim.brain.state().engaged());
+}
+
+#[test]
+fn attach_holds_until_quiet_or_dislodged() {
+    let attach = BrainTuning {
+        contact: ContactMode::Attach,
+        attack_hold_s: None,
+        ..BrainTuning::default()
+    };
+    // Let go after release_after_s of silence.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = attach.clone();
+    let intent = sim.step(&[], Touch::Contact);
+    assert!(intent.actions.attach);
+    assert_eq!(intent.waypoint, None, "the game holds it on the hull");
+    let hum = |t: f64| Heard {
+        emission_kind: EmissionKind::Scrubber,
+        duration_s: DT,
+        ..ping_from(home(), 20.0, t)
+    };
+    // Running machinery keeps it on.
+    for _ in 0..(60 * 20) {
+        let h = hum(sim.time());
+        sim.step(&[h], Touch::Contact);
+    }
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+    let mut released = false;
+    for _ in 0..(60 * 9) {
+        released |= sim.step(&[], Touch::Contact).actions.release;
+    }
+    assert!(released);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+    // Or knocked off.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = attach;
+    sim.step(&[], Touch::Contact);
+    let off = sim.step(&[], Touch::Dislodged);
+    assert!(off.actions.release);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+}
+
+#[test]
+fn hunt_follows_every_new_sound() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning.hunt_interest = 0.2;
+    let mut targets = Vec::new();
+    // A source moving 20 m between sounds (past the fusion gate) each 2 s.
+    for i in 0..4 {
+        let at = TrenchPos::new(20.0 + 20.0 * i as f32, 0.0, 3050.0);
+        sim.hear(ping_from(at, 40.0, sim.time()));
+        let BrainState::Hunt { target } = sim.brain.state() else {
+            panic!("{:?}", sim.brain.state());
+        };
+        targets.push(target);
+        sim.run(2.0);
+    }
+    let xs: Vec<f32> = targets.iter().map(|t| t.x).collect();
+    assert_eq!(xs, [20.0, 40.0, 60.0, 80.0]);
+}
+
+#[test]
+fn hash_changes_with_state_and_time() {
+    let hash = |b: &CreatureBrain| {
+        let mut h = StableHasher::new();
+        b.hash_into(&mut h);
+        h.finish()
+    };
+    let mut sim = Sim::new(Territory::home(home()), home());
+    let h0 = hash(&sim.brain);
+    sim.step(&[], Touch::None);
+    let h1 = hash(&sim.brain);
+    assert_ne!(h0, h1);
+    sim.hear(ping_from(T1, 30.0, sim.time()));
+    assert_ne!(hash(&sim.brain), h1);
+    let labels: Vec<&str> = [
+        BrainState::Idle,
+        BrainState::Patrol { leg: 0 },
+        BrainState::Investigate { target: T1 },
+        BrainState::Hunt { target: T1 },
+        BrainState::Attack,
+        BrainState::LoseInterest,
+    ]
+    .iter()
+    .map(BrainState::label)
+    .collect();
+    assert_eq!(
+        labels,
+        [
+            "idle",
+            "patrol",
+            "investigate",
+            "hunt",
+            "attack",
+            "lose_interest"
+        ]
+    );
+}
+
+#[test]
+fn patrol_by_name_skips_unknown_names() {
+    let nav = line_nav();
+    assert_eq!(
+        patrol_by_name(&nav, &["n2", "nope", "n0"]),
+        [NodeId(2), NodeId(0)]
+    );
+}

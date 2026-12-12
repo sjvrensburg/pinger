@@ -62,6 +62,10 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
   `FixedUpdate` acts on (GPU readbacks arrive a variable number of frames late; replays would diverge). Output `Heard { emission_kind, origin_estimate, level_db,
   snr_db, t_arrival }`. `origin_estimate = true_origin + noise` with σ = `k / snr_linear` metres (seeded RNG).
 - **Acceptance:** the estimate error shrinks as SNR rises (statistical test over 1000 samples).
+- **Progress:** the pure math landed with P3-04 (`pinger_fauna::perception`: `Heard`, `perceive`, σ = `k / snr_linear`
+  with the amplitude ratio, open question Q32; acceptance test `estimate_error_shrinks_as_snr_rises`). The glue
+  (`crates/pinger/src/ai/perception.rs`: the ledger for creature listeners each tick, sounds in flight, `Heard` delivery)
+  remains. Per Q30 the GPU envelope correction is a diagnostic, not a gameplay input.
 
 ### P3-04 · `pinger_fauna` brain framework
 - **Paths:** `crates/pinger_fauna/` (new pure crate; add it to the workspace deps)

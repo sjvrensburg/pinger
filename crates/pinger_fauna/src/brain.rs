@@ -1,0 +1,702 @@
+//! Creature brains (P3-04): a small state machine over shared [`Memory`],
+//! driven by [`Heard`] events, time and the creature's own state, and
+//! nothing else.
+//!
+//! # Contract
+//! A brain is pure: [`Brain::tick`] takes [`BrainInputs`], the tick length
+//! and a seeded RNG, and returns an [`Intent`] (where to go, how fast, at
+//! what depth, and one-shot actions). The game crate does the steering and
+//! the physics, and decides contact. [`BrainInputs`] has **no field for the
+//! sub's position or any other ground truth**: a creature knows where the
+//! sub is only through the estimates in the sounds it hears
+//! (`tests/brain.rs` destructures it exhaustively, so a new field cannot
+//! slip in unreviewed).
+//!
+//! # States and stimuli
+//! ```text
+//!                 Noticed(o)                  Alarmed(o) / interest ≥ hunt
+//!   Idle ─────────────────────► Investigate(o) ──────────────────► Hunt(o)
+//!   Patrol(leg) ──────────────►   │  ▲ Noticed(o): o refreshed       │ Noticed/Alarmed(o): o refreshed
+//!     ▲  Arrived: leg + 1         │  │                                │
+//!     │                           │ Silence (T s without a counted sound)
+//!     │ Settled (linger over)     ▼                                  ▼
+//!   LoseInterest ◄───────────────────────────────────────────────────┘
+//!     ▲                      Contact (from Idle/Patrol/Investigate/Hunt)
+//!     │ Released / Silence        ▼
+//!     └──────────────────────── Attack (strike or attach)
+//! ```
+//! [`transition`] is the whole table (every state × every stimulus; the
+//! tests check each row). Stimuli come from, per tick and in this order:
+//! 1. **Hearing**: each counted [`Heard`] (in the order given) updates
+//!    [`Memory`]; then `Alarmed(track)` if interest ≥ `hunt_interest`, else
+//!    `Noticed(track)` if interest ≥ `investigate_interest` **or** the creature
+//!    is already investigating or hunting (every new sound refreshes the
+//!    target), else nothing.
+//! 2. **Touch** (the game's contact test): [`Touch::Contact`] → `Contact`,
+//!    [`Touch::Dislodged`] → `Released`.
+//! 3. **Attack hold**: in [`ContactMode::Strike`], `Released` once
+//!    `attack_hold_s` has passed in Attack.
+//! 4. **Silence** (`T` = `lose_interest_after_s`):
+//!    * Hunt: `T` seconds without a counted sound, wherever the creature is.
+//!      A hunt lives on fresh sounds; a sub that goes quiet is lost.
+//!    * Investigate: `T` seconds without a counted sound **and** `T` seconds
+//!      holding at the target (or holding because it is unreachable). An
+//!      investigation goes and looks, then listens; it is not abandoned on
+//!      the way, however far the sound came from.
+//!    * Attack: `release_after_s` without a counted sound (the Latcher lets
+//!      go of a sub that has gone quiet).
+//! 5. **Settled**: the linger time in LoseInterest is over
+//!    (`linger_s · (1 ± linger_jitter)`, drawn from the RNG on entry).
+//! 6. **Arrived**: within `arrive_radius_m` of the current goal (a patrol
+//!    node, the home point, or the target).
+//!
+//! LoseInterest re-engages like Idle on `Noticed` / `Alarmed`, ignores
+//! `Contact` (the creature recoils after an attack; otherwise a striker
+//! still touching the hull would strike every few seconds), and settles back
+//! to Patrol (the patrol node nearest it) or, with no patrol, to Idle (it
+//! returns home).
+//!
+//! # Configurations, not rewrites
+//! [`CreatureBrain`] runs this machine for any species; [`BrainTuning`] is
+//! what differs (speeds, interest mapping, timers, [`ContactMode`]), and
+//! perception (`crate::perception::PerceptionTuning`) decides what reaches
+//! it. The Latcher (P3-05) is "no patrol, hears only hull vibration within
+//! 60 m, attaches"; the Listener (P3-06) is "patrols, hears everything,
+//! strikes". A species needing more implements [`Brain`] itself out of the
+//! same parts ([`transition`], [`Memory`], [`Navigator`]).
+//!
+//! # Intent per state
+//! | State | Goal | Speed |
+//! |---|---|---|
+//! | Idle | home (hold once there) | patrol |
+//! | Patrol(leg) | patrol node `leg` | patrol |
+//! | Investigate(o) | `o` (hold once there, listening) | investigate |
+//! | Hunt(o) | `o` (hold once there, listening) | hunt |
+//! | Attack | strike: the track; attach: hold (the game holds it on the hull) | hunt |
+//! | LoseInterest | hold | 0 |
+//!
+//! Actions: entering Attack sets `strike` or `attach` (once); leaving Attack
+//! in attach mode sets `release`.
+
+use pinger_core::{StableHasher, TrenchPos};
+use rand_chacha::ChaCha8Rng;
+use rand_chacha::rand_core::Rng;
+use serde::{Deserialize, Serialize};
+
+use crate::memory::{Memory, Territory};
+use crate::nav::{NavGraph, Navigator, NodeId, distance};
+use crate::perception::Heard;
+
+/// The FSM state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BrainState {
+    /// Resting at home (no patrol).
+    Idle,
+    /// Walking the patrol loop; `leg` indexes `Territory::patrol`.
+    Patrol {
+        /// The patrol node it is heading for.
+        leg: u32,
+    },
+    /// Going to look at where a sound came from.
+    Investigate {
+        /// The estimated origin.
+        target: TrenchPos,
+    },
+    /// Closing in; every new sound refreshes the target.
+    Hunt {
+        /// The latest fused origin estimate.
+        target: TrenchPos,
+    },
+    /// In contact: striking, or attached.
+    Attack,
+    /// Giving up: lingers, then goes back to patrol or home.
+    LoseInterest,
+}
+
+impl BrainState {
+    /// Short label for logs and overlays.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Patrol { .. } => "patrol",
+            Self::Investigate { .. } => "investigate",
+            Self::Hunt { .. } => "hunt",
+            Self::Attack => "attack",
+            Self::LoseInterest => "lose_interest",
+        }
+    }
+
+    /// Investigating or hunting.
+    pub fn engaged(&self) -> bool {
+        matches!(self, Self::Investigate { .. } | Self::Hunt { .. })
+    }
+
+    /// The same variant (ignoring targets and legs).
+    pub fn same_kind(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
+    /// Feed into a checksum.
+    pub fn hash_into(&self, h: &mut StableHasher) {
+        match *self {
+            Self::Idle => h.write(&[0]),
+            Self::Patrol { leg } => h.write(&[1]).write_u64(u64::from(leg)),
+            Self::Investigate { target } => {
+                h.write(&[2]).write_f32s(&[target.x, target.y, target.z])
+            }
+            Self::Hunt { target } => h.write(&[3]).write_f32s(&[target.x, target.y, target.z]),
+            Self::Attack => h.write(&[4]),
+            Self::LoseInterest => h.write(&[5]),
+        };
+    }
+}
+
+/// What moves the FSM. See the [module docs](self) for where each comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stimulus {
+    /// A sound worth a look, from (estimated) `origin`.
+    Noticed(TrenchPos),
+    /// Interest reached the hunt threshold; the latest estimate.
+    Alarmed(TrenchPos),
+    /// Reached the current goal.
+    Arrived,
+    /// No counted sound for the state's time limit.
+    Silence,
+    /// Touching the sub's hull.
+    Contact,
+    /// Knocked off, let go, or the strike is over.
+    Released,
+    /// The linger after losing interest is over.
+    Settled,
+}
+
+/// The transition table: the state after `stimulus` in `state`, for a
+/// creature with `patrol_len` patrol nodes. Pure; see the
+/// [module docs](self).
+pub fn transition(state: BrainState, stimulus: Stimulus, patrol_len: usize) -> BrainState {
+    use BrainState as S;
+    use Stimulus as E;
+    match (state, stimulus) {
+        // Hearing.
+        (S::Idle | S::Patrol { .. } | S::Investigate { .. } | S::LoseInterest, E::Noticed(o)) => {
+            S::Investigate { target: o }
+        }
+        (S::Hunt { .. }, E::Noticed(o)) => S::Hunt { target: o },
+        (S::Attack, E::Noticed(_) | E::Alarmed(_)) => S::Attack,
+        (_, E::Alarmed(o)) => S::Hunt { target: o },
+        // Getting there.
+        (S::Patrol { leg }, E::Arrived) => S::Patrol {
+            leg: if patrol_len == 0 {
+                0
+            } else {
+                (leg + 1) % patrol_len as u32
+            },
+        },
+        (s, E::Arrived) => s,
+        // Giving up.
+        (S::Investigate { .. } | S::Hunt { .. } | S::Attack, E::Silence) => S::LoseInterest,
+        (s, E::Silence) => s,
+        // Contact.
+        (S::LoseInterest, E::Contact) => S::LoseInterest,
+        (_, E::Contact) => S::Attack,
+        (S::Attack, E::Released) => S::LoseInterest,
+        (s, E::Released) => s,
+        // Back to routine.
+        (S::LoseInterest, E::Settled) if patrol_len > 0 => S::Patrol { leg: 0 },
+        (S::LoseInterest, E::Settled) => S::Idle,
+        (s, E::Settled) => s,
+    }
+}
+
+/// What a creature does on contact with the sub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContactMode {
+    /// One hit (the Listener, P3-06), then recoil.
+    Strike,
+    /// Hold on (the Latcher, P3-05) until dislodged or the sub goes quiet.
+    Attach,
+}
+
+/// The behaviour constants of one species (`assets/tuning/fauna.ron`). See
+/// the [module docs](self) and `crate::memory` for how they are used.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrainTuning {
+    /// A sound counts only at or above this SNR, dB.
+    pub min_snr_db: f32,
+    /// Interest a counted sound adds at `min_snr_db` (per second for continuous sources).
+    pub interest_base: f32,
+    /// Extra interest per dB of SNR above `min_snr_db`.
+    pub interest_per_db: f32,
+    /// Most interest one sound (or one second of a continuous one) adds.
+    pub max_gain_per_heard: f32,
+    /// Interest lost per second (linear, never below 0).
+    pub interest_decay_per_s: f32,
+    /// Interest at which a sound is investigated, `[0, 1]`.
+    pub investigate_interest: f32,
+    /// Interest at which the creature hunts, `[investigate_interest, 1]`.
+    pub hunt_interest: f32,
+    /// `T`: seconds without a counted sound before an investigation or hunt is given up.
+    pub lose_interest_after_s: f32,
+    /// Seconds without a counted sound before letting go in Attack.
+    pub release_after_s: f32,
+    /// Strike mode: seconds in Attack before the strike is over (`None`:
+    /// only touch or silence ends it).
+    pub attack_hold_s: Option<f32>,
+    /// What contact does.
+    pub contact: ContactMode,
+    /// Seconds spent lingering after losing interest.
+    pub linger_s: f32,
+    /// Random spread of the linger, a fraction `[0, 1)`: `linger_s · (1 ± j)`.
+    pub linger_jitter: f32,
+    /// Estimates older than this start a new track instead of fusing, seconds.
+    pub fuse_window_s: f32,
+    /// How fast the track's variance grows with time, m²/s (the source may
+    /// move; a random walk, so tick-rate independent).
+    pub track_diffusion_m2_per_s: f32,
+    /// An estimate more than this many combined σ from the track replaces it.
+    pub track_gate_sigmas: f32,
+    /// A goal (node, home, target) within this is reached, metres.
+    pub arrive_radius_m: f32,
+    /// Cruising speed on patrol and going home, m/s.
+    pub patrol_speed_mps: f32,
+    /// Speed when investigating, m/s.
+    pub investigate_speed_mps: f32,
+    /// Speed when hunting and striking, m/s.
+    pub hunt_speed_mps: f32,
+}
+
+impl Default for BrainTuning {
+    fn default() -> Self {
+        Self {
+            min_snr_db: 6.0,
+            interest_base: 0.25,
+            interest_per_db: 0.005,
+            max_gain_per_heard: 0.45,
+            interest_decay_per_s: 0.02,
+            investigate_interest: 0.2,
+            hunt_interest: 0.6,
+            lose_interest_after_s: 20.0,
+            release_after_s: 8.0,
+            attack_hold_s: Some(2.0),
+            contact: ContactMode::Strike,
+            linger_s: 6.0,
+            linger_jitter: 0.25,
+            fuse_window_s: 5.0,
+            track_diffusion_m2_per_s: 4.0,
+            track_gate_sigmas: 3.0,
+            arrive_radius_m: 4.0,
+            patrol_speed_mps: 1.0,
+            investigate_speed_mps: 2.0,
+            hunt_speed_mps: 3.0,
+        }
+    }
+}
+
+impl BrainTuning {
+    /// Reject values the brain cannot run with.
+    pub fn validate(&self) -> Result<(), String> {
+        let mut values = vec![
+            ("min_snr_db", self.min_snr_db),
+            ("interest_base", self.interest_base),
+            ("interest_per_db", self.interest_per_db),
+            ("max_gain_per_heard", self.max_gain_per_heard),
+            ("interest_decay_per_s", self.interest_decay_per_s),
+            ("investigate_interest", self.investigate_interest),
+            ("hunt_interest", self.hunt_interest),
+            ("lose_interest_after_s", self.lose_interest_after_s),
+            ("release_after_s", self.release_after_s),
+            ("linger_s", self.linger_s),
+            ("linger_jitter", self.linger_jitter),
+            ("fuse_window_s", self.fuse_window_s),
+            ("track_diffusion_m2_per_s", self.track_diffusion_m2_per_s),
+            ("track_gate_sigmas", self.track_gate_sigmas),
+            ("arrive_radius_m", self.arrive_radius_m),
+            ("patrol_speed_mps", self.patrol_speed_mps),
+            ("investigate_speed_mps", self.investigate_speed_mps),
+            ("hunt_speed_mps", self.hunt_speed_mps),
+        ];
+        if let Some(hold) = self.attack_hold_s {
+            values.push(("attack_hold_s", hold));
+        }
+        for (name, v) in &values {
+            if !v.is_finite() {
+                return Err(format!("{name} {v} must be finite"));
+            }
+            if *name != "min_snr_db" && *v < 0.0 {
+                return Err(format!("{name} {v} must be >= 0"));
+            }
+        }
+        if !(self.investigate_interest <= self.hunt_interest && self.hunt_interest <= 1.0) {
+            return Err(format!(
+                "need investigate_interest ({}) <= hunt_interest ({}) <= 1",
+                self.investigate_interest, self.hunt_interest
+            ));
+        }
+        if self.linger_jitter >= 1.0 {
+            return Err(format!("linger_jitter {} must be < 1", self.linger_jitter));
+        }
+        if self.arrive_radius_m <= 0.0 || self.lose_interest_after_s <= 0.0 {
+            return Err("arrive_radius_m and lose_interest_after_s must be > 0".into());
+        }
+        if self.track_gate_sigmas <= 0.0 {
+            return Err("track_gate_sigmas must be > 0".into());
+        }
+        Ok(())
+    }
+}
+
+/// What the creature feels through its body this tick (the game's contact test).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Touch {
+    /// Nothing.
+    #[default]
+    None,
+    /// Touching the sub's hull.
+    Contact,
+    /// Knocked off (hull scraped rock, deterrent fired, P3-05).
+    Dislodged,
+}
+
+/// The creature's own state.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct OwnState {
+    /// Where it is, metres.
+    pub pos: TrenchPos,
+}
+
+/// Everything a brain may know this tick. **No field for the sub or any
+/// other ground truth**: only what the creature heard, felt, and its own state.
+#[derive(Debug, Clone, Copy)]
+pub struct BrainInputs<'a> {
+    /// Simulation time now, seconds.
+    pub time_s: f64,
+    /// The creature itself.
+    pub own: OwnState,
+    /// Sounds that reached it this tick, in a stable order (the game sorts them).
+    pub heard: &'a [Heard],
+    /// Its contact sense.
+    pub touch: Touch,
+    /// The sector's navigation graph (public map data).
+    pub nav: &'a NavGraph,
+    /// The species' constants in force this tick (read every tick: hot reload).
+    pub tuning: &'a BrainTuning,
+}
+
+/// One-shot actions for the game crate to carry out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Actions {
+    /// Deliver a strike (damage; the game makes the impact sound).
+    pub strike: bool,
+    /// Attach to the hull.
+    pub attach: bool,
+    /// Let go of the hull.
+    pub release: bool,
+}
+
+/// What a brain wants this tick; the game crate steers.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Intent {
+    /// Steer for this point (a nav node or the final target); `None` = hold position.
+    pub waypoint: Option<TrenchPos>,
+    /// Desired speed toward `waypoint`, m/s (0 when holding).
+    pub speed_mps: f32,
+    /// Desired depth, metres (the waypoint's; `None` when holding).
+    pub depth_target_m: Option<f32>,
+    /// One-shot actions.
+    pub actions: Actions,
+}
+
+impl Intent {
+    /// Hold position.
+    pub const HOLD: Intent = Intent {
+        waypoint: None,
+        speed_mps: 0.0,
+        depth_target_m: None,
+        actions: Actions {
+            strike: false,
+            attach: false,
+            release: false,
+        },
+    };
+
+    /// Feed into a checksum.
+    pub fn hash_into(&self, h: &mut StableHasher) {
+        match self.waypoint {
+            Some(p) => h.write_bool(true).write_f32s(&[p.x, p.y, p.z]),
+            None => h.write_bool(false),
+        };
+        h.write_f32(self.speed_mps);
+        match self.depth_target_m {
+            Some(z) => h.write_bool(true).write_f32(z),
+            None => h.write_bool(false),
+        };
+        h.write(&[
+            u8::from(self.actions.strike),
+            u8::from(self.actions.attach),
+            u8::from(self.actions.release),
+        ]);
+    }
+}
+
+/// A creature brain. See the [module docs](self) for the contract.
+pub trait Brain {
+    /// Advance by `dt` seconds and say what to do. `rng` is this creature's
+    /// seeded stream for this tick (`crate::creature_rng`).
+    fn tick(&mut self, inputs: &BrainInputs, dt: f32, rng: &mut ChaCha8Rng) -> Intent;
+
+    /// The current FSM state.
+    fn state(&self) -> BrainState;
+
+    /// Feed the whole brain state into a checksum (floats by bit pattern).
+    fn hash_into(&self, h: &mut StableHasher);
+}
+
+/// The shared FSM brain, configured per species by [`BrainTuning`]. See the
+/// [module docs](self).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreatureBrain {
+    state: BrainState,
+    memory: Memory,
+    nav: Navigator,
+    /// Seconds in the current state (variant).
+    state_time_s: f32,
+    /// How long this LoseInterest lingers (drawn on entry).
+    linger_for_s: f32,
+    /// Seconds holding position in the current state (at the goal, or
+    /// unable to reach it).
+    at_goal_s: f32,
+}
+
+impl CreatureBrain {
+    /// A creature at rest in `territory`: Patrol if it has a patrol (heading
+    /// for its first node), else Idle.
+    pub fn new(territory: Territory) -> Self {
+        let state = if territory.patrol.is_empty() {
+            BrainState::Idle
+        } else {
+            BrainState::Patrol { leg: 0 }
+        };
+        Self {
+            state,
+            memory: Memory::new(territory),
+            nav: Navigator::default(),
+            state_time_s: 0.0,
+            linger_for_s: 0.0,
+            at_goal_s: 0.0,
+        }
+    }
+
+    /// What it remembers.
+    pub fn memory(&self) -> &Memory {
+        &self.memory
+    }
+
+    /// Its route through the nav graph.
+    pub fn navigator(&self) -> &Navigator {
+        &self.nav
+    }
+
+    /// Seconds in the current state.
+    pub fn state_time_s(&self) -> f32 {
+        self.state_time_s
+    }
+
+    fn apply(
+        &mut self,
+        stimulus: Stimulus,
+        inputs: &BrainInputs,
+        rng: &mut ChaCha8Rng,
+        actions: &mut Actions,
+    ) {
+        let patrol = &self.memory.territory.patrol;
+        let mut next = transition(self.state, stimulus, patrol.len());
+        if next.same_kind(&self.state) {
+            self.state = next;
+            return;
+        }
+        let t = inputs.tuning;
+        if self.state == BrainState::Attack && t.contact == ContactMode::Attach {
+            actions.release = true;
+        }
+        match next {
+            BrainState::Attack => match t.contact {
+                ContactMode::Strike => actions.strike = true,
+                ContactMode::Attach => actions.attach = true,
+            },
+            BrainState::LoseInterest => {
+                let u = (rng.next_u32() >> 8) as f32 / (1u32 << 24) as f32;
+                self.linger_for_s = t.linger_s * (1.0 + t.linger_jitter * (2.0 * u - 1.0));
+            }
+            BrainState::Patrol { .. } => {
+                // Resume at the patrol node nearest it (lowest index on a tie).
+                let pos = inputs.own.pos;
+                let mut best: Option<(f32, u32)> = None;
+                for (i, id) in patrol.iter().enumerate() {
+                    if let Some(n) = inputs.nav.node(*id) {
+                        let d = distance(pos, n.pos);
+                        if best.is_none_or(|(bd, _)| d < bd) {
+                            best = Some((d, i as u32));
+                        }
+                    }
+                }
+                next = BrainState::Patrol {
+                    leg: best.map_or(0, |(_, i)| i),
+                };
+            }
+            _ => {}
+        }
+        self.state = next;
+        self.state_time_s = 0.0;
+        self.at_goal_s = 0.0;
+        self.nav.reset();
+    }
+
+    /// The point the current state heads for, if any.
+    fn goal(&self, inputs: &BrainInputs) -> Option<TrenchPos> {
+        match self.state {
+            BrainState::Idle => Some(self.memory.territory.home),
+            BrainState::Patrol { leg } => self
+                .memory
+                .territory
+                .patrol
+                .get(leg as usize)
+                .and_then(|&id| inputs.nav.node(id))
+                .map(|n| n.pos),
+            BrainState::Investigate { target } | BrainState::Hunt { target } => Some(target),
+            BrainState::Attack => match inputs.tuning.contact {
+                ContactMode::Strike => self.memory.track.map(|t| t.estimate),
+                ContactMode::Attach => None,
+            },
+            BrainState::LoseInterest => None,
+        }
+    }
+
+    fn speed(&self, t: &BrainTuning) -> f32 {
+        match self.state {
+            BrainState::Idle | BrainState::Patrol { .. } => t.patrol_speed_mps,
+            BrainState::Investigate { .. } => t.investigate_speed_mps,
+            BrainState::Hunt { .. } | BrainState::Attack => t.hunt_speed_mps,
+            BrainState::LoseInterest => 0.0,
+        }
+    }
+}
+
+impl Brain for CreatureBrain {
+    fn tick(&mut self, inputs: &BrainInputs, dt: f32, rng: &mut ChaCha8Rng) -> Intent {
+        let t = inputs.tuning;
+        let mut actions = Actions::default();
+        self.state_time_s += dt.max(0.0);
+        self.memory.pass(dt, t);
+
+        // 1. Hearing.
+        for heard in inputs.heard {
+            if !self.memory.hear(heard, t) {
+                continue;
+            }
+            let Some(track) = self.memory.track else {
+                continue;
+            };
+            let interest = self.memory.interest;
+            let stimulus = if interest >= t.hunt_interest {
+                Some(Stimulus::Alarmed(track.estimate))
+            } else if interest >= t.investigate_interest || self.state.engaged() {
+                Some(Stimulus::Noticed(track.estimate))
+            } else {
+                None
+            };
+            if let Some(s) = stimulus {
+                self.apply(s, inputs, rng, &mut actions);
+            }
+        }
+        // 2. Touch.
+        match inputs.touch {
+            Touch::Contact => self.apply(Stimulus::Contact, inputs, rng, &mut actions),
+            Touch::Dislodged => self.apply(Stimulus::Released, inputs, rng, &mut actions),
+            Touch::None => {}
+        }
+        // 3. Attack hold (strike mode).
+        if self.state == BrainState::Attack
+            && t.contact == ContactMode::Strike
+            && t.attack_hold_s
+                .is_some_and(|hold| self.state_time_s >= hold)
+        {
+            self.apply(Stimulus::Released, inputs, rng, &mut actions);
+        }
+        // 4. Silence.
+        let quiet = self.memory.since_heard_s;
+        let silent = match self.state {
+            BrainState::Attack => quiet >= t.release_after_s,
+            BrainState::Hunt { .. } => quiet >= t.lose_interest_after_s,
+            BrainState::Investigate { .. } => quiet.min(self.at_goal_s) >= t.lose_interest_after_s,
+            _ => false,
+        };
+        if silent {
+            self.apply(Stimulus::Silence, inputs, rng, &mut actions);
+        }
+        // 5. Settled.
+        if self.state == BrainState::LoseInterest && self.state_time_s >= self.linger_for_s {
+            self.apply(Stimulus::Settled, inputs, rng, &mut actions);
+        }
+        // 6. Navigate; Arrived. A patrol that reaches its node heads for the
+        // next one in the same tick.
+        let mut steer = None;
+        for _ in 0..2 {
+            let Some(goal) = self.goal(inputs) else {
+                steer = None;
+                break;
+            };
+            let s = self
+                .nav
+                .steer(inputs.nav, inputs.own.pos, goal, t.arrive_radius_m);
+            steer = Some(s);
+            if !s.arrived {
+                break;
+            }
+            let before = self.state;
+            self.apply(Stimulus::Arrived, inputs, rng, &mut actions);
+            if self.state == before {
+                break;
+            }
+        }
+        // 7. Intent.
+        let waypoint = steer.and_then(|s| s.waypoint);
+        self.at_goal_s = if waypoint.is_none() {
+            self.at_goal_s + dt.max(0.0)
+        } else {
+            0.0
+        };
+        match waypoint {
+            Some(w) => Intent {
+                waypoint: Some(w),
+                speed_mps: self.speed(t),
+                depth_target_m: Some(w.z),
+                actions,
+            },
+            None => Intent {
+                actions,
+                ..Intent::HOLD
+            },
+        }
+    }
+
+    fn state(&self) -> BrainState {
+        self.state
+    }
+
+    fn hash_into(&self, h: &mut StableHasher) {
+        self.state.hash_into(h);
+        self.memory.hash_into(h);
+        self.nav.hash_into(h);
+        h.write_f32s(&[self.state_time_s, self.linger_for_s, self.at_goal_s]);
+    }
+}
+
+/// Patrol nodes by name, for building a [`Territory`] from a nav graph.
+/// Unknown names are skipped.
+pub fn patrol_by_name(nav: &NavGraph, names: &[&str]) -> Vec<NodeId> {
+    names.iter().filter_map(|n| nav.find(n)).collect()
+}
+
+#[cfg(test)]
+mod tests;

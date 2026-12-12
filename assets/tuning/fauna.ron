@@ -1,0 +1,105 @@
+// Creature brains (pinger_fauna::tuning::FaunaTuning, P3-03 pure math, P3-04).
+// One section per species. The latcher and listener sections are starting
+// points from the P3-05 / P3-06 specs; those tasks retune them.
+// Ranges in metres, levels in dB, times in seconds, speeds in m/s; nothing here
+// depends on the sound speed (ADR 0004). A field left out of a section takes the
+// generic default of its struct, not this file's value: keep sections complete.
+// Defaults and their reasons: open questions Q32-Q35.
+(
+    latcher: (
+        // Ledger masking constants (threshold_db, snr_min_db, ambient_db);
+        // None = acoustics.ron default_listener.
+        hearing: None,
+        perception: (
+            // Origin estimate: true origin + Gaussian noise per axis with
+            // sigma = sigma_k_m / 10^(snr_db / 20) (amplitude ratio), clamped.
+            // SNR 6 dB -> 60 m, 10 -> 38 m, 20 -> 12 m, 30 -> 3.8 m, >= 35.6 -> 2 m.
+            sigma_k_m: 120.0,
+            sigma_min_m: 2.0,
+            sigma_max_m: 60.0,
+            // Depth sigma = sigma x this.
+            depth_sigma_scale: 1.0,
+            // A continuous source (one emission per tick) heard this long is worth
+            // one estimate at sigma; each tick's estimate is widened to match.
+            continuous_integration_s: 1.0,
+            // Only hull vibration within ~60 m (P3-05).
+            max_range_m: Some(60.0),
+            kinds: Some([Scrubber, HeaterTick, Thrusters, Cavitation, Pump]),
+        ),
+        brain: (
+            // A sound counts (interest, silence timer) only at or above this SNR.
+            min_snr_db: 6.0,
+            // Interest gain per sound (per second for continuous ones):
+            // clamp(base + per_db x (snr - min_snr_db), 0, max_gain_per_heard).
+            interest_base: 0.25,
+            interest_per_db: 0.005,
+            max_gain_per_heard: 0.45,
+            // Linear decay of interest (0..1) per second.
+            interest_decay_per_s: 0.02,
+            // Investigate at this interest; hunt at this one. One sound never hunts.
+            investigate_interest: 0.2,
+            hunt_interest: 0.6,
+            // T: a hunt ends after T s without a counted sound; an investigation
+            // after T s without one AND T s listening at the spot.
+            lose_interest_after_s: 20.0,
+            // Attached: let go after this long without hull vibration (P3-05: 8 s).
+            release_after_s: 8.0,
+            // Strike mode only: seconds in Attack before the strike is over.
+            attack_hold_s: None,
+            contact: Attach,
+            // After losing interest: hold this long (x (1 +- jitter)), then patrol / go home.
+            linger_s: 6.0,
+            linger_jitter: 0.25,
+            // Origin track: fuse estimates newer than fuse_window_s that agree within
+            // track_gate_sigmas combined sigma; the track's variance grows by
+            // track_diffusion_m2_per_s per second (the source may move).
+            fuse_window_s: 5.0,
+            track_diffusion_m2_per_s: 4.0,
+            track_gate_sigmas: 3.0,
+            // A goal within this is reached, metres.
+            arrive_radius_m: 4.0,
+            // Slow: <= 1.5 m/s (P3-05).
+            patrol_speed_mps: 0.5,
+            investigate_speed_mps: 1.0,
+            hunt_speed_mps: 1.5,
+        ),
+    ),
+    listener: (
+        hearing: None,
+        perception: (
+            sigma_k_m: 120.0,
+            sigma_min_m: 2.0,
+            sigma_max_m: 60.0,
+            depth_sigma_scale: 1.0,
+            continuous_integration_s: 1.0,
+            // Hears everything, at any range the ledger allows.
+            max_range_m: None,
+            kinds: None,
+        ),
+        brain: (
+            min_snr_db: 6.0,
+            interest_base: 0.25,
+            interest_per_db: 0.005,
+            max_gain_per_heard: 0.45,
+            interest_decay_per_s: 0.02,
+            investigate_interest: 0.2,
+            hunt_interest: 0.6,
+            // P3-06: loses track within 30 s of the sub going quiet.
+            lose_interest_after_s: 20.0,
+            release_after_s: 8.0,
+            // One heavy hit, then recoil.
+            attack_hold_s: Some(3.0),
+            contact: Strike,
+            linger_s: 6.0,
+            linger_jitter: 0.25,
+            fuse_window_s: 5.0,
+            track_diffusion_m2_per_s: 4.0,
+            track_gate_sigmas: 3.0,
+            // A 30 x 12 m body.
+            arrive_radius_m: 6.0,
+            patrol_speed_mps: 1.5,
+            investigate_speed_mps: 2.5,
+            hunt_speed_mps: 3.5,
+        ),
+    ),
+)
