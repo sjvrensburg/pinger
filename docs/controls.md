@@ -84,3 +84,34 @@ Notes:
   impacts (`x`), refused pings (grey `o`) and the sub (white arrow); a gauge on
   its right edge shows the sub's depth and the thermocline (amber). It is
   for humans watching a finished run: agents never see it.
+
+## Developer keys (`cargo dev`, windowed)
+
+Dev builds only (`--features dev`, P0-06). Like the replay viewer's keys,
+none of these is a command: nothing is recorded and the game never sees them
+(the F4 tuning panel edits tunables, which a recording carries in its header).
+
+| Action | Key |
+|---|---|
+| World inspector | `F1` |
+| Frame rate, frame time, wave GPU timings | `F2` |
+| Cycle the debug overlays: none → `ai` → none | `F3` |
+| Playtest tuning panel (sound speed, Courant number, materials, save to RON) | `F4` |
+
+The **`ai` overlay** (P3-08) draws, over the scope and lined up with it:
+
+* each creature: an orange diamond and `SPECIES state interest`
+  (`LATCHER hunt 0.62`), its depth offset from the active slice under it, and
+  a thin line to where it is heading;
+* its last heard origin estimate: a yellow cross with a circle of radius σ,
+  and how long ago it heard it;
+* one dashed ring per species round the sub (Latcher cyan, Listener magenta):
+  how far that species would hear the sub's loudest running source now, in
+  **open water** (spreading and absorption only; rock and thermoclines are
+  ignored, so the real range is never larger), cut to the species' hearing
+  range. Both use the same ears by default, so the rings often coincide;
+* the Listener's true footprint: a red ellipse, labelled with its depth
+  offset from the active slice (`-27 m` is 27 m above, `+` below).
+
+It reads the true world state. It is a debug view for developers: agents
+never see it, and it is not in the game without the `dev` feature.

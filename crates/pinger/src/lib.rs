@@ -78,6 +78,9 @@ pub mod vessel;
 pub mod viewer;
 pub mod wave;
 
+/// The AI debug overlay (P3-08): dev tooling, compiled with `dev` (and in tests).
+#[cfg(any(feature = "dev", test))]
+pub mod ai_overlay;
 #[cfg(feature = "dev")]
 pub mod dev;
 

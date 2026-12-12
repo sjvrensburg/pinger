@@ -4,7 +4,7 @@
 //! |---|---|
 //! | F1 | world inspector (`bevy-inspector-egui`) |
 //! | F2 | frame rate / frame time, wave GPU timings ([`crate::wave::diagnostics`]) |
-//! | F3 | cycle the registered [`DebugOverlays`] (none → first → … → none) |
+//! | F3 | cycle the registered [`DebugOverlays`] (none → first → … → none): `ai` ([`crate::ai_overlay`], P3-08) |
 //! | F4 | playtest tuning: sound speed (with 60 / 90 / 120 m/s presets), Courant number, material reflection and absorption; "save to RON" writes `assets/tuning/*.ron` keeping comments |
 //!
 //! This file may read the keyboard directly (it is exempt from the command-stream
@@ -18,6 +18,7 @@ use bevy_inspector_egui::quick::WorldInspectorPlugin;
 use pinger_acoustics::timing::{COURANT_LIMIT_2D, PLAYTEST_RANGE_MPS, WaveTiming};
 use pinger_core::{MaterialId, MaterialPalette};
 
+use crate::ai_overlay::{AI_OVERLAY_NAME, AiOverlay};
 use crate::tuning::{Tunable, TunablesInForce, Tuned, TuningDir, rewrite_ron_numbers};
 
 /// Named debug overlays. Plugins register theirs (behind `feature = "dev"`) and
@@ -76,8 +77,20 @@ impl Plugin for DevPlugin {
         ))
         .init_resource::<DevPanels>()
         .init_resource::<DebugOverlays>()
-        .add_systems(Update, toggle_panels)
+        .add_plugins(crate::ai_overlay::AiOverlayPlugin)
+        .add_systems(Update, (toggle_panels, show_ai_overlay).chain())
         .add_systems(EguiPrimaryContextPass, (perf_panel, tuning_panel));
+        app.world_mut()
+            .resource_mut::<DebugOverlays>()
+            .register(AI_OVERLAY_NAME);
+    }
+}
+
+/// The AI overlay is shown while it is the active F3 overlay.
+fn show_ai_overlay(overlays: Res<DebugOverlays>, mut ai: ResMut<AiOverlay>) {
+    let on = overlays.is_on(AI_OVERLAY_NAME);
+    if ai.visible != on {
+        ai.visible = on;
     }
 }
 
