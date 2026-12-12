@@ -13,8 +13,10 @@
 //!   species, FSM state and interest (`LATCHER hunt 0.62`), with its depth
 //!   offset from the active slice on a second line. A thin line runs to its
 //!   current waypoint (the brain's last [`Intent`](pinger_fauna::Intent)).
-//! * **Its last heard estimate** (`Memory::last_heard`): a yellow cross at
-//!   the estimated origin, a circle of radius σ round it, and its age and σ.
+//! * **Its heard estimate**: the fused track (`Memory::track`, what the
+//!   brain steers by), or the last single estimate (`Memory::last_heard`)
+//!   when there is no track yet: a yellow cross at the estimated origin, a
+//!   circle of radius σ round it, and its age and σ.
 //! * **Hearing rings**: one dashed circle per species round the sub, the
 //!   distance at which that species would hear the sub's loudest running
 //!   source now ([`hearing_reach`]). This is the ledger's **open-water**
@@ -377,11 +379,21 @@ pub fn collect_ai_overlay(
                 pos: c.body.pos,
                 label: creature_label(c.species, c.state_label(), memory.interest),
                 waypoint: c.intent.waypoint,
-                heard: memory.last_heard.as_ref().map(|h| HeardMark {
-                    estimate: h.origin_estimate,
-                    sigma_m: h.sigma_m,
-                    age_s: memory.since_heard_s,
-                }),
+                // The fused track is what the brain steers by; a single
+                // per-tick estimate of a continuous source can be very wide.
+                heard: match (&memory.track, &memory.last_heard) {
+                    (Some(t), _) => Some(HeardMark {
+                        estimate: t.estimate,
+                        sigma_m: t.sigma_m,
+                        age_s: memory.since_heard_s,
+                    }),
+                    (None, Some(h)) => Some(HeardMark {
+                        estimate: h.origin_estimate,
+                        sigma_m: h.sigma_m,
+                        age_s: memory.since_heard_s,
+                    }),
+                    (None, None) => None,
+                },
             }
         })
         .collect();
