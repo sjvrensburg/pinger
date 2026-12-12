@@ -49,7 +49,9 @@ open water) as a single value. Material parameters move into a small, tunable
    energy, so every wall still reflects with amplitude ≈ 1 and `R` only shifts
    the phase: silt would ring like metal. The solver instead uses a rigid
    mirror (`p_j_eff = p_i`) plus a resistive face loss `wall_loss` added to the
-   cell's damping per solid neighbour, calibrated so the reflected amplitude is
+   cell's damping per solid neighbour (since P1-15, per wall link of the
+   isotropic 9-point stencil, weighted 4/6 per face and 1/6 per diagonal),
+   calibrated so the reflected amplitude is
    `R` at a reference wavelength of 10 cells (`FdtdParams::wall_ref_wavelength_cells`).
    It is still mildly wavelength-dependent (rock 0.87–0.92 at 6–12 cells,
    silt 0.41–0.24). The palette upload therefore carries a precomputed

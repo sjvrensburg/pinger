@@ -13,8 +13,11 @@
 //   (i32)::rem_euclid(n)                           -> wrap_i
 //   WaveGrid::neighbours, Kernel::row (ys, yn,
 //     the two toroidal edge columns)               -> neighbour_indices
-//   WaveGrid::rebuild_coefficient (neighbour loop) -> stencil_walls   [STENCIL block]
-//   fdtd::update (lap), Kernel::row (W/E/S/N)      -> laplacian       [STENCIL block]
+//   Kernel::row (SW/SE/NW/NE gather)               -> diagonal_indices [STENCIL block]
+//   "cut" diagonals (fdtd.rs docs; WaveGrid::cut)  -> diagonal_cuts   [STENCIL block]
+//   WaveGrid::rebuild_coefficient (neighbour loops) -> stencil_walls  [STENCIL block]
+//   fdtd::laplacian, Kernel::row (8-neighbour gather) -> laplacian    [STENCIL block]
+//   fdtd::ONE_SIXTH                                -> ONE_SIXTH       [STENCIL block]
 //   WaveGrid::world_of, Kernel::apply_sources (wy) -> world_of_storage
 //   WaveGrid::sponge (logical position)            -> logical_of_storage
 //   WaveGrid::sponge (depth closure)               -> sponge_depth
@@ -29,13 +32,20 @@
 //   WaveGrid::scroll_to / refill_logical (field)   -> clear_rect
 //
 // The stencil (neighbour set, wall count, Laplacian) lives only in the block
-// between `BEGIN STENCIL` and `END STENCIL`, so it can be swapped (P1-15:
-// isotropic 9-point) without touching the rest of the kernel.
+// between `BEGIN STENCIL` and `END STENCIL`. Since P1-15 it is the isotropic
+// 9-point Laplacian `(4 (W + E + S + N) + (SW + SE + NW + NE) - 20 p) / 6`
+// with rigid-mirror walls on all 8 neighbours and cut diagonals; the `/ 6` is
+// a multiplication by `ONE_SIXTH` at the end of `laplacian` (and of the wall
+// term in `stencil_walls`), so `pressure_update` is unchanged.
 //
 // Differences from the CPU that are deliberate:
-// * The CPU caches the coefficients (k, damp, inv) per cell and rebuilds them
-//   only when something changes; the GPU recomputes them every substep from
-//   `material`, `palette` and the sponge, in the same operation order.
+// * The CPU caches the coefficients (k, damp, inv) and the cut-diagonal mask per
+//   cell and rebuilds them only when something changes; the GPU recomputes
+//   them every substep from `material`, `palette` and the sponge, in the same
+//   operation order.
+// * The CPU masks only cut diagonals that are water (a solid one holds 0
+//   already); the GPU selects 0.0 for every cut diagonal. Only the sign of an
+//   exactly zero result can differ.
 // * The GPU never skips a substep (no quiescence test) and does not compute the
 //   CPU's max |p| / max |p_next - p| statistics.
 // * Solid cells write `p_next = 0.0` through an early return; the CPU's zero
@@ -177,40 +187,102 @@ fn is_solid(cell: u32) -> bool {
     return ((cell >> 8u) & 0xffu) >= params.solid_density_min;
 }
 
-// ---- BEGIN STENCIL (5-point; the only code that knows the neighbour set)
-// Swapping the Laplacian (e.g. for a 9-point stencil) means editing this block
-// only: `stencil_walls` (which neighbours count as walls, and their weights in
-// `k`) and `laplacian` (the neighbour gather and the sum). The rest of the
-// kernel sees just `(k, wall)` and `lap`.
+// ---- BEGIN STENCIL (isotropic 9-point, P1-15; the only code that knows the neighbour set)
+// `stencil_walls` (which neighbours count as walls, their weights in `k` and
+// `wall`) and `laplacian` (the neighbour gather and the sum). The rest of the
+// kernel sees just `(k, wall)` and `lap`. Order of every expression: the
+// `fdtd.rs` module docs ("Stencil", "Update rule").
+//
+// L p = (4 (W + E + S + N) + (SW + SE + NW + NE) - 20 p) / 6, rigid mirror on
+// all 8 neighbours. A diagonal is *cut* (treated as a wall even if it is water)
+// when both faces between it and the cell are solid: SW (W, S), SE (E, S),
+// NW (W, N), NE (E, N).
+
+// keep in sync with pinger_acoustics::fdtd::ONE_SIXTH (f32 bits 0x3E2AAAAB)
+const ONE_SIXTH: f32 = 0.16666667;
+
+// Storage indices of the SW, SE, NW, NE neighbours of storage cell `s`, wrapped mod n.
+// keep in sync with pinger_acoustics::fdtd::Kernel::row (the diagonal gather)
+fn diagonal_indices(s: vec2<u32>, n: u32) -> vec4<u32> {
+    let xw = select(s.x - 1u, n - 1u, s.x == 0u);
+    let xe = select(s.x + 1u, 0u, s.x + 1u == n);
+    let ys = select(s.y - 1u, n - 1u, s.y == 0u);
+    let yn = select(s.y + 1u, 0u, s.y + 1u == n);
+    return vec4<u32>(ys * n + xw, ys * n + xe, yn * n + xw, yn * n + xe);
+}
+
+// Cut diagonals (SW, SE, NW, NE) from the W, E, S, N face indices `nb`.
+fn diagonal_cuts(nb: vec4<u32>) -> vec4<bool> {
+    let w = is_solid(material[nb.x]);
+    let e = is_solid(material[nb.y]);
+    let so = is_solid(material[nb.z]);
+    let nn = is_solid(material[nb.w]);
+    return vec4<bool>(w && so, e && so, w && nn, e && nn);
+}
+
+fn wall_loss_of(cell: u32) -> f32 {
+    return palette.materials[palette_slot(cell)].wall_loss;
+}
 
 // keep in sync with pinger_acoustics::fdtd::WaveGrid::rebuild_coefficient
-// (the neighbour loop). Rigid-mirror walls: a solid neighbour holds p = 0 and
-// contributes p_i through `k`. Returns (k, wall) for a water cell at storage `s`.
+// (the neighbour loops). Rigid-mirror walls: a solid neighbour holds p = 0 and
+// contributes p_i through `k` (4 per face, 1 per diagonal); each wall link adds
+// its material's `wall_loss` with the same weight. Returns (k, wall) for a
+// water cell at storage `s`.
 fn stencil_walls(s: vec2<u32>, n: u32) -> vec2<f32> {
     let nb = neighbour_indices(s, n);
+    let dg = diagonal_indices(s, n);
+    // W, E, S, N
     var faces = array<u32, 4>(material[nb.x], material[nb.y], material[nb.z], material[nb.w]);
-    var nsolid = 0u;
-    var wall = 0.0;
+    var nface = 0u;
+    var wall_face = 0.0;
     for (var j = 0u; j < 4u; j = j + 1u) {
         let c = faces[j];
         if is_solid(c) {
-            nsolid = nsolid + 1u;
-            wall = wall + palette.materials[palette_slot(c)].wall_loss;
+            nface = nface + 1u;
+            wall_face = wall_face + wall_loss_of(c);
         }
     }
-    let k = f32(nsolid) - 4.0;
+    // SW, SE, NW, NE, and the two faces (a, b) between each and the cell.
+    var diags = array<u32, 4>(material[dg.x], material[dg.y], material[dg.z], material[dg.w]);
+    var face_a = array<u32, 4>(0u, 1u, 0u, 1u);  // W, E, W, E
+    var face_b = array<u32, 4>(2u, 2u, 3u, 3u);  // S, S, N, N
+    var ndiag = 0u;
+    var wall_diag = 0.0;
+    for (var j = 0u; j < 4u; j = j + 1u) {
+        let c = diags[j];
+        let a = faces[face_a[j]];
+        let b = faces[face_b[j]];
+        if is_solid(c) {
+            ndiag = ndiag + 1u;
+            wall_diag = wall_diag + wall_loss_of(c);
+        } else if is_solid(a) && is_solid(b) {
+            ndiag = ndiag + 1u;
+            wall_diag = wall_diag + max(wall_loss_of(a), wall_loss_of(b));
+        }
+    }
+    let k = f32(4u * nface + ndiag) - 20.0;
+    let wall = (4.0 * wall_face + wall_diag) * ONE_SIXTH;
     return vec2<f32>(k, wall);
 }
 
-// keep in sync with pinger_acoustics::fdtd::update (the `lap` line) and
-// Kernel::row (the W, E, S, N gather). `k` comes from `stencil_walls`.
+// keep in sync with pinger_acoustics::fdtd::laplacian and Kernel::row (the
+// 8-neighbour gather, cut diagonals read as 0.0). `k` comes from `stencil_walls`.
 fn laplacian(s: vec2<u32>, n: u32, p: f32, k: f32) -> f32 {
     let nb = neighbour_indices(s, n);
+    let dg = diagonal_indices(s, n);
+    let cut = diagonal_cuts(nb);
     let w = state_in[nb.x].x;
     let e = state_in[nb.y].x;
     let so = state_in[nb.z].x;
     let nn = state_in[nb.w].x;
-    return ((w + e) + (so + nn)) + k * p;
+    let sw = select(state_in[dg.x].x, 0.0, cut.x);
+    let se = select(state_in[dg.y].x, 0.0, cut.y);
+    let nw = select(state_in[dg.z].x, 0.0, cut.z);
+    let ne = select(state_in[dg.w].x, 0.0, cut.w);
+    let face = (w + e) + (so + nn);
+    let diag = (sw + se) + (nw + ne);
+    return ((4.0 * face + diag) + k * p) * ONE_SIXTH;
 }
 // ---- END STENCIL
 

@@ -52,26 +52,38 @@ Line map (also in the shader header):
 | `WaveGrid::world_of`, the `wy` in `Kernel::apply_sources` | `world_of_storage` |
 | `WaveGrid::sponge` (logical position, `depth` closure, ramp) | `logical_of_storage`, `sponge_depth`, `sponge` |
 | `gpu::palette_slot`, `gpu::is_solid` | `palette_slot`, `is_solid` |
-| `WaveGrid::rebuild_coefficient` (neighbour loop: wall count `k`, `wall`) | `stencil_walls` (STENCIL block) |
-| `fdtd::update` (`lap`), the W/E/S/N gather in `Kernel::row` | `laplacian` (STENCIL block) |
+| the SW/SE/NW/NE gather in `Kernel::row` | `diagonal_indices` (STENCIL block) |
+| cut diagonals (`fdtd.rs` docs, `WaveGrid::cut`) | `diagonal_cuts` (STENCIL block) |
+| `WaveGrid::rebuild_coefficient` (neighbour loops: `k`, `wall`) | `stencil_walls`, `wall_loss_of` (STENCIL block) |
+| `fdtd::laplacian`, the 8-neighbour gather in `Kernel::row` | `laplacian` (STENCIL block) |
+| `fdtd::ONE_SIXTH` | `ONE_SIXTH` (STENCIL block; `0.16666667`, same `f32` bits, pinned by `wgsl_layout`) |
 | `WaveGrid::rebuild_coefficient` (`sigma`, `damp`, `inv`) | `coefficients` |
-| `fdtd::update` (`p_next`) | `pressure_update` |
+| `fdtd::update` (`p_next` from `lap`) | `pressure_update` |
 | `Kernel::apply_sources` | `apply_sources` |
 | `Kernel::row` (envelope loop), the `finish_step` swap | the tail of `wave_step` (`state_out = (p_next, p)`) |
 | `WaveGrid::step` | `wave_step` |
 | `WaveGrid::scroll_to` / `refill_logical` (the field part) | `clear_rect` |
 
 **Stencil block.** Everything that depends on the neighbour set sits between
-`// ---- BEGIN STENCIL` and `// ---- END STENCIL`: `stencil_walls`, which returns the `k` coefficient and the
-summed `wall_loss` of the solid neighbours, and `laplacian`, which gathers the neighbours and sums them.
-Switching to another stencil (P1-15: the isotropic 9-point
-`(4·(N+S+E+W) + (NE+NW+SE+SW) − 20·p) / 6`, with rigid-mirror diagonals) means editing those two functions
-to match the new `fdtd.rs`, plus diagonal indices next to `neighbour_indices`. No binding or layout changes.
+`// ---- BEGIN STENCIL` and `// ---- END STENCIL`. Since P1-15 it is the isotropic 9-point Laplacian
+`(4·(W+E+S+N) + (SW+SE+NW+NE) − 20·p) / 6` with rigid-mirror walls on all 8 neighbours:
 
-Deliberate differences: the GPU recomputes `(k, damp, inv)` every substep (the CPU caches them per cell),
-in the same operation order. It never skips a substep, because it has no quiescence test. Solid cells write
-exactly `0.0`. It evaluates every emitter at every water cell (the CPU visits only nearby columns, and the
-cells it skips have `wgt <= 0`).
+- `diagonal_indices` gives the SW, SE, NW, NE storage indices (the face indices still come from the shared
+  `neighbour_indices`, which stays identical in both shaders).
+- A diagonal is **cut** when both faces between it and the cell are solid (`diagonal_cuts`): the link crosses
+  a wall, for example a one-cell-thick 45° wall. A cut diagonal counts as a wall even when it is water.
+- `stencil_walls` returns `k = 4·nface + ndiag − 20` and `wall = (4·wall_face + wall_diag) · ONE_SIXTH`: each
+  solid face adds its `wall_loss` to `wall_face`, each solid diagonal its own `wall_loss` to `wall_diag`, and
+  each cut water diagonal the larger `wall_loss` of its two faces.
+- `laplacian` returns `((4·face + diag) + k·p) · ONE_SIXTH` with `face = (W + E) + (S + N)` and
+  `diag = (SW + SE) + (NW + NE)`, cut diagonals read as `0.0`. The `/ 6` is the final multiplication, so
+  `pressure_update` is the same as for the 5-point stencil.
+
+Deliberate differences: the GPU recomputes `(k, damp, inv)` and the cuts every substep (the CPU caches them
+per cell), in the same operation order. It never skips a substep, because it has no quiescence test. Solid
+cells write exactly `0.0`. The GPU selects `0.0` for every cut diagonal, the CPU only for cut diagonals that
+are water (a solid one holds 0 already), so at most the sign of an exact zero differs. It evaluates every
+emitter at every water cell (the CPU visits only nearby columns, and the cells it skips have `wgt <= 0`).
 
 ## `phosphor_display.wgsl`: one display frame of phosphor persistence
 
@@ -144,7 +156,8 @@ and puts them at rest and dark. Each frame on the GPU, **before** the FDTD subst
 FMA. `/` is accurate to 2.5 ULP and `sqrt` to about 2.5 ULP. GPUs may also flush subnormals to zero.
 Operations affected:
 
-- FDTD: `k * p` in `lap`, `2.0 * p - damp * prev`, `+ c2 * lap` (FMA candidates); `inv = 1.0 / (1.0 + sigma)`
+- FDTD: `4.0 * face + diag` and `+ k * p` in `lap`, `4.0 * wall_face + wall_diag` in `wall`,
+  `2.0 * p - damp * prev`, `+ c2 * lap` (FMA candidates); `inv = 1.0 / (1.0 + sigma)`
   and the sponge's `f32(d) / f32(w)` (division); the source weight's `sqrt` and `dist / radius`, and
   `p_next + amplitude * wgt`.
 - Phosphor: only `echo_delay` (`dx * dx + dy * dy`, `sqrt`, `/`), and only with `echo_delayed_reveal` on.

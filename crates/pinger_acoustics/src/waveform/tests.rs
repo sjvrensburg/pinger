@@ -264,7 +264,8 @@ fn default_tuning_is_valid_and_follows_the_plan() {
     assert_eq!(t.sweep.wavelength_cells, 8.0);
     assert_eq!(t.pulse.wavelength_cells, 12.0);
     assert_eq!(t.sweep_spacing_wavelengths, 0.25);
-    assert_eq!(t.sweep_half_angle_deg, 45.0);
+    // Design angle 35°: the broadband beam then measures ~45° (P1-15, module docs).
+    assert_eq!(t.sweep_half_angle_deg, 35.0);
     for kind in PingKind::ALL {
         assert!(t.spec(kind).wavelength_cells >= MIN_WAVELENGTH_CELLS);
     }
@@ -392,8 +393,9 @@ fn sweep_is_forward_with_a_cone() {
         let ha = half_angle(&env);
         println!("sweep heading {heading}: front/back {fb:.1} dB, -6 dB half-angle {ha:.1} deg");
         assert!(fb >= 6.0, "heading {heading}: front/back {fb:.1} dB");
+        // Measured 45.1–45.5° on all three headings (9-point solver, P1-15).
         assert!(
-            (35.0..=65.0).contains(&ha),
+            (40.0..=50.0).contains(&ha),
             "heading {heading}: half-angle {ha}"
         );
         measured.push(ha);
@@ -604,6 +606,47 @@ fn ping_leaves_no_dc_offset() {
     }
 }
 
+/// P1-15: with the isotropic 9-point Laplacian an omni Ricker's envelope at
+/// r = 100 cells is the same on the diagonals as on the axes. The 5-point
+/// stencil measured 1.64 (λ 6), 1.46 (λ 8) and 1.12 (λ 12) here; the 9-point
+/// one measures 1.005 / 1.005 / 1.002 (targets: ≤ 1.15 at λ 6, ≤ 1.05 at λ 12).
+#[test]
+fn omni_envelope_is_isotropic() {
+    for (lambda, limit) in [(6.0f32, 1.03f32), (8.0, 1.03), (12.0, 1.02)] {
+        let mut t = PingTuning::default();
+        t.tick.wavelength_cells = lambda;
+        let (env, _, _) = ring_pattern(&t, PingKind::Tick, Vec2::X, 100.0);
+        // Both diagonals and all three axes the half ring crosses.
+        let diag = 0.5 * (env[45] + env[135]);
+        let axis = (env[0] + env[90] + env[180]) / 3.0;
+        let ratio = diag / axis;
+        println!("omni λ {lambda}: envelope diagonal / axis at r = 100: {ratio:.3}");
+        assert!(
+            (1.0 / limit..=limit).contains(&ratio),
+            "λ {lambda}: diagonal / axis {ratio}"
+        );
+    }
+}
+
+/// Every kind reaches about as far along a diagonal as along an axis (±10 %).
+#[test]
+fn ranges_are_isotropic() {
+    let tuning = PingTuning::default();
+    for kind in [PingKind::Tick, PingKind::Pulse] {
+        let (axis, m1) = open_water_ray(kind, &tuning, false);
+        let (diag, m2) = open_water_ray(kind, &tuning, true);
+        let (a, d) = (
+            reach(&axis, m1, tuning.range_threshold),
+            reach(&diag, m2, tuning.range_threshold),
+        );
+        println!("{kind:?}: reach axis {a:.0} m, diagonal {d:.0} m");
+        assert!(
+            (d - a).abs() <= 0.1 * a,
+            "{kind:?}: axis {a} m, diagonal {d} m"
+        );
+    }
+}
+
 /// Prints the measurements quoted in the module docs and open questions:
 /// `cargo test -p pinger_acoustics -- --ignored report_ping --nocapture`.
 #[test]
@@ -619,15 +662,16 @@ fn report_ping_measurements() {
             reach(&diag, m2, tuning.range_threshold)
         );
     }
-    for k in [4u32, 6, 8] {
+    for (design, k) in [(45.0f32, 6u32), (45.0, 8), (35.0, 4), (35.0, 6), (35.0, 8)] {
         let t = PingTuning {
             sweep_elements: k,
+            sweep_half_angle_deg: design,
             ..PingTuning::default()
         };
         for heading in [Vec2::X, Vec2::ONE] {
             let (env, ef, eb) = ring_pattern(&t, PingKind::Sweep, heading, 100.0);
             println!(
-                "Sweep K={k} beta={:.3} heading {heading}: half-angle {:.1} deg, front/back {:.1} dB",
+                "Sweep design {design} K={k} beta={:.3} heading {heading}: half-angle {:.1} deg, front/back {:.1} dB",
                 sweep_delay_factor(k, t.sweep_spacing_wavelengths, t.sweep_half_angle_deg),
                 half_angle(&env),
                 10.0 * (ef / eb).log10()

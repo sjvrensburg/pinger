@@ -28,6 +28,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | todo |
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | todo |
 | P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | todo |
+| P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (pending merge) |
 
 ---
 
@@ -117,6 +118,9 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
   with a `// keep in sync with pinger_acoustics::...` comment.
 - **Acceptance:** `wgsl_validate` passes. A side-by-side line map from the CPU functions to the WGSL functions is in the shader header.
 - **Tests:** `wgsl_validate` (existing). P1-09 does the numeric check.
+- **Note (P1-15):** the WGSL must use the isotropic 9-point stencil exactly as the `fdtd.rs` module docs
+  write it (8-neighbour gather, cut diagonals, `ONE_SIXTH`); everything stencil-specific stays inside the
+  shader's `BEGIN STENCIL` / `END STENCIL` block. P1-15 updated the block in the same commit as the CPU solver.
 
 ### P1-06 · `WavePlugin` (Bevy render integration)
 - **Paths:** `crates/pinger/src/wave/{mod,render}.rs`
@@ -221,3 +225,33 @@ Split in two: **P1-08a** (the pure fixture, lane B) and **P1-08b** (the Bevy san
   observation as PNG bytes, at a configurable resolution (default 960×540).
 - **Acceptance:** an observation PNG is byte-identical in layout to a windowed screenshot at the same resolution
   (allowing for noise and flicker effects, which take a seeded RNG in headless mode).
+
+### P1-15 · Isotropic 9-point Laplacian (Q13)
+- **Depends:** P1-02, P1-03
+- **Paths:** `crates/pinger_acoustics/src/{fdtd.rs,fdtd/tests.rs,timing.rs,gpu.rs,waveform.rs,waveform/tests.rs}`,
+  `assets/shaders/{fdtd_wave_step.wgsl,README.md}`, `crates/pinger_acoustics/tests/wgsl_layout.rs`,
+  `assets/tuning/{pings,wave}.ron`
+- **Why:** with the 5-point stencil an omni Ricker's envelope at r = 100 was 1.64× (λ 6), 1.46× (λ 8),
+  1.12× (λ 12) brighter on the diagonals, so pings read as diamonds (Q13).
+- **Spec:**
+  - Laplacian `(4·(W+E+S+N) + (SW+SE+NW+NE) − 20·p) / 6` (Mehrstellen, `gamma = 1/3`): its `k⁴` error is
+    isotropic for every Courant number; the numerically optimal weights for λ 6–12 (0.336–0.354) differ
+    only marginally. The `/ 6` is a final multiplication by `ONE_SIXTH` (`0x3E2AAAAB`).
+  - Rigid mirror on all 8 neighbours. A diagonal whose two faces with the cell are both solid is *cut* (a
+    wall even if it is water), so one-cell-thick 45° walls do not leak; the rule is symmetric, so the operator
+    stays a symmetric graph Laplacian (energy-conserving when lossless).
+  - Wall loss per wall link with the stencil weight (4/6 face, 1/6 diagonal): a straight wall adds exactly
+    one `wall_loss`, so the P1-02 calibration is unchanged.
+  - Courant limit `sqrt(3)/2 ≈ 0.866` (`C² · 16/3 ≤ 4`), was `1/sqrt 2`.
+  - Ping defaults re-tuned: amplitudes 0.48 / 0.98 / 1.05; the Sweep is 8 elements at a 35° design angle.
+- **Acceptance:** all P1-02 tests pass. Isotropy (axis vs diagonal arrival) under 0.5 % at λ 6, 8 and 12
+  (measured ≤ 0.01 %; was 5.4 / 1.3 / 1.0 %). Omni envelope diagonal/axis at r = 100: 1.005 / 1.005 / 1.002 at
+  λ 6 / 8 / 12. Straight-wall reflection unchanged (rock 0.92, silt 0.24–0.27, metal 0.98 at λ 10–12).
+  Ranges 60 / 150 / 249 m along an axis and 61 / 143 / 250 m along a diagonal. Sweep −6 dB half-angle
+  45.1–45.5° on every heading, front/back 14.9–15.6 dB. Throughput 512²: serial 0.193 ms (was 0.158),
+  rayon 0.047 ms (was 0.045), both within budget.
+- **Tests:** `isotropy_axis_vs_diagonal_at_r100` (λ 6/8/12), `omni_envelope_is_isotropic`,
+  `ranges_are_isotropic`, `thin_diagonal_wall_does_not_leak`, `corners_and_45_degree_walls_are_stable`,
+  `wall_reflection_at_45_degrees`, `nine_point_coefficients_count_faces_diagonals_and_cuts`,
+  `one_sixth_has_the_documented_bits`, `courant_limit_is_sqrt_three_quarters`, WGSL `ONE_SIXTH` pinned in
+  `wgsl_layout`.

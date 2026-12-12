@@ -23,7 +23,7 @@
 //!   is `f_p = C / wavelength`, where `C` is the Courant number read from
 //!   [`WaveTiming`] at evaluation time (ADR 0004: nothing derived from the
 //!   timing is cached). Wavelengths below [`MIN_WAVELENGTH_CELLS`] are
-//!   rejected because the 5-point stencil disperses them.
+//!   rejected because the grid disperses them (slows them down).
 //! * **Support.** A wavelet lasts `±RICKER_HALF_WIDTH_SIGMAS` (4.5) standard
 //!   deviations `sigma = 1 / (sqrt(2) pi f_p)` of its Gaussian around its
 //!   centre. The plan said ±3 sigma, but there the wavelet is still −8.9 % of
@@ -66,32 +66,37 @@
 //! array factor *at the peak frequency* is −6 dB at `sweep_half_angle_deg`,
 //! clamped to `1 ..= 1 + 1 / (2 K s)` (the Hansen–Woodyard limit; `s` is the
 //! spacing in wavelengths). So the tunable is the narrowband design angle; the
-//! envelope the solver produces is wider, because the Ricker's low
-//! frequencies radiate more widely and the grid favours diagonals.
+//! envelope the solver produces is about 10° wider, because the Ricker's low
+//! frequencies radiate more widely.
 //!
-//! Measured on the solver (open water, envelope on a ring at r = 100 cells,
-//! λ = 8, target 45°; `report_ping_measurements` test):
+//! Measured on the 9-point solver (P1-15; open water, envelope on a ring at
+//! r = 100 cells, λ = 8; `report_ping_measurements` test). The beam is now the
+//! same on every heading (the 5-point solver narrowed it by ~10° on diagonals):
 //!
-//! | K | beta  | half-angle, axis heading | diagonal heading | front/back energy |
-//! |---|-------|--------------------------|------------------|-------------------|
-//! | 4 | 1.415 | 59.5° | 51.9° | 8.6 / 7.5 dB  |
-//! | 6 | 1.128 | 55.3° | 45.8° | 14.7 / 14.3 dB |
-//! | 8 | 1.011 | 53.1° | 44.1° | 17.8 / 16.6 dB |
+//! | design angle | K | beta  | half-angle, axis heading | diagonal heading | front/back energy |
+//! |--------------|---|-------|--------------------------|------------------|-------------------|
+//! | 45° | 6 | 1.128 | 56.6° | 57.0° | 14.2 / 14.6 dB |
+//! | 45° | 8 | 1.011 | 54.2° | 53.6° | 17.4 / 16.7 dB |
+//! | 35° | 4 | 1.500 | 59.1° | 58.8° | 6.8 / 6.6 dB  |
+//! | 35° | 6 | 1.295 | 49.1° | 49.3° | 11.2 / 11.4 dB |
+//! | 35° | 8 | 1.147 | 45.5° | 45.1° | 15.6 / 14.9 dB |
 //!
-//! The plan's K = 4 needs a strong over-delay for 45°, which costs front/back
-//! margin and still gives ~60° along an axis, so the default is **6 elements**
-//! (tunable, `2 ..= 8`).
+//! The plan's K = 4 cannot get below ~59° (beta is at its Hansen–Woodyard
+//! limit) and keeps little front/back margin. The defaults are **8 elements
+//! at a 35° design angle**, which measure 45° on every heading (tunable,
+//! `2 ..= 8` elements).
 //!
 //! # Ranges
 //!
 //! How far a ping reveals the world is set by its `amplitude` against
 //! [`PingTuning::range_threshold`], the envelope level counted as visible, and by
 //! water absorption ([`pinger_core::MaterialPalette`]). The defaults put the
-//! open-water reach along a grid axis at 60 / 152 / 253 m for Tick / Sweep /
-//! Pulse (plan target ~60 / 150 / 250 m). Along a diagonal the same pings
-//! reach 93 / 192 / 298 m: at short wavelengths the 5-point stencil spreads
-//! the pulse more along the axes, so the omni envelope at r = 100 is 1.64× (λ 6),
-//! 1.46× (λ 8), 1.12× (λ 12) brighter on the diagonals.
+//! open-water reach along a grid axis at 60 / 150 / 249 m for Tick / Sweep /
+//! Pulse (plan target ~60 / 150 / 250 m), and along a diagonal at 61 / 143 /
+//! 250 m. The omni envelope at r = 100 is 1.005 (λ 6), 1.005 (λ 8), 1.002
+//! (λ 12) times as bright on the diagonals as on the axes (P1-15, 9-point
+//! Laplacian; the 5-point stencil gave 1.64 / 1.46 / 1.12, and ranges of
+//! 93 / 192 / 298 m along a diagonal).
 
 use glam::Vec2;
 use pinger_core::units::CELL_SIZE_M;
@@ -104,7 +109,8 @@ use crate::timing::WaveTiming;
 mod tests;
 
 /// Shortest wavelength, in cells, a ping may use: shorter waves disperse on
-/// the 5-point stencil (plan P1-03, measured in P1-02).
+/// the grid (plan P1-03, measured in P1-02: at 6 cells a pulse already
+/// arrives ~7 % late).
 pub const MIN_WAVELENGTH_CELLS: f32 = 6.0;
 
 /// Half-length of a wavelet's support, in standard deviations of its Gaussian
@@ -203,7 +209,7 @@ pub struct PingTuning {
     pub sweep_spacing_wavelengths: f32,
     /// Target −6 dB half-angle of the Sweep at its peak frequency, in degrees.
     /// Sets the array's delay factor ([`sweep_delay_factor`]); the broadband
-    /// beam comes out a few degrees wider (module docs).
+    /// beam comes out about 10° wider (module docs).
     pub sweep_half_angle_deg: f32,
     /// Envelope level (solver pressure units) counted as visible when
     /// measuring how far a ping reaches; the amplitudes are tuned against it.
@@ -212,31 +218,32 @@ pub struct PingTuning {
 
 impl Default for PingTuning {
     fn default() -> Self {
-        // Amplitudes calibrated in open water (default palette, Courant 0.5) so the
-        // envelope stays above `range_threshold` to ~60 / 150 / 250 m along a grid
-        // axis (tests). Source levels are placeholders until the ledger (P3-01).
+        // Amplitudes calibrated in open water (default palette, Courant 0.5,
+        // 9-point solver) so the envelope stays above `range_threshold` to
+        // ~60 / 150 / 250 m (tests; about the same along a diagonal). Source
+        // levels are placeholders until the ledger (P3-01).
         Self {
             tick: PingSpec {
                 wavelength_cells: 6.0,
-                amplitude: 0.5,
+                amplitude: 0.48,
                 source_radius_m: 1.5,
                 source_level_db: 70.0,
             },
             sweep: PingSpec {
                 wavelength_cells: 8.0,
-                amplitude: 1.0,
+                amplitude: 0.98,
                 source_radius_m: 1.5,
                 source_level_db: 85.0,
             },
             pulse: PingSpec {
                 wavelength_cells: 12.0,
-                amplitude: 1.1,
+                amplitude: 1.05,
                 source_radius_m: 1.5,
                 source_level_db: 100.0,
             },
-            sweep_elements: 6,
+            sweep_elements: 8,
             sweep_spacing_wavelengths: 0.25,
-            sweep_half_angle_deg: 45.0,
+            sweep_half_angle_deg: 35.0,
             range_threshold: 0.05,
         }
     }

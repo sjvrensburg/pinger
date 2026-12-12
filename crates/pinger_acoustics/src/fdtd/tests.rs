@@ -81,26 +81,36 @@ fn peak_time(series: &[f32]) -> f32 {
 
 /// Discrete energy conserved by the lossless scheme (rigid walls): kinetic
 /// term between the two time levels plus the staggered potential term over
-/// water-water faces.
+/// every open link of the 9-point stencil (water to water, not cut), weighted
+/// `4/6` (faces) and `1/6` (diagonals), each link counted once.
 fn energy(grid: &WaveGrid, c2: f32) -> f64 {
     let n = grid.n;
-    let solid = |i: usize| is_solid(grid.material[i], grid.solid_min);
+    let solid = |x: usize, y: usize| is_solid(grid.material[y * n + x], grid.solid_min);
     let mut e = 0.0f64;
     for y in 0..n {
         for x in 0..n {
-            let i = y * n + x;
-            if solid(i) {
+            if solid(x, y) {
                 continue;
             }
+            let i = y * n + x;
             let dp = f64::from(grid.p[i] - grid.p_prev[i]);
             e += dp * dp;
-            for j in [y * n + (x + 1) % n, ((y + 1) % n) * n + x] {
-                if solid(j) {
+            let (xw, xe, yn) = ((x + n - 1) % n, (x + 1) % n, (y + 1) % n);
+            // E, N (faces); NE, NW (diagonals, open unless both faces between are solid).
+            let links = [
+                (xe, y, 4.0, true),
+                (x, yn, 4.0, true),
+                (xe, yn, 1.0, !(solid(xe, y) && solid(x, yn))),
+                (xw, yn, 1.0, !(solid(xw, y) && solid(x, yn))),
+            ];
+            for (jx, jy, w, open) in links {
+                if !open || solid(jx, jy) {
                     continue;
                 }
+                let j = jy * n + jx;
                 let a = f64::from(grid.p[i] - grid.p[j]);
                 let b = f64::from(grid.p_prev[i] - grid.p_prev[j]);
-                e += f64::from(c2) * a * b;
+                e += f64::from(c2) * (w / 6.0) * a * b;
             }
         }
     }
@@ -210,17 +220,27 @@ fn perf_fdtd_512_substep() {
 
 /// Max |p| over each 1000-step window of a pulse ringing in a closed box.
 fn ring_closed_box(palette: &MaterialPalette, steps: u32) -> (Vec<f32>, Vec<f64>) {
-    let n = 64;
-    let params = FdtdParams {
-        sponge_width: 4,
-        ..Default::default()
-    };
     let world = fixtures::closed_box(
         CellCoord::new(6, 6),
         CellCoord::new(58, 58),
         MaterialId::Rock,
     );
-    let mut g = WaveGrid::with_world(n, CellCoord::new(0, 0), palette, params, &world);
+    ring_closed_room(&world, palette, steps)
+}
+
+/// Max |p| over each 1000-step window, and the discrete energy every 500
+/// steps, of a λ 10 pulse fired at (23, 37) in a closed room of a 64² window.
+fn ring_closed_room(
+    world: &impl Fn(CellCoord) -> Cell,
+    palette: &MaterialPalette,
+    steps: u32,
+) -> (Vec<f32>, Vec<f64>) {
+    let n = 64;
+    let params = FdtdParams {
+        sponge_width: 4,
+        ..Default::default()
+    };
+    let mut g = WaveGrid::with_world(n, CellCoord::new(0, 0), palette, params, world);
     let (fp, delay, dur) = ricker_params(10.0);
     let src = CellCoord::new(23, 37);
     let mut window_max = Vec::new();
@@ -297,7 +317,11 @@ fn lossless_closed_box_conserves_discrete_energy() {
 /// peak time. With wavelengths of 6-8 cells grid dispersion delays the peak
 /// by ~6 %, so the criterion is measured at λ = 12 (see the commit notes).
 fn arrivals(receivers: &[CellCoord]) -> Vec<f32> {
-    let lambda = 12.0;
+    arrivals_at(12.0, receivers)
+}
+
+/// [`arrivals`] for a Ricker of peak wavelength `lambda` cells.
+fn arrivals_at(lambda: f32, receivers: &[CellCoord]) -> Vec<f32> {
     let mut g = WaveGrid::new(
         384,
         CellCoord::new(-192, -192),
@@ -334,21 +358,28 @@ fn wave_speed_arrival_at_100_cells_matches_courant() {
     );
 }
 
-/// Isotropy: axis and diagonal arrivals at r = 100 differ by under 3 %.
+/// Isotropy: axis and diagonal arrivals at r = 100 differ by under 3 % (plan
+/// P1-02). With the 9-point stencil (P1-15) this holds to 0.5 % down to the
+/// Tick's λ 6 (measured ≤ 0.01 % at λ 6 / 8 / 12; the 5-point stencil gave
+/// 5.4 / 1.3 / 1.0 %).
 #[test]
 fn isotropy_axis_vs_diagonal_at_r100() {
-    let t = arrivals(&[CellCoord::new(100, 0), CellCoord::new(70, 70)]);
-    // Receiver cell centres relative to the source cell centre.
-    let r_axis = 100.0f32;
-    let r_diag = (2.0f32 * 70.0 * 70.0).sqrt();
-    let v_axis = r_axis / t[0];
-    let v_diag = r_diag / t[1];
-    let diff = (v_axis - v_diag).abs() / v_axis;
-    println!("isotropy: axis {v_axis:.4}, diagonal {v_diag:.4} cells/step, diff {diff:.4}");
-    assert!(
-        diff < 0.03,
-        "axis {v_axis} vs diagonal {v_diag} cells/step ({diff})"
-    );
+    for lambda in [6.0f32, 8.0, 12.0] {
+        let t = arrivals_at(lambda, &[CellCoord::new(100, 0), CellCoord::new(70, 70)]);
+        // Receiver cell centres relative to the source cell centre.
+        let r_axis = 100.0f32;
+        let r_diag = (2.0f32 * 70.0 * 70.0).sqrt();
+        let v_axis = r_axis / t[0];
+        let v_diag = r_diag / t[1];
+        let diff = (v_axis - v_diag).abs() / v_axis;
+        println!(
+            "isotropy λ {lambda}: axis {v_axis:.4}, diagonal {v_diag:.4} cells/step, diff {diff:.4}"
+        );
+        assert!(
+            diff < 0.005,
+            "λ {lambda}: axis {v_axis} vs diagonal {v_diag} cells/step ({diff})"
+        );
+    }
 }
 
 /// Reflection: a plane wavefront hitting a straight wall returns an amplitude
@@ -397,8 +428,10 @@ fn sponge_absorbs_outgoing_pulse() {
         let probe = CellCoord::new(128 + 80, 128);
         let mut e0 = 0.0;
         let mut direct_peak = 0.0f32;
-        // Long enough for the wavefront to cross the corner sponge (r = 181 + 24).
-        let end = dur + 450;
+        // Long enough for the wavefront to cross the corner sponge (r = 181 + 24)
+        // at the λ 6 group speed (~0.45 cells/step, now on the diagonals too:
+        // the 5-point stencil's diagonals were ~8 % faster), plus its ripple.
+        let end = dur + 650;
         for t in 0..end {
             let em = if t < dur {
                 vec![emitter_at(src, ricker(t as f32, fp, delay), 1.5)]
@@ -524,6 +557,8 @@ fn scroll_rebuilds_exactly_what_a_fresh_window_has() {
         assert_eq!(g.coef_k, fresh.coef_k, "k after {d:?}");
         assert_eq!(g.coef_damp, fresh.coef_damp, "damp after {d:?}");
         assert_eq!(g.coef_inv, fresh.coef_inv, "inv after {d:?}");
+        assert_eq!(g.cut, fresh.cut, "cut after {d:?}");
+        assert_eq!(g.row_cuts, fresh.row_cuts, "row_cuts after {d:?}");
     }
 }
 
@@ -739,10 +774,12 @@ fn envelope_tracks_max_and_begin_frame_zeroes() {
     let c = CellCoord::new(16, 16);
     g.step(&timing(), &[emitter_at(c, -3.0, 1.0)]);
     assert_eq!(g.envelope_at(c), 3.0);
+    let mut seen = 3.0f32;
     for _ in 0..5 {
         g.step(&timing(), &[]);
+        seen = seen.max(g.pressure(c).abs());
     }
-    assert_eq!(g.envelope_at(c), 3.0, "envelope keeps the frame max");
+    assert_eq!(g.envelope_at(c), seen, "envelope keeps the frame max");
     for (e, p) in g.envelope().iter().zip(g.p()) {
         assert!(*e >= p.abs());
     }
@@ -815,6 +852,14 @@ fn set_cell_matches_fresh_build() {
                 density: 200,
             },
         ),
+        // A thin 45° wall piece: (10, 9) and (9, 10) cut the (9, 9)-(10, 10)
+        // link; then (11, 10) and (10, 11) cut (10, 10)-(11, 11), and opening
+        // (10, 9) again removes the first cut.
+        (CellCoord::new(10, 9), Cell::solid(MaterialId::Rock)),
+        (CellCoord::new(9, 10), Cell::solid(MaterialId::Silt)),
+        (CellCoord::new(11, 10), Cell::solid(MaterialId::Rock)),
+        (CellCoord::new(10, 11), Cell::solid(MaterialId::Rock)),
+        (CellCoord::new(10, 9), Cell::WATER),
     ];
     for (c, cell) in edits {
         g.set_cell(c, cell);
@@ -827,10 +872,18 @@ fn set_cell_matches_fresh_build() {
             .map_or(Cell::WATER, |(_, cell)| *cell)
     };
     let fresh = WaveGrid::with_world(16, CellCoord::new(0, 0), &pal, params, &world);
+    // NE (11, 11) between E (11, 10) and N (10, 11); NW (9, 11) between W (9, 10) and N.
+    assert_eq!(
+        fresh.cut[CellCoord::new(10, 10).toroidal_index(16)],
+        CUT_NE | CUT_NW
+    );
+    assert_eq!(fresh.cut[CellCoord::new(9, 9).toroidal_index(16)], 0);
     assert_eq!(g.material, fresh.material);
     assert_eq!(g.coef_k, fresh.coef_k);
     assert_eq!(g.coef_damp, fresh.coef_damp);
     assert_eq!(g.coef_inv, fresh.coef_inv);
+    assert_eq!(g.cut, fresh.cut);
+    assert_eq!(g.row_cuts, fresh.row_cuts);
 }
 
 #[test]
@@ -928,4 +981,301 @@ fn displaced_field_at_rest_is_stepped() {
     assert_eq!(g.step(&timing(), &[]), StepOutcome::Stepped);
     assert!(g.pressure(CellCoord::new(13, 12)) > 0.0);
     assert_eq!(g.step(&timing(), &[]), StepOutcome::Stepped);
+}
+
+/// Wave-speed and isotropy errors per wavelength (quoted in the module docs):
+/// `cargo test --release -p pinger_acoustics -- --ignored report_speed --nocapture`.
+#[test]
+#[ignore]
+fn report_speed_and_isotropy() {
+    for lambda in [6.0f32, 8.0, 10.0, 12.0] {
+        let t = arrivals_at(
+            lambda,
+            &[
+                CellCoord::new(100, 0),
+                CellCoord::new(50, 0),
+                CellCoord::new(150, 0),
+                CellCoord::new(70, 70),
+            ],
+        );
+        let expected = 100.0 / C;
+        let direct = t[0] / expected - 1.0;
+        let differential = (t[2] - t[1]) / expected - 1.0;
+        let v_axis = 100.0 / t[0];
+        let v_diag = (2.0f32 * 70.0 * 70.0).sqrt() / t[3];
+        let iso = (v_axis - v_diag).abs() / v_axis;
+        println!(
+            "λ {lambda}: speed error direct {:+.2} %, 50->150 {:+.2} %, axis/diagonal {:.2} %",
+            100.0 * direct,
+            100.0 * differential,
+            100.0 * iso
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 9-point stencil (P1-15): weights, cut diagonals, 45° walls and corners.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn one_sixth_has_the_documented_bits() {
+    assert_eq!(ONE_SIXTH.to_bits(), 0x3E2A_AAAB);
+    assert_eq!("0.16666667".parse::<f32>().expect("literal"), ONE_SIXTH);
+}
+
+/// Coefficients of water cells next to a straight wall, a concave corner and a
+/// one-cell-thick 45° wall: `k = 4 nface + ndiag - 20`, the wall term weighted
+/// 4/6 per face and 1/6 per diagonal, cut diagonals flagged only when water.
+#[test]
+fn nine_point_coefficients_count_faces_diagonals_and_cuts() {
+    let pal = lossless_water();
+    let params = FdtdParams {
+        sponge_width: 2,
+        ..Default::default()
+    };
+    let n = 32u32;
+    let rock = Cell::solid(MaterialId::Rock);
+    // Straight wall at x >= 20; an L-shaped corner pocket at (8..=9, 20);
+    // a thin 45° wall x + y == 40 for x in 4..=12.
+    let world = move |c: CellCoord| {
+        let (x, y) = (c.0.x, c.0.y);
+        let thin = (4..=12).contains(&x) && x + y == 40;
+        let corner = (y == 20 && (8..=10).contains(&x)) || (x == 10 && (18..=20).contains(&y));
+        if x >= 20 || thin || corner {
+            rock
+        } else {
+            Cell::WATER
+        }
+    };
+    let g = WaveGrid::with_world(n, CellCoord::new(0, 0), &pal, params, &world);
+    let at = |x: i32, y: i32| CellCoord::new(x, y).toroidal_index(n);
+    let wl = g.gpu_palette().get(MaterialId::Rock as u8).wall_loss;
+    assert!(wl > 0.0);
+
+    // Open water: k = -20, no wall term.
+    let i = at(15, 10);
+    assert_eq!((g.coef_k[i], g.coef_damp[i], g.cut[i]), (-20.0, 1.0, 0));
+    // Straight wall (E, NE, SE solid): k = 4 + 2 - 20, wall term = wall_loss (to rounding).
+    let i = at(19, 10);
+    assert_eq!(g.coef_k[i], -14.0);
+    assert!((1.0 - g.coef_damp[i] - wl).abs() <= 1e-6 * wl);
+    assert_eq!(g.cut[i], 0);
+    // Concave corner at (9, 19): E (10,19) and N (9,20) solid, NE solid and cut,
+    // NW (8,20) solid, SE (10,18) solid: k = 4*2 + 3 - 20.
+    let i = at(9, 19);
+    assert_eq!(g.coef_k[i], -9.0);
+    assert_eq!(g.cut[i], 0, "a solid cut diagonal needs no mask");
+    // Thin 45° wall (x + y == 40, here x in 9..=12): (10, 29) and (11, 30) are
+    // water on either side and diagonal neighbours. Both faces between them,
+    // (11, 29) and (10, 30), are solid, so the link is cut from both ends.
+    let (lo, hi) = (at(10, 29), at(11, 30));
+    assert_eq!(g.material[lo], Cell::WATER);
+    assert_eq!(g.material[hi], Cell::WATER);
+    assert_eq!(g.cut[lo], CUT_NE);
+    assert_eq!(g.cut[hi], CUT_SW);
+    // (10, 29): E, N solid; NE cut; SE (11, 28) and NW (9, 30) are not on the wall.
+    assert_eq!(g.coef_k[lo], 4.0 * 2.0 + 1.0 - 20.0);
+    assert!(g.row_cuts[29] > 0 && g.row_cuts[30] > 0);
+}
+
+/// Two one-cell-thick 45° rock walls (`x + y ≡ 20` and `≡ 44` mod 64) cut the
+/// 64² torus into two bands whose cells touch only diagonally across the walls.
+fn diagonal_bands(c: CellCoord) -> Cell {
+    let s = (c.0.x + c.0.y).rem_euclid(64);
+    if s == 20 || s == 44 {
+        Cell::solid(MaterialId::Rock)
+    } else {
+        Cell::WATER
+    }
+}
+
+fn in_first_band(c: CellCoord) -> bool {
+    (21..44).contains(&(c.0.x + c.0.y).rem_euclid(64))
+}
+
+/// A one-cell-thick 45° wall does not leak: the 9-point stencil's diagonal
+/// links across it are cut, so a ping in one band leaves the other band at
+/// exactly zero. Lossless water and walls: the discrete energy is conserved.
+#[test]
+fn thin_diagonal_wall_does_not_leak() {
+    let mut pal = lossless_water();
+    pal.entries[MaterialId::Rock as usize].reflection = 1.0;
+    pal.entries[MaterialId::Rock as usize].absorption = 0.0;
+    let params = FdtdParams {
+        sponge_width: 0,
+        ..Default::default()
+    };
+    let mut g = WaveGrid::with_world(64, CellCoord::new(0, 0), &pal, params, &diagonal_bands);
+    let src = CellCoord::new(16, 16);
+    assert!(in_first_band(src));
+    let (fp, delay, dur) = ricker_params(8.0);
+    let mut e0 = 0.0;
+    for t in 0..3000 {
+        let em = if t < dur {
+            vec![emitter_at(src, ricker(t as f32, fp, delay), 1.5)]
+        } else {
+            vec![]
+        };
+        g.step(&timing(), &em);
+        if t + 1 == dur {
+            e0 = energy(&g, C * C);
+        }
+    }
+    let mut lit = 0.0f32;
+    for (i, &c) in g.material().iter().enumerate() {
+        let at = g.world_of(i);
+        if is_solid(c, g.solid_min) || in_first_band(at) {
+            lit = lit.max(g.envelope()[i]);
+            continue;
+        }
+        assert_eq!(g.p()[i], 0.0, "leak at {at:?}");
+        assert_eq!(g.envelope()[i], 0.0, "leak at {at:?}");
+    }
+    assert!(lit > 0.01, "the first band rings ({lit})");
+    let e1 = energy(&g, C * C);
+    assert!((e1 - e0).abs() <= 1e-4 * e0, "energy {e1} vs {e0}");
+}
+
+/// A closed room with 45° walls, convex corners (a pillar, a diagonal
+/// spur), concave corners (a notch) and a one-cell-thick diagonal wall with
+/// a free end and a one-cell gap: lossless, it conserves the 9-point discrete
+/// energy over 10,000 steps; with the default palette it stays bounded and decays.
+#[test]
+fn corners_and_45_degree_walls_are_stable() {
+    let room = |c: CellCoord| {
+        let (x, y) = (c.0.x, c.0.y);
+        let outside = (x - 32).abs() + (y - 32).abs() > 26;
+        let pillar = (40..44).contains(&x) && (28..32).contains(&y);
+        let notch = (x - 32).abs() + (y - 32).abs() > 22 && (30..34).contains(&y) && x < 20;
+        // Thin diagonal wall x - y == 4 for x in 26..=36, with a gap at x = 31.
+        let thin = x - y == 4 && (26..=36).contains(&x) && x != 31;
+        // A staircase spur pointing into the room.
+        let spur = y >= 44 && (x - 30).abs() <= (y - 44) / 2 + 1 && y <= 50;
+        if outside || pillar || notch || thin || spur {
+            Cell::solid(MaterialId::Rock)
+        } else {
+            Cell::WATER
+        }
+    };
+    let mut pal = lossless_water();
+    pal.entries[MaterialId::Rock as usize] = MaterialParams {
+        reflection: 1.0,
+        absorption: 0.0,
+        ..pal.entries[MaterialId::Rock as usize]
+    };
+    let (windows, energies) = ring_closed_room(&room, &pal, 10_000);
+    let e0 = energies[0];
+    for e in &energies {
+        assert!((e - e0).abs() <= 1e-4 * e0, "energy drifted: {e} vs {e0}");
+    }
+    assert!(
+        windows
+            .iter()
+            .all(|w| w.is_finite() && *w < 10.0 * windows[0])
+    );
+
+    let (windows, _) = ring_closed_room(&room, &MaterialPalette::default(), 10_000);
+    let first = windows[0];
+    assert!(first > 0.0);
+    for (i, w) in windows.iter().enumerate() {
+        assert!(
+            *w <= first,
+            "window {i}: max |p| {w} > first window {first}"
+        );
+    }
+    assert!(windows[9] < 0.5 * first, "{windows:?}");
+}
+
+/// Amplitude ratio of the wave a 45° staircase wall (`x + y >= face`) sends
+/// back, for a plane Ricker pulse travelling along (1, 1). The field depends
+/// only on `x + y`, so a 256² torus is a 1D line of 256 diagonal steps of
+/// `1/sqrt 2` cells.
+fn measured_reflection_45(wall: MaterialId, lambda: f32) -> f32 {
+    let n = 256;
+    let params = FdtdParams {
+        sponge_width: 0,
+        ..Default::default()
+    };
+    let face = 200;
+    let world = move |c: CellCoord| {
+        if (c.0.x + c.0.y).rem_euclid(n as i32) >= face {
+            Cell::solid(wall)
+        } else {
+            Cell::WATER
+        }
+    };
+    let mut g = WaveGrid::with_world(n, CellCoord::new(0, 0), &lossless_water(), params, &world);
+    // Distance along the normal, in cells, of diagonal index s = x + y.
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let s0 = 80.0f32;
+    let profile = |s: f32| {
+        let a = (std::f32::consts::PI * (s - s0) * h / lambda).powi(2);
+        (1.0 - 2.0 * a) * (-a).exp()
+    };
+    for y in 0..n as i32 {
+        for x in 0..n as i32 {
+            let s = (x + y).rem_euclid(n as i32);
+            if s < face {
+                let sf = s as f32;
+                g.set_pressure(CellCoord::new(x, y), profile(sf), profile(sf + C / h));
+            }
+        }
+    }
+    let sr = 150;
+    let rx = CellCoord::new(sr - 7, 7);
+    let mut series = Vec::new();
+    for _ in 0..360 {
+        g.step(&timing(), &[]);
+        series.push(g.pressure(rx));
+    }
+    let t_inc = ((sr as f32 - s0) * h / C) as usize;
+    let t_ref = (((face as f32 - 0.5 - s0) + (face as f32 - 0.5 - sr as f32)) * h / C) as usize;
+    let rms = |t: usize| {
+        series[t - 50..t + 50]
+            .iter()
+            .map(|v| f64::from(*v).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    (rms(t_ref) / rms(t_inc)) as f32
+}
+
+/// A 45° staircase wall reflects rock and metal within ±10 % of R at the
+/// reference and Pulse wavelengths, like a straight wall. Silt comes out
+/// dimmer than R (0.15–0.18 for R 0.25), which keeps it clearly the dullest.
+#[test]
+fn wall_reflection_at_45_degrees() {
+    let pal = MaterialPalette::default();
+    for wall in [MaterialId::Rock, MaterialId::Metal] {
+        let r = pal.get(wall).reflection;
+        for lambda in [10.0, 12.0] {
+            let got = measured_reflection_45(wall, lambda);
+            println!("reflection 45° {wall:?} λ {lambda}: {got:.3} (R = {r})");
+            assert!((got - r).abs() <= 0.1 * r, "{wall:?} at λ {lambda}: {got}");
+        }
+    }
+    let silt = measured_reflection_45(MaterialId::Silt, 12.0);
+    let rock = measured_reflection_45(MaterialId::Rock, 12.0);
+    assert!(silt < 0.4 * rock, "silt {silt}, rock {rock}");
+}
+
+/// Reflections off straight and 45° walls and the `wall_loss` values behind
+/// them (P1-15 report):
+/// `cargo test --release -p pinger_acoustics -- --ignored report_reflection --nocapture`.
+#[test]
+#[ignore]
+fn report_reflection_45() {
+    let pal = MaterialPalette::default();
+    let gpu = GpuPalette::build(&pal, C, FdtdParams::default().wall_ref_wavelength_cells);
+    for wall in [MaterialId::Rock, MaterialId::Silt, MaterialId::Metal] {
+        println!("{wall:?}: wall_loss {}", gpu.get(wall as u8).wall_loss);
+        for lambda in [6.0f32, 8.0, 10.0, 12.0] {
+            println!(
+                "45° {wall:?} λ {lambda}: {:.3} (R = {}); straight {:.3}",
+                measured_reflection_45(wall, lambda),
+                pal.get(wall).reflection,
+                measured_reflection(wall, lambda)
+            );
+        }
+    }
 }

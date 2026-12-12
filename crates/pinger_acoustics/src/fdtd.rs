@@ -15,23 +15,69 @@
 //!
 //! Buffers are separate contiguous `f32` arrays (pressure now, pressure at the
 //! previous step, per-frame envelope) plus three per-cell coefficient arrays
-//! that are rebuilt only when material, palette, sponge parameters, origin or
-//! Courant number change. The inner loop is then branch-free and vectorises.
+//! and a per-cell byte of cut diagonals, rebuilt only when material, palette,
+//! sponge parameters, origin or Courant number change. The inner loop is then
+//! branch-free and vectorises.
+//!
+//! # Stencil: isotropic 9-point Laplacian (P1-15)
+//!
+//! The Laplacian is the compact isotropic ("Mehrstellen", Patra–Karttunen) one:
+//! ```text
+//! L p = (4 (p_W + p_E + p_S + p_N) + (p_SW + p_SE + p_NW + p_NE) - 20 p) / 6
+//! ```
+//! It is the member `gamma = 1/3` of the family `(1 - gamma) L5 + gamma Lx`
+//! (`L5` the 5-point stencil, `Lx` the 45°-rotated one, `(sum of diagonals - 4p) / 2`).
+//! With `sx = sin(kx / 2)`, `sy = sin(ky / 2)` the leapfrog dispersion relation is
+//! `sin^2(w / 2) = C^2 (sx^2 + sy^2 - 2 gamma sx^2 sy^2)`; its `k^4` error term is
+//! `-C^2 (k^4 / 48 + kx^2 ky^2 (gamma / 8 - 1 / 24))`, isotropic exactly at
+//! `gamma = 1/3` for every Courant number (the time discretisation adds only
+//! the isotropic `w^4` term). Solving numerically for the `gamma` that equalises
+//! axis and diagonal speeds gives 0.346 / 0.340 / 0.336 (phase) and 0.354 /
+//! 0.345 / 0.339 (group) at wavelengths 6 / 8 / 12 cells, again independent of
+//! `C`; with `gamma = 1/3` the remaining axis/diagonal group-speed difference is
+//! 0.5 % at 6 cells (the 5-point stencil: 7.8 %). So `1/3` is kept: it is the
+//! principled choice and its weights are exact small integers.
+//!
+//! **Stability.** The symbol's largest magnitude is `16/3` (checkerboard), so
+//! leapfrog needs `C^2 * 16/3 <= 4`, i.e. `C <= sqrt(3)/2 ~ 0.866`
+//! ([`COURANT_LIMIT_2D`](crate::timing::COURANT_LIMIT_2D)), up from `1/sqrt(2)`.
+//! Walls only remove links from the graph Laplacian, which cannot raise its
+//! largest eigenvalue, and any `sigma >= 0` only damps.
+//!
+//! **Along an axis** the stencil reduces to the 1D `p_W + p_E - 2p` exactly, so
+//! plane waves along a grid axis (and the straight-wall reflection the
+//! `wall_loss` calibration is derived for) behave as with the 5-point stencil.
 //!
 //! # Update rule (one substep)
 //!
 //! Neighbours of storage cell `(x, y)` are `W = x-1`, `E = x+1`, `S = y-1`,
-//! `N = y+1`, all wrapped mod `n` (`y` grows north). A cell is *solid* if
-//! `cell.density >= solid_density_min()` (128, i.e. `density >= 0.5`). Solid
-//! cells always hold `p = 0`.
+//! `N = y+1` (faces) and `SW, SE, NW, NE` (diagonals), all wrapped mod `n`
+//! (`y` grows north). A cell is *solid* if `cell.density >= solid_density_min()`
+//! (128, i.e. `density >= 0.5`). Solid cells always hold `p = 0`.
+//!
+//! A diagonal is **cut** when both faces between the cell and that diagonal are
+//! solid (SW: W and S; SE: E and S; NW: W and N; NE: E and N). The diagonal link
+//! then crosses a wall (for example a one-cell-thick 45° wall, whose two sides
+//! are diagonal neighbours of each other), so it is treated as a wall even if
+//! the diagonal cell is water. A diagonal link with only one solid face between
+//! grazes a corner and stays open: the two water cells are connected around
+//! the corner anyway. The rule is symmetric (a link is cut from both ends or
+//! neither), so the operator stays a symmetric graph Laplacian.
+//!
+//! `ONE_SIXTH` is the `f32` nearest `1/6` (`0x3E2AAAAB`, WGSL literal `0.16666667`).
 //!
 //! **Coefficients** (rebuilt per cell; `f32` unless noted; `mat` is the
 //! cell's [`GpuMaterial`](crate::gpu::GpuMaterial) from [`GpuPalette::get`]):
 //! ```text
 //! solid cell:  k = 0, damp = 0, inv = 0
-//! water cell:  nsolid = number of solid neighbours, visited W, E, S, N
-//!              wall   = 0.0; for j in [W, E, S, N]: if solid(j) { wall = wall + mat_j.wall_loss }
-//!              k      = (nsolid as f32) - 4.0
+//! water cell:  nface = 0 (u32), wall_face = 0.0
+//!              for j in [W, E, S, N]: if solid(j) { nface += 1; wall_face = wall_face + mat_j.wall_loss }
+//!              ndiag = 0 (u32), wall_diag = 0.0
+//!              for (j, a, b) in [(SW, W, S), (SE, E, S), (NW, W, N), (NE, E, N)]:
+//!                  if solid(j)                    { ndiag += 1; wall_diag = wall_diag + mat_j.wall_loss }
+//!                  else if solid(a) && solid(b)   { ndiag += 1; wall_diag = wall_diag + max(mat_a.wall_loss, mat_b.wall_loss) }
+//!              k      = ((4 * nface + ndiag) as f32) - 20.0          (exact)
+//!              wall   = (4.0 * wall_face + wall_diag) * ONE_SIXTH
 //!              sigma  = (mat_i.absorption + sponge_i) + wall
 //!              damp   = 1.0 - sigma
 //!              inv    = 1.0 / (1.0 + sigma)
@@ -43,14 +89,26 @@
 //!
 //! **Pressure update**, `c2 = WaveTiming::courant_sq()`:
 //! ```text
-//! lap    = ((p_W + p_E) + (p_S + p_N)) + k * p
+//! d_j    = if cut(j) { 0.0 } else { p_j }       for j in SW, SE, NW, NE
+//! face   = (p_W + p_E) + (p_S + p_N)
+//! diag   = (d_SW + d_SE) + (d_NW + d_NE)
+//! lap    = ((4.0 * face + diag) + k * p) * ONE_SIXTH
 //! p_next = ((2.0 * p - damp * p_prev) + c2 * lap) * inv
 //! ```
-//! This is the plan's `p_next = (2p - (1-sigma) p_prev + C^2 L) / (1+sigma)` with
-//! `L = sum(p_j_eff) - 4p` and `p_j_eff = p` for a solid neighbour (rigid
-//! mirror): solid neighbours hold 0, so `sum(p_j) + nsolid * p - 4p = sum + k * p`.
+//! This is the plan's `p_next = (2p - (1-sigma) p_prev + C^2 L) / (1+sigma)`
+//! with `p_j_eff = p` for every wall neighbour (rigid mirror, applied to all 8):
+//! solid neighbours hold 0, so a mirrored face contributes `4 p` and a mirrored
+//! diagonal `p`, which is `(4 nface + ndiag) p` in total, folded into `k`.
+//! The `/ 6` is a multiplication by `ONE_SIXTH`, last, so `lap` is the Laplacian
+//! itself and the `p_next` line is unchanged from the 5-point solver.
 //! For solid cells the coefficients are zero, so `p_next = ±0` for any finite
-//! field (the GPU may write `0.0` through a `select`).
+//! field (the GPU writes `0.0` through an early return).
+//!
+//! The CPU only applies the `cut` select where the cut diagonal is water
+//! (per-cell mask; rows without one take a select-free fast path). A cut
+//! diagonal that is solid holds `±0` already, so replacing it by `0.0` can at
+//! most change the sign of an exactly zero result; the sign of zero is not
+//! part of the contract.
 //!
 //! **Soft sources**, after the update of the same cell, for each emitter in
 //! array order, skipping inactive ones (`amplitude == 0 || radius <= 0`) and solid cells:
@@ -67,8 +125,9 @@
 //! Rust never contracts `a * b + c` into an FMA, so the CPU result is exactly the
 //! sequence above. WGSL implementations may fuse multiply-adds, and f32 division
 //! and `sqrt` are not required to be correctly rounded on the GPU, so GPU parity
-//! is checked within a tolerance (P1-09). Uploading the coefficient arrays
-//! instead of recomputing them is the easiest way to keep that tolerance tight.
+//! is checked within a tolerance (P1-09). The shader recomputes `(k, damp, inv)`
+//! and the cuts every substep from the material, the palette and the sponge, in
+//! the order above (`assets/shaders/fdtd_wave_step.wgsl`, STENCIL block).
 //!
 //! # Walls
 //!
@@ -77,15 +136,27 @@
 //! coefficient has modulus 1, and `R` only shifts its phase (from rigid at
 //! `R = 1` to pressure release at `R = 0`). Silt would ring as loudly as metal.
 //! The solver therefore uses a rigid mirror plus a locally reacting impedance
-//! face. That is the same update with `wall_loss` added to `sigma` per solid
-//! face ([`crate::gpu::wall_loss`]), and it reflects with amplitude `R`
+//! face. That is the same update with `wall_loss` added to `sigma` per wall
+//! link, weighted like the link in the stencil (`4/6` per face, `1/6` per
+//! diagonal) ([`crate::gpu::wall_loss`]), and it reflects with amplitude `R`
 //! (calibrated at [`FdtdParams::wall_ref_wavelength_cells`]).
+//!
+//! A water cell on a straight wall has one solid face and two solid diagonals,
+//! so its wall term is `(4 + 1 + 1) / 6 = 1` times `wall_loss`, and along the
+//! wall normal the 9-point update is the 1D one. The 5-point calibration of
+//! `wall_loss` therefore carries over unchanged (P1-15 re-measured it).
 //!
 //! The face sits half a cell from the water cell's centre, so the reflection
 //! still depends on wavelength. Measured at Courant 0.5 with the default
 //! reference wavelength of 10 cells: rock (R 0.92) 0.87 / 0.91 / 0.92 / 0.92 at
 //! wavelengths 6 / 8 / 10 / 12 cells, metal (0.98) 0.92 / 0.97 / 0.98 / 0.98,
-//! silt (0.25) 0.41 / 0.30 / 0.27 / 0.24.
+//! silt (0.25) 0.41 / 0.30 / 0.27 / 0.24 (the same with both stencils).
+//!
+//! A 45° staircase wall (each water cell on it has two solid faces and one
+//! solid diagonal, wall term `9/6` of `wall_loss`) measures rock 0.78 / 0.89 /
+//! 0.90 / 0.90, metal 0.85 / 0.96 / 0.97 / 0.98 and silt 0.17 / 0.18 / 0.16 /
+//! 0.15 at the same wavelengths: within 10 % of `R` for hard walls at the
+//! reference wavelength, and dimmer than `R` for soft ones.
 //!
 //! # Quiescence
 //!
@@ -112,6 +183,17 @@ use crate::timing::WaveTiming;
 
 #[cfg(test)]
 mod tests;
+
+/// `1/6` rounded to `f32` (`0x3E2AAAAB`); the 9-point Laplacian's divisor is a
+/// multiplication by it. WGSL twin: the literal `0.16666667`.
+pub const ONE_SIXTH: f32 = 1.0 / 6.0;
+
+/// Bits of [`WaveGrid`]'s per-cell cut mask, one per diagonal, in the
+/// documented order SW, SE, NW, NE.
+const CUT_SW: u8 = 1;
+const CUT_SE: u8 = 2;
+const CUT_NW: u8 = 4;
+const CUT_NE: u8 = 8;
 
 /// Tunables of the FDTD solver (sponge, wall calibration, quiescence).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -167,6 +249,13 @@ pub struct WaveGrid {
     coef_k: Vec<f32>,
     coef_damp: Vec<f32>,
     coef_inv: Vec<f32>,
+    /// Per cell: diagonals that are cut (both faces between solid) *and* water,
+    /// so their pressure must be masked out ([`CUT_SW`] ..). Solid cut
+    /// diagonals hold 0 already and are not flagged.
+    cut: Vec<u8>,
+    /// Per storage row: number of cells with a non-zero `cut` mask (rows
+    /// without any take the select-free fast path).
+    row_cuts: Vec<u32>,
     palette: MaterialPalette,
     gpu_palette: GpuPalette,
     params: FdtdParams,
@@ -205,6 +294,8 @@ impl WaveGrid {
             coef_k: vec![0.0; len],
             coef_damp: vec![0.0; len],
             coef_inv: vec![0.0; len],
+            cut: vec![0; len],
+            row_cuts: vec![0; n as usize],
             palette: palette.clone(),
             gpu_palette: GpuPalette::build(palette, courant, params.wall_ref_wavelength_cells),
             params,
@@ -405,10 +496,14 @@ impl WaveGrid {
             self.envelope[i] = 0.0;
         }
         self.max_delta = f32::INFINITY;
+        // The cell itself and every cell whose 9-point stencil reads it (as a
+        // neighbour or as a face between a cell and its diagonal).
         let (x, y) = (i % self.n, i / self.n);
         let (w, e, s, nn) = self.neighbours(x, y);
-        for (cx, cy) in [(x, y), (w, y), (e, y), (x, s), (x, nn)] {
-            self.rebuild_coefficient(cx, cy);
+        for cy in [s, y, nn] {
+            for cx in [w, x, e] {
+                self.rebuild_coefficient(cx, cy);
+            }
         }
     }
 
@@ -580,6 +675,8 @@ impl WaveGrid {
             k: &self.coef_k,
             damp: &self.coef_damp,
             inv: &self.coef_inv,
+            cut: &self.cut,
+            row_cuts: &self.row_cuts,
             material: &self.material,
             solid_min: self.solid_min,
             c2: timing.courant_sq(),
@@ -650,31 +747,56 @@ impl WaveGrid {
     fn rebuild_coefficient(&mut self, x: usize, y: usize) {
         let i = y * self.n + x;
         let cell = self.material[i];
+        let mut cut = 0u8;
         if is_solid(cell, self.solid_min) {
             self.coef_k[i] = 0.0;
             self.coef_damp[i] = 0.0;
             self.coef_inv[i] = 0.0;
-            return;
-        }
-        let (w, e, s, nn) = self.neighbours(x, y);
-        let mut nsolid = 0u32;
-        let mut wall = 0.0f32;
-        for j in [
-            y * self.n + w,
-            y * self.n + e,
-            s * self.n + x,
-            nn * self.n + x,
-        ] {
-            let c = self.material[j];
-            if is_solid(c, self.solid_min) {
-                nsolid += 1;
-                wall += self.gpu_palette.get(c.material).wall_loss;
+        } else {
+            let n = self.n;
+            let (w, e, s, nn) = self.neighbours(x, y);
+            let solid = |c: Cell| is_solid(c, self.solid_min);
+            let loss = |c: Cell| self.gpu_palette.get(c.material).wall_loss;
+            let [cw, ce, cs, cn] =
+                [y * n + w, y * n + e, s * n + x, nn * n + x].map(|j| self.material[j]);
+            let mut nface = 0u32;
+            let mut wall_face = 0.0f32;
+            for c in [cw, ce, cs, cn] {
+                if solid(c) {
+                    nface += 1;
+                    wall_face += loss(c);
+                }
             }
+            let mut ndiag = 0u32;
+            let mut wall_diag = 0.0f32;
+            for (bit, j, a, b) in [
+                (CUT_SW, s * n + w, cw, cs),
+                (CUT_SE, s * n + e, ce, cs),
+                (CUT_NW, nn * n + w, cw, cn),
+                (CUT_NE, nn * n + e, ce, cn),
+            ] {
+                let c = self.material[j];
+                if solid(c) {
+                    ndiag += 1;
+                    wall_diag += loss(c);
+                } else if solid(a) && solid(b) {
+                    ndiag += 1;
+                    wall_diag += loss(a).max(loss(b));
+                    cut |= bit;
+                }
+            }
+            let wall = (4.0 * wall_face + wall_diag) * ONE_SIXTH;
+            let sigma = (self.gpu_palette.get(cell.material).absorption + self.sponge(x, y)) + wall;
+            self.coef_k[i] = (4 * nface + ndiag) as f32 - 20.0;
+            self.coef_damp[i] = 1.0 - sigma;
+            self.coef_inv[i] = 1.0 / (1.0 + sigma);
         }
-        let sigma = (self.gpu_palette.get(cell.material).absorption + self.sponge(x, y)) + wall;
-        self.coef_k[i] = nsolid as f32 - 4.0;
-        self.coef_damp[i] = 1.0 - sigma;
-        self.coef_inv[i] = 1.0 / (1.0 + sigma);
+        let old = std::mem::replace(&mut self.cut[i], cut);
+        match (old != 0, cut != 0) {
+            (false, true) => self.row_cuts[y] += 1,
+            (true, false) => self.row_cuts[y] -= 1,
+            _ => {}
+        }
     }
 }
 
@@ -702,29 +824,34 @@ struct Kernel<'a> {
     k: &'a [f32],
     damp: &'a [f32],
     inv: &'a [f32],
+    cut: &'a [u8],
+    row_cuts: &'a [u32],
     material: &'a [Cell],
     solid_min: u8,
     c2: f32,
     emitters: &'a [GpuEmitter],
 }
 
-/// The per-cell update, in the documented operation order.
+/// The 9-point Laplacian (gather sums and divisor), in the documented
+/// operation order. Faces `[W, E, S, N]`, diagonals `[SW, SE, NW, NE]` (cut
+/// diagonals already replaced by `0.0`). WGSL twin: `laplacian`.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn update(
-    w: f32,
-    e: f32,
-    s: f32,
-    nn: f32,
-    p: f32,
-    prev: f32,
-    k: f32,
-    damp: f32,
-    inv: f32,
-    c2: f32,
-) -> f32 {
-    let lap = ((w + e) + (s + nn)) + k * p;
+fn laplacian(f: [f32; 4], d: [f32; 4], p: f32, k: f32) -> f32 {
+    let face = (f[0] + f[1]) + (f[2] + f[3]);
+    let diag = (d[0] + d[1]) + (d[2] + d[3]);
+    ((4.0 * face + diag) + k * p) * ONE_SIXTH
+}
+
+/// The leapfrog update after the Laplacian. WGSL twin: `pressure_update`.
+#[inline(always)]
+fn update(lap: f32, p: f32, prev: f32, damp: f32, inv: f32, c2: f32) -> f32 {
     ((2.0 * p - damp * prev) + c2 * lap) * inv
+}
+
+/// `0.0` for a cut diagonal (`mask & bit != 0`), else `v`.
+#[inline(always)]
+fn uncut(v: f32, mask: u8, bit: u8) -> f32 {
+    if mask & bit != 0 { 0.0 } else { v }
 }
 
 impl Kernel<'_> {
@@ -741,44 +868,55 @@ impl Kernel<'_> {
         let no = &self.p[yn * n..(yn + 1) * n];
         let k = &self.k[r.clone()];
         let d = &self.damp[r.clone()];
-        let inv = &self.inv[r];
+        let inv = &self.inv[r.clone()];
+        let cut = &self.cut[r];
         let c2 = self.c2;
 
-        // Toroidal edges of the row.
-        out[0] = update(
-            c[n - 1],
-            c[1],
-            s[0],
-            no[0],
-            c[0],
-            out[0],
-            k[0],
-            d[0],
-            inv[0],
-            c2,
-        );
-        let l = n - 1;
-        out[l] = update(
-            c[l - 1],
-            c[0],
-            s[l],
-            no[l],
-            c[l],
-            out[l],
-            k[l],
-            d[l],
-            inv[l],
-            c2,
-        );
+        // Any cell, with wrapped columns and the cut mask applied.
+        let general = |x: usize, prev: f32| -> f32 {
+            let xw = if x == 0 { n - 1 } else { x - 1 };
+            let xe = if x + 1 == n { 0 } else { x + 1 };
+            let m = cut[x];
+            let lap = laplacian(
+                [c[xw], c[xe], s[x], no[x]],
+                [
+                    uncut(s[xw], m, CUT_SW),
+                    uncut(s[xe], m, CUT_SE),
+                    uncut(no[xw], m, CUT_NW),
+                    uncut(no[xe], m, CUT_NE),
+                ],
+                c[x],
+                k[x],
+            );
+            update(lap, c[x], prev, d[x], inv[x], c2)
+        };
 
-        // Interior fast path: no wrap, equal-length slices so it vectorises.
-        let m = n - 2;
-        let (w, e, cc) = (&c[..m], &c[2..], &c[1..n - 1]);
-        let (s, no) = (&s[1..n - 1], &no[1..n - 1]);
-        let (k, d, inv) = (&k[1..n - 1], &d[1..n - 1], &inv[1..n - 1]);
+        // Toroidal edges of the row.
+        out[0] = general(0, out[0]);
+        out[n - 1] = general(n - 1, out[n - 1]);
+
         let o = &mut out[1..n - 1];
-        for i in 0..m {
-            o[i] = update(w[i], e[i], s[i], no[i], cc[i], o[i], k[i], d[i], inv[i], c2);
+        if self.row_cuts[y] == 0 {
+            // Interior fast path: no wrap, no cut diagonals, equal-length
+            // slices so it vectorises.
+            let m = n - 2;
+            let (w, e, cc) = (&c[..m], &c[2..], &c[1..n - 1]);
+            let (sw, ss, se) = (&s[..m], &s[1..n - 1], &s[2..]);
+            let (nw, nc, ne) = (&no[..m], &no[1..n - 1], &no[2..]);
+            let (k, d, inv) = (&k[1..n - 1], &d[1..n - 1], &inv[1..n - 1]);
+            for i in 0..m {
+                let lap = laplacian(
+                    [w[i], e[i], ss[i], nc[i]],
+                    [sw[i], se[i], nw[i], ne[i]],
+                    cc[i],
+                    k[i],
+                );
+                o[i] = update(lap, cc[i], o[i], d[i], inv[i], c2);
+            }
+        } else {
+            for (i, v) in o.iter_mut().enumerate() {
+                *v = general(i + 1, *v);
+            }
         }
 
         if !self.emitters.is_empty() {

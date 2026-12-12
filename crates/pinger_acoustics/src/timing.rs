@@ -15,8 +15,10 @@
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
-/// Stability limit of the 2D 5-point FDTD scheme: `c * dt / dx <= 1/sqrt(2)`.
-pub const COURANT_LIMIT_2D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// Stability limit of the 2D FDTD scheme with the isotropic 9-point Laplacian
+/// (P1-15): `C^2 * 16/3 <= 4`, i.e. `c * dt / dx <= sqrt(3)/2 ~ 0.866` (the
+/// 5-point stencil allowed only `1/sqrt(2)`). See the `fdtd` module docs.
+pub const COURANT_LIMIT_2D: f32 = 0.866_025_4;
 
 /// Range of sound speeds playtests may explore. Every system must behave
 /// correctly anywhere inside it (tests sweep it). Its upper bound comes from the
@@ -73,6 +75,8 @@ impl WaveTiming {
         distance_m / self.sound_speed_mps
     }
 
+    /// Whether the scheme is stable at this Courant number (strictly below
+    /// [`COURANT_LIMIT_2D`]) and the speed is positive.
     pub fn is_stable(&self) -> bool {
         self.courant > 0.0 && self.courant < COURANT_LIMIT_2D && self.sound_speed_mps > 0.0
     }
@@ -87,13 +91,27 @@ mod tests {
     #[test]
     fn default_timing_is_stable() {
         assert!(WaveTiming::default().is_stable());
+        // Above the old 5-point limit 1/sqrt(2), below the 9-point one.
         assert!(
-            !WaveTiming {
+            WaveTiming {
                 courant: 0.75,
                 ..Default::default()
             }
             .is_stable()
         );
+        assert!(
+            !WaveTiming {
+                courant: 0.87,
+                ..Default::default()
+            }
+            .is_stable()
+        );
+    }
+
+    #[test]
+    fn courant_limit_is_sqrt_three_quarters() {
+        assert_eq!(COURANT_LIMIT_2D, 0.75f32.sqrt());
+        assert!((f64::from(COURANT_LIMIT_2D) - 0.75f64.sqrt()).abs() < 1e-7);
     }
 
     #[test]

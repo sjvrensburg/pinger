@@ -436,6 +436,12 @@ fn shader_constants_match_rust() {
             "{name}"
         );
     }
+    // The 9-point Laplacian's divisor (P1-15): same f32 bits on both sides.
+    let (m, _) = load(FDTD);
+    assert_eq!(
+        f32_constant(&m, "ONE_SIXTH").to_bits(),
+        pinger_acoustics::fdtd::ONE_SIXTH.to_bits()
+    );
     // The palette arrays have PALETTE_SLOTS entries (`material & 7u` relies on it).
     assert_eq!(PALETTE_SLOTS, 8);
     let (m, _) = load(FDTD);
@@ -449,8 +455,8 @@ fn shader_constants_match_rust() {
     );
 }
 
-/// The FDTD stencil (neighbour set, walls, Laplacian) stays in one delimited
-/// block so it can be swapped without touching the rest of the kernel.
+/// The FDTD stencil (neighbour set, walls, Laplacian; the 9-point one since
+/// P1-15) stays in one delimited block, outside the shared toroidal block.
 #[test]
 fn fdtd_stencil_is_one_block() {
     let src = source(FDTD);
@@ -460,14 +466,22 @@ fn fdtd_stencil_is_one_block() {
     let end = src.find("// ---- END STENCIL").expect("END STENCIL marker");
     assert!(begin < end);
     let block = &src[begin..end];
-    for f in ["fn stencil_walls(", "fn laplacian("] {
+    for f in [
+        "fn stencil_walls(",
+        "fn laplacian(",
+        "fn diagonal_indices(",
+        "fn diagonal_cuts(",
+        "const ONE_SIXTH",
+    ] {
         assert!(block.contains(f), "{f} must live in the STENCIL block");
         assert_eq!(src.matches(f).count(), 1, "{f} defined once");
     }
     // Outside the block nothing reads the neighbours' pressure.
     let outside = format!("{}{}", &src[..begin], &src[end..]);
-    assert!(
-        !outside.contains("state_in[nb"),
-        "neighbour gather outside STENCIL"
-    );
+    for gather in ["state_in[nb", "state_in[dg", "diagonal_indices("] {
+        assert!(
+            !outside.contains(gather),
+            "neighbour gather outside STENCIL: {gather}"
+        );
+    }
 }

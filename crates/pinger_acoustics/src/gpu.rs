@@ -222,8 +222,11 @@ impl GpuEmitter {
 pub struct GpuMaterial {
     /// Damping `sigma` per step for a water cell of this material.
     pub absorption: f32,
-    /// Damping `sigma` added to a water cell for each face it shares with a
-    /// solid cell of this material (impedance wall, see [`wall_loss`]).
+    /// Damping `sigma` a straight wall of this material adds to the water cell
+    /// next to it (impedance wall, see [`wall_loss`]). The 9-point solver adds
+    /// it per wall link with the stencil's weight, `4/6` per solid face and
+    /// `1/6` per solid or cut diagonal, so a straight wall (1 face + 2
+    /// diagonals) adds exactly this (`fdtd.rs`, "Walls").
     pub wall_loss: f32,
     /// Target amplitude reflection coefficient (informational on the GPU).
     pub reflection: f32,
@@ -284,7 +287,10 @@ impl GpuPalette {
 /// amplitude ratio stays 1 (see `fdtd.rs`, "Walls"). Instead the face is
 /// a rigid (Neumann) mirror plus a locally reacting impedance: the boundary
 /// condition `dp/dn = -(beta / c) dp/dt` discretised at the water cell adds
-/// `sigma_wall = (C / 2) * beta` to that cell's damping.
+/// `sigma_wall = (C / 2) * beta` to that cell's damping. Along the normal of
+/// a straight wall the 9-point stencil (P1-15) reduces to the 1D one, and its
+/// weighted wall links sum to one face, so the closed form below is exact for
+/// it as well as for the 5-point stencil it was derived on.
 ///
 /// In the continuum `beta = (1 - R) / (1 + R)` gives reflection `R` exactly. On
 /// the grid the face sits half a cell from the cell centre, which makes the

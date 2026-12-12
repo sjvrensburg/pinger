@@ -7,7 +7,7 @@
         // Peak wavelength in cells; never below 6 (grid dispersion).
         wavelength_cells: 6.0,
         // Peak pressure added per substep (solver units).
-        amplitude: 0.5,
+        amplitude: 0.48,
         // Cone footprint radius in metres; at most half a wavelength.
         source_radius_m: 1.5,
         // Game-side source level for the hearing ledger (placeholder until P3-01).
@@ -16,24 +16,24 @@
     // Forward cone: an end-fire array along the heading (amplitude split over the elements).
     sweep: (
         wavelength_cells: 8.0,
-        amplitude: 1.0,
+        amplitude: 0.98,
         source_radius_m: 1.5,
         source_level_db: 85.0,
     ),
     // Long-range omni ping.
     pulse: (
         wavelength_cells: 12.0,
-        amplitude: 1.1,
+        amplitude: 1.05,
         source_radius_m: 1.5,
         source_level_db: 100.0,
     ),
-    // Point sources in the Sweep array (2..=8). The plan's 4 gives ~60 deg along an axis.
-    sweep_elements: 6,
+    // Point sources in the Sweep array (2..=8). The plan's 4 gives ~60 deg.
+    sweep_elements: 8,
     // Element spacing in wavelengths (end-fire: 0.25).
     sweep_spacing_wavelengths: 0.25,
     // Design -6 dB half-angle at the peak frequency; the broadband beam measures
-    // ~46-55 deg for 45 (diagonal vs axis heading).
-    sweep_half_angle_deg: 45.0,
+    // ~10 deg wider: 35 gives ~45 deg on every heading (P1-15).
+    sweep_half_angle_deg: 35.0,
     // Envelope level counted as visible when measuring reach (~60 / 150 / 250 m).
     range_threshold: 0.05,
 )
