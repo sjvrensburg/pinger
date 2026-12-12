@@ -18,4 +18,5 @@ Self-made assets get a row with Source = "original".
 
 | Path | Source | Author | Licence | Modified? |
 |---|---|---|---|---|
-| *(none yet)* | | | | |
+| `fonts/VT323-Regular.ttf` | [google/fonts `ofl/vt323`](https://github.com/google/fonts/tree/main/ofl/vt323) (upstream [phoikoi/VT323](https://github.com/phoikoi/VT323)) | Peter Hull, The VT323 Project Authors (2011) | SIL OFL 1.1 | No |
+| `fonts/VT323-OFL.txt` | the font's licence text, from the same directory (`OFL.txt`) | The VT323 Project Authors | SIL OFL 1.1 | Renamed only |

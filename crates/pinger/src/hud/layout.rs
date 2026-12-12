@@ -1,0 +1,565 @@
+//! Where the HUD panels sit and what each row says: pure functions of the
+//! screen layout, the tunables and the [`HudState`], so they are tested
+//! without rendering.
+//!
+//! # Placement
+//! Five fixed-size panels of [`PANEL_COLS`] monospace columns, in the scope
+//! tube's corners and side margins ([`CrtLayout::scope_rect`]):
+//!
+//! ```text
+//! +-------------------------------------------+------+
+//! | NAV                                  LIFE |      |
+//! | ALERTS          ( PPI scope )             | FATH |
+//! |                                           | OMET |
+//! | TRIM                              SYSTEMS |  ER  |
+//! +-------------------------------------------+------+
+//! ```
+//!
+//! On a 16:9 screen every panel lies outside the round PPI; on narrower
+//! screens the PPI reaches the edges and the panels may overlap its rim, but
+//! never the centre region ([`CENTRE_KEEPOUT`] of the PPI radius) and never
+//! the fathometer strip (tested).
+
+use bevy::math::{Rect, Vec2};
+use pinger_vessel::Severity;
+
+use super::tuning::HudTuning;
+use crate::crt::CrtLayout;
+use crate::perception::hud::{
+    HudState, HudTrim, PumpActivity, SonarGauge, SwitchLamp, WarningKind,
+};
+use crate::perception::{ImpactSeverity, ImpactSide};
+
+/// Advance width of one glyph of the HUD font (VT323: 400 of 1000 units per
+/// em), as a fraction of the font size.
+pub const GLYPH_ADVANCE_EM: f32 = 0.4;
+/// Columns of every panel (labels are [`LABEL_COLS`] wide).
+pub const PANEL_COLS: usize = 20;
+/// Label column width, characters.
+pub const LABEL_COLS: usize = 7;
+/// The panels never cover the disc of this fraction of the PPI radius
+/// around the scope centre, at any aspect ratio.
+pub const CENTRE_KEEPOUT: f32 = 0.5;
+
+/// One HUD panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HudPanel {
+    /// Top left: depth, rating, heading, speed, throttle, propeller lamp.
+    Nav,
+    /// Left, under [`HudPanel::Nav`]: lit alarms and the impact lamp.
+    Alerts,
+    /// Bottom left: trim lever and pumps.
+    Trim,
+    /// Top right of the tube: battery, load, O2, CO2, temperature, hull.
+    Life,
+    /// Bottom right of the tube: system switches and the sonar gauge (P2-17).
+    Systems,
+}
+
+impl HudPanel {
+    /// Every panel.
+    pub const ALL: [HudPanel; 5] = [
+        HudPanel::Nav,
+        HudPanel::Alerts,
+        HudPanel::Trim,
+        HudPanel::Life,
+        HudPanel::Systems,
+    ];
+
+    /// Rows of the panel (fixed, so the layout does not jump).
+    pub fn rows(self) -> usize {
+        match self {
+            HudPanel::Nav => 6,
+            // Six warning kinds and the impact lamp.
+            HudPanel::Alerts => 7,
+            HudPanel::Trim => 2,
+            HudPanel::Life => 6,
+            HudPanel::Systems => 4,
+        }
+    }
+}
+
+/// How a row's value is lit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    /// Phosphor green.
+    Normal,
+    /// Dim green: secondary, idle or off.
+    Dim,
+    /// Amber: a warning.
+    Warning,
+    /// Red: critical or failed.
+    Danger,
+}
+
+impl Tone {
+    /// The tone of an alarm level.
+    pub fn of(severity: Option<Severity>) -> Self {
+        match severity {
+            None => Tone::Normal,
+            Some(Severity::Warning) => Tone::Warning,
+            Some(Severity::Critical | Severity::Failure) => Tone::Danger,
+        }
+    }
+}
+
+/// One row: a dim label and a value lit by its tone. An empty row is dark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HudLine {
+    /// Label, padded to [`LABEL_COLS`] (may be empty).
+    pub label: String,
+    /// Value.
+    pub value: String,
+    /// How the value is lit.
+    pub tone: Tone,
+}
+
+impl HudLine {
+    fn new(label: &str, value: impl Into<String>, tone: Tone) -> Self {
+        Self {
+            label: if label.is_empty() {
+                String::new()
+            } else {
+                format!("{label:<LABEL_COLS$}")
+            },
+            value: value.into(),
+            tone,
+        }
+    }
+
+    /// A dark row.
+    pub fn blank() -> Self {
+        Self {
+            label: String::new(),
+            value: String::new(),
+            tone: Tone::Dim,
+        }
+    }
+
+    /// Characters on the row.
+    pub fn width(&self) -> usize {
+        self.label.chars().count() + self.value.chars().count()
+    }
+}
+
+/// The rows of `panel` for `hud`: exactly [`HudPanel::rows`] of them.
+pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
+    let tone = |kind| Tone::of(hud.warning(kind));
+    let mut lines = match panel {
+        HudPanel::Nav => {
+            let prop = if hud.cavitating {
+                HudLine::new("PROP", "CAVITATING", Tone::Warning)
+            } else if hud.silent_running {
+                HudLine::new("PROP", "SILENT", Tone::Normal)
+            } else {
+                HudLine::blank()
+            };
+            vec![
+                HudLine::new(
+                    "DEPTH",
+                    format!("{:.1} m", hud.depth_m),
+                    tone(WarningKind::OverDepth),
+                ),
+                HudLine::new("RATED", format!("{:.0} m", hud.depth_rating_m), Tone::Dim),
+                HudLine::new("HDG", format!("{:03}°", hud.heading_deg), Tone::Normal),
+                HudLine::new("SPD", format!("{:+.1} m/s", hud.speed_mps), Tone::Normal),
+                HudLine::new("THROT", format!("{:+}%", hud.throttle_pct), Tone::Normal),
+                prop,
+            ]
+        }
+        HudPanel::Alerts => {
+            let mut lines: Vec<HudLine> = hud
+                .warnings
+                .iter()
+                .map(|w| {
+                    HudLine::new(
+                        "",
+                        alarm_text(w.kind, w.severity),
+                        Tone::of(Some(w.severity)),
+                    )
+                })
+                .collect();
+            if let Some(hit) = hud.impact {
+                let (what, tone) = match hit.severity {
+                    ImpactSeverity::Damaging => ("IMPACT", Tone::Danger),
+                    ImpactSeverity::Scrape => ("SCRAPE", Tone::Normal),
+                };
+                lines.push(HudLine::new(
+                    "",
+                    format!("{what} {}", side_text(hit.side)),
+                    tone,
+                ));
+            }
+            lines
+        }
+        HudPanel::Trim => {
+            let trim = match hud.trim {
+                HudTrim::Positive => "POSITIVE",
+                HudTrim::Neutral => "NEUTRAL",
+                HudTrim::Negative => "NEGATIVE",
+            };
+            let pumps = match hud.pumps {
+                PumpActivity::Idle => HudLine::new("PUMPS", "IDLE", Tone::Dim),
+                PumpActivity::Filling => HudLine::new("PUMPS", "FILLING", Tone::Normal),
+                PumpActivity::Emptying => HudLine::new("PUMPS", "EMPTYING", Tone::Normal),
+            };
+            vec![HudLine::new("TRIM", trim, Tone::Normal), pumps]
+        }
+        HudPanel::Life => vec![
+            HudLine::new(
+                "BATT",
+                format!("{:.0}%", hud.battery_pct),
+                tone(WarningKind::Battery),
+            ),
+            HudLine::new("LOAD", format!("{} W", hud.power_w), Tone::Dim),
+            HudLine::new(
+                "O2",
+                format!("{:.0}%", hud.o2_pct),
+                tone(WarningKind::Oxygen),
+            ),
+            HudLine::new(
+                "CO2",
+                format!("{:.1}%", hud.co2_pct),
+                tone(WarningKind::Co2),
+            ),
+            HudLine::new(
+                "TEMP",
+                format!("{:.1}°C", hud.cabin_temp_c),
+                tone(WarningKind::Temperature),
+            ),
+            HudLine::new(
+                "HULL",
+                format!("{:.0}%", hud.hull_pct),
+                tone(WarningKind::Hull),
+            ),
+        ],
+        HudPanel::Systems => vec![
+            switch_line("SCRUB", hud.systems.scrubber),
+            switch_line("HEAT", hud.systems.heater),
+            switch_line("THRUST", hud.systems.thrusters),
+            hud.sonar.map_or_else(HudLine::blank, sonar_line),
+        ],
+    };
+    lines.resize_with(panel.rows(), HudLine::blank);
+    lines.truncate(panel.rows());
+    lines
+}
+
+fn switch_line(label: &str, lamp: SwitchLamp) -> HudLine {
+    match lamp {
+        SwitchLamp::On => HudLine::new(label, "ON", Tone::Normal),
+        SwitchLamp::Off => HudLine::new(label, "OFF", Tone::Dim),
+        SwitchLamp::NoPower => HudLine::new(label, "NO POWER", Tone::Danger),
+    }
+}
+
+/// The P2-17 capacitor gauge: `|||..  T S .` (lit segments, then a letter
+/// per ready lamp, `.` when dark).
+fn sonar_line(g: SonarGauge) -> HudLine {
+    let lit = usize::from(g.lit.min(g.segments));
+    let bar = format!(
+        "{}{}",
+        "|".repeat(lit),
+        ".".repeat(usize::from(g.segments) - lit)
+    );
+    let lamp = |on: bool, c: char| if on { c } else { '.' };
+    let lamps = format!(
+        "{} {} {}",
+        lamp(g.ready.tick, 'T'),
+        lamp(g.ready.sweep, 'S'),
+        lamp(g.ready.pulse, 'P')
+    );
+    let tone = if g.ready.tick {
+        Tone::Normal
+    } else {
+        Tone::Dim
+    };
+    HudLine::new("SONAR", format!("{bar} {lamps}"), tone)
+}
+
+fn alarm_text(kind: WarningKind, severity: Severity) -> String {
+    let what = match kind {
+        WarningKind::Battery => "BATTERY",
+        WarningKind::Oxygen => "OXYGEN",
+        WarningKind::Co2 => "CO2",
+        WarningKind::Hull => "HULL",
+        WarningKind::Temperature => "COLD",
+        WarningKind::OverDepth => return "! OVER DEPTH".into(),
+    };
+    let level = match severity {
+        Severity::Warning => "LOW",
+        Severity::Critical => "CRITICAL",
+        Severity::Failure => "FAILED",
+    };
+    let level = match (kind, severity) {
+        (WarningKind::Co2, Severity::Warning) => "HIGH",
+        (WarningKind::Battery, Severity::Failure) => "FLAT",
+        (WarningKind::Oxygen, Severity::Failure) => "OUT",
+        (WarningKind::Hull, Severity::Failure) => "BREACHED",
+        (WarningKind::Temperature, Severity::Warning) => "WARNING",
+        _ => level,
+    };
+    format!("! {what} {level}")
+}
+
+fn side_text(side: ImpactSide) -> &'static str {
+    match side {
+        ImpactSide::Bow => "BOW",
+        ImpactSide::Stern => "STERN",
+        ImpactSide::Starboard => "STBD",
+        ImpactSide::Port => "PORT",
+        ImpactSide::Keel => "KEEL",
+        ImpactSide::Top => "TOP",
+    }
+}
+
+/// The HUD's geometry for one screen, in the unit of the [`CrtLayout`]'s
+/// viewport (logical pixels in game).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudLayout {
+    /// Font size.
+    pub font_px: f32,
+    /// Line pitch.
+    pub line_px: f32,
+    /// Each panel's rect (`y` down, origin top-left), in [`HudPanel::ALL`] order.
+    pub panels: [(HudPanel, Rect); 5],
+}
+
+impl HudLayout {
+    /// The layout for the screen `crt` describes. See the [module docs](self).
+    pub fn new(tuning: &HudTuning, crt: &CrtLayout) -> Self {
+        let h = crt.viewport.y;
+        let font_px = (tuning.font_height * h).max(tuning.min_font_px);
+        let line_px = font_px * tuning.line_spacing;
+        let pad = tuning.margin * h;
+        // One column of slack for glyph-size rounding.
+        let width = (PANEL_COLS + 1) as f32 * GLYPH_ADVANCE_EM * font_px;
+        let height = |p: HudPanel| p.rows() as f32 * line_px;
+        let scope = crt.scope_rect();
+        let left = scope.min.x + pad;
+        let right = scope.max.x - pad - width;
+        let top = scope.min.y + pad;
+        let bottom = |p: HudPanel| scope.max.y - pad - height(p);
+        let at = |x: f32, y: f32, p: HudPanel| {
+            (
+                p,
+                Rect::from_corners(Vec2::new(x, y), Vec2::new(x + width, y + height(p))),
+            )
+        };
+        let alerts_top = top + height(HudPanel::Nav) + line_px;
+        Self {
+            font_px,
+            line_px,
+            panels: [
+                at(left, top, HudPanel::Nav),
+                at(left, alerts_top, HudPanel::Alerts),
+                at(left, bottom(HudPanel::Trim), HudPanel::Trim),
+                at(right, top, HudPanel::Life),
+                at(right, bottom(HudPanel::Systems), HudPanel::Systems),
+            ],
+        }
+    }
+
+    /// The rect of `panel`.
+    pub fn rect(&self, panel: HudPanel) -> Rect {
+        self.panels
+            .iter()
+            .find(|(p, _)| *p == panel)
+            .map(|(_, r)| *r)
+            .expect("every panel is laid out")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crt::CrtTuning;
+    use crate::perception::hud::{HudImpact, HudSystems, HudWarning, SonarReady};
+    use pinger_core::CellCoord;
+
+    fn crt(w: f32, h: f32) -> CrtLayout {
+        CrtLayout::new(
+            &CrtTuning::default(),
+            Vec2::new(w, h),
+            CellCoord::new(0, 0),
+            Vec2::splat(256.0),
+            0.0,
+        )
+    }
+
+    /// Whether `rect` reaches into the disc at `c` of radius `r`.
+    fn hits_disc(rect: Rect, c: Vec2, r: f32) -> bool {
+        let nearest = c.clamp(rect.min, rect.max);
+        nearest.distance(c) < r
+    }
+
+    fn overlaps(a: Rect, b: Rect) -> bool {
+        !a.intersect(b).is_empty()
+    }
+
+    #[test]
+    fn panels_keep_off_the_scope_centre_and_the_fathometer_strip() {
+        let sixteen_nine = [
+            (1280.0, 720.0),
+            (1600.0, 900.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+        ];
+        let others = [
+            (1280.0, 800.0),
+            (1200.0, 900.0),
+            (1280.0, 1024.0),
+            (2560.0, 1080.0),
+            (800.0, 600.0),
+        ];
+        for (w, h) in sixteen_nine.into_iter().chain(others) {
+            let c = crt(w, h);
+            let hud = HudLayout::new(&HudTuning::default(), &c);
+            let screen = Rect::new(0.0, 0.0, w, h);
+            let strip = c.fathometer_rect();
+            let centre = c.ppi_centre_px();
+            let keepout = CENTRE_KEEPOUT * c.ppi_radius_px();
+            for (i, (p, r)) in hud.panels.iter().enumerate() {
+                assert!(r.width() > 0.0 && r.height() > 0.0);
+                assert_eq!(screen.union(*r), screen, "{w}x{h} {p:?} {r:?} off screen");
+                assert!(
+                    !overlaps(*r, strip),
+                    "{w}x{h} {p:?} {r:?} in the fathometer strip"
+                );
+                assert!(
+                    !hits_disc(*r, centre, keepout),
+                    "{w}x{h} {p:?} {r:?} covers the scope centre"
+                );
+                for (q, s) in &hud.panels[i + 1..] {
+                    assert!(!overlaps(*r, *s), "{w}x{h} {p:?} overlaps {q:?}");
+                }
+            }
+            // On 16:9 screens the readouts stay clear of the whole PPI.
+            if (w / h - 16.0 / 9.0).abs() < 1e-3 {
+                for (p, r) in &hud.panels {
+                    assert!(
+                        !hits_disc(*r, centre, c.ppi_radius_px()),
+                        "{w}x{h} {p:?} {r:?} covers the PPI"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn layout_scales_with_the_screen_height() {
+        let t = HudTuning::default();
+        let a = HudLayout::new(&t, &crt(1600.0, 900.0));
+        let b = HudLayout::new(&t, &crt(3200.0, 1800.0));
+        assert!((a.font_px - 21.6).abs() < 1e-3);
+        assert!((b.font_px - 2.0 * a.font_px).abs() < 1e-3);
+        assert!((b.rect(HudPanel::Life).min - 2.0 * a.rect(HudPanel::Life).min).length() < 1e-2);
+        // Tiny windows keep a legible floor.
+        let tiny = HudLayout::new(&t, &crt(320.0, 180.0));
+        assert_eq!(tiny.font_px, t.min_font_px);
+    }
+
+    fn busy_state() -> HudState {
+        let warnings = [
+            WarningKind::Battery,
+            WarningKind::Oxygen,
+            WarningKind::Co2,
+            WarningKind::Hull,
+            WarningKind::Temperature,
+            WarningKind::OverDepth,
+        ]
+        .into_iter()
+        .map(|kind| HudWarning {
+            kind,
+            severity: Severity::Critical,
+        })
+        .collect();
+        HudState {
+            depth_m: 3199.9,
+            depth_rating_m: 3150.0,
+            heading_deg: 7,
+            speed_mps: -1.2,
+            throttle_pct: -100,
+            cavitating: true,
+            silent_running: true,
+            trim: HudTrim::Negative,
+            pumps: PumpActivity::Emptying,
+            battery_pct: 100.0,
+            power_w: 3480,
+            o2_pct: 100.0,
+            co2_pct: 12.5,
+            cabin_temp_c: -1.5,
+            hull_pct: 100.0,
+            systems: HudSystems {
+                scrubber: SwitchLamp::NoPower,
+                heater: SwitchLamp::NoPower,
+                thrusters: SwitchLamp::NoPower,
+            },
+            warnings,
+            impact: Some(HudImpact {
+                side: ImpactSide::Starboard,
+                severity: ImpactSeverity::Damaging,
+            }),
+            sonar: Some(SonarGauge {
+                segments: 5,
+                lit: 2,
+                ready: SonarReady {
+                    tick: true,
+                    sweep: true,
+                    pulse: false,
+                },
+            }),
+        }
+    }
+
+    #[test]
+    fn every_row_fits_its_panel() {
+        for hud in [HudState::default(), busy_state()] {
+            for p in HudPanel::ALL {
+                let lines = panel_lines(p, &hud);
+                assert_eq!(lines.len(), p.rows(), "{p:?}");
+                for l in &lines {
+                    assert!(l.width() <= PANEL_COLS, "{p:?}: {l:?} too wide");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rows_show_the_values_and_their_alarm_tones() {
+        let mut hud = busy_state();
+        let nav = panel_lines(HudPanel::Nav, &hud);
+        assert_eq!(nav[0].value, "3199.9 m");
+        assert_eq!(nav[0].tone, Tone::Danger, "over depth is red");
+        assert_eq!(nav[2].value, "007°");
+        assert_eq!(nav[3].value, "-1.2 m/s");
+        assert_eq!(nav[4].value, "-100%");
+        assert_eq!(nav[5].value, "CAVITATING");
+        let alerts = panel_lines(HudPanel::Alerts, &hud);
+        assert_eq!(alerts[2].value, "! CO2 CRITICAL");
+        assert_eq!(alerts[5].value, "! OVER DEPTH");
+        assert_eq!(alerts[6].value, "IMPACT STBD");
+        assert!(alerts.iter().all(|l| l.tone == Tone::Danger));
+        let sys = panel_lines(HudPanel::Systems, &hud);
+        assert_eq!(sys[0].value, "NO POWER");
+        assert_eq!(sys[3].value, "||... T S .");
+
+        // A CO2 warning is amber, on both the gauge and the alarm panel.
+        hud.warnings = vec![HudWarning {
+            kind: WarningKind::Co2,
+            severity: Severity::Warning,
+        }];
+        hud.impact = None;
+        hud.sonar = None;
+        let life = panel_lines(HudPanel::Life, &hud);
+        assert_eq!(life[3].value, "12.5%");
+        assert_eq!(life[3].tone, Tone::Warning);
+        assert_eq!(life[0].tone, Tone::Normal);
+        let alerts = panel_lines(HudPanel::Alerts, &hud);
+        assert_eq!(alerts[0].value, "! CO2 HIGH");
+        assert_eq!(alerts[0].tone, Tone::Warning);
+        assert!(alerts[1..].iter().all(|l| l.value.is_empty()));
+        // No capacitor yet: its row stays dark.
+        assert_eq!(panel_lines(HudPanel::Systems, &hud)[3], HudLine::blank());
+    }
+}

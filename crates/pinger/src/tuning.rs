@@ -35,6 +35,7 @@ use serde::de::DeserializeOwned;
 
 use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
+use crate::hud::HudTuning;
 use crate::perception::{FathometerTuning, ScopeTuning};
 use crate::runtime::RuntimeMode;
 use crate::vessel::ImpactTuning;
@@ -187,6 +188,14 @@ impl Tunable for ImpactTuning {
 
     fn validate(&self) -> Result<(), String> {
         ImpactTuning::validate(self)
+    }
+}
+
+impl Tunable for HudTuning {
+    const NAME: &'static str = "hud";
+
+    fn validate(&self) -> Result<(), String> {
+        HudTuning::validate(self)
     }
 }
 
@@ -440,6 +449,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<NoiseTuning>::default(),
             TunablesPlugin::<ImpactTuning>::default(),
             TunablesPlugin::<FathometerTuning>::default(),
+            TunablesPlugin::<HudTuning>::default(),
         ));
     }
 }

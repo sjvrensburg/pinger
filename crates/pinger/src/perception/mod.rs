@@ -12,10 +12,12 @@
 //! | [`screenshot`] | [`ScreenshotObservation`]: the whole CRT screen read back from the GPU (`headless-gpu`), as PNG on the wire | P1-14 |
 //! | [`impact`] | [`ImpactObservation`]: the last hull impact as felt (when, how hard, which side, whether it hurt) and a count | P2-13 |
 //! | [`fathometer`] | [`FathometerState`]: the vertical echo sounder's trace, caret, crush line, thermoclines and echo blips, in a dive | P2-11 |
+//! | [`hud`] | [`HudState`]: the cockpit gauges and lit alarms, at gauge precision | P2-12 |
 //!
-//! The HUD (phase 2), `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
+//! `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
 
 pub mod fathometer;
+pub mod hud;
 pub mod impact;
 pub mod scope;
 pub mod screenshot;
@@ -26,6 +28,7 @@ pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
 };
+pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
 pub use screenshot::{
@@ -49,6 +52,9 @@ pub enum PerceptionSystems {
     /// [`fathometer::update_fathometer`]: the [`Fathometer`], in a dive,
     /// after [`VesselSystems::Step`] (the sub has moved, its pings are out).
     Fathometer,
+    /// [`HudState`] from the vessel, this tick's levers and the impacts,
+    /// after [`PerceptionSystems::Impact`].
+    Hud,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -71,6 +77,7 @@ impl Plugin for PerceptionPlugin {
             .init_resource::<ScreenshotCapture>()
             .init_resource::<LatestScreenshot>()
             .init_resource::<ImpactObservation>()
+            .init_resource::<HudState>()
             .add_systems(
                 Last,
                 screenshot::request_screenshot.run_if(screenshot::screenshot_requested),
@@ -81,12 +88,21 @@ impl Plugin for PerceptionPlugin {
                 (
                     PerceptionSystems::Scope.after(WaveSystems::Backend),
                     PerceptionSystems::Impact.after(VesselSystems::Step),
+                    PerceptionSystems::Hud.after(PerceptionSystems::Impact),
                 ),
             )
-            .add_systems(OnEnter(AppState::Dive), impact::reset_impacts)
+            .add_systems(
+                OnEnter(AppState::Dive),
+                (impact::reset_impacts, hud::reset_gauges),
+            )
             .add_systems(
                 FixedUpdate,
-                impact::feel_impacts.in_set(PerceptionSystems::Impact),
+                (
+                    impact::feel_impacts.in_set(PerceptionSystems::Impact),
+                    hud::read_gauges
+                        .in_set(PerceptionSystems::Hud)
+                        .run_if(in_state(AppState::Dive)),
+                ),
             )
             .add_systems(
                 FixedUpdate,

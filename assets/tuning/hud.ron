@@ -1,0 +1,19 @@
+// Cockpit HUD (pinger::hud::HudTuning, P2-12): the phosphor readouts around the scope.
+// The readouts sit in the scope tube's corners and side margins, never over the scope centre
+// and never in the fathometer strip (right 12 %). Sizes are fractions of the screen height.
+// Colours are the CRT palette's: green, amber for warnings, red for critical.
+// Hot-reloads under `cargo dev`.
+(
+    // How long the impact lamp stays lit after a hull impact, s. (Shapes the HUD data agents see.)
+    impact_window_s: 3.0,
+    // Font size, fraction of the screen height (0.024 = 21.6 px at 900 px), and its floor in px.
+    font_height: 0.024,
+    min_font_px: 12.0,
+    // Line pitch, multiple of the font size.
+    line_spacing: 1.15,
+    // Gap to the screen edge and to the scope tube's right edge, fraction of the screen height.
+    margin: 0.022,
+    // Faint phosphor halo behind the text: opacity (0 = none) and offset in px.
+    glow_alpha: 0.25,
+    glow_offset_px: 1.0,
+)
