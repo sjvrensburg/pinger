@@ -87,6 +87,10 @@ Horizontal cells are 1 m. Slices are 5 m apart. Constants live in
 reference that is fixed for the whole project (`0 dB` = the quietest sound a
 default hydrophone resolves).
 
+**Trench storage (ADR 0005).** `pinger_trench::TrenchSectorVolume` addresses cells as signed `(x, y, slice)`, slice 0
+at the sector's `z_origin`. Every read outside the sector returns solid rock, so neighbour lookups need no bounds
+checks. Write large regions with `fill_box`, then call `compact()` before handing a sector to the game.
+
 **Bevy transforms.** A `Transform` is for drawing only. Authoritative position
 is a `TrenchPos` component (or `pinger_vessel` state). Screen-space is a
 projection that the presentation code owns.

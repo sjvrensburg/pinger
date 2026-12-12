@@ -18,3 +18,11 @@ The GDD's 16 B `AcousticCell` × 1024² × 100 slices is about 1.68 GB per secto
 - Per-cell material variation such as "slightly more reflective rock" needs either more
   palette entries or a third byte later. That is acceptable.
 - Slice interpolation interpolates density. Material comes from the slice with the higher density.
+
+## Amendment (P2-01, 2026-12-12)
+- Tiles have a third form, `Palette`: up to 16 distinct cells with a 4-bit index per cell (545 B instead of
+  2 KB). With 32 m tiles almost every tile of a carved sector touches a wall, so uniform/dense alone measured
+  173 MB for a 30 %-carved 1024 × 1024 × 100 sector. With palette tiles it is 47 MB (hard walls) or 49 MB (walls
+  ramped over 8 density levels). Full 8-bit wall ramps still need dense tiles (≈ 175 MB): see open question Q14.
+- A slice whose cells are all equal is stored as one cell, so an untouched sector takes a few kilobytes.
+- Every read outside the sector returns solid rock.

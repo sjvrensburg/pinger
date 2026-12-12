@@ -13,6 +13,7 @@ work is not blocked. The owner (project lead) answers by moving the question to
 | Q3 | Moss: loyal, or complicit? | GDD 13.3 | Loyal | Phase 9 |
 | Q4 | Cockpit diegesis: CRT only, or glance away at breakers and leak patches? | GDD 13.4 | CRT only for the vertical slice | Phase 7/11 |
 | Q5 | Opt-in microphone input feeding the hull noise bus? | GDD 13.5 | Out of scope until after phase 8 | Phase 11 |
+| Q14 | Wall density in generated sectors: how many distinct density values may a wall ramp use? P2-01 measured a 30 %-carved 1024 x 1024 x 100 sector (spheres of radius 21 m) at **47 MB** with hard rock/water walls and **49 MB** with a signed-distance ramp quantised to 8 levels (wall tiles fit a 16-entry palette), but **173–182 MB** with full 8-bit ramps (wall tiles fall back to 2 KB dense storage) | P2-01, ADR 0005 | Generators (P2-04 fixture, phase-4 carving) quantise wall density to **at most 8 non-zero levels** per material; the volume still stores any value, at dense-tile cost. Revisit if P2-03's sub-slice floor precision suffers | P2-04, phase 4 |
 
 ## Decided
 
