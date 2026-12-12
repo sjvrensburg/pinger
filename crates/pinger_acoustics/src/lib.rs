@@ -5,6 +5,8 @@
 //!
 //! * [`timing`]: game-time sound speed and how many FDTD substeps run per frame
 //!   (ADR 0004).
+//! * [`gpu`]: `#[repr(C)]` layouts shared with the WGSL kernels (`SimParams`,
+//!   `GpuEmitter`, the palette upload).
 //! * `fdtd` *(phase 1, P1-02)*: CPU 2D FDTD solver on a toroidal window. It must
 //!   match `assets/shaders/fdtd_wave_step.wgsl` step for step; the GPU parity
 //!   test (P1-09) compares them. The procedural generator also uses it for the
@@ -17,4 +19,5 @@
 //! `tests/wgsl_validate.rs` parses and validates every shader in `assets/shaders`
 //! with naga, so shader syntax and type errors fail `cargo test` without a GPU.
 
+pub mod gpu;
 pub mod timing;

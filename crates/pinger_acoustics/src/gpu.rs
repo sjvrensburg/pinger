@@ -1,0 +1,393 @@
+//! Byte layouts shared between the CPU reference solver and the WGSL kernels.
+//!
+//! Every struct here is `#[repr(C)]` + [`Pod`] and mirrors a WGSL struct in
+//! `assets/shaders/fdtd_wave_step.wgsl` (written in P1-05) field for field.
+//! The tests at the bottom pin each size and field offset; if one fails, the
+//! WGSL twin must change in the same commit.
+//!
+//! Uniforms follow WGSL's uniform address-space rules (std140-like: struct size
+//! a multiple of 16 B, array stride a multiple of 16 B). Storage arrays follow
+//! std430-like rules.
+//!
+//! The CPU also uses these values itself (the palette's precomputed
+//! `wall_loss`, the solid-density threshold), so both sides start from the
+//! same bits.
+
+use bytemuck::{Pod, Zeroable};
+use glam::{IVec2, Vec2};
+use pinger_core::units::SOLID_DENSITY_THRESHOLD;
+use pinger_core::{Cell, MaterialPalette};
+
+/// Number of palette slots uploaded to the GPU. The 5 materials are padded to 8,
+/// and a cell's material byte selects slot `material & (PALETTE_SLOTS - 1)`
+/// (see [`palette_slot`]), so a corrupt byte can never index out of bounds.
+pub const PALETTE_SLOTS: usize = 8;
+
+/// Palette slot for a stored material byte. The WGSL twin is
+/// `material & 7u`.
+#[inline]
+pub fn palette_slot(material: u8) -> usize {
+    material as usize & (PALETTE_SLOTS - 1)
+}
+
+/// Smallest stored density byte that counts as solid.
+///
+/// Equivalent to `cell.density_f32() >= SOLID_DENSITY_THRESHOLD` for every
+/// byte (tested), but an integer compare, so the CPU and the GPU agree exactly.
+pub fn solid_density_min() -> u8 {
+    (0..=u8::MAX)
+        .find(|&d| f32::from(d) / 255.0 >= SOLID_DENSITY_THRESHOLD)
+        .unwrap_or(u8::MAX)
+}
+
+/// Whether `cell` is a wall for the wave solver, given [`solid_density_min`].
+#[inline]
+pub fn is_solid(cell: Cell, solid_min: u8) -> bool {
+    cell.density >= solid_min
+}
+
+/// Per-dispatch simulation parameters (a uniform).
+///
+/// WGSL twin, in `assets/shaders/fdtd_wave_step.wgsl`:
+/// ```wgsl
+/// struct SimParams {
+///     window_origin: vec2<i32>,   // offset  0
+///     grid_size: u32,             // offset  8
+///     courant_sq: f32,            // offset 12
+///     sponge_width: u32,          // offset 16
+///     sponge_max: f32,            // offset 20
+///     solid_density_min: u32,     // offset 24
+///     emitter_count: u32,         // offset 28
+///     frame: u32,                 // offset 32
+///     substep: u32,               // offset 36
+///     _pad0: u32,                 // offset 40
+///     _pad1: u32,                 // offset 44
+/// }                               // size 48
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
+pub struct SimParams {
+    /// World cell of the window's logical (0, 0) corner.
+    pub window_origin: IVec2,
+    /// Window side `n` in cells; buffers are `n * n`, indexed toroidally.
+    pub grid_size: u32,
+    /// `courant^2` for this substep (from `WaveTiming`, never cached).
+    pub courant_sq: f32,
+    /// Sponge width `w` in cells along the logical window edge.
+    pub sponge_width: u32,
+    /// Sponge damping at the very edge (`sigma` per step).
+    pub sponge_max: f32,
+    /// Density byte at or above which a cell is solid ([`solid_density_min`]).
+    pub solid_density_min: u32,
+    /// Emitters per substep row in the emitter array.
+    pub emitter_count: u32,
+    /// Frame counter (for integer hashes; never a float time).
+    pub frame: u32,
+    /// Index of this substep within the frame: the emitter row to read.
+    pub substep: u32,
+    /// Padding to a 16-byte multiple.
+    pub _pad: [u32; 2],
+}
+
+/// One soft source for one substep (an element of a storage array laid out
+/// `[substep][emitter]`). The CPU evaluates waveforms and uploads samples, so
+/// the GPU never evaluates a waveform.
+///
+/// WGSL twin:
+/// ```wgsl
+/// struct GpuEmitter {
+///     pos: vec2<f32>,    // offset 0, world metres
+///     amplitude: f32,    // offset 8, this substep's sample
+///     radius: f32,       // offset 12, metres
+/// }                      // size 16
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
+pub struct GpuEmitter {
+    /// Centre in world metres.
+    pub pos: Vec2,
+    /// Pressure added at the centre this substep (scaled by the cone falloff).
+    pub amplitude: f32,
+    /// Falloff radius in metres; emitters with `radius <= 0` do nothing.
+    pub radius: f32,
+}
+
+impl GpuEmitter {
+    /// Whether this emitter changes the field this substep.
+    pub fn is_active(&self) -> bool {
+        self.amplitude != 0.0 && self.radius > 0.0
+    }
+}
+
+/// GPU form of one [`pinger_core::MaterialParams`], plus the precomputed wall
+/// coefficient the solver needs.
+///
+/// `MaterialParams` itself is `Pod` and 16 B, but the solver needs
+/// `wall_loss`, which depends on the Courant number and a reference
+/// wavelength (see [`wall_loss`]). Computing it once on the CPU and uploading it
+/// keeps transcendental functions out of the kernel and keeps CPU and GPU on
+/// the same bits.
+///
+/// WGSL twin:
+/// ```wgsl
+/// struct GpuMaterial {
+///     absorption: f32,     // offset  0
+///     wall_loss: f32,      // offset  4
+///     reflection: f32,     // offset  8
+///     ambient_noise: f32,  // offset 12
+///     phosphor_hold: f32,  // offset 16
+///     _pad0: f32,          // offset 20
+///     _pad1: f32,          // offset 24
+///     _pad2: f32,          // offset 28
+/// }                        // size 32 (array stride 32)
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
+pub struct GpuMaterial {
+    /// Damping `sigma` per step for a water cell of this material.
+    pub absorption: f32,
+    /// Damping `sigma` added to a water cell for each face it shares with a
+    /// solid cell of this material (impedance wall, see [`wall_loss`]).
+    pub wall_loss: f32,
+    /// Target amplitude reflection coefficient (informational on the GPU).
+    pub reflection: f32,
+    /// Ambient noise level (used by later shaders).
+    pub ambient_noise: f32,
+    /// Phosphor persistence multiplier (used by the display shader).
+    pub phosphor_hold: f32,
+    /// Padding to a 16-byte multiple.
+    pub _pad: [f32; 3],
+}
+
+/// The material palette upload: 8 slots (5 materials, padded with zeroed slots).
+///
+/// WGSL twin:
+/// ```wgsl
+/// struct GpuPalette {
+///     materials: array<GpuMaterial, 8>,  // offset 0, stride 32
+/// }                                      // size 256
+/// ```
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
+pub struct GpuPalette {
+    /// Slot `i` holds `MaterialId` `i`; slots 5..8 are zero (an absorbing,
+    /// lossless-water placeholder that only corrupt data can reach).
+    pub materials: [GpuMaterial; PALETTE_SLOTS],
+}
+
+impl GpuPalette {
+    /// Build the upload from the tunable palette for a given Courant number and
+    /// wall reference wavelength (in cells).
+    pub fn build(palette: &MaterialPalette, courant: f32, wall_ref_wavelength_cells: f32) -> Self {
+        let mut out = Self::default();
+        for (slot, m) in out.materials.iter_mut().zip(palette.entries.iter()) {
+            *slot = GpuMaterial {
+                absorption: m.absorption,
+                wall_loss: wall_loss(m.reflection, courant, wall_ref_wavelength_cells),
+                reflection: m.reflection,
+                ambient_noise: m.ambient_noise,
+                phosphor_hold: m.phosphor_hold,
+                _pad: [0.0; 3],
+            };
+        }
+        out
+    }
+
+    /// Material for a stored material byte.
+    #[inline]
+    pub fn get(&self, material: u8) -> &GpuMaterial {
+        &self.materials[palette_slot(material)]
+    }
+}
+
+/// Per-face damping that makes a solid face reflect a normally incident wave
+/// with amplitude ratio `reflection`.
+///
+/// **Why not the GDD-review form** `p_ghost = R * p_centre`: for any real `R`
+/// that boundary only shifts the phase of the reflected wave, and the
+/// amplitude ratio stays 1 (see `fdtd.rs`, "Walls"). Instead the face is
+/// a rigid (Neumann) mirror plus a locally reacting impedance: the boundary
+/// condition `dp/dn = -(beta / c) dp/dt` discretised at the water cell adds
+/// `sigma_wall = (C / 2) * beta` to that cell's damping.
+///
+/// In the continuum `beta = (1 - R) / (1 + R)` gives reflection `R` exactly. On
+/// the grid the face sits half a cell from the cell centre, which makes the
+/// reflection depend on wavelength, so `beta` is calibrated to give exactly
+/// `R` at `wall_ref_wavelength_cells` for the Courant number in use (closed
+/// form below). A reference wavelength of `0` (or anything `<= 2`) selects the
+/// uncalibrated low-frequency value.
+///
+/// Only `+ - * /` and `sqrt` (all correctly rounded in IEEE 754) are used, in
+/// `f64`, so the result is the same on every platform.
+pub fn wall_loss(reflection: f32, courant: f32, wall_ref_wavelength_cells: f32) -> f32 {
+    let r = f64::from(reflection).clamp(0.0, 1.0);
+    let c = f64::from(courant);
+    if r >= 1.0 {
+        return 0.0;
+    }
+    let lambda = f64::from(wall_ref_wavelength_cells);
+    // sin(pi / lambda): half the phase step per cell at the reference wavelength.
+    let s = if lambda.is_finite() && lambda > 2.0 {
+        sin_series(std::f64::consts::PI / lambda)
+    } else {
+        0.0
+    };
+    let cos_phi = (1.0 - s * s).sqrt();
+    // cos(theta / 2) with sin(theta / 2) = C sin(phi) (discrete dispersion relation).
+    let cos_half_theta = (1.0 - c * c * s * s).sqrt();
+    // |r|^2 = (x^2 + 1 - 2 x cos(phi)) / (x^2 + 1 + 2 x cos(phi)), x = beta cos(theta/2).
+    let g = cos_phi * (1.0 + r * r) / (1.0 - r * r);
+    // Small R may be unreachable at a short reference wavelength; x = 1 is then the
+    // least reflective choice.
+    let x = if g > 1.0 {
+        g - (g * g - 1.0).sqrt()
+    } else {
+        1.0
+    };
+    let beta = x / cos_half_theta;
+    (0.5 * c * beta) as f32
+}
+
+/// `sin(x)` for `0 <= x <= pi/2` by its Taylor series (deterministic, no libm).
+fn sin_series(x: f64) -> f64 {
+    let x2 = x * x;
+    let mut term = x;
+    let mut sum = x;
+    for k in 1..12 {
+        let k = f64::from(k);
+        term *= -x2 / ((2.0 * k) * (2.0 * k + 1.0));
+        sum += term;
+    }
+    sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use approx::assert_relative_eq;
+    use pinger_core::MaterialId;
+    use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn sim_params_layout() {
+        assert_eq!(size_of::<SimParams>(), 48);
+        assert_eq!(size_of::<SimParams>() % 16, 0);
+        assert_eq!(offset_of!(SimParams, window_origin), 0);
+        assert_eq!(offset_of!(SimParams, grid_size), 8);
+        assert_eq!(offset_of!(SimParams, courant_sq), 12);
+        assert_eq!(offset_of!(SimParams, sponge_width), 16);
+        assert_eq!(offset_of!(SimParams, sponge_max), 20);
+        assert_eq!(offset_of!(SimParams, solid_density_min), 24);
+        assert_eq!(offset_of!(SimParams, emitter_count), 28);
+        assert_eq!(offset_of!(SimParams, frame), 32);
+        assert_eq!(offset_of!(SimParams, substep), 36);
+        assert_eq!(offset_of!(SimParams, _pad), 40);
+    }
+
+    #[test]
+    fn gpu_emitter_layout() {
+        assert_eq!(size_of::<GpuEmitter>(), 16);
+        assert_eq!(offset_of!(GpuEmitter, pos), 0);
+        assert_eq!(offset_of!(GpuEmitter, amplitude), 8);
+        assert_eq!(offset_of!(GpuEmitter, radius), 12);
+        // A `[substep][emitter]` array is tightly packed at stride 16.
+        assert_eq!(size_of::<[GpuEmitter; 3]>(), 48);
+    }
+
+    #[test]
+    fn gpu_material_and_palette_layout() {
+        assert_eq!(size_of::<GpuMaterial>(), 32);
+        assert_eq!(offset_of!(GpuMaterial, absorption), 0);
+        assert_eq!(offset_of!(GpuMaterial, wall_loss), 4);
+        assert_eq!(offset_of!(GpuMaterial, reflection), 8);
+        assert_eq!(offset_of!(GpuMaterial, ambient_noise), 12);
+        assert_eq!(offset_of!(GpuMaterial, phosphor_hold), 16);
+        assert_eq!(offset_of!(GpuMaterial, _pad), 20);
+        assert_eq!(size_of::<GpuPalette>(), 256);
+        assert_eq!(offset_of!(GpuPalette, materials), 0);
+        // Uniform array stride must be a multiple of 16.
+        assert_eq!(size_of::<GpuMaterial>() % 16, 0);
+    }
+
+    #[test]
+    fn palette_pads_to_eight_slots_and_maps_ids() {
+        let pal = MaterialPalette::default();
+        let gpu = GpuPalette::build(&pal, 0.5, 10.0);
+        for id in MaterialId::ALL {
+            let m = gpu.get(id as u8);
+            let src = pal.get(id);
+            assert_eq!(m.absorption, src.absorption);
+            assert_eq!(m.reflection, src.reflection);
+            assert_eq!(m.phosphor_hold, src.phosphor_hold);
+        }
+        for slot in MaterialId::COUNT..PALETTE_SLOTS {
+            assert_eq!(gpu.materials[slot], GpuMaterial::default());
+        }
+        // Out-of-range bytes wrap into the 8 slots instead of panicking.
+        assert_eq!(palette_slot(9), 1);
+        let bytes: &[u8] = bytemuck::bytes_of(&gpu);
+        assert_eq!(bytes.len(), 256);
+    }
+
+    #[test]
+    fn solid_density_min_matches_float_threshold() {
+        let min = solid_density_min();
+        assert_eq!(min, 128);
+        for d in 0..=u8::MAX {
+            let cell = Cell {
+                material: 1,
+                density: d,
+            };
+            assert_eq!(
+                is_solid(cell, min),
+                cell.density_f32() >= SOLID_DENSITY_THRESHOLD,
+                "density {d}"
+            );
+        }
+    }
+
+    #[test]
+    fn sin_series_is_accurate() {
+        for i in 1..=50 {
+            let x = f64::from(i) * std::f64::consts::FRAC_PI_2 / 50.0;
+            assert!((sin_series(x) - x.sin()).abs() < 1e-14, "{x}");
+        }
+    }
+
+    #[test]
+    fn wall_loss_limits() {
+        // Perfect reflector: no loss.
+        assert_eq!(wall_loss(1.0, 0.5, 10.0), 0.0);
+        // Uncalibrated value is (C/2) (1-R)/(1+R).
+        assert_relative_eq!(wall_loss(0.25, 0.5, 0.0), 0.25 * 0.6, max_relative = 1e-6);
+        // Calibration raises beta slightly for well-reflecting walls.
+        let cal = wall_loss(0.92, 0.5, 10.0);
+        let raw = wall_loss(0.92, 0.5, 0.0);
+        assert!(cal > raw && cal < raw * 1.2, "{cal} vs {raw}");
+        // Very long reference wavelength converges to the uncalibrated value.
+        assert_relative_eq!(
+            wall_loss(0.6, 0.5, 1.0e6),
+            wall_loss(0.6, 0.5, 0.0),
+            max_relative = 1e-6
+        );
+    }
+
+    /// Discrete normal-incidence reflection of the face-centred impedance wall
+    /// (closed form from the dispersion relation) hits R exactly at the reference wavelength.
+    #[test]
+    fn wall_loss_calibration_hits_target_at_reference_wavelength() {
+        let c = 0.5f64;
+        let lambda = 10.0f64;
+        for r_target in [0.25f32, 0.6, 0.92, 0.98] {
+            let sigma = f64::from(wall_loss(r_target, c as f32, lambda as f32));
+            let phi = std::f64::consts::PI / lambda;
+            let s = phi.sin();
+            let half_theta = (c * s).asin();
+            let x = 2.0 * sigma * half_theta.cos() / c;
+            let num = x * x + 1.0 - 2.0 * x * phi.cos();
+            let den = x * x + 1.0 + 2.0 * x * phi.cos();
+            let r = (num / den).sqrt();
+            assert_relative_eq!(r, f64::from(r_target), max_relative = 1e-5);
+        }
+    }
+}
