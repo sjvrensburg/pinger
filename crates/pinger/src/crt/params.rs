@@ -75,8 +75,9 @@ pub struct CrtParams {
     pub ring_spacing_cells: f32,
     /// Seed of the noise and flicker hash (from the run seed).
     pub seed: u32,
-    /// Padding to a 16-byte multiple.
-    pub _pad: u32,
+    /// Blend weight of the [`CrtOverlay`](super::CrtOverlay) texture
+    /// (0 = hidden). Not a tunable: the overlay's owner sets it.
+    pub overlay_alpha: f32,
 }
 
 /// Per-frame, non-tunable inputs of [`CrtParams::build`].
@@ -144,7 +145,7 @@ impl CrtParams {
             graticule_intensity: t.graticule_intensity,
             ring_spacing_cells: t.ring_spacing_m / CELL_SIZE_M,
             seed: f.seed,
-            _pad: 0,
+            overlay_alpha: 0.0,
         }
     }
 

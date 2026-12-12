@@ -1,21 +1,18 @@
-//! The sandbox's material overlay (windowed only, presentation only): a
-//! semi-transparent sprite of the window's rock, silt, metal and vent cells,
-//! aligned with the scope ([`super::scope_side_px`]), north up.
+//! The sandbox's material overlay (windowed only, presentation only): the
+//! window's rock, silt, metal and vent cells, semi-transparent, drawn into
+//! the CRT composite's [`CrtOverlay`] texture. The composite blends it over
+//! the phosphor with the same mapping (PPI, curvature, rotation), so it lines
+//! up with the scope exactly.
 //!
 //! The texture uses the phosphor texture's storage order (texel `(x, y)` is
-//! world cell `(x mod n, y mod n)`, `y` growing north, repeat sampler), so a
-//! pan only rewrites the strips that entered.
+//! world cell `(x mod n, y mod n)`, `y` growing north), so a pan only
+//! rewrites the strips that entered.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::PrimaryWindow;
 use pinger_acoustics::gpu::ClearRect;
 use pinger_core::{Cell, CellCoord, MaterialId};
 
-use super::scope_side_px;
-use crate::state::AppState;
+use crate::crt::CrtOverlay;
 use crate::wave::{WaveSimSettings, WaveWindow, WaveWorldSource};
 
 /// Material overlay state (`Tab`). Presentation only: never in the command
@@ -24,15 +21,9 @@ use crate::wave::{WaveSimSettings, WaveWindow, WaveWorldSource};
 pub struct MaterialOverlay {
     /// Shown?
     pub visible: bool,
-    /// The overlay texture (`n × n`, storage order).
-    image: Option<Handle<Image>>,
     /// Window origin and world generation the texture holds.
     drawn: Option<(CellCoord, u64)>,
 }
-
-/// Marks the overlay sprite.
-#[derive(Component)]
-pub(super) struct OverlaySprite;
 
 /// Overlay colour of a cell (sRGB bytes, premultiplied-free RGBA); water is clear.
 pub fn overlay_rgba(cell: Cell) -> [u8; 4] {
@@ -63,73 +54,30 @@ fn fill_rect(data: &mut [u8], n: u32, rect: &ClearRect, source: &WaveWorldSource
     }
 }
 
-pub(super) fn spawn_overlay(
-    mut commands: Commands,
-    mut overlay: ResMut<MaterialOverlay>,
-    mut images: ResMut<Assets<Image>>,
-    settings: Res<WaveSimSettings>,
-) {
-    let n = settings.grid_size;
-    let mut image = Image::new_fill(
-        Extent3d {
-            width: n,
-            height: n,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        &[0, 0, 0, 0],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
-    );
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        ..ImageSamplerDescriptor::nearest()
-    });
-    let handle = images.add(image);
-    overlay.image = Some(handle.clone());
-    overlay.drawn = None;
-    commands.spawn((
-        Sprite {
-            image: handle,
-            flip_y: true,
-            ..default()
-        },
-        // Above the CRT composite.
-        Transform::from_xyz(0.0, 0.0, 50.0),
-        Visibility::Hidden,
-        OverlaySprite,
-        DespawnOnExit(AppState::Sandbox),
-    ));
-}
-
-/// Keep the overlay texture and sprite on the logical window while visible.
+/// Keep the CRT overlay texture on the logical window while visible, and its
+/// blend weight in step with `Tab`. Without a CRT view ([`CrtOverlay`] absent)
+/// this does nothing.
 pub(super) fn draw_overlay(
     mut overlay: ResMut<MaterialOverlay>,
+    crt: Option<ResMut<CrtOverlay>>,
     mut images: ResMut<Assets<Image>>,
     settings: Res<WaveSimSettings>,
     window: Res<WaveWindow>,
     source: Res<WaveWorldSource>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mut sprites: Query<(&mut Sprite, &mut Visibility), With<OverlaySprite>>,
 ) {
-    let Ok((mut sprite, mut vis)) = sprites.single_mut() else {
-        return;
-    };
-    let want = if overlay.visible {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    vis.set_if_neq(want);
+    let Some(mut crt) = crt else { return };
+    let alpha = if overlay.visible { 1.0 } else { 0.0 };
+    if crt.alpha != alpha {
+        crt.alpha = alpha;
+    }
     if !overlay.visible {
         return;
     }
     let n = settings.grid_size;
     let now = (window.origin, source.generation());
     if overlay.drawn != Some(now)
-        && let Some(handle) = overlay.image.clone()
-        && let Some(mut image) = images.get_mut(&handle)
+        && let Some(mut image) = images.get_mut(&crt.image)
+        && image.width() == n
         && let Some(data) = image.data.as_mut()
     {
         let rects = match overlay.drawn {
@@ -148,19 +96,14 @@ pub(super) fn draw_overlay(
         }
         overlay.drawn = Some(now);
     }
+}
 
-    let side = windows.single().map_or(900.0, |w| scope_side_px(w.size()));
-    let ni = n as i32;
-    let min = Vec2::new(
-        window.origin.0.x.rem_euclid(ni) as f32,
-        window.origin.0.y.rem_euclid(ni) as f32,
-    );
-    let rect = Rect::from_corners(min, min + Vec2::splat(n as f32));
-    if sprite.rect != Some(rect) {
-        sprite.rect = Some(rect);
-    }
-    if sprite.custom_size != Some(Vec2::splat(side)) {
-        sprite.custom_size = Some(Vec2::splat(side));
+/// `OnExit(Sandbox)`: hide the overlay and forget what the texture holds.
+pub(super) fn hide_overlay(mut overlay: ResMut<MaterialOverlay>, crt: Option<ResMut<CrtOverlay>>) {
+    overlay.visible = false;
+    overlay.drawn = None;
+    if let Some(mut crt) = crt {
+        crt.alpha = 0.0;
     }
 }
 

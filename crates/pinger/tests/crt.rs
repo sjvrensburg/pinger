@@ -82,7 +82,7 @@ fn crt_params_match_the_wgsl_struct() {
             offset_of!(CrtParams, ring_spacing_cells),
         ),
         ("seed", offset_of!(CrtParams, seed)),
-        ("_pad", offset_of!(CrtParams, _pad)),
+        ("overlay_alpha", offset_of!(CrtParams, overlay_alpha)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
     for (m, (name, offset)) in members.iter().zip(rust) {
@@ -102,10 +102,11 @@ fn crt_bindings_are_the_material_group() {
         found.push((b.binding, var.name.clone().expect("named"), var.space));
     }
     found.sort_by_key(|f| f.0);
-    assert_eq!(found.len(), 2);
+    assert_eq!(found.len(), 3);
     assert_eq!((found[0].0, found[0].1.as_str()), (0, "params"));
     assert_eq!(found[0].2, AddressSpace::Uniform);
     assert_eq!((found[1].0, found[1].1.as_str()), (1, "phosphor"));
+    assert_eq!((found[2].0, found[2].1.as_str()), (2, "overlay"));
     let ep: Vec<_> = module
         .entry_points
         .iter()

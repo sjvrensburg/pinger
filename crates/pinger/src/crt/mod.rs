@@ -34,7 +34,10 @@
 //!   [`spawn_crt_view`] with its own `RenderTarget` and render layer.
 //! * P1-08b (sandbox picking, overlays): [`CrtLayout`] (`Res<CrtLayout>`
 //!   for the default view, or [`CrtLayout::new`]) maps screen pixels ↔
-//!   logical cells / world metres, curvature included.
+//!   logical cells / world metres, curvature included. [`CrtOverlay`] is an
+//!   `n × n` RGBA texture in the phosphor texture's storage order that the
+//!   composite blends over the phosphor (inside the PPI, same mapping and
+//!   curvature) with weight `alpha`; the sandbox's material overlay draws into it.
 //! * P1-13: [`mapping`] is the composite's geometry in Rust;
 //!   [`CrtTuning::effects_off`] is the clean image to compare against.
 //! * Phase 2 heading-up: set [`CrtView::rotation`].
@@ -45,11 +48,13 @@ pub mod mapping;
 pub mod params;
 pub mod tuning;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraUpdateSystems, RenderTarget, ScalingMode};
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{Material2d, Material2dPlugin};
 
@@ -73,7 +78,19 @@ pub const CRT_CAMERA_ORDER: isize = -1;
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CrtPrimaryView(pub Entity);
 
-/// The composite material: the uniform and the phosphor display texture.
+/// Presentation-only overlay blended over the phosphor by the composite
+/// (`@group(2) @binding(2)`): `n × n` RGBA (sRGB), texel `(x, y)` is storage
+/// cell `(x, y)` like the phosphor display texture, so it scrolls with the
+/// wave window. `alpha` scales the texel alpha; 0 (the default) hides it.
+#[derive(Resource, Debug, Clone)]
+pub struct CrtOverlay {
+    /// The overlay texture (main-world data kept, so it can be edited in place).
+    pub image: Handle<Image>,
+    /// Blend weight, 0 = hidden.
+    pub alpha: f32,
+}
+
+/// The composite material: the uniform, the phosphor display texture and the overlay.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct CrtMaterial {
     /// `@group(2) @binding(0)`.
@@ -82,6 +99,9 @@ pub struct CrtMaterial {
     /// `@group(2) @binding(1)`: the phosphor display texture (read with `textureLoad`).
     #[texture(1)]
     pub phosphor: Handle<Image>,
+    /// `@group(2) @binding(2)`: the [`CrtOverlay`] texture (read with `textureLoad`).
+    #[texture(2)]
+    pub overlay: Handle<Image>,
 }
 
 impl Material2d for CrtMaterial {
@@ -128,13 +148,14 @@ impl Plugin for CrtPlugin {
 }
 
 /// Spawn a CRT view into `target` on render `layer`: its camera (returned)
-/// and its quad showing `phosphor`. The default view is
-/// `(RenderTarget::default(), CRT_RENDER_LAYER)`.
+/// and its quad showing `phosphor` with `overlay` ([`CrtOverlay::image`]) on
+/// top. The default view is `(RenderTarget::default(), CRT_RENDER_LAYER)`.
 pub fn spawn_crt_view(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<CrtMaterial>,
     phosphor: Handle<Image>,
+    overlay: Handle<Image>,
     target: RenderTarget,
     layer: usize,
 ) -> Entity {
@@ -163,6 +184,7 @@ pub fn spawn_crt_view(
         MeshMaterial2d(materials.add(CrtMaterial {
             params: CrtParams::default(),
             phosphor,
+            overlay,
         })),
         Transform::default(),
         RenderLayers::layer(layer),
@@ -171,9 +193,28 @@ pub fn spawn_crt_view(
     camera
 }
 
+/// A transparent `n × n` overlay texture in the phosphor's storage order.
+fn overlay_image(n: u32) -> Image {
+    let mut image = Image::new_fill(
+        Extent3d {
+            width: n,
+            height: n,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        &[0, 0, 0, 0],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
 fn spawn_default_view(
     mut commands: Commands,
     image: Option<Res<WavePhosphorImage>>,
+    settings: Res<WaveSimSettings>,
+    mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<CrtMaterial>>,
 ) {
@@ -181,11 +222,17 @@ fn spawn_default_view(
         warn!("crt: no phosphor display texture (wave GPU backend off); nothing to show");
         return;
     };
+    let overlay = images.add(overlay_image(settings.grid_size));
+    commands.insert_resource(CrtOverlay {
+        image: overlay.clone(),
+        alpha: 0.0,
+    });
     let camera = spawn_crt_view(
         &mut commands,
         &mut meshes,
         &mut materials,
         image.0.clone(),
+        overlay,
         RenderTarget::default(),
         CRT_RENDER_LAYER,
     );
@@ -205,6 +252,7 @@ fn update_crt(
     screens: Query<(&CrtScreen, &MeshMaterial2d<CrtMaterial>)>,
     cameras: Query<&Camera, With<CrtCamera>>,
     primary: Option<Res<CrtPrimaryView>>,
+    overlay: Option<Res<CrtOverlay>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
 ) {
@@ -227,13 +275,16 @@ fn update_crt(
         else {
             continue;
         };
-        let params = CrtParams::build(
-            &tuning,
-            &CrtFrameInputs {
-                resolution: size.as_vec2(),
-                ..inputs
-            },
-        );
+        let params = CrtParams {
+            overlay_alpha: overlay.as_ref().map_or(0.0, |o| o.alpha),
+            ..CrtParams::build(
+                &tuning,
+                &CrtFrameInputs {
+                    resolution: size.as_vec2(),
+                    ..inputs
+                },
+            )
+        };
         if primary.as_ref().is_some_and(|p| p.0 == screen.camera) {
             let new = CrtLayout::from_params(&params, window.origin);
             if *layout != new {

@@ -37,21 +37,20 @@
 //! | Input | Command |
 //! |---|---|
 //! | `1` / `2` / `3` | `PilotAction::Ping` Tick / Sweep / Pulse from the focus |
-//! | left mouse | `ping_at` Pulse at the cursor (inside the scope square) |
+//! | left mouse | `ping_at` Pulse at the cursor (inside the PPI) |
 //! | arrows (`Shift`: ×4) | `pan` by [`PAN_SPEED_MPS`] × frame time |
 //! | `Space` | `set_paused` (toggle) |
 //! | `.` | `step { substeps: 1 }` |
 //! | `Tab` | material overlay on/off: **presentation only**, no command |
 //!
 //! # Material overlay ([`overlay`]) and the scope mapping
-//! The overlay is a semi-transparent sprite of the window's materials (rock,
-//! silt, metal, vent), drawn above everything in windowed mode. It assumes
-//! the CRT composite (P1-07) draws the **logical window** (origin
-//! [`WaveWindow::origin`], `n` = [`WaveSimSettings::grid_size`] cells) as the
-//! largest square centred on the screen, north up ([`scope_side_px`],
-//! [`scope_to_world`]). The left-click mapping uses the same functions. If
-//! the CRT maps the window differently, change those two functions and both
-//! follow.
+//! The overlay shows the window's materials (rock, silt, metal, vent),
+//! semi-transparent, in windowed mode. It is drawn into the CRT composite's
+//! [`CrtOverlay`](crate::crt::CrtOverlay) texture, which the composite blends
+//! over the phosphor with its own mapping, so it lines up with the scope
+//! (round PPI centred on the focus, curvature, rotation). The left click maps
+//! the cursor to world metres through [`CrtLayout`](crate::crt::CrtLayout),
+//! the same geometry in Rust.
 
 pub mod input;
 pub mod overlay;
@@ -60,8 +59,6 @@ use bevy::prelude::*;
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
 use pinger_acoustics::waveform::{PingSchedule, PingTuning};
 use pinger_agent_protocol::{SandboxAction, UiCommand};
-use pinger_core::CellCoord;
-use pinger_core::units::CELL_SIZE_M;
 
 use crate::command::{CurrentCommands, PendingCommands};
 use crate::determinism::{DeterminismSystems, StateHash};
@@ -119,7 +116,7 @@ impl Plugin for SandboxPlugin {
             && app.is_plugin_added::<ImagePlugin>();
         if windowed {
             app.init_resource::<overlay::MaterialOverlay>()
-                .add_systems(OnEnter(AppState::Sandbox), overlay::spawn_overlay)
+                .add_systems(OnExit(AppState::Sandbox), overlay::hide_overlay)
                 .add_systems(
                     Update,
                     (
@@ -251,55 +248,4 @@ fn hash_sandbox(focus: Query<&WaveFocus, With<SandboxFocus>>, mut hash: ResMut<S
             h.write_f32s(f);
         }
     });
-}
-
-// ---------------------------------------------------------------------------
-// Scope mapping (shared by the overlay and the mouse)
-// ---------------------------------------------------------------------------
-
-/// Side in logical pixels of the square the logical wave window fills: the
-/// largest square centred on a `window_size` screen (assumed to match the
-/// CRT composite, P1-07).
-pub fn scope_side_px(window_size: Vec2) -> f32 {
-    window_size.x.min(window_size.y)
-}
-
-/// World metres under `p`, a point in scope coordinates (logical pixels from
-/// the screen centre, `y` up, as `Camera2d` world space at scale 1), for a
-/// scope of side `side` showing the `n`-cell window at `origin`, north up.
-/// `None` outside the scope square.
-pub fn scope_to_world(p: Vec2, side: f32, origin: CellCoord, n: u32) -> Option<Vec2> {
-    if side <= 0.0 {
-        return None;
-    }
-    let uv = p / side + Vec2::splat(0.5);
-    if !(0.0..1.0).contains(&uv.x) || !(0.0..1.0).contains(&uv.y) {
-        return None;
-    }
-    Some((origin.0.as_vec2() + uv * n as f32) * CELL_SIZE_M)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scope_maps_corners_and_centre() {
-        let origin = CellCoord::new(-10, 20);
-        let n = 512;
-        let side = 900.0;
-        // Bottom-left corner is the window origin (south-west).
-        let sw = scope_to_world(Vec2::splat(-450.0), side, origin, n).expect("inside");
-        assert!((sw - Vec2::new(-10.0, 20.0)).length() < 1e-3, "{sw}");
-        // Centre is the window centre.
-        let c = scope_to_world(Vec2::ZERO, side, origin, n).expect("inside");
-        assert_eq!(c, Vec2::new(-10.0 + 256.0, 20.0 + 256.0));
-        // North is up: a point above the centre is further north.
-        let up = scope_to_world(Vec2::new(0.0, 100.0), side, origin, n).expect("inside");
-        assert!(up.y > c.y && up.x == c.x);
-        // Outside the square: nothing.
-        assert_eq!(scope_to_world(Vec2::new(451.0, 0.0), side, origin, n), None);
-        assert_eq!(scope_to_world(Vec2::ZERO, 0.0, origin, n), None);
-        assert_eq!(scope_side_px(Vec2::new(1600.0, 900.0)), 900.0);
-    }
 }

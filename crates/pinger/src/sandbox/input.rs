@@ -8,9 +8,10 @@ use bevy::window::PrimaryWindow;
 use pinger_agent_protocol::{PilotAction, PingKind, SandboxAction, UiCommand};
 
 use super::overlay::MaterialOverlay;
-use super::{PAN_SPEED_MPS, SANDBOX_SELECT_ID, scope_side_px, scope_to_world};
+use super::{PAN_SPEED_MPS, SANDBOX_SELECT_ID};
 use crate::command::PendingCommands;
-use crate::wave::{WaveClock, WaveSimSettings, WaveWindow};
+use crate::crt::CrtLayout;
+use crate::wave::WaveClock;
 
 /// `F5` on the title: select the sandbox.
 pub(super) fn title_keys(keys: Res<ButtonInput<KeyCode>>, mut pending: ResMut<PendingCommands>) {
@@ -96,13 +97,13 @@ pub(super) fn sandbox_keys(
     }
 }
 
-/// Left click inside the scope: a Pulse at the cursor.
+/// Left click inside the PPI: a Pulse at the world point under the cursor,
+/// mapped through the CRT's [`CrtLayout`] (curvature included). Without a
+/// CRT view there is nothing to click on.
 pub(super) fn sandbox_mouse(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
-    settings: Res<WaveSimSettings>,
-    window: Res<WaveWindow>,
+    layout: Option<Res<CrtLayout>>,
     mut pending: ResMut<PendingCommands>,
     #[cfg(feature = "dev")] egui: Option<Res<bevy_egui::input::EguiWantsInput>>,
 ) {
@@ -117,14 +118,9 @@ pub(super) fn sandbox_mouse(
     let Some(cursor) = win.cursor_position() else {
         return;
     };
-    let Some((camera, at)) = cameras.iter().next() else {
-        return;
-    };
-    let Ok(p) = camera.viewport_to_world_2d(at, cursor) else {
-        return;
-    };
-    let side = scope_side_px(win.size());
-    if let Some(w) = scope_to_world(p, side, window.origin, settings.grid_size) {
+    let Some(layout) = layout else { return };
+    // `Res<CrtLayout>` is in physical pixels; the cursor is in logical ones.
+    if let Some(w) = layout.with_viewport(win.size()).screen_to_world(cursor) {
         pending.push_ui(UiCommand::Sandbox {
             action: SandboxAction::PingAt {
                 kind: PingKind::Pulse,

@@ -59,11 +59,13 @@ struct CrtParams {
     graticule_intensity: f32,
     ring_spacing_cells: f32,
     seed: u32,
-    _pad: u32,
+    overlay_alpha: f32,
 }
 
 @group(2) @binding(0) var<uniform> params: CrtParams;
 @group(2) @binding(1) var phosphor: texture_2d<f32>;
+// Presentation overlay (pinger::crt::CrtOverlay), same storage order as `phosphor`.
+@group(2) @binding(2) var overlay: texture_2d<f32>;
 
 struct FragmentIn {
     @builtin(position) position: vec4<f32>,
@@ -189,6 +191,15 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         bright += max(phosphor_at(logical + vec2<f32>(0.0, r)) - k, vec3<f32>(0.0));
         bright += max(phosphor_at(logical - vec2<f32>(0.0, r)) - k, vec3<f32>(0.0));
         colour += palette(bright) * (0.25 * params.glow_intensity);
+    }
+
+    // Presentation overlay (e.g. the sandbox's materials), same mapping as the phosphor.
+    if params.overlay_alpha > 0.0 && ppi.ok {
+        let t = logical_to_storage(logical, params.origin_wrapped, params.grid_size);
+        if t.ok {
+            let o = textureLoad(overlay, t.s, 0);
+            colour = mix(colour, o.rgb, o.a * params.overlay_alpha);
+        }
     }
 
     // Graticule: PPI rim, range rings, centre cross (lines one pixel wide).
