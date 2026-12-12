@@ -26,6 +26,7 @@ use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
 use pinger_acoustics::ledger::LedgerTuning;
 use pinger_acoustics::passive::PassiveTuning;
+use pinger_fauna::FaunaTuning;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::{
     COURANT_LIMIT_2D, PLAYTEST_RANGE_MPS, REFERENCE_COURANT, WaveTiming, damping_per_substep,
@@ -215,6 +216,14 @@ impl Tunable for LedgerTuning {
 
     fn validate(&self) -> Result<(), String> {
         LedgerTuning::validate(self)
+    }
+}
+
+impl Tunable for FaunaTuning {
+    const NAME: &'static str = "fauna";
+
+    fn validate(&self) -> Result<(), String> {
+        FaunaTuning::validate(self)
     }
 }
 
@@ -484,6 +493,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<SonarTuning>::default(),
             TunablesPlugin::<PassiveTuning>::default(),
             TunablesPlugin::<LedgerTuning>::default(),
+            TunablesPlugin::<FaunaTuning>::default(),
         ));
     }
 }
@@ -662,6 +672,16 @@ mod tests {
         );
         assert!(parse_tunable::<LedgerTuning>("(occlusion_step_m: 0.0)").is_err());
         assert!(parse_tunable::<LedgerTuning>("(cone_off_axis_db: -1.0)").is_err());
+    }
+
+    #[test]
+    fn shipped_fauna_parses_as_default() {
+        let path = TuningDir::default_dir().join("fauna.ron");
+        let text = std::fs::read_to_string(path).expect("shipped fauna.ron");
+        assert_eq!(
+            parse_tunable::<FaunaTuning>(&text).expect("parse"),
+            FaunaTuning::default()
+        );
     }
 
     #[test]

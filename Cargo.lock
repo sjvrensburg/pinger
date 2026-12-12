@@ -4865,6 +4865,7 @@ dependencies = [
  "pinger_agent_protocol",
  "pinger_bots",
  "pinger_core",
+ "pinger_fauna",
  "pinger_trench",
  "pinger_vessel",
  "proptest",
