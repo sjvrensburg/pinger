@@ -20,7 +20,8 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | todo |
 | P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | todo |
 | P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | todo |
-| P1-08 | Test cavern fixture + sandbox scene and controls | P1-01 | A/B | todo |
+| P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (pending merge) |
+| P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | todo |
 | P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | todo |
 | P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | todo |
 | P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08 | — | todo |
@@ -146,11 +147,20 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 - **Acceptance:** It looks like an old PPI scope. Turning every effect to 0 gives a clean image. ≤ 1 ms at 1600×900.
 
 ### P1-08 · Test cavern fixture + sandbox
-- **Paths:** `crates/pinger_acoustics/src/fixtures.rs` (code-defined maps), `crates/pinger/src/sandbox.rs`,
-  `AppState::Sandbox` (dev-only entry, `--sandbox` CLI arg or `F5` from Title)
+Split in two: **P1-08a** (the pure fixture, lane B) and **P1-08b** (the Bevy sandbox, lane A, needs P1-06).
+
+#### P1-08a · Test cavern fixture
+- **Paths:** `crates/pinger_acoustics/src/fixtures.rs` (code-defined maps)
 - **Spec:** `fixtures::test_cavern()` returns a 512² `Cell` grid with a rock cavern, two chambers joined by
   a passage, a silt floor patch, a metal wreck, a vent, and a narrow fissure (Tick territory). It is
-  deterministic and code-defined, so CPU tests and the sandbox share it. Controls: `1/2/3` Tick, Sweep or
+  deterministic and code-defined, so CPU tests and the sandbox share it.
+- **Acceptance:** deterministic; named landmarks are where they claim; all water is connected; a CPU
+  `WaveGrid` smoke run in it stays bounded.
+
+#### P1-08b · Sandbox scene and controls
+- **Paths:** `crates/pinger/src/sandbox.rs`, `AppState::Sandbox` (dev-only entry, `--sandbox` CLI arg or
+  `F5` from Title)
+- **Spec:** the sandbox loads `test_cavern()`. Controls: `1/2/3` Tick, Sweep or
   Pulse from the focus point; `LMB` Pulse at the cursor; arrows pan the window (exercises scrolling);
   `Space` pause; `.` single substep; `Tab` toggles a material overlay.
 - **Acceptance:** all controls work. Panning does not tear or wrap waves.

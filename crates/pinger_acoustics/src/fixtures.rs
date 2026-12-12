@@ -3,8 +3,15 @@
 //! Each fixture is a world function `Fn(CellCoord) -> Cell`, the same shape
 //! [`crate::fdtd::WaveGrid::fill`] and [`crate::fdtd::WaveGrid::scroll_to`]
 //! take, so a fixture can be scrolled through like a real trench.
+//!
+//! [`test_cavern`] is the hand-built map of the phase-1 sandbox (P1-08); its
+//! landmarks are on [`TestCavern`].
 
 use pinger_core::{Cell, CellCoord, MaterialId};
+
+mod cavern;
+
+pub use cavern::{TestCavern, test_cavern};
 
 /// Open water everywhere.
 pub fn open_water() -> impl Fn(CellCoord) -> Cell {
