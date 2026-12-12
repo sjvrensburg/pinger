@@ -52,6 +52,9 @@ rmcp = "3.13"
 # naga must match the wgpu/naga that bevy 0.20.1 uses (30.x) so offline WGSL
 # validation agrees with what the game will accept at runtime.
 naga = { version = "30", features = ["wgsl-in"] }
+# Plain wgpu for the GPU parity tests (P1-09): the major bevy 0.20.1 uses, and only
+# backend features bevy_render already enables, so test builds share its wgpu build.
+wgpu = { version = "30", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
 proptest = "1.12"
 approx = "0.7"
 insta = "1.49"

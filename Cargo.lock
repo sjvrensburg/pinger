@@ -4833,6 +4833,7 @@ dependencies = [
  "bevy",
  "bevy-inspector-egui",
  "bevy_egui",
+ "bytemuck",
  "pinger_acoustics",
  "pinger_agent_protocol",
  "pinger_core",
@@ -4841,6 +4842,7 @@ dependencies = [
  "ron",
  "serde",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

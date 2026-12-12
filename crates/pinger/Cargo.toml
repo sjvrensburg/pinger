@@ -33,5 +33,9 @@ serde.workspace = true
 bevy_egui = { workspace = true, optional = true }
 bevy-inspector-egui = { workspace = true, optional = true }
 
+[dev-dependencies]
+wgpu.workspace = true
+bytemuck.workspace = true
+
 [lints]
 workspace = true
