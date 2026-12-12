@@ -25,8 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    FathometerFrame, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
-    OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
+    CueElevation, FathometerFrame, HearingReadout, HudFrame, HullSide, ImpactReadout,
+    ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity,
+    SonarReadout,
 };
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
@@ -59,7 +60,8 @@ pub enum Channel {
 pub enum WaitEvent {
     /// Just wait the time out.
     Timeout,
-    /// The hydrophone produced a cue not heard before (phase 3).
+    /// The hydrophone started a new cue that is not one of the sub's own
+    /// sounds (a [`GameEventKind::Heard`] event, P3-10).
     HeardNewCue,
     /// A HUD warning was raised (phase 2).
     WarningRaised,
@@ -99,7 +101,8 @@ pub enum SalientEvent {
     Warning,
     /// [`GameEventKind::Impact`].
     Impact,
-    /// A new hydrophone cue (phase 3, P3-10; never fires before then).
+    /// [`GameEventKind::Heard`]: a new hydrophone cue that is not one of
+    /// the sub's own sounds (P3-10).
     HeardCue,
     /// A contact report (phase 3; never fires before then).
     Contact,
@@ -127,6 +130,7 @@ impl SalientEvent {
             (Self::ScreenChanged, GameEventKind::ScreenChanged { .. })
                 | (Self::Warning, GameEventKind::Warning { .. })
                 | (Self::Impact, GameEventKind::Impact { .. })
+                | (Self::HeardCue, GameEventKind::Heard { .. })
         )
     }
 }
@@ -315,6 +319,21 @@ pub enum GameEventKind {
         /// Which side of the hull hit.
         side: HullSide,
     },
+    /// The hydrophone started hearing something that is not one of the
+    /// sub's own sounds (P3-10): the new cue's id, signature and direction
+    /// as heard. Its level and duration follow in `Observation.heard`.
+    Heard {
+        /// The [`HeardCue`](crate::HeardCue) id.
+        cue_id: u64,
+        /// Its signature.
+        signature_id: String,
+        /// Bearing as heard, degrees (0 north, clockwise).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bearing_deg: Option<u16>,
+        /// Above, level or below.
+        #[serde(default)]
+        elevation: CueElevation,
+    },
 }
 
 /// The true world state, only on the oracle channel (ADR 0008 R4). Phase 3
@@ -336,8 +355,8 @@ pub struct OracleObservation {
 /// Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the
 /// basics are filled in by later phases and are absent until then.
 ///
-/// Planned: `cues` (`HeardCue`s, P3-10), `ui` (the `UiScreen` model,
-/// P6-01). Each arrives as an optional field.
+/// Planned: `ui` (the `UiScreen` model, P6-01). Each arrives as an optional
+/// field.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Observation {
@@ -373,6 +392,10 @@ pub struct Observation {
     /// dots it painted, during a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub passive: Option<PassiveReadout>,
+    /// What the hydrophone hears (P3-10): the cues sounding now and those
+    /// that ended recently, during a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heard: Option<HearingReadout>,
     /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
     /// quantised. Absent when the backend has none to give (the GPU backend
     /// shows its scope as screenshots, P1-14).

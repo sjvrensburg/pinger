@@ -18,6 +18,10 @@
 //!   bearing, range and visible dots relative to the sub, quantised (dots
 //!   only with `ObsConfig.passive_dots`). The scope's PNG raster draws the
 //!   same dots and beam line ([`ScopeObservation::with_sweep`]).
+//! * `heard`: [`HearingState`] (P3-10): the hydrophone's active and recent
+//!   [`HeardCue`](crate::perception::HeardCue)s as they are (signature,
+//!   band, whole-dB level and SNR, quantised and jittered bearing, coarse
+//!   elevation, onset, duration, `is_self`). Never the origin or the range.
 //! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
 //!
 //! # Oracle
@@ -29,12 +33,13 @@
 use bevy::prelude::*;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
-    Channel, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample, HudFrame, HudImpact,
-    HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
-    Observation, OracleObservation, OracleSector, OracleSonar, OracleVessel, PassiveDot,
-    PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
-    SwitchLamp, TrimSetting, WarningKind,
+    Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample,
+    HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt,
+    ImpactReadout, ImpactSeverity, ObsConfig, Observation, OracleObservation, OracleSector,
+    OracleSonar, OracleVessel, PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity,
+    SonarGauge, SonarReadout, SonarReady, SoundBand, SwitchLamp, TrimSetting, WarningKind,
 };
+use pinger_core::Band;
 use pinger_core::DensityField;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
 use pinger_vessel::ResourceKind;
@@ -44,8 +49,9 @@ use crate::crt::CrtTuning;
 use crate::perception::hud;
 use crate::perception::passive::{DOT_QUANTUM_M, RANGE_QUANTUM_M};
 use crate::perception::{
-    AmbientSweep, Fathometer, FathometerState, HudState, ImpactObservation, LatestScreenshot,
-    PassiveObservation, ScopeObservation, ScopeTuning, SonarObservation,
+    AmbientSweep, Elevation, Fathometer, FathometerState, HeardCue, HearingState, HudState,
+    ImpactObservation, LatestScreenshot, PassiveObservation, ScopeObservation, ScopeTuning,
+    SonarObservation,
 };
 use crate::perception::{ImpactFeel, ImpactSide};
 use crate::sim::SimTick;
@@ -368,6 +374,10 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         Some(passive_readout(&seen, cfg.passive_dots))
     });
 
+    let heard = sub
+        .and_then(|_| world.get_resource::<HearingState>())
+        .map(hearing_readout);
+
     Observation {
         tick,
         time_s: tick as f64 / FIXED_TICK_HZ,
@@ -382,6 +392,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         impact,
         sonar,
         passive,
+        heard,
         oracle: (channel == Channel::Oracle).then(|| oracle(world)),
     }
 }
@@ -403,5 +414,47 @@ pub fn passive_readout(seen: &PassiveObservation, dots: bool) -> PassiveReadout 
         } else {
             Vec::new()
         },
+    }
+}
+
+/// A band as the protocol names it.
+pub fn sound_band(b: Band) -> SoundBand {
+    match b {
+        Band::Low => SoundBand::Low,
+        Band::Mid => SoundBand::Mid,
+        Band::High => SoundBand::High,
+    }
+}
+
+/// An elevation as the protocol names it.
+pub fn cue_elevation(e: Elevation) -> CueElevation {
+    match e {
+        Elevation::Above => CueElevation::Above,
+        Elevation::Level => CueElevation::Level,
+        Elevation::Below => CueElevation::Below,
+    }
+}
+
+/// One heard cue on the wire.
+pub fn heard_cue(c: &HeardCue) -> pinger_agent_protocol::HeardCue {
+    pinger_agent_protocol::HeardCue {
+        id: c.id,
+        signature_id: c.signature_id.into(),
+        band: sound_band(c.band),
+        level_db: c.level_db,
+        snr_db: c.snr_db,
+        bearing_deg: c.bearing_deg,
+        elevation: cue_elevation(c.elevation),
+        onset_tick: c.onset_tick,
+        duration_ticks: c.duration_ticks,
+        is_self: c.is_self,
+    }
+}
+
+/// The hydrophone on the wire.
+pub fn hearing_readout(h: &HearingState) -> HearingReadout {
+    HearingReadout {
+        active: h.active().map(heard_cue).collect(),
+        recent: h.recent().map(heard_cue).collect(),
     }
 }

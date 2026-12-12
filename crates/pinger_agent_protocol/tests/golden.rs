@@ -3,10 +3,10 @@
 
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
-    Backend, Channel, GameEvent, GameEventKind, HullSide, MacroAction, MacroStop, ObsConfig,
-    Observation, PilotAction, PilotCommand, PingKind, Request, Response, SalientEvent,
-    SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue, Severity,
-    SwitchLamp, TrimSetting, UiCommand, WaitEvent, WarningKind,
+    Backend, Channel, CueElevation, GameEvent, GameEventKind, HeardCue, HullSide, MacroAction,
+    MacroStop, ObsConfig, Observation, PilotAction, PilotCommand, PingKind, Request, Response,
+    SalientEvent, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue,
+    Severity, SoundBand, SwitchLamp, TrimSetting, UiCommand, WaitEvent, WarningKind,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -146,6 +146,35 @@ fn golden_responses_parse() {
         oracle.sector.as_ref().map(|s| s.thermoclines_m.len()),
         Some(1)
     );
+    // P3-10: what the hydrophone hears, and the `heard` event that ended a
+    // `wait_until(heard_new_cue)`.
+    let Response::Observation(obs) = &resps[12] else {
+        panic!("expected an observation with heard cues")
+    };
+    let heard = obs.heard.as_ref().expect("heard");
+    assert_eq!(heard.active.len(), 2);
+    let own = &heard.active[0];
+    assert!(own.is_self && own.bearing_deg.is_none());
+    let cue = &heard.active[1];
+    assert_eq!(cue.signature_id, "impact");
+    assert_eq!(cue.band, SoundBand::Low);
+    assert_eq!(cue.bearing_deg, Some(95));
+    assert_eq!(cue.elevation, CueElevation::Below);
+    assert_eq!(heard.recent[0].duration_ticks, 3);
+    let trigger = obs.macro_result.as_ref().and_then(|m| m.trigger.as_ref());
+    let Some(GameEventKind::Heard { cue_id, .. }) = trigger.map(|t| &t.kind) else {
+        panic!("a heard trigger: {trigger:?}")
+    };
+    assert_eq!(*cue_id, cue.id);
+    assert!(SalientEvent::HeardCue.matches(&obs.events[0].kind));
+    assert!(!SalientEvent::Impact.matches(&obs.events[0].kind));
+    // Missing fields take defaults; unknown ones are ignored.
+    let sparse: HeardCue =
+        serde_json::from_str(r#"{"id":1,"signature_id":"pump","future":true}"#).expect("parse");
+    assert_eq!(sparse.elevation, CueElevation::Level);
+    assert_eq!(sparse.bearing_deg, None);
+    round_trip(&**obs);
+
     // Old warnings without a severity still parse (default: warning).
     let old: GameEvent =
         serde_json::from_str(r#"{"tick":1,"type":"warning","id":"x","text":"X"}"#).expect("parse");

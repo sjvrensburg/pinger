@@ -4869,6 +4869,7 @@ dependencies = [
  "pinger_trench",
  "pinger_vessel",
  "proptest",
+ "rand_chacha",
  "rayon",
  "ron",
  "serde",

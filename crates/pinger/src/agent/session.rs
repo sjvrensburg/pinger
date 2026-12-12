@@ -40,7 +40,8 @@
 //!    `screen_changed`, `impact`, `heard_new_cue`) wait for a new event.
 //! 2. any macro: when an event of a kind in the session's salient set fires
 //!    ([`MacroStop::Salient`], default [`SalientEvent::ALL`]: screen changes,
-//!    warnings, impacts, and from phase 3 heard cues and contacts).
+//!    warnings, impacts, new heard cues (P3-10; not the sub's own sounds),
+//!    and from phase 3 contacts).
 //!
 //! Otherwise they run their time out ([`MacroStop::Elapsed`]). The event that
 //! stopped a macro is its `trigger`.
@@ -556,6 +557,7 @@ fn until_matches(until: &WaitEvent, event: &GameEventKind) -> bool {
                 GameEventKind::ScreenChanged { .. }
             )
             | (WaitEvent::Impact, GameEventKind::Impact { .. })
+            | (WaitEvent::HeardNewCue, GameEventKind::Heard { .. })
     )
 }
 

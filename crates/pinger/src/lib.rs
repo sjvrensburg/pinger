@@ -17,6 +17,10 @@
 //!
 //! * [`trench`]: the [`trench::CurrentSector`] being dived (P2-09 adds slice streaming).
 //!
+//! * [`acoustics::AcousticsPlugin`] (part of the core plugin): the sounds in
+//!   flight, delivered to each listener (the sub's hydrophone, creatures)
+//!   when their front arrives, through the acoustic ledger (P3-10).
+//!
 //! * [`vessel::VesselPlugin`] (part of the core plugin): entering a dive and
 //!   the sub's fixed-tick model (P2-08); its sounds go into the
 //!   [`emission::SoundEmitted`] stream.
@@ -42,6 +46,7 @@
 //! Planned plugin modules (see `docs/architecture.md`):
 //! `ai` (phase 3), `audio` (phase 5), `dive` (phase 6).
 
+pub mod acoustics;
 pub mod agent;
 pub mod cli;
 pub mod command;

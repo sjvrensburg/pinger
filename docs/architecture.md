@@ -64,6 +64,7 @@ their own state; `BrainInputs` has no field for the sub's position.
 | `input` | 2 | P2-08: `bevy_enhanced_input` contexts (`TitleControls`, `DiveControls`) → `PendingCommands`, windowed only; the only place BEI actions become commands (`docs/controls.md`) |
 | `fathometer`, `hud` | 2 | right-hand 12 % strip, gauges |
 | `emission` | 2–3 | the single `Emission` stream (ADR 0006): `SoundEmitted` messages, written in `FixedUpdate` by the vessel (later creatures), read by the wave (in-slice pings), the ledger and audio |
+| `acoustics` | 3 | P3-10: `SoundsInFlight` keeps every `SoundEmitted` (`AcousticsSystems::Record`, after the producers) until its front passes its reach; each listener's `Ear` gets each sound once, on the tick its front arrives (`t + r/c`), through the acoustic ledger (`acoustic_env`: sector volume + thermoclines, open water outside a dive). Shared by the sub's hydrophone (`perception::hearing`, `HeardCue`s) and creatures (P3-03) |
 | `ai` | 3 | listeners, readback, perception fusion, creature brains |
 | `audio` | 5 | seedling buses, hull foley, hydrophone spatialisation |
 | `dive` | 6 | dive flow, recorders, extraction, failure |

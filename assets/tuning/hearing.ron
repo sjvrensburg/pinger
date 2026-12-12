@@ -1,0 +1,36 @@
+// The sub's hydrophone (pinger::perception::hearing::HydrophoneTuning, P3-10):
+// what the pilot hears, as HeardCues (ADR 0008 R3). A world sound is heard when
+// RL > max(threshold_db, noise(band) + snr_min_db), with
+// noise = ambient (acoustics.ron) power-summed with the sub's own sounds in
+// force at the hydrophone (source level at 1 m - self_noise_isolation_db).
+// Defaults: a sound must exceed 68 / 62 / 60 dB (Low / Mid / High) running
+// dark, ~70.6 dB in Low idling, ~79 at half throttle, ~91 at full throttle.
+// Levels in dB, angles in degrees. Hot-reloads under `cargo dev`.
+// Defaults: open question Q36.
+(
+    // Quietest level heard at all, dB.
+    threshold_db: 55.0,
+    // How far above the noise a sound must be to stand out, dB.
+    snr_min_db: 6.0,
+    // How much quieter the sub's own machinery is at its hydrophone than at
+    // 1 m, per band, dB (>= 0).
+    self_noise_isolation_db: (
+        low: 40.0,
+        mid: 40.0,
+        high: 40.0,
+    ),
+    // Bearing precision (about what a human gets from HRTF; the phase-11
+    // upgrade sharpens it): uniform jitter of +- this many degrees, then
+    // rounded to `bearing_step_deg`.
+    bearing_jitter_deg: 7.5,
+    bearing_step_deg: 5.0,
+    // Within this angle of the horizontal a sound is "level", else "above" or
+    // "below", degrees.
+    elevation_level_deg: 10.0,
+    // A continuous world sound's cue ends after this long without an audible
+    // arrival, seconds.
+    continuous_hold_s: 0.25,
+    // Ended cues stay in the observation this long, seconds, and at most this many.
+    recent_s: 10.0,
+    max_recent: 32,
+)

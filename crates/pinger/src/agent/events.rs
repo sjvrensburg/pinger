@@ -1,5 +1,5 @@
-//! Game events for agents (P2-14): screen changes, cockpit warnings and felt
-//! impacts, as protocol [`GameEvent`]s.
+//! Game events for agents (P2-14): screen changes, cockpit warnings, felt
+//! impacts and newly heard sounds (P3-10), as protocol [`GameEvent`]s.
 //!
 //! [`collect_events`] runs once per fixed tick in `FixedLast` and appends what
 //! happened in that tick to [`AgentEvents`]. It reads only perception and
@@ -15,6 +15,7 @@
 //! | `warning` `over_depth` (critical, as on the HUD) | the hull's depth rating | when the sub goes below it |
 //! | `warning` `ceiling_proximity` / `floor_proximity` | [`Fathometer`] warnings | on the rising edge |
 //! | `impact` | [`ImpactObservation`] | on the tick of the hit |
+//! | `heard` | [`HearingState`] (P3-10) | on the onset tick of each new cue that is not one of the sub's own (`is_self` cues never fire) |
 //!
 //! It also remembers the tick of the last own ping (from [`CurrentCommands`]:
 //! the agent's own command), for `wait_until(ping_faded)`.
@@ -25,9 +26,11 @@ use pinger_agent_protocol::{
 };
 use pinger_vessel::{ResourceKind, ResourceTuning};
 
-use super::observe::{hull_side, impact_severity, screen_id, severity, warning_kind};
+use super::observe::{
+    cue_elevation, hull_side, impact_severity, screen_id, severity, warning_kind,
+};
 use crate::command::CurrentCommands;
-use crate::perception::{Fathometer, ImpactObservation};
+use crate::perception::{Fathometer, HearingState, ImpactObservation};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -150,6 +153,7 @@ pub fn collect_events(
     mut alarms: MessageReader<ResourceAlarm>,
     impacts: Res<ImpactObservation>,
     fathometer: Option<Res<Fathometer>>,
+    hearing: Option<Res<HearingState>>,
     subs: Query<&Vessel>,
     resources: Res<Tuned<ResourceTuning>>,
     mut events: ResMut<AgentEvents>,
@@ -221,6 +225,20 @@ pub fn collect_events(
     }
     events.ceiling_warning = ceiling;
     events.floor_warning = floor;
+
+    if let Some(h) = hearing.as_deref() {
+        for c in h.started_on(t).filter(|c| !c.is_self) {
+            events.push(
+                t,
+                GameEventKind::Heard {
+                    cue_id: c.id,
+                    signature_id: c.signature_id.into(),
+                    bearing_deg: c.bearing_deg,
+                    elevation: cue_elevation(c.elevation),
+                },
+            );
+        }
+    }
 
     if let Some(feel) = events.impact_seen.take_new(&impacts) {
         events.push(

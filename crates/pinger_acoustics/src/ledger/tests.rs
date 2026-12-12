@@ -983,3 +983,48 @@ fn perf_ledger() {
         worst * 1e3
     );
 }
+
+#[test]
+fn reach_bounds_where_a_sound_can_still_be_heard() {
+    let t = tuning();
+    let ledger = Ledger::new(&t);
+    let env = open_env(&[], &[]);
+    let cap = 5000.0;
+    for (level, band) in [
+        (95.0, Band::Low),
+        (125.0, Band::Low),
+        (145.0, Band::High),
+        (190.0, Band::Low),
+    ] {
+        let floor = 50.0;
+        let r = ledger.reach_m(level, band, floor, false, cap);
+        assert!(r > 1.0 && r < cap, "{level} dB reaches {r} m");
+        // Just inside the reach the level is at or above the floor, just
+        // outside below it (open water, no thermocline: the bound is tight).
+        let at = |d: f32| {
+            let e = emission(
+                EmissionKind::Impact,
+                level,
+                band,
+                TrenchPos::new(0.0, 0.0, Z),
+            );
+            let l = Listener {
+                threshold_db: floor,
+                ..default_listener(TrenchPos::new(d, 0.0, Z))
+            };
+            ledger.hear(&e, &l, &env).received_level_db
+        };
+        assert!(
+            at(r - 0.05) >= floor - 1e-3,
+            "{level}: {} at {r}",
+            at(r - 0.05)
+        );
+        assert!(at(r + 0.05) < floor, "{level}: {} past {r}", at(r + 0.05));
+        // Cylindrical spreading reaches further; a higher floor less far.
+        assert!(ledger.reach_m(level, band, floor, true, cap) >= r);
+        assert!(ledger.reach_m(level, band, floor + 10.0, false, cap) < r);
+    }
+    assert_eq!(ledger.reach_m(40.0, Band::Low, 50.0, false, cap), 0.0);
+    assert_eq!(ledger.reach_m(400.0, Band::Low, 50.0, false, cap), cap);
+    assert_eq!(ledger.reach_m(f32::NAN, Band::Low, 50.0, false, cap), cap);
+}

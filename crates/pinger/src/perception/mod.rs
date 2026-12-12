@@ -15,10 +15,12 @@
 //! | [`hud`] | [`HudState`]: the cockpit gauges and lit alarms, at gauge precision (the sonar capacitor gauge since P2-17) | P2-12 |
 //! | [`sonar`] | [`SonarObservation`]: pings refused for lack of charge (the "dry click"): the last one and a count | P2-17 |
 //! | [`passive`] | [`AmbientSweep`] / [`PassiveObservation`]: the passive ambient sweep, a slow silent beam that faintly paints nearby walls, masked by the sub's own noise; [`PassiveRaster`] is how the scope shows it | P2-18 |
+//! | [`hearing`] | [`HearingState`]: what the sub's hydrophone hears, as [`HeardCue`]s (signature, band, level, SNR, quantised bearing and elevation, onset, duration; own sounds as `self` cues), delayed by the travel time and masked by the sub's own noise | P3-10 |
 //!
-//! `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
+//! The `UiScreen` (P6-01) follows.
 
 pub mod fathometer;
+pub mod hearing;
 pub mod hud;
 pub mod impact;
 pub mod passive;
@@ -32,6 +34,7 @@ pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
 };
+pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
@@ -41,6 +44,7 @@ pub use screenshot::{
 };
 pub use sonar::{PingRefused, SonarObservation};
 
+use crate::acoustics::AcousticsSystems;
 use crate::determinism::DeterminismSystems;
 use crate::state::AppState;
 use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
@@ -70,6 +74,10 @@ pub enum PerceptionSystems {
     /// tick's). Before [`PerceptionSystems::Scope`], so the scope raster
     /// shows this tick's dots.
     Passive,
+    /// [`hearing::hear_hydrophone`]: the [`HearingState`], in a dive, after
+    /// [`AcousticsSystems::Record`] (so after [`VesselSystems::Step`] and
+    /// every other producer of sounds: this tick's sounds are in flight).
+    Hearing,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -83,7 +91,8 @@ pub enum PerceptionSystems {
 /// The scope and screenshots are derived from hashed state and add nothing to
 /// the determinism checksum. The [`Fathometer`] carries history (its trace and
 /// the echoes in flight), so it is hashed, and so is the [`AmbientSweep`]
-/// (its dots, beam and the own impulses still sounding).
+/// (its dots, beam and the own impulses still sounding), and the
+/// [`HearingState`] (active and recent cues, the ear, own impulses).
 pub struct PerceptionPlugin;
 
 impl Plugin for PerceptionPlugin {
@@ -169,6 +178,23 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedLast,
                 passive::hash_passive.in_set(DeterminismSystems::Contribute),
+            )
+            .configure_sets(
+                FixedUpdate,
+                PerceptionSystems::Hearing.after(AcousticsSystems::Record),
+            )
+            .add_systems(OnEnter(AppState::Dive), hearing::start_hearing)
+            .add_systems(OnExit(AppState::Dive), hearing::stop_hearing)
+            .add_systems(
+                FixedUpdate,
+                hearing::hear_hydrophone
+                    .in_set(PerceptionSystems::Hearing)
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(resource_exists::<HearingState>),
+            )
+            .add_systems(
+                FixedLast,
+                hearing::hash_hearing.in_set(DeterminismSystems::Contribute),
             );
     }
 }

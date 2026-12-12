@@ -37,10 +37,11 @@ use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning, SonarTuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::acoustics::InFlightTuning;
 use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::hud::HudTuning;
-use crate::perception::{FathometerTuning, ScopeTuning};
+use crate::perception::{FathometerTuning, HydrophoneTuning, ScopeTuning};
 use crate::runtime::RuntimeMode;
 use crate::vessel::ImpactTuning;
 
@@ -128,6 +129,22 @@ impl Tunable for FdtdParams {
             return Err(format!("quiet_epsilon {} must be >= 0", self.quiet_epsilon));
         }
         Ok(())
+    }
+}
+
+impl Tunable for InFlightTuning {
+    const NAME: &'static str = "in_flight";
+
+    fn validate(&self) -> Result<(), String> {
+        InFlightTuning::validate(self)
+    }
+}
+
+impl Tunable for HydrophoneTuning {
+    const NAME: &'static str = "hearing";
+
+    fn validate(&self) -> Result<(), String> {
+        HydrophoneTuning::validate(self)
     }
 }
 
@@ -494,6 +511,10 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<PassiveTuning>::default(),
             TunablesPlugin::<LedgerTuning>::default(),
             TunablesPlugin::<FaunaTuning>::default(),
+        ))
+        .add_plugins((
+            TunablesPlugin::<InFlightTuning>::default(),
+            TunablesPlugin::<HydrophoneTuning>::default(),
         ));
     }
 }
@@ -682,6 +703,22 @@ mod tests {
             parse_tunable::<FaunaTuning>(&text).expect("parse"),
             FaunaTuning::default()
         );
+    }
+
+    #[test]
+    fn shipped_hearing_tunables_parse_as_default() {
+        let read =
+            |name: &str| std::fs::read_to_string(TuningDir::default_dir().join(name)).expect(name);
+        assert_eq!(
+            parse_tunable::<InFlightTuning>(&read("in_flight.ron")).expect("parse"),
+            InFlightTuning::default()
+        );
+        assert_eq!(
+            parse_tunable::<HydrophoneTuning>(&read("hearing.ron")).expect("parse"),
+            HydrophoneTuning::default()
+        );
+        assert!(parse_tunable::<InFlightTuning>("(max_range_m: 0.0)").is_err());
+        assert!(parse_tunable::<HydrophoneTuning>("(bearing_step_deg: 0.0)").is_err());
     }
 
     #[test]

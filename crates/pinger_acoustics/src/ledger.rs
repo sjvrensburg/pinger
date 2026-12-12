@@ -53,6 +53,10 @@
 //! * **Arrival time** `= t_emit + r / c`, with `c` from the [`WaveTiming`] in
 //!   the environment (ADR 0004: the speed is a playtest dial, so the ledger
 //!   never stores it).
+//! * **Reach** ([`Ledger::reach_m`]): how far a sound can still be at or
+//!   above a floor level in open water (spreading and absorption only), an
+//!   upper bound on where anyone can hear it. The game keeps a sound in
+//!   flight only that far (P3-10).
 //!
 //! # Masking
 //! A [`Listener`] has a hearing threshold, a minimum SNR and a noise level per
@@ -633,6 +637,55 @@ impl<'t> Ledger<'t> {
                 .directivity
                 .map_or(0.0, |cone| self.cone_loss_db(&cone, b.xy() - a.xy())),
         }
+    }
+
+    /// How far a sound of `source_level_db` in `band` can still be at or
+    /// above `floor_db`, metres, at most `cap_m`: the largest `r` with
+    /// `SL − spreading(r) − α(band)·r ≥ floor_db` (spherical spreading, or
+    /// cylindrical with `cylindrical`), found by bisection to about 1 cm.
+    ///
+    /// An **upper bound** on the distance at which any listener whose
+    /// required level is at least `floor_db` can hear it (thermoclines,
+    /// occlusion and the cone only lower the level further). The game's
+    /// sounds-in-flight store (P3-10) keeps a sound only while its front is
+    /// within this reach. 0 when the sound is below the floor even at the
+    /// source; `cap_m` for a NaN level.
+    pub fn reach_m(
+        &self,
+        source_level_db: f32,
+        band: Band,
+        floor_db: f32,
+        cylindrical: bool,
+        cap_m: f32,
+    ) -> f32 {
+        let cap = cap_m.max(0.0);
+        if source_level_db.is_nan() || floor_db.is_nan() {
+            return cap;
+        }
+        let alpha = self.tuning.absorption_db_per_m.get(band);
+        let k = if cylindrical { 10.0 } else { 20.0 };
+        let budget = source_level_db - floor_db;
+        let loss = |r: f32| k * r.max(1.0).log10() + alpha * r;
+        if budget < 0.0 {
+            return 0.0;
+        }
+        if loss(cap) <= budget {
+            return cap;
+        }
+        // loss(lo) <= budget < loss(hi); loss is increasing in r.
+        let (mut lo, mut hi) = (0.0f32, cap);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if loss(mid) <= budget {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+            if hi - lo < 0.01 {
+                break;
+            }
+        }
+        lo
     }
 
     /// Off-axis loss of `cone` toward horizontal direction `dir`, dB.

@@ -37,6 +37,7 @@ impl Plugin for PingerCorePlugin {
             crate::trench::TrenchPlugin,
             crate::sandbox::SandboxPlugin,
             crate::vessel::VesselPlugin,
+            crate::acoustics::AcousticsPlugin,
             crate::perception::PerceptionPlugin,
         ))
         .init_state::<AppState>()

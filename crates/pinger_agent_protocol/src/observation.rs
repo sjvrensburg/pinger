@@ -1,6 +1,7 @@
 //! The parts of an [`Observation`](crate::Observation) beyond the scope and
 //! screenshot (P2-14): the cockpit gauges (P2-12), the fathometer (P2-11),
-//! felt impacts (P2-13), and the oracle-only world truth.
+//! felt impacts (P2-13), what the hydrophone hears (P3-10), and the
+//! oracle-only world truth.
 //!
 //! These mirror game-side perception types (`pinger::perception`) so this
 //! crate stays engine-free; the game converts (`pinger::agent::observe`).
@@ -420,6 +421,86 @@ pub struct PassiveReadout {
     /// Visible dots, oldest first (absent with `ObsConfig.passive_dots` off).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dots: Vec<PassiveDot>,
+}
+
+/// Coarse frequency band of a heard sound (P3-10): `low` hums, thuds and
+/// groans; `mid` whines and rushing water; `high` clicks, hisses and
+/// crackle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundBand {
+    /// Hums, thuds, groans; carries furthest.
+    #[default]
+    Low,
+    /// Whines, rushing water.
+    Mid,
+    /// Clicks, hisses, crackle; absorbed fastest.
+    High,
+}
+
+/// Where a heard sound seems to come from vertically (P3-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CueElevation {
+    /// Clearly above the sub (more than about 10° up).
+    Above,
+    /// Roughly level.
+    #[default]
+    Level,
+    /// Clearly below.
+    Below,
+}
+
+/// One sound the sub's hydrophone hears (P3-10, ADR 0008 R3): what a human
+/// in the sub would hear, at a human's precision. Never the true origin,
+/// the range, or which creature made it beyond its signature.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct HeardCue {
+    /// Unique within the dive, increasing with onset. An ongoing cue keeps
+    /// its id while it lasts.
+    pub id: u64,
+    /// What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,
+    /// `pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,
+    /// `ping.tick`, `ping.sweep`, `ping.pulse` (the signature sheet of P5-05
+    /// adds more; skip unknown ones).
+    pub signature_id: String,
+    /// Its band.
+    pub band: SoundBand,
+    /// Level at the hydrophone, whole dB.
+    pub level_db: i16,
+    /// How far it stands above the noise in its band, whole dB (the noise
+    /// includes the sub's own running systems).
+    pub snr_db: i16,
+    /// Compass bearing it seems to come from, degrees `0..=359` (0 north,
+    /// clockwise), jittered and rounded to the hydrophone's precision (5°
+    /// steps by default). Absent for `is_self` cues.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bearing_deg: Option<u16>,
+    /// Above, level or below.
+    pub elevation: CueElevation,
+    /// The tick it was first heard (after its travel time).
+    pub onset_tick: u64,
+    /// Ticks it has lasted (so far, if ongoing); at least 1.
+    pub duration_ticks: u32,
+    /// One of the sub's own sounds (its systems, pings, impacts), heard the
+    /// way a pilot hears their own scrubber: never masked, no bearing.
+    pub is_self: bool,
+}
+
+/// What the hydrophone hears (P3-10), during a dive: the cues sounding now
+/// and those that ended in the last ~10 s. A sound appears only once its
+/// front has reached the sub and only if it is audible over the ambient and
+/// the sub's own noise: running dark lets quieter contacts through.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct HearingReadout {
+    /// Cues being heard now, oldest onset first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active: Vec<HeardCue>,
+    /// Cues that ended recently (at most 32), oldest end first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<HeardCue>,
 }
 
 /// The sonar capacitor's hidden state (oracle only, P2-17).

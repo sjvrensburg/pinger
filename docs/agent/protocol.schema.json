@@ -121,6 +121,26 @@
         "commands"
       ]
     },
+    "CueElevation": {
+      "description": "Where a heard sound seems to come from vertically (P3-10).",
+      "oneOf": [
+        {
+          "description": "Clearly above the sub (more than about 10° up).",
+          "type": "string",
+          "const": "above"
+        },
+        {
+          "description": "Roughly level.",
+          "type": "string",
+          "const": "level"
+        },
+        {
+          "description": "Clearly below.",
+          "type": "string",
+          "const": "below"
+        }
+      ]
+    },
     "EchoSurface": {
       "description": "Which way a vertical echo came back from.",
       "oneOf": [
@@ -403,11 +423,144 @@
             "severity",
             "side"
           ]
+        },
+        {
+          "description": "The hydrophone started hearing something that is not one of the\nsub's own sounds (P3-10): the new cue's id, signature and direction\nas heard. Its level and duration follow in `Observation.heard`.",
+          "type": "object",
+          "properties": {
+            "bearing_deg": {
+              "description": "Bearing as heard, degrees (0 north, clockwise).",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "cue_id": {
+              "description": "The [`HeardCue`](crate::HeardCue) id.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "elevation": {
+              "description": "Above, level or below.",
+              "$ref": "#/$defs/CueElevation",
+              "default": "level"
+            },
+            "signature_id": {
+              "description": "Its signature.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "heard"
+            }
+          },
+          "required": [
+            "type",
+            "cue_id",
+            "signature_id"
+          ]
         }
       ],
       "required": [
         "tick"
       ]
+    },
+    "HeardCue": {
+      "description": "One sound the sub's hydrophone hears (P3-10, ADR 0008 R3): what a human\nin the sub would hear, at a human's precision. Never the true origin,\nthe range, or which creature made it beyond its signature.",
+      "type": "object",
+      "properties": {
+        "band": {
+          "description": "Its band.",
+          "$ref": "#/$defs/SoundBand",
+          "default": "low"
+        },
+        "bearing_deg": {
+          "description": "Compass bearing it seems to come from, degrees `0..=359` (0 north,\nclockwise), jittered and rounded to the hydrophone's precision (5°\nsteps by default). Absent for `is_self` cues.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "duration_ticks": {
+          "description": "Ticks it has lasted (so far, if ongoing); at least 1.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "elevation": {
+          "description": "Above, level or below.",
+          "$ref": "#/$defs/CueElevation",
+          "default": "level"
+        },
+        "id": {
+          "description": "Unique within the dive, increasing with onset. An ongoing cue keeps\nits id while it lasts.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "is_self": {
+          "description": "One of the sub's own sounds (its systems, pings, impacts), heard the\nway a pilot hears their own scrubber: never masked, no bearing.",
+          "type": "boolean",
+          "default": false
+        },
+        "level_db": {
+          "description": "Level at the hydrophone, whole dB.",
+          "type": "integer",
+          "format": "int16",
+          "default": 0,
+          "maximum": 32767,
+          "minimum": -32768
+        },
+        "onset_tick": {
+          "description": "The tick it was first heard (after its travel time).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "signature_id": {
+          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse` (the signature sheet of P5-05\nadds more; skip unknown ones).",
+          "type": "string",
+          "default": ""
+        },
+        "snr_db": {
+          "description": "How far it stands above the noise in its band, whole dB (the noise\nincludes the sub's own running systems).",
+          "type": "integer",
+          "format": "int16",
+          "default": 0,
+          "maximum": 32767,
+          "minimum": -32768
+        }
+      }
+    },
+    "HearingReadout": {
+      "description": "What the hydrophone hears (P3-10), during a dive: the cues sounding now\nand those that ended in the last ~10 s. A sound appears only once its\nfront has reached the sub and only if it is audible over the ambient and\nthe sub's own noise: running dark lets quieter contacts through.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "description": "Cues being heard now, oldest onset first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HeardCue"
+          }
+        },
+        "recent": {
+          "description": "Cues that ended recently (at most 32), oldest end first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HeardCue"
+          }
+        }
+      }
     },
     "HudFrame": {
       "description": "The cockpit gauges (P2-12), at the precision the gauges show, during a\ndive. Mirrors `pinger::perception::HudState`.",
@@ -912,7 +1065,7 @@
       }
     },
     "Observation": {
-      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.\n\nPlanned: `cues` (`HeardCue`s, P3-10), `ui` (the `UiScreen` model,\nP6-01). Each arrives as an optional field.",
+      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.\n\nPlanned: `ui` (the `UiScreen` model, P6-01). Each arrives as an optional\nfield.",
       "type": "object",
       "properties": {
         "channel": {
@@ -932,6 +1085,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/FathometerFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "heard": {
+          "description": "What the hydrophone hears (P3-10): the cues sounding now and those\nthat ended recently, during a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HearingReadout"
             },
             {
               "type": "null"
@@ -1965,7 +2129,7 @@
           "const": "impact"
         },
         {
-          "description": "A new hydrophone cue (phase 3, P3-10; never fires before then).",
+          "description": "[`GameEventKind::Heard`]: a new hydrophone cue that is not one of\nthe sub's own sounds (P3-10).",
           "type": "string",
           "const": "heard_cue"
         },
@@ -2294,6 +2458,26 @@
         }
       }
     },
+    "SoundBand": {
+      "description": "Coarse frequency band of a heard sound (P3-10): `low` hums, thuds and\ngroans; `mid` whines and rushing water; `high` clicks, hisses and\ncrackle.",
+      "oneOf": [
+        {
+          "description": "Hums, thuds, groans; carries furthest.",
+          "type": "string",
+          "const": "low"
+        },
+        {
+          "description": "Whines, rushing water.",
+          "type": "string",
+          "const": "mid"
+        },
+        {
+          "description": "Clicks, hisses, crackle; absorbed fastest.",
+          "type": "string",
+          "const": "high"
+        }
+      ]
+    },
     "SwitchLamp": {
       "description": "A system switch lamp.",
       "oneOf": [
@@ -2467,7 +2651,7 @@
           ]
         },
         {
-          "description": "The hydrophone produced a cue not heard before (phase 3).",
+          "description": "The hydrophone started a new cue that is not one of the sub's own\nsounds (a [`GameEventKind::Heard`] event, P3-10).",
           "type": "object",
           "properties": {
             "event": {

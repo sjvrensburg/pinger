@@ -130,6 +130,11 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 - **Acceptance:** a cue appears for every sound the P5 audio would play, and none for inaudible ones. Running
   dark lets quieter contacts appear (self-noise masking works).
 - **Tests:** masking table tests; arrival-delay test; quantisation test.
+- **Built (P3-10):** `crates/pinger/src/acoustics.rs` (sounds in flight, shared with P3-03: `SoundsInFlight`,
+  `Ear`, `SoundsInFlight::hear(ear, listener, tick, env, ledger)`, `acoustic_env`, `AcousticsSystems::Record`;
+  `in_flight.ron`), `crates/pinger/src/perception/hearing.rs` (`HearingState`, `HeardCue`, `hearing.ron`),
+  `Ledger::reach_m`, `Observation.heard` and the `heard` event (`wait_until` `heard_new_cue`, salient
+  `heard_cue`). Decisions: open questions Q36â€“Q39. Not done: HUD/bearing-ring display (P5-06).
 - **Note (P2-18):** heard contacts should also smear their bearing on the passive ambient sweep (a faint
   streak along the cue's quantised bearing, masked like the sweep by own noise), so a listening pilot sees where a
   sound came from without seeing the creature. Not specified yet; decide with the P3 playtest.
