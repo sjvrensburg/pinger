@@ -5,12 +5,27 @@
 //! of a second and nobody could read it. It runs at a slower, tunable
 //! *game* sound speed instead, and every system that reasons about arrival
 //! times (AI hearing, audio delays, echo timing) uses the same value.
+//!
+//! **The speed is a playtest dial** (decision 2026-12-12, ADR 0004): 90 m/s by
+//! default, and it must stay safe to change at runtime anywhere in
+//! [`PLAYTEST_RANGE_MPS`]. So: never cache a value derived from it. Read the
+//! `WaveTiming` resource each frame, and keep wavelengths and ranges in cells or
+//! metres, not in seconds or substeps.
 
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
 /// Stability limit of the 2D 5-point FDTD scheme: `c * dt / dx <= 1/sqrt(2)`.
 pub const COURANT_LIMIT_2D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// Range of sound speeds playtests may explore. Every system must behave
+/// correctly anywhere inside it (tests sweep it). Its upper bound comes from the
+/// substep cap: `MAX_SUBSTEPS_PER_FRAME * courant * CELL_SIZE_M * 30 fps` at Courant 0.5.
+pub const PLAYTEST_RANGE_MPS: std::ops::RangeInclusive<f32> = 30.0..=240.0;
+
+/// Hard cap on FDTD substeps per rendered frame (GPU budget). Frames that would
+/// need more drop the excess time with a warning, rather than stalling.
+pub const MAX_SUBSTEPS_PER_FRAME: u32 = 16;
 
 /// Tunable time-scale parameters for the wave simulation.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -23,9 +38,10 @@ pub struct WaveTiming {
 
 impl Default for WaveTiming {
     fn default() -> Self {
-        // ~2.1 s for a ping to reach the window edge (256 m); tuned in P1-11.
+        // ~2.8 s for a ping to reach the window edge (256 m), 3 substeps per
+        // 60 Hz frame. Chosen 2026-12-12; retuned by playtest in P1-11.
         Self {
-            sound_speed_mps: 120.0,
+            sound_speed_mps: 90.0,
             courant: 0.5,
         }
     }
@@ -66,6 +82,7 @@ impl WaveTiming {
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+    use proptest::prelude::*;
 
     #[test]
     fn default_timing_is_stable() {
@@ -97,6 +114,25 @@ mod tests {
     #[test]
     fn travel_time_matches_speed() {
         let t = WaveTiming::default();
-        assert_relative_eq!(t.travel_time(240.0), 2.0);
+        assert_relative_eq!(t.travel_time(180.0), 2.0);
+    }
+
+    proptest! {
+        /// Every speed a playtest may pick keeps the substep rate exact and within the cap at 30 fps or faster.
+        #[test]
+        fn whole_playtest_range_is_safe(speed in PLAYTEST_RANGE_MPS, fps in 30.0f32..=240.0) {
+            let t = WaveTiming { sound_speed_mps: speed, ..Default::default() };
+            prop_assert!(t.is_stable());
+            let mut acc = 0.0;
+            let frames = (fps * 5.0) as u32;
+            let mut total = 0u32;
+            for _ in 0..frames {
+                let n = t.substeps_for_frame(1.0 / fps, &mut acc);
+                prop_assert!(n <= MAX_SUBSTEPS_PER_FRAME, "{} substeps at {} m/s, {} fps", n, speed, fps);
+                total += n;
+            }
+            let expected = frames as f32 / fps / t.substep_dt();
+            prop_assert!((total as f32 - expected).abs() <= 1.0);
+        }
     }
 }

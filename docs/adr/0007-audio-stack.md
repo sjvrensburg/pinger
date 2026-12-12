@@ -1,6 +1,6 @@
 # ADR 0007: bevy_seedling (Firewheel) with built-in HRTF; no bevy_audio
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-12, project lead)
 
 ## Context
 The GDD lists `bevy_seedling` plus the `hrtf` crate plus custom biquads.
@@ -15,4 +15,6 @@ has an `hrtf` feature backed by `firewheel-ircam-hrtf`, and Firewheel ships filt
 
 ## Consequences
 - The external `hrtf` crate and its HRIR file format are not needed.
-- Check the licence of the IRCAM Listen HRIR data before release (P5-09, Q10).
+- `firewheel-ircam-hrtf` 0.6 is MIT OR Apache-2.0 as code. The **embedded IRCAM Listen HRIR data** may carry its own
+  terms: verify them in P5-09 against the asset policy (permissive only, see `assets/LICENSES.md`). If they are not
+  compatible, swap in an HRIR set with a compatible licence behind the same node.

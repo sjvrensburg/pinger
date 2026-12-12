@@ -19,3 +19,5 @@ cargo dev              # run with hot reload + diagnostics
 scripts/check.sh       # format, lint, test
 ```
 Headphones strongly recommended (eventually).
+
+© 2026 the PINGER authors. All rights reserved (see [`LICENSE`](LICENSE)).

@@ -54,11 +54,15 @@ It ends in a go/no-go decision.
 - **Spec:** Meet the budgets in `docs/architecture.md`. Run a 30-minute soak test with no leaks (track entity count and
   GPU memory). Windows: install `mingw64-gcc` for `x86_64-pc-windows-gnu` cross-builds, or build on a Windows VM
   with MSVC. Smoke-test there (audio device, Vulkan/DX12).
-- **Acceptance:** 60 fps on the dev box for the whole dive. The Windows build launches and completes a dive.
+  The minimum spec is a mid-range iGPU (Radeon 780M / Intel Arc class) at 1080p60. Test on such hardware
+  (or a Steam Deck-class device) if available. Otherwise, require half-budget headroom on the dev box.
+  `mingw64-gcc` is installed on the dev box (`cargo build --target x86_64-pc-windows-gnu`).
+- **Acceptance:** 60 fps for the whole dive at the minimum spec (or within half the budgets on the dev box).
+  The Windows build launches and completes a dive.
 
 ### P6-08 · Go / no-go gate
 - **Paths:** `docs/playtests/vs-01.md`
 - **Spec:** Run ≥ 5 playtests with the protocol. Score each success criterion: pass, partial or fail, with evidence.
-  Decide: **Go** (start phase 7 planning), **Iterate** (list specific fixes and re-test), or **Rethink** (a core
+  Include the sound speed A/B (ADR 0004). Decide: **Go** (start phase 7 planning), **Iterate** (list specific fixes and re-test), or **Rethink** (a core
   mechanic is not working; revise the GDD). Then break phases 7–12 of
   [`roadmap-post-slice.md`](roadmap-post-slice.md) into tasks in this same format.

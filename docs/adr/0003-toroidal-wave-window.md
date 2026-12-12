@@ -1,6 +1,6 @@
 # ADR 0003: World-anchored toroidal wave window with sponge border
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-12, project lead)
 
 ## Context
 The wave simulation covers 512 × 512 cells (1 m) around the sub, and the sub

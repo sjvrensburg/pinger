@@ -111,7 +111,8 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 - **Paths:** `crates/pinger/src/wave/{mod,render}.rs`
 - **Spec:** Follow ADR 0002.
   - Main world: `WaveSimSettings` (from `wave.ron`), a `WaveClock` accumulator computing N substeps per
-    frame (`WaveTiming::substeps_for_frame`, clamped to ≤ 16 with a warning), a `PendingEmissions`
+    frame (`WaveTiming::substeps_for_frame`, clamped to `MAX_SUBSTEPS_PER_FRAME` with a warning), re-reading
+    the sound speed every frame so live changes take effect immediately (ADR 0004), a `PendingEmissions`
     queue, and a `WaveWindow { origin }` that follows a `WaveFocus` entity (the sub, or the sandbox camera).
   - Extract: N, emitter samples `[N][≤64]`, window origin, palette, the dirty strips of the material window.
   - Render world: `RenderStartup` creates the pipelines and buffers. `Render/Prepare` uploads.
@@ -119,7 +120,8 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
     (swapping bind groups) and the phosphor once.
   - The phosphor texture is an `Image` handle shared with the main world for display (P1-07).
 - **Acceptance:** The sandbox shows propagating rings. There are no validation errors with `WGPU_VALIDATION=1`.
-  Pausing (N = 0) freezes the field. The substep rate stays correct at 30, 60 and 144 fps.
+  Pausing (N = 0) freezes the field. The substep rate stays correct at 30, 60 and 144 fps. Changing the sound speed
+  from 30 to 240 m/s mid-ping changes the wavefront speed with no artefacts.
 - **Tests:** a headless test of the `WaveClock` and extraction logic (no GPU).
 
 ### P1-07 · CRT composite
@@ -152,12 +154,14 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 - **Paths:** `crates/pinger/src/wave/diagnostics.rs`, `docs/perf.md`
 - **Spec:** Time the FDTD batch and the phosphor pass separately, using Bevy's render diagnostics if 0.20 exposes
   per-pass GPU spans, otherwise wgpu timestamp queries. Show them in the dev overlay (P0-06).
-- **Acceptance:** numbers recorded in `docs/perf.md` for 4 and 8 substeps on the dev box. They meet the
-  budgets in `docs/architecture.md`, or a follow-up task is filed.
+- **Acceptance:** numbers recorded in `docs/perf.md` for 3, 8 and 16 substeps on the dev box. They meet
+  **half** the minimum-spec budgets in `docs/architecture.md` (the dev box is about 2× minimum spec), or a
+  follow-up task is filed.
 
 ### P1-11 · Sandbox tuning pass
 - **Paths:** `assets/tuning/*.ron`, `docs/playtests/m1-sandbox.md`
-- **Spec:** Tune sound speed, wavelengths, decay, edge gain and the sponge. A/B test `echo_delayed_reveal`.
+- **Spec:** Tune wavelengths, decay, edge gain and the sponge. A/B test the **sound speed at 60 / 90 / 120 m/s**
+  (presets in the P0-06 tuning panel) and `echo_delayed_reveal`. Record the outcome in ADR 0004.
   Write a short checklist: can a tester tell rock, silt and metal apart? Do they understand the Sweep's direction?
   Is the Pulse overwhelming?
 - **Acceptance:** chosen defaults are committed, with notes. Open questions are added to `open-questions.md`.

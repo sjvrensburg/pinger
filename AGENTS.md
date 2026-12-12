@@ -41,8 +41,14 @@ PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a G
 - **No `unwrap()` outside tests.** Use `expect("reason")` for true invariants, and `Result` otherwise.
 - **Stay in scope.** Touch the paths your task names. Put design questions in `docs/design/open-questions.md` with a
   default, implement the default, and move on. Do not edit the GDD.
-- **Binary assets:** do not commit audio or art over 1 MB until git-lfs is set up (P0-03). Record every asset's
-  licence in `assets/LICENSES.md`.
+- **Binary assets:** audio, image, font and source-art files under `assets/` go through git-lfs automatically
+  (`.gitattributes`). Keep `assets/maps/` test fixtures small (under 256 KB, not in LFS).
+- **Licensing:** the code is proprietary (`LICENSE`). Third-party assets must be **CC0, public domain, CC-BY or OFL
+  only**. Never add CC-BY-SA, CC-BY-NC, GPL-licensed or "free for use"-without-a-licence assets. Every third-party
+  file gets a row in `assets/LICENSES.md` **in the same commit**. Rust dependencies must be permissively licensed
+  (MIT, Apache-2.0, BSD, Zlib, ISC, CC0, Unicode). Ask before adding anything copyleft.
+- **The sound speed is a playtest dial** (ADR 0004): never cache values derived from `WaveTiming`, and express
+  ranges in metres/cells and loudness in dB.
 
 ## Git workflow
 - Local repository, no remote yet. `main` is always green.

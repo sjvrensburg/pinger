@@ -88,8 +88,9 @@ open water) as a single value. Material parameters move into a small, tunable
 
 With 1 m cells at the real 1,500 m/s, a ping crosses the 256 m half-window
 in 0.17 s. That is unreadable and would need about 37 substeps per frame.
-The plan runs the simulation at a tunable **game sound speed**, initially
-120 m/s (about 2 s to the window edge, 4 substeps per frame), and makes AI
+The plan runs the simulation at a tunable **game sound speed**: 90 m/s,
+chosen 2026-12-12 (about 2.8 s to the window edge, 3 substeps per frame).
+It stays a playtest dial within 30–240 m/s. The plan also makes AI
 hearing, audio delay and echo timing use the same value. This turns the
 travel time of sound into a mechanic: creatures react when the wavefront
 *arrives*. 1 m cells resolve only about 10–15 Hz wavelengths at that speed,
@@ -126,7 +127,7 @@ also gives AI tests a deterministic oracle.
 | # | Gap | Default the plan uses | Where |
 |---|-----|-----------------------|-------|
 | B1 | **No numeric exposure model.** "Pulse = very high exposure" has no unit. | dB source levels per emitter; creature hearing thresholds; ambient masking. Tunable RON. | P2-07, P3-01 |
-| B2 | **Sub steering model unspecified.** Sweep is a "forward cone", so the sub has a heading. | Heading + throttle (yaw thrusters), no strafe. Optional slow lateral trim thrusters later. | P2-05 |
+| B2 | **Sub steering model unspecified.** Sweep is a "forward cone", so the sub has a heading. | **Decided 2026-12-12:** heading + throttle (yaw thrusters), no strafe. | P2-05 |
 | B3 | **What happens when caught?** No fail-state design. | Latcher: noise + slow hull damage. Listener contact: one heavy hit, then implosion if hull < threshold → dive failed (wreck persists, phase 7). | P3-06, P6-01 |
 | B4 | **Resource numbers.** No battery, O2 or CO2 budgets. | First pass tuned so a 20-minute dive is comfortable with the scrubber on and about 6 minutes of scrubber-off margin. | P2-06 |
 | B5 | **Saving.** | No mid-dive saves; save between dives (phase 7). The vertical slice has no saves. | P7 |

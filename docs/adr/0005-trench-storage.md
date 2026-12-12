@@ -1,6 +1,6 @@
 # ADR 0005: 2-byte cells, tiled slices, material palette
 
-**Status:** Proposed (2026-12-12)
+**Status:** Accepted (2026-12-12, project lead)
 
 ## Context
 The GDD's 16 B `AcousticCell` × 1024² × 100 slices is about 1.68 GB per sector (review A2).

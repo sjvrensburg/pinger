@@ -7,7 +7,7 @@ delivered by the scaffold commit.
 |---|---|---|---|---|
 | P0-01 | Workspace scaffold (6 crates, game window, headless test) | — | — | done (scaffold) |
 | P0-02 | Dev tooling: toolchain pin, profiles, cargo aliases, `check.sh`, typos, `fetch-bevy-ref.sh` | — | — | done (scaffold) |
-| P0-03 | Binary asset policy (git-lfs) | — | — | todo (owner action) |
+| P0-03 | Binary asset policy (git-lfs) | — | — | done (decisions commit) |
 | P0-04 | CI workflow (when a remote exists) | P0-02 | — | deferred |
 | P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | todo |
 | P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | todo |
@@ -19,11 +19,11 @@ delivered by the scaffold commit.
 - **Depends:** —
 - **Paths:** `.gitattributes`, `assets/LICENSES.md`, `AGENTS.md`
 - **Goal:** Keep audio and art from bloating git history.
-- **Spec:** The project lead installs `git-lfs` (`sudo dnf install git-lfs && git lfs install`).
-  Then add `.gitattributes` tracking `*.wav *.ogg *.flac *.png *.ktx2 *.psd` under
-  `assets/` with LFS, except `assets/maps/*.png` test fixtures under 256 KB. Do this **before**
-  the first binary asset over 1 MB is committed.
-- **Acceptance:** `git lfs ls-files` lists the first audio asset. The rule is documented in `AGENTS.md`.
+- **Spec (done 2026-12-12):** git-lfs 3.7 is installed. `.gitattributes` routes audio, image, texture,
+  source-art and font files under `assets/` through LFS. `assets/maps/` test fixtures are exempt (keep them
+  under 256 KB). When a remote is added, the host must support LFS.
+- **Acceptance:** `git check-attr filter assets/audio/x.ogg` reports `lfs`, and
+  `git check-attr filter assets/maps/x.png` reports `unspecified`. The rule is documented in `AGENTS.md`.
 - **Tests:** —
 
 ### P0-04 · CI workflow
@@ -48,15 +48,19 @@ delivered by the scaffold commit.
   - Pure-crate structs stay Bevy-free. The game crate wraps them in a newtype that derives
     `Asset`/`Resource`, or uses `#[derive(Asset, TypePath)]` on a wrapper.
   - `AppState::Boot` waits until all registered tunables have loaded once (with a 2 s timeout falling back to defaults).
+  - Consumers read tunables as resources **every frame**. Nothing derived from a tunable is cached at startup.
+    This is essential for the sound speed (ADR 0004).
 - **Acceptance:** Editing `assets/tuning/wave.ron` while `cargo dev` runs changes the
-  resource within 1 s, with a log line. A malformed file keeps the previous values and logs the error.
+  resource within 1 s, with a log line, and pings already in flight continue at the new speed. A malformed file keeps the previous values and logs the error.
 - **Tests:** A headless test loads a RON string through the loader and gets the expected struct. Every shipped
   `.ron` parses (a pure test in each owning crate that reads the file from `assets/tuning`).
 
 ### P0-06 · Dev overlay
 - **Depends:** P0-01
 - **Paths:** `crates/pinger/src/dev.rs`, `Cargo.toml` (feature `dev` adds `bevy-inspector-egui`, `bevy_egui`)
-- **Spec:** `F1` toggles a world inspector. `F2` toggles an FPS/frame-time panel. `F3` cycles
+- **Spec:** `F1` toggles a world inspector. `F2` toggles an FPS/frame-time panel. `F4` opens a
+  **playtest tuning panel**: sliders for the sound speed (clamped to `PLAYTEST_RANGE_MPS`) and the other
+  top tunables. It has "save to RON" (writes `assets/tuning/*.ron`) and 60 / 90 / 120 m/s preset buttons for A/B tests. `F3` cycles
   debug overlays (registered by other plugins through a `DebugOverlays` resource of named bools).
   Behind `feature = "dev"` only, so release builds do not compile egui.
 - **Acceptance:** `cargo dev` shows both panels. A default `cargo build` does not compile egui

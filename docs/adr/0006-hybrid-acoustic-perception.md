@@ -1,6 +1,6 @@
 # ADR 0006: One emission pipeline; analytic ledger + GPU readback
 
-**Status:** Proposed (2026-12-12), see open question Q7
+**Status:** Accepted (2026-12-12, project lead; was open question Q7)
 
 ## Context
 The FDTD runs on one 512 m horizontal slice. Creatures can be above or below

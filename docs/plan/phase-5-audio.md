@@ -61,6 +61,8 @@ each creature has a learnable signature.
 
 ### P5-09 · Licences & placeholder sounds
 - **Paths:** `assets/LICENSES.md`, `assets/audio/`
-- **Spec:** Every audio file has a row (source, licence, author, modifications). Prefer CC0 or self-made.
-  NOAA recordings are generally US public domain, but check each one. Check the IRCAM HRTF data licence (Q10).
-  Install git-lfs first (P0-03).
+- **Spec:** Every audio file has a row (source, licence, author, modifications). Allowed licences are set by the
+  policy in `assets/LICENSES.md`: CC0, public domain, CC-BY, OFL. Prefer CC0 or self-made. NOAA recordings are
+  generally US public domain, but check each one. Verify the terms of the IRCAM HRIR data embedded in
+  `firewheel-ircam-hrtf` (the crate's code is MIT/Apache). If they are incompatible, replace it (ADR 0007).
+  Binary files go through git-lfs automatically (P0-03).

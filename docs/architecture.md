@@ -76,7 +76,9 @@ is a `TrenchPos` component (or `pinger_vessel` state). Screen-space is a
 projection that the presentation code owns.
 
 **Time.** Simulation rules run in `FixedUpdate`. Anything about acoustic arrival
-time uses `pinger_acoustics::timing::WaveTiming` (ADR 0004).
+time uses `pinger_acoustics::timing::WaveTiming` (ADR 0004). The game sound speed
+(default 90 m/s) is a **playtest dial**: read the resource every frame and never cache
+anything derived from it. Express ranges in metres or cells, and loudness in dB.
 
 **Determinism.** All randomness derives from `pinger_core::Seed` through labelled
 sub-streams (`derive("sector/3/carve")`), fed into `rand_chacha::ChaCha8Rng`.
@@ -111,7 +113,12 @@ They return data.
 | GPU parity | raw `wgpu` 30, same WGSL, compared with the CPU reference | `#[ignore]`d tests named `gpu_*` | `PINGER_GPU_TESTS=1 scripts/check.sh` |
 | Manual | playtest checklists in `docs/playtests/` | — | phase gates |
 
-## Performance budgets (dev box: Radeon 8060S iGPU, 60 Hz)
+## Performance budgets
+
+**Minimum spec (decided 2026-12-12):** a mid-range integrated GPU (Radeon 780M / Intel Arc
+iGPU class, 2023+) at 1080p60. The budgets below are for the **minimum spec**. The dev box
+(Radeon 8060S) is roughly 2× faster, so on the dev box aim for about **half** of each GPU
+figure. Re-measure on real minimum-spec hardware (or a Steam Deck-class device) at P6-07.
 
 | Item | Budget |
 |---|---|
@@ -121,6 +128,7 @@ They return data.
 | FixedUpdate (vessel + AI + ledger) | ≤ 1.0 ms CPU |
 | Sector generation incl. readability check | ≤ 10 s (background task) |
 | Sector memory | ≤ 100 MB |
+| Max FDTD substeps per frame | 16 (`MAX_SUBSTEPS_PER_FRAME`) |
 
 ## Dev environment
 
