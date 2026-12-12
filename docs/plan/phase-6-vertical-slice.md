@@ -90,6 +90,8 @@ screen to the debrief using only the fair channel. The automated playtest report
   controls sheet a human gets, and nothing more.
 - **Acceptance:** Claude Code with the MCP server configured completes the P6 tutorial dive in a manual run, and the
   replay plays back in windowed mode.
+- **Note:** the windowed replay viewer exists since P2-19 (`pinger --replay FILE`, scope + spectator map,
+  `scripts/replay-video.sh` for a video), and `--agent` sessions record themselves when they end.
 
 ### P6-10 · `pinger-playtest` runner + report
 - **Depends:** P4-11, P3-12, P6-05

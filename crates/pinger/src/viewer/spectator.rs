@@ -1,0 +1,181 @@
+//! The spectator log (sim side of the replay viewer): the sub's **true**
+//! track and where it pinged, hit walls and dry-clicked, collected tick by
+//! tick from world truth for the spectator map.
+//!
+//! **Oracle presentation, human viewer only** (see the [`viewer`](super)
+//! module docs): this reads the true sub position and the game-internal
+//! [`HullImpact`] (contact point), which no fair observation may carry. It is
+//! added only by the replay viewer ([`super::ReplaySimPlugin`]), is never
+//! hashed into the checksum (it only reads the world, so a replay checksums
+//! the same with or without it) and nothing in `perception`, `agent` or the
+//! protocol reads it (a test greps for that).
+
+use bevy::prelude::*;
+use pinger_core::PingKind;
+
+use crate::sim::SimTick;
+use crate::vessel::{DryClick, HullImpact};
+use crate::wave::{PingRequest, WaveFocus};
+
+/// A new track point once the sub has moved this far (metres, 3D).
+pub const TRACK_STEP_M: f32 = 0.25;
+
+/// One point of the true track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrackPoint {
+    /// Fixed tick.
+    pub tick: u64,
+    /// World metres, `x` east, `y` north.
+    pub pos: Vec2,
+    /// Depth, metres, positive down.
+    pub depth: f32,
+}
+
+/// What happened at a [`Marker`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MarkerKind {
+    /// A ping that reached the water, fired along `heading` (the Sweep's axis).
+    Ping {
+        /// Tick, Sweep or Pulse.
+        kind: PingKind,
+        /// Firing direction, unit vector (`y` north).
+        heading: Vec2,
+    },
+    /// The hull hit rock.
+    Impact {
+        /// Speed into the wall, m/s.
+        speed: f32,
+        /// Hull lost, percent.
+        damage_pct: f32,
+    },
+    /// A ping refused for lack of capacitor charge (P2-17 "dry click").
+    DryClick {
+        /// The refused kind.
+        kind: PingKind,
+    },
+}
+
+/// An event on the map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Marker {
+    /// Fixed tick.
+    pub tick: u64,
+    /// World metres.
+    pub pos: Vec2,
+    /// Depth, metres.
+    pub depth: f32,
+    /// What it was.
+    pub kind: MarkerKind,
+}
+
+/// Everything the spectator map draws besides the walls, in tick order.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct SpectatorLog {
+    /// The true track: a point whenever the sub moved [`TRACK_STEP_M`].
+    pub track: Vec<TrackPoint>,
+    /// Pings, impacts and dry clicks.
+    pub markers: Vec<Marker>,
+    /// The focus now (position, facing, depth), if there is one.
+    pub now: Option<WaveFocus>,
+    /// Bumped whenever anything above changes (redraw trigger).
+    pub generation: u64,
+}
+
+impl SpectatorLog {
+    /// Pings of `kind` so far.
+    pub fn pings(&self, kind: PingKind) -> usize {
+        self.markers
+            .iter()
+            .filter(|m| matches!(m.kind, MarkerKind::Ping { kind: k, .. } if k == kind))
+            .count()
+    }
+
+    /// Hull impacts so far.
+    pub fn impacts(&self) -> usize {
+        self.markers
+            .iter()
+            .filter(|m| matches!(m.kind, MarkerKind::Impact { .. }))
+            .count()
+    }
+
+    /// Refused pings so far.
+    pub fn dry_clicks(&self) -> usize {
+        self.markers
+            .iter()
+            .filter(|m| matches!(m.kind, MarkerKind::DryClick { .. }))
+            .count()
+    }
+
+    /// Smallest and largest depth on the track.
+    pub fn depth_range(&self) -> Option<(f32, f32)> {
+        self.track.iter().fold(None, |r, p| match r {
+            None => Some((p.depth, p.depth)),
+            Some((lo, hi)) => Some((lo.min(p.depth), hi.max(p.depth))),
+        })
+    }
+}
+
+/// `FixedPostUpdate`: append this tick's truth to the [`SpectatorLog`].
+pub(super) fn record_spectator_log(
+    tick: Res<SimTick>,
+    focus: Query<&WaveFocus>,
+    mut pings: MessageReader<PingRequest>,
+    mut impacts: MessageReader<HullImpact>,
+    mut dry: MessageReader<DryClick>,
+    mut log: ResMut<SpectatorLog>,
+) {
+    let now = focus.iter().next().copied();
+    let depth = now.map_or(0.0, |f| f.depth);
+    let mut changed = log.now != now;
+    log.now = now;
+    if let Some(f) = now {
+        let moved = log.track.last().is_none_or(|last| {
+            (last.pos - f.pos).length_squared() + (last.depth - f.depth).powi(2)
+                >= TRACK_STEP_M * TRACK_STEP_M
+        });
+        if moved {
+            log.track.push(TrackPoint {
+                tick: tick.0,
+                pos: f.pos,
+                depth: f.depth,
+            });
+            changed = true;
+        }
+    }
+    for p in pings.read() {
+        log.markers.push(Marker {
+            tick: tick.0,
+            pos: p.pos,
+            depth,
+            kind: MarkerKind::Ping {
+                kind: p.kind,
+                heading: p.heading.try_normalize().unwrap_or(Vec2::Y),
+            },
+        });
+        changed = true;
+    }
+    for hit in impacts.read() {
+        log.markers.push(Marker {
+            tick: hit.tick,
+            pos: Vec2::new(hit.point.x, hit.point.y),
+            depth: hit.point.z,
+            kind: MarkerKind::Impact {
+                speed: hit.speed,
+                damage_pct: hit.damage_pct,
+            },
+        });
+        changed = true;
+    }
+    for click in dry.read() {
+        log.markers.push(Marker {
+            tick: click.tick,
+            pos: now.map_or(Vec2::ZERO, |f| f.pos),
+            depth,
+            kind: MarkerKind::DryClick { kind: click.kind },
+        });
+        changed = true;
+    }
+    if changed {
+        log.generation += 1;
+    }
+}

@@ -94,3 +94,15 @@ for humans to watch, and verify determinism in CI.
 - **Limits:** agents can show that a seed or mechanic is completable, readable or exploitable, and can
   measure proxies for the GDD section 12 criteria. They cannot tell us whether the game is *tense* or
   *scary*. Human playtests stay mandatory at P6-08.
+
+## Amendment (P2-19, 2026-12-12)
+- R7's windowed playback exists: `pinger --replay FILE` shows the scope and HUD exactly as the run
+  produced them, beside a top-down **spectator map** (true track, walls, pings, impacts, depth). The map is
+  **oracle presentation for human replay viewing only**. It lives in the viewer module (`crates/pinger/src/viewer/`),
+  is built from simulation state after the rules ran, never feeds the checksum, and is never part of an
+  observation: neither channel gains anything, and a test fails if `perception`, `agent` or
+  `pinger_agent_protocol` mention it. The `.pingrec` header's `channel` is unchanged and only labels what
+  the agent saw.
+- Agent sessions record themselves when they end (`out/agent-sessions/`, `--record-dir`, `--no-record`),
+  so every agent run can be watched afterwards. The same view can be exported offscreen as frames for a
+  video (`--headless gpu --replay FILE --export-frames DIR`).

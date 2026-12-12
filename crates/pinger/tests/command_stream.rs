@@ -128,8 +128,9 @@ const RAW_INPUT: &[&str] = &[
 ];
 
 /// Files allowed to read raw input: the command layer itself, the human input
-/// mapping (P2-08), and dev/sandbox tooling that never affects gameplay.
-const ALLOWED: &[&str] = &["command.rs", "input.rs", "dev.rs", "sandbox"];
+/// mapping (P2-08), dev/sandbox tooling that never affects gameplay, and the
+/// replay viewer's playback keys (P2-19: pause, speed, seek; never a command).
+const ALLOWED: &[&str] = &["command.rs", "input.rs", "dev.rs", "sandbox", "viewer"];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("read src dir") {

@@ -1,0 +1,78 @@
+{
+  "name": "test sector ring",
+  "start": "centre of A antechamber",
+  "start_depth_m": 3040.0,
+  "thermoclines_m": [
+    3100.0
+  ],
+  "legs": [
+    {
+      "name": "A to tunnel A-B",
+      "kind": "transit",
+      "bearing_deg": 55.0,
+      "distance_m": 24.0,
+      "depth_m": 3045.0
+    },
+    {
+      "name": "tunnel A-B",
+      "kind": "passage",
+      "bearing_deg": 60.0,
+      "distance_m": 172.0,
+      "depth_m": 3072.0,
+      "arrives_in": "B shelf gallery"
+    },
+    {
+      "name": "B to the chimney",
+      "kind": "transit",
+      "bearing_deg": 124.0,
+      "distance_m": 36.0,
+      "depth_m": 3085.0
+    },
+    {
+      "name": "chimney B-C",
+      "kind": "shaft",
+      "bearing_deg": 0.0,
+      "distance_m": 0.0,
+      "depth_m": 3136.0,
+      "arrives_in": "C silt basin",
+      "radius_m": 10.0
+    },
+    {
+      "name": "C to tunnel C-D",
+      "kind": "transit",
+      "bearing_deg": 162.0,
+      "distance_m": 47.0,
+      "depth_m": 3140.0
+    },
+    {
+      "name": "tunnel C-D",
+      "kind": "passage",
+      "bearing_deg": 157.0,
+      "distance_m": 152.0,
+      "depth_m": 3165.0,
+      "arrives_in": "D wreck hall"
+    },
+    {
+      "name": "D to the ramp",
+      "kind": "transit",
+      "bearing_deg": 239.0,
+      "distance_m": 23.0,
+      "depth_m": 3166.0
+    },
+    {
+      "name": "ramp D-A",
+      "kind": "passage",
+      "bearing_deg": 294.0,
+      "distance_m": 252.0,
+      "depth_m": 3048.0,
+      "arrives_in": "A antechamber"
+    },
+    {
+      "name": "A centre",
+      "kind": "transit",
+      "bearing_deg": 303.0,
+      "distance_m": 30.0,
+      "depth_m": 3040.0
+    }
+  ]
+}

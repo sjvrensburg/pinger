@@ -20,11 +20,21 @@
 //!   a `reset` without `backend` (a CPU server refuses `gpu` with
 //!   `unsupported`); `--seed` is the seed of a `reset` without `seed`;
 //!   `--tunables`, `--wave-threads` and `--screen-size` apply to every game.
+//! * **Automatic recording (P2-19):** every game writes its `.pingrec` when
+//!   it ends: on `close`, on a `reset` (the game being replaced), at end of
+//!   input or when the client goes away, and, if at all possible, after a
+//!   panic. Into [`DEFAULT_RECORD_DIR`] or `--record-dir DIR`, as
+//!   `<UTC time>-seed<N>-pid<P>-s<K>.pingrec` ([`session_file_name`]; the
+//!   wall-clock time is only in the name, never in the game). The path goes
+//!   to stderr. `--no-record` turns it off; `save_replay` works either way.
+//!   A game that never ran a tick is not written.
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::app::AppExit;
 use bevy::log::{info, warn};
@@ -35,6 +45,68 @@ use pinger_agent_protocol::{Envelope, ErrorCode, PROTOCOL_VERSION, Request, Resp
 use super::session::{AgentSession, SessionConfig, SessionError, SessionMode};
 use crate::cli::{AgentTransport, LaunchOptions};
 use crate::runtime::RuntimeMode;
+
+/// Where agent sessions write their `.pingrec` by default (`--record-dir`
+/// changes it; git-ignored under `/out/`).
+pub const DEFAULT_RECORD_DIR: &str = "out/agent-sessions";
+
+/// Games recorded by this process so far (the `s<K>` of file names).
+static SESSIONS_RECORDED: AtomicU64 = AtomicU64::new(0);
+
+/// `YYYYMMDDTHHMMSSZ` of `secs` since the Unix epoch (UTC).
+pub fn utc_stamp(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}{m:02}{d:02}T{:02}{:02}{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// The file name of a recorded game: `<UTC stamp>-seed<N>-pid<P>-s<K>.pingrec`.
+pub fn session_file_name(stamp: &str, seed: u64, pid: u32, k: u64) -> String {
+    format!("{stamp}-seed{seed}-pid{pid}-s{k}.pingrec")
+}
+
+/// Write `session`'s replay into `dir` under a new unique name. `None` (and
+/// nothing written) for a game that never ran a tick.
+pub fn record_session(session: &AgentSession, dir: &Path) -> Option<Result<PathBuf, String>> {
+    if session.tick() == 0 {
+        return None;
+    }
+    let k = SESSIONS_RECORDED.fetch_add(1, Ordering::Relaxed) + 1;
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let name = session_file_name(
+        &utc_stamp(secs),
+        session.config().seed,
+        std::process::id(),
+        k,
+    );
+    let path = dir.join(name);
+    let result = std::fs::create_dir_all(dir)
+        .map_err(|e| format!("cannot create {}: {e}", dir.display()))
+        .and_then(|()| {
+            session
+                .save_replay(&path)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))
+        })
+        .map(|()| path);
+    Some(result)
+}
 
 /// What the launch options decide for every game a server starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +122,9 @@ pub struct ServerDefaults {
     pub wave_threads: Option<usize>,
     /// `--screen-size` (GPU games).
     pub screen_size: Option<UVec2>,
+    /// Where every game writes its `.pingrec` when it ends (`None`:
+    /// `--no-record`).
+    pub record_dir: Option<PathBuf>,
 }
 
 impl ServerDefaults {
@@ -64,6 +139,15 @@ impl ServerDefaults {
             tunables_dir: opts.tunables.clone(),
             wave_threads: opts.wave_threads,
             screen_size: opts.screen_size,
+            record_dir: if opts.no_record {
+                None
+            } else {
+                Some(
+                    opts.record_dir
+                        .clone()
+                        .unwrap_or_else(|| PathBuf::from(DEFAULT_RECORD_DIR)),
+                )
+            },
         }
     }
 
@@ -106,6 +190,14 @@ impl ServerDefaults {
             .screen_size
             .filter(|_| mode == SessionMode::HeadlessGpu);
         Ok(cfg)
+    }
+}
+
+impl Drop for Server {
+    /// The connection ends (end of input, client gone, I/O error): the game
+    /// it still holds is recorded.
+    fn drop(&mut self) {
+        self.record_ended();
     }
 }
 
@@ -178,6 +270,21 @@ impl Server {
         self.session.as_ref()
     }
 
+    /// The game ends: write its replay into the record directory, if
+    /// recording. Errors are logged, never sent to the agent.
+    fn record_ended(&self) {
+        let (Some(session), Some(dir)) = (&self.session, &self.defaults.record_dir) else {
+            return;
+        };
+        let written = catch_unwind(AssertUnwindSafe(|| record_session(session, dir)));
+        match written {
+            Ok(Some(Ok(path))) => eprintln!("pinger: session recorded to {}", path.display()),
+            Ok(Some(Err(e))) => warn!("agent: session not recorded: {e}"),
+            Ok(None) => {}
+            Err(_) => warn!("agent: session not recorded: the game was too broken to save"),
+        }
+    }
+
     /// Answer one raw line (without or with its `\n`). `None` for a blank
     /// line, which is skipped.
     pub fn handle_line(&mut self, line: &[u8]) -> Option<(Envelope<Response>, Flow)> {
@@ -213,6 +320,7 @@ impl Server {
             Ok(Ok(resp)) => resp,
             Ok(Err(failure)) => failure.into_response(),
             Err(panic) => {
+                self.record_ended();
                 self.session = None;
                 let what = panic
                     .downcast_ref::<&str>()
@@ -243,6 +351,7 @@ impl Server {
                 });
             }
             Request::Close => {
+                self.record_ended();
                 self.session = None;
                 return Ok(Response::Closed);
             }
@@ -254,11 +363,10 @@ impl Server {
             }
             Request::Reset { .. } => {
                 let cfg = self.defaults.session_config(req.clone())?;
-                match &mut self.session {
-                    // On error the old game is kept.
-                    Some(s) => s.reset_with(cfg)?,
-                    None => self.session = Some(AgentSession::new(cfg)?),
-                }
+                // On error the old game is kept; otherwise it ends here.
+                let new = AgentSession::new(cfg)?;
+                self.record_ended();
+                self.session = Some(new);
             }
             _ => {}
         }
@@ -474,6 +582,7 @@ mod tests {
             tunables_dir: None,
             wave_threads: Some(1),
             screen_size: Some(UVec2::new(4, 4)),
+            record_dir: None,
         }
     }
 
@@ -529,6 +638,26 @@ mod tests {
             Response::Error { code, .. } => Some(code),
             _ => None,
         }
+    }
+
+    #[test]
+    fn recorded_file_names() {
+        assert_eq!(utc_stamp(0), "19700101T000000Z");
+        assert_eq!(utc_stamp(951_782_400), "20000229T000000Z");
+        assert_eq!(utc_stamp(1_797_102_245), "20261212T190405Z");
+        assert_eq!(
+            session_file_name("20261212T190405Z", 16, 4242, 3),
+            "20261212T190405Z-seed16-pid4242-s3.pingrec"
+        );
+        let d = ServerDefaults::from_launch(
+            &LaunchOptions::parse(["--headless", "cpu", "--agent", "stdio"]).expect("opts"),
+        );
+        assert_eq!(d.record_dir, Some(PathBuf::from(DEFAULT_RECORD_DIR)));
+        let d = ServerDefaults::from_launch(
+            &LaunchOptions::parse(["--headless", "cpu", "--agent", "stdio", "--no-record"])
+                .expect("opts"),
+        );
+        assert_eq!(d.record_dir, None);
     }
 
     #[test]

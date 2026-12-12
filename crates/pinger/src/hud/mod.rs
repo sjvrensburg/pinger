@@ -14,7 +14,8 @@
 //! per line: a dim label and a value lit green, amber (warning) or red
 //! (critical, failure), in the OFL monospace font VT323
 //! ([`HUD_FONT`], `assets/fonts/`), with a faint phosphor halo. Positions,
-//! sizes and texts are refreshed every frame from the window size, the CRT
+//! sizes and texts are refreshed every frame from the target size (of the
+//! default UI camera: the window, or the replay viewer's image), the CRT
 //! layout and the `HudState`.
 
 pub mod layout;
@@ -38,18 +39,25 @@ pub const HUD_FONT: &str = "fonts/VT323-Regular.ttf";
 
 /// Draws the [`HudState`] in a dive. Part of
 /// [`PingerPresentationPlugin`](crate::PingerPresentationPlugin), active only
-/// with a real window.
+/// with a real window, or offscreen in a replay export (P2-19).
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        // A real window only (headless-gpu has no UI camera on its offscreen
-        // target; tests build windowed cores on `MinimalPlugins`).
-        let windowed = app.world().get_resource::<crate::RuntimeMode>()
-            == Some(&crate::RuntimeMode::Windowed)
+        // A real window (tests build windowed cores on `MinimalPlugins`), or
+        // a replay rendered offscreen (`--export-frames`). Agent screenshots
+        // in headless-gpu keep their HUD-free screen for now.
+        let mode = app.world().get_resource::<crate::RuntimeMode>().copied();
+        let replay = app.world().contains_resource::<crate::runtime::ReplayRun>();
+        let wanted = match mode {
+            Some(crate::RuntimeMode::Windowed) => true,
+            Some(crate::RuntimeMode::HeadlessGpu) => replay,
+            _ => false,
+        };
+        if !(wanted
             && app.is_plugin_added::<bevy::window::WindowPlugin>()
-            && app.is_plugin_added::<bevy::ui::UiPlugin>();
-        if !windowed {
+            && app.is_plugin_added::<bevy::ui::UiPlugin>())
+        {
             return;
         }
         app.add_systems(OnEnter(AppState::Dive), spawn_hud)
@@ -144,6 +152,7 @@ fn draw_hud(
     hud: Res<HudState>,
     tuning: Res<Tuned<HudTuning>>,
     crt: Res<Tuned<CrtTuning>>,
+    ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut panels: Query<(&PanelNode, &mut Node)>,
     mut rows: Query<
@@ -158,12 +167,18 @@ fn draw_hud(
     >,
     mut values: Query<(&mut TextSpan, &mut TextFont, &mut TextColor), Without<HudRow>>,
 ) {
-    let Ok(window) = windows.single() else {
+    // The size of what the HUD's UI camera draws into: the window, or the
+    // replay viewer's game-screen image.
+    let Some(size) = ui_cameras
+        .iter()
+        .find_map(Camera::logical_target_size)
+        .or_else(|| windows.single().ok().map(Window::size))
+    else {
         return;
     };
     let screen = CrtLayout::new(
         &crt,
-        window.size(),
+        size,
         pinger_core::CellCoord::new(0, 0),
         Vec2::ZERO,
         0.0,

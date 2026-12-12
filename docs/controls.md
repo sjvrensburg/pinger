@@ -50,3 +50,37 @@ Notes:
   `assets/tuning/motion.ron`), so the propeller never cavitates.
 * Toggles act on press; holding a button does not repeat it. A held ping key
   fires one ping.
+
+## Replay viewer
+
+`pinger --replay FILE` (P2-19) plays a `.pingrec` in a window. These keys
+control **playback only**: none of them is a command, nothing is recorded,
+and the game sees only the replayed commands.
+
+| Action | Key |
+|---|---|
+| Pause / resume | `Space` |
+| Step one tick (pauses) | `.` |
+| Faster / slower (0.25x, 0.5x, 1x, 2x, 4x, 8x, 16x, max) | `+` (`=`) / `-` |
+| Real time (1x) | `1` |
+| As fast as possible (max) | `0` |
+| Jump forward 10 s / 60 s | `→` / `Shift`+`→` |
+| Jump back 10 s / 60 s | `←` / `Shift`+`←` |
+| Restart from the beginning | `R` (or `Home`) |
+| Spectator map: overview → follow the sub → off | `M` |
+| Show / hide the key line | `H` |
+| Quit | `Esc` |
+
+Notes:
+
+* **Jumping forward** runs the simulation at full speed to the target (a
+  `SEEKING` readout shows the progress). **Jumping back and restarting** start
+  the viewer again in a new window at the target tick and fast-forward there:
+  re-running from tick 0 is the only deterministic way back.
+* Command-line equivalents: `--start-s S`, `--speed X`, `--map off|overview|follow`,
+  `--paused`.
+* The spectator map shows the **true** track (coloured by depth: cyan shallow
+  to red deep), pings (`o` Tick, `-` Sweep along its aim, `@` Pulse), hull
+  impacts (`x`), refused pings (grey `o`) and the sub (white arrow); a gauge on
+  its right edge shows the sub's depth and the thermocline (amber). It is
+  for humans watching a finished run: agents never see it.

@@ -13,12 +13,15 @@ use pinger_agent_protocol::{
     Response, SalientEvent, TrimSetting, UiCommand,
 };
 
-/// The game binary, never touching a display.
+/// The game binary, never touching a display. Agent servers do not
+/// auto-record here unless a test says where (`--record-dir`).
 fn pinger(args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_pinger"));
-    cmd.args(args)
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY");
+    cmd.args(args);
+    if args.contains(&"--agent") && !args.contains(&"--record-dir") {
+        cmd.arg("--no-record");
+    }
+    cmd.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     cmd
 }
 
@@ -441,4 +444,204 @@ fn tcp_connections_are_independent_sessions_on_localhost() {
             ..
         })
     ));
+}
+
+/// A fresh, empty directory for recorded sessions.
+fn fresh_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("agent-transport")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("record dir");
+    dir
+}
+
+/// The `.pingrec` files in `dir`, sorted by name.
+fn pingrecs(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "pingrec"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+/// `pinger --headless cpu --replay` reproduces `path`.
+fn assert_replays(path: &std::path::Path) {
+    let out = pinger(&["--headless", "cpu", "--replay", &path.display().to_string()])
+        .output()
+        .expect("run --replay");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("replay ok"),
+        "{}: {stdout}",
+        path.display()
+    );
+}
+
+fn dive_and_step(
+    game: &mut pinger_agent_protocol::client::Client<impl BufRead, impl Write>,
+    ticks: u64,
+) {
+    game.request_ok(&Request::Act {
+        pilot: None,
+        ui: vec![UiCommand::Select { id: "dive".into() }],
+    })
+    .expect("act");
+    game.request_observation(&Request::Step { ticks })
+        .expect("step");
+}
+
+/// P2-19: every stdio game writes its `.pingrec` when it ends (a `reset`
+/// replacing it, `close`, end of input), and the files replay bit for bit.
+/// A game that never ran a tick is not written.
+#[test]
+fn stdio_sessions_record_themselves_when_they_end() {
+    let dir = fresh_dir("auto-record-stdio");
+    let dir_arg = dir.display().to_string();
+    let args = [
+        "--agent",
+        "stdio",
+        "--headless",
+        "cpu",
+        "--wave-threads",
+        "1",
+        "--seed",
+        "5",
+        "--record-dir",
+        &dir_arg,
+    ];
+    let mut cmd = pinger(&args);
+    cmd.stderr(Stdio::piped());
+    let mut game = ProcessClient::spawn(cmd).expect("spawn pinger");
+    game.hello("auto-record").expect("hello");
+    game.request_observation(&reset(None)).expect("reset");
+    dive_and_step(&mut game, 30);
+    game.request_ok(&Request::Note {
+        text: "first game".into(),
+    })
+    .expect("note");
+    // The reset ends the first game.
+    game.request_observation(&reset(Some(6))).expect("reset");
+    assert_eq!(pingrecs(&dir).len(), 1, "written on reset");
+    // A game that never ticks is not written.
+    game.request_observation(&reset(Some(7))).expect("reset");
+    dive_and_step(&mut game, 20);
+    // close ends the third.
+    assert!(game.close().expect("close").success());
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(game.child().stderr.as_mut().expect("stderr"), &mut stderr)
+        .expect("stderr");
+    let files = pingrecs(&dir);
+    assert_eq!(files.len(), 2, "{files:?}\n{stderr}");
+    assert_eq!(
+        stderr.matches("session recorded to").count(),
+        2,
+        "paths go to stderr: {stderr}"
+    );
+    let first = PingRec::load(&files[0]).expect("load");
+    let second = PingRec::load(&files[1]).expect("load");
+    let (first, second) = if first.header.seed == 5 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!((first.header.seed, second.header.seed), (5, 7));
+    assert_eq!(first.notes.len(), 1, "notes are kept");
+    for f in &files {
+        let name = f.file_name().and_then(|n| n.to_str()).expect("name");
+        assert!(
+            name.contains("-seed") && name.contains("-pid") && name.contains("-s"),
+            "{name}"
+        );
+        assert_replays(f);
+    }
+
+    // End of input ends the game too.
+    let mut child = pinger(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn pinger");
+    {
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("stdout"));
+        let mut client = pinger_agent_protocol::client::Client::new(stdout, stdin);
+        client.hello("eof").expect("hello");
+        client.request_observation(&reset(Some(8))).expect("reset");
+        dive_and_step(&mut client, 15);
+    } // stdin closed here
+    assert!(child.wait().expect("wait").success());
+    let files = pingrecs(&dir);
+    assert_eq!(files.len(), 3, "{files:?}");
+    let eof = files
+        .iter()
+        .find(|f| PingRec::load(f).is_ok_and(|r| r.header.seed == 8))
+        .expect("the EOF game");
+    assert_replays(eof);
+}
+
+/// P2-19: a TCP connection's game is written when the client goes away;
+/// `--no-record` writes nothing, and the default directory is
+/// `out/agent-sessions` under the working directory.
+#[test]
+fn tcp_sessions_record_on_disconnect_and_defaults() {
+    let dir = fresh_dir("auto-record-tcp");
+    let server = Server::start(&["--record-dir", &dir.display().to_string()]);
+    {
+        let mut c = TcpClient::connect(server.addr).expect("connect");
+        c.hello("tcp-record").expect("hello");
+        c.request_observation(&reset(Some(3))).expect("reset");
+        dive_and_step(&mut c, 12);
+    } // disconnect
+    let mut files = Vec::new();
+    for _ in 0..200 {
+        files = pingrecs(&dir);
+        if !files.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(files.len(), 1, "written when the client went away");
+    assert_replays(&files[0]);
+    drop(server);
+
+    // Default directory, and --no-record.
+    for (no_record, want) in [(false, 1usize), (true, 0)] {
+        let cwd = fresh_dir(if no_record {
+            "cwd-no-record"
+        } else {
+            "cwd-default"
+        });
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_pinger"));
+        cmd.args([
+            "--agent",
+            "stdio",
+            "--headless",
+            "cpu",
+            "--wave-threads",
+            "1",
+        ])
+        .current_dir(&cwd)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .stderr(Stdio::null());
+        if no_record {
+            cmd.arg("--no-record");
+        }
+        let mut game = ProcessClient::spawn(cmd).expect("spawn");
+        game.hello("default-dir").expect("hello");
+        game.request_observation(&reset(Some(1))).expect("reset");
+        dive_and_step(&mut game, 5);
+        assert!(game.close().expect("close").success());
+        assert_eq!(
+            pingrecs(&cwd.join("out/agent-sessions")).len(),
+            want,
+            "no_record={no_record}"
+        );
+    }
 }

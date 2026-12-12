@@ -16,6 +16,9 @@
 //! runs it in release. By hand:
 //! `cargo test --release -p pinger --test agent_waypoint_pilot -- --ignored --nocapture`.
 
+#[path = "support/test_sector_briefing.rs"]
+mod test_sector_briefing;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -25,9 +28,9 @@ use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::{
     Channel, ObsConfig, Observation, OracleVessel, PingRec, Request, Response,
 };
-use pinger_bots::{Briefing, FnTransport, Leg, LegKind, RunReport, WaypointPilot, Xy, run};
-use pinger_core::TrenchPos;
-use pinger_trench::fixtures::{Chamber, TestSector, shared_test_sector};
+use pinger_bots::{FnTransport, RunReport, WaypointPilot, run};
+use pinger_trench::fixtures::{TestSector, shared_test_sector};
+use test_sector_briefing::briefing;
 
 const SEED: u64 = 16;
 /// The gate's speed requirement: game seconds per wall second.
@@ -35,8 +38,11 @@ const MIN_SPEEDUP: f64 = 5.0;
 
 fn pinger(args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_pinger"));
-    cmd.args(args)
-        .env_remove("DISPLAY")
+    cmd.args(args);
+    if args.contains(&"--agent") {
+        cmd.arg("--no-record");
+    }
+    cmd.env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .stderr(Stdio::null());
     cmd
@@ -46,73 +52,6 @@ fn out_dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("agent-waypoint-pilot");
     std::fs::create_dir_all(&dir).expect("out dir");
     dir
-}
-
-/// A leg from `from` to `to`, rounded as a chart gives it (whole degrees
-/// and metres).
-fn leg(
-    name: &str,
-    kind: LegKind,
-    from: TrenchPos,
-    to: TrenchPos,
-    arrives_in: Option<&Chamber>,
-) -> Leg {
-    let off = Xy::new(to.x - from.x, to.y - from.y);
-    Leg {
-        name: name.into(),
-        kind,
-        bearing_deg: off.bearing_deg().round() % 360.0,
-        distance_m: off.length().round(),
-        depth_m: to.z.round(),
-        arrives_in: arrives_in.map(|c| c.name.to_string()),
-        radius_m: None,
-    }
-}
-
-/// The route A → B → (chimney) → C → D → (ramp) → A, on paper, from the
-/// fixture's landmark table.
-fn briefing(s: &TestSector) -> Briefing {
-    let [a, b, c, d] = &s.chambers;
-    let ab = &s.tunnel_ab;
-    let ch = &s.chimney;
-    let cd = &s.tunnel_cd;
-    let ramp = &s.ramp;
-    // Hover in B over the chimney mouth, sink to the middle of C.
-    let chimney_top = TrenchPos::new(ch.a.x, ch.a.y, ch.a.z);
-    let c_mid = (c.ceiling_m + c.floor_m) / 2.0;
-    let mut shaft = leg(
-        "chimney B-C",
-        LegKind::Shaft,
-        chimney_top,
-        TrenchPos::new(ch.a.x, ch.a.y, c_mid),
-        Some(c),
-    );
-    shaft.bearing_deg = 0.0;
-    shaft.distance_m = 0.0;
-    shaft.radius_m = Some(ch.radius_m);
-    Briefing {
-        name: "test sector ring".into(),
-        start: format!("centre of {}", a.name),
-        start_depth_m: s.spawn.z.round(),
-        thermoclines_m: vec![s.thermocline.depth_m],
-        legs: vec![
-            leg("A to tunnel A-B", LegKind::Transit, s.spawn, ab.a, None),
-            leg(ab.name, LegKind::Passage, ab.a, ab.b, Some(b)),
-            leg(
-                "B to the chimney",
-                LegKind::Transit,
-                ab.b,
-                chimney_top,
-                None,
-            ),
-            shaft,
-            leg("C to tunnel C-D", LegKind::Transit, chimney_top, cd.a, None),
-            leg(cd.name, LegKind::Passage, cd.a, cd.b, Some(d)),
-            leg("D to the ramp", LegKind::Transit, cd.b, ramp.a, None),
-            leg(ramp.name, LegKind::Passage, ramp.a, ramp.b, Some(a)),
-            leg("A centre", LegKind::Transit, ramp.b, s.spawn, None),
-        ],
-    }
 }
 
 /// Fly the briefing over `transport`, saving the replay to `replay`.
@@ -295,6 +234,7 @@ fn agent_waypoint_pilot_in_process() {
         tunables_dir: None,
         wave_threads: None,
         screen_size: None,
+        record_dir: None,
     });
     let mut transport = FnTransport(
         |req: &Request| -> Result<Response, pinger_bots::TransportError> {

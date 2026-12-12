@@ -31,6 +31,7 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | done (e66e702) |
 | P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | done (890ee38) |
 | P2-18 | Passive ambient sweep: slow silent rotating beam, masked by own noise | P2-09, P2-17 | D | done (33e53ba) |
+| P2-19 | Windowed replay viewer (scope + spectator map) and automatic agent-session recording | P2-15, P2-16 | G | done (todo) |
 
 ---
 
@@ -281,3 +282,40 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
   `PassiveParams` against the WGSL (naga); headless `crates/pinger/tests/passive_sweep.rs` through commands
   (wall within a turn, nothing behind it, throttle and ping shrink the range, fade, determinism and replay,
   checksum, CPU raster draws it).
+
+### P2-19 · Replay viewer
+- **Depends:** P2-15 (transport, `.pingrec` from agent sessions), P2-16 (`waypoint_pilot` flights to watch)
+- **Paths:** `crates/pinger/src/viewer/` (new), `crates/pinger/src/agent/transport.rs`, `crates/pinger/src/cli.rs`,
+  `crates/pinger/src/main.rs`, `crates/pinger/src/runtime.rs`, `scripts/watch-bot.sh`, `scripts/replay-video.sh`,
+  `docs/controls.md`, `docs/agent/README.md`
+- **Why (user request, 2026-12-12):** agent and bot runs produce replays nobody can look at; ADR 0008 R7 promised
+  that replays play back in windowed mode for humans. The user chose **scope + spectator map** (open question Q29):
+  the scope shows what the pilot saw, the map shows where it really went.
+- **Spec:**
+  - `pinger --replay FILE` (windowed) builds the app through `runtime::build_app` with the header's seed,
+    tunables and wave backend (CPU recordings replay on the CPU, bit-exact), feeds commands through `ReplayFeed`
+    (keyboard and gamepad never reach the rules), and checks every checkpoint checksum as it passes: a
+    divergence shows "DIVERGED at tick N" and playback continues.
+  - Viewer-only controls (`docs/controls.md`, "Replay viewer"): pause, single step, 0.25x to 16x and max,
+    jumps of 10 s / 60 s, restart, backward seek (re-runs from tick 0 in a new window with a progress readout).
+    Pacing is a viewer-side wall-clock accumulator outside the simulation.
+  - Overlay in VT323: REPLAY, file, seed, channel, backend, time / total, tick, speed, state, checksum status,
+    and the run's notes as subtitles that linger.
+  - **Spectator map** (M: overview / follow / off): walls at the sub's depth over a plan of every depth, the
+    true track coloured by depth, sub position and heading, pings by kind, impacts and refused pings, depth
+    gauge with the thermocline. Oracle presentation for human viewing only (ADR 0008 amendment): nothing in
+    `perception`, `agent` or the protocol reads it. Without a sector it shows the track only.
+  - `--agent stdio|tcp` sessions write a `.pingrec` when they end (close, reset, disconnect, EOF, after a game
+    panic) to `out/agent-sessions/<utc>-seed<N>-pid<P>-s<K>.pingrec` (`--record-dir DIR`, `--no-record`); the
+    path goes to stderr. `save_replay` is unchanged.
+  - `--headless gpu --replay FILE --export-frames DIR [--export-fps --export-speed --export-from-s
+    --export-to-s]` writes the same view as numbered PNG files; `scripts/replay-video.sh` encodes them with ffmpeg.
+  - `scripts/watch-bot.sh [SEED] [--video OUT.mp4]` flies `waypoint_pilot` over the test sector route and opens
+    the viewer (or renders a video).
+- **Tests:** CLI parsing and validation; auto-record process tests over stdio and TCP whose files replay-verify;
+  pure pacing, note-linger and map-raster tests; viewer playback at 1 to 2000 ticks per update gives the
+  recorded checksums; seek and restart land on the same state as straight playback; notes are active at their
+  tick; the spectator log of a scripted dive; viewer state never feeds the checksum; nothing agent-facing names
+  the viewer; the committed bot briefing fixture equals the generated one; `gpu_export_writes_png_frames`.
+- **Acceptance:** `scripts/watch-bot.sh 16` flies the route and opens a viewer in which the route, the pings and
+  the notes can be followed, at any speed, with checksums ok to the end.

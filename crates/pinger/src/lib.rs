@@ -34,6 +34,11 @@
 //! * [`agent`]: the in-process agent session API (P2-14): a headless game
 //!   driven through commands and observed as protocol data.
 //!
+//! * [`viewer`]: the replay viewer (P2-19): `pinger --replay FILE` in a
+//!   window (scope + spectator map), or `--export-frames` offscreen. Only
+//!   replay runs build it; its spectator map is oracle presentation for
+//!   humans and never reaches an agent.
+//!
 //! Planned plugin modules (see `docs/architecture.md`):
 //! `ai` (phase 3), `audio` (phase 5), `dive` (phase 6).
 
@@ -57,6 +62,7 @@ pub mod testing;
 pub mod trench;
 pub mod tuning;
 pub mod vessel;
+pub mod viewer;
 pub mod wave;
 
 #[cfg(feature = "dev")]

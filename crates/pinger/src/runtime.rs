@@ -67,6 +67,12 @@ impl RuntimeMode {
     }
 }
 
+/// This app plays a replay (`--replay`, the viewer, an export): the rules
+/// read the recorded commands only, so no human input plugin is built, and
+/// the replay's tunables stay in force (no hot reload).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ReplayRun;
+
 /// The run seed from `--seed`; all run randomness derives from it.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunSeed(pub Seed);
@@ -130,6 +136,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
             .map(|cwd| cwd.join(dir))
             .unwrap_or_else(|_| dir.clone());
         app.insert_resource(TuningDir(dir));
+    }
+    if opts.replay.is_some() {
+        app.insert_resource(ReplayRun);
     }
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
@@ -331,6 +340,9 @@ impl HeadlessRunner {
 pub fn run_headless(opts: &LaunchOptions) -> AppExit {
     if opts.agent.is_some() {
         return crate::agent::transport::run_agent(opts);
+    }
+    if opts.export.is_some() {
+        return crate::viewer::export::run_export(opts);
     }
     let replay = match &opts.replay {
         None => None,

@@ -49,7 +49,9 @@ fn main() -> ExitCode {
         }
     };
     let mut cmd = Command::new(&game);
-    cmd.args(["--agent", "stdio", "--headless", "cpu"])
+    // The flight saves its own replay (`--replay`), so the server's
+    // automatic session recording (P2-19) would only write a duplicate.
+    cmd.args(["--agent", "stdio", "--headless", "cpu", "--no-record"])
         .stderr(Stdio::null());
     let mut client = match ProcessClient::spawn(cmd) {
         Ok(c) => c,

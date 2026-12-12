@@ -19,6 +19,8 @@ fn main() -> AppExit {
     }
     if opts.mode.is_headless() {
         run_headless(&opts)
+    } else if opts.replay.is_some() {
+        pinger::viewer::run_viewer(&opts)
     } else {
         build_app(&opts).run()
     }

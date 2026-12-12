@@ -36,6 +36,8 @@ echo '{"id":1,"type":"hello","protocol_version":1}' | pinger --agent stdio --hea
   | `--tunables DIR` | Every game loads its tunables from `DIR`; `reset.tunables` overrides files on top. |
   | `--wave-threads N` | CPU wave solver threads per game (use 1 when running many sessions). |
   | `--screen-size WxH` | Screenshot size of GPU games. |
+  | `--record-dir DIR` | Where every game writes its `.pingrec` when it ends (default `out/agent-sessions`). |
+  | `--no-record` | Games are not recorded automatically (`save_replay` still works). |
 
   `--ticks`, `--record`, `--replay`, `--dive`, `--sandbox` and `--wave-backend`
   are refused with `--agent`: use `step`, `save_replay`, the `ui` command
@@ -114,6 +116,30 @@ channel, the command stream, checksums and notes) as a `.pingrec`.
 `pinger --headless cpu --replay FILE` re-runs it and exits 1 at the first
 divergent checksum.
 
+**Every game is recorded automatically** (P2-19): when it ends (`close`, a
+`reset` replacing it, end of input on stdio, the TCP client going away, and if
+at all possible after a panic), the server writes its `.pingrec` to
+`out/agent-sessions/` under the game's working directory, or `--record-dir
+DIR`, as `<UTC time>-seed<N>-pid<P>-s<K>.pingrec`, and prints
+`pinger: session recorded to PATH` on stderr (never stdout). A game that never
+ran a tick is not written. `--no-record` turns this off. The wall-clock time is
+only in the file name, never in the game.
+
+**Watching a replay** (humans): `pinger --replay FILE` (no `--headless`) opens
+the replay viewer: the scope, HUD and fathometer exactly as the agent's sub saw
+them, beside a spectator map (`M`) of the sector at the sub's depth with its
+true track, its pings by kind, hull impacts and dry clicks. The notes show as
+subtitles at their tick; checksums are verified as it plays (a `DIVERGED at
+tick N` marker, playback goes on). Keys: [`docs/controls.md`](../controls.md),
+"Replay viewer". The map is oracle presentation for humans only: it is never in
+an observation, and the replay's channel stays what the agent played on.
+
+**A video** (for a phone): `scripts/replay-video.sh FILE OUT.mp4 [SPEED]`
+exports the viewer offscreen (`pinger --headless gpu --replay FILE
+--export-frames DIR`, a GPU is needed) and encodes it with the system ffmpeg.
+`scripts/watch-bot.sh [SEED] [--video OUT.mp4]` flies `waypoint_pilot` around
+the test sector and opens (or renders) its replay.
+
 ## Clients
 
 Rust: `pinger_agent_protocol::client` (no engine, std only).
@@ -158,14 +184,19 @@ The phase-2 gate test, `crates/pinger/tests/agent_waypoint_pilot.rs`
 (`agent_waypoint_pilot`, gated: `PINGER_AGENT_TESTS=1 scripts/check.sh`), flies
 the test sector A → B → chimney → C → D → ramp → A over stdio, then checks the
 replay with an oracle session (chambers in order, the thermocline crossed both
-ways) and `pinger --replay`. It writes the sector's briefing to
-`target/tmp/agent-waypoint-pilot/briefing.json`. To fly a briefing by hand:
+ways) and `pinger --replay`. The same briefing is committed as
+`crates/pinger_bots/examples/test_sector_briefing.json` (a test keeps it equal
+to the generated one). To fly a briefing by hand:
 
 ```bash
 cargo build --release -p pinger
 cargo run --release -p pinger_bots --example fly -- --game target/release/pinger \
-    --briefing route.json --seed 1 --replay out/run.pingrec --verbose
+    --briefing crates/pinger_bots/examples/test_sector_briefing.json --seed 16 \
+    --replay out/run.pingrec --verbose
+target/release/pinger --replay out/run.pingrec    # watch it
 ```
+
+or simply `scripts/watch-bot.sh 16`.
 
 ## Files
 

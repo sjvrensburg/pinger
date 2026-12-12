@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use bevy::math::UVec2;
 
 use crate::runtime::{MAX_SCREEN_SIDE, RuntimeMode};
+use crate::viewer::{MapMode, Speed};
 use crate::wave::WaveBackend;
 
 /// Help text for `pinger --help`.
@@ -27,8 +28,23 @@ usage: pinger [options]
                           --headless, --seed, --tunables, --wave-threads and --screen-size are
                           the defaults of every reset
   --agent-bind ADDR       IP address for --agent tcp (default 127.0.0.1)
+  --record-dir DIR        where --agent sessions write their .pingrec when they end
+                          (default out/agent-sessions; one file per session)
+  --no-record             --agent sessions write no .pingrec unless asked (save_replay)
   --record FILE           write a .pingrec of this run when it ends (headless)
-  --replay FILE           play back a .pingrec and verify its checksums (headless)
+  --replay FILE           play back a .pingrec: headless, verify its checksums (exit 1 on
+                          divergence); windowed, watch it (scope + spectator map, keys in
+                          docs/controls.md, checksums verified as it plays)
+  --start-s S             replay viewer: start S game seconds in (fast-forwards there)
+  --speed X               replay viewer: 0.25, 0.5, 1 (default), 2, 4, 8, 16 or max
+  --map off|overview|follow  replay viewer: the spectator map (default overview)
+  --paused                replay viewer: start paused
+  --export-frames DIR     with --headless gpu --replay: write the viewer's frames (scope +
+                          map + notes) as DIR/frame_000000.png, ... (default 1280x720)
+  --export-fps N          frames per second of video (default 30)
+  --export-speed X        game seconds per video second (default 4; not max)
+  --export-from-s S       first exported game second (default 0)
+  --export-to-s S         last exported game second (default: the end of the replay)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
   --dive                  start a dive in the test sector (also Enter on the title)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
@@ -45,6 +61,47 @@ pub enum AgentTransport {
     /// 0 lets the OS pick one.
     Tcp(u16),
 }
+
+/// Replay viewer start-up settings (`--start-s`, `--speed`, `--map`,
+/// `--paused`; P2-19). Presentation only: never recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ViewerLaunch {
+    /// Fast-forward to this fixed tick before presenting.
+    pub start_tick: Option<u64>,
+    /// Playback speed (default 1x).
+    pub speed: Option<Speed>,
+    /// Spectator map mode (default overview).
+    pub map: Option<MapMode>,
+    /// Start paused.
+    pub paused: bool,
+}
+
+impl ViewerLaunch {
+    /// Whether any viewer flag was given.
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
+/// Offscreen video-frame export of a replay (`--export-frames`, P2-19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// Directory the numbered PNG frames go to.
+    pub dir: PathBuf,
+    /// Video frames per second.
+    pub fps: u32,
+    /// Game seconds per video second.
+    pub speed: Speed,
+    /// First exported tick.
+    pub from_tick: u64,
+    /// Last exported tick (`None`: the end of the replay).
+    pub to_tick: Option<u64>,
+}
+
+/// Default `--export-fps`.
+pub const DEFAULT_EXPORT_FPS: u32 = 30;
+/// Default `--export-speed`.
+pub const DEFAULT_EXPORT_SPEED: Speed = Speed::X4;
 
 /// Everything that decides how one run of the game starts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -65,6 +122,15 @@ pub struct LaunchOptions {
     pub replay: Option<PathBuf>,
     /// Write a replay of this run here.
     pub record: Option<PathBuf>,
+    /// `--record-dir`: where agent sessions auto-record (`None`: the default,
+    /// [`crate::agent::transport::DEFAULT_RECORD_DIR`]).
+    pub record_dir: Option<PathBuf>,
+    /// `--no-record`: agent sessions do not auto-record.
+    pub no_record: bool,
+    /// Replay viewer settings (windowed `--replay`).
+    pub viewer: ViewerLaunch,
+    /// Export a replay's frames (`--headless gpu --replay … --export-frames`).
+    pub export: Option<ExportOptions>,
     /// Start in the phase-1 sandbox.
     pub sandbox: bool,
     /// Start a dive (P2-08).
@@ -119,6 +185,11 @@ impl LaunchOptions {
         S: Into<String>,
     {
         let mut opts = Self::default();
+        let mut export_dir = None;
+        let mut export_fps = None;
+        let mut export_speed = None;
+        let mut export_from = None;
+        let mut export_to = None;
         let mut args = args.into_iter().map(Into::into);
         while let Some(arg) = args.next() {
             let mut value = |flag: &'static str| args.next().ok_or(CliError::MissingValue(flag));
@@ -144,6 +215,51 @@ impl LaunchOptions {
                 "--tunables" => opts.tunables = Some(value("--tunables")?.into()),
                 "--replay" => opts.replay = Some(value("--replay")?.into()),
                 "--record" => opts.record = Some(value("--record")?.into()),
+                "--record-dir" => opts.record_dir = Some(value("--record-dir")?.into()),
+                "--no-record" => opts.no_record = true,
+                "--start-s" => {
+                    opts.viewer.start_tick = Some(seconds("--start-s", value("--start-s")?)?);
+                }
+                "--speed" => {
+                    let v = value("--speed")?;
+                    opts.viewer.speed = Some(Speed::from_label(&v).ok_or_else(|| {
+                        bad("--speed", v, "expected 0.25, 0.5, 1, 2, 4, 8, 16 or max")
+                    })?);
+                }
+                "--map" => {
+                    let v = value("--map")?;
+                    opts.viewer.map = Some(
+                        MapMode::from_label(&v)
+                            .ok_or_else(|| bad("--map", v, "expected off, overview or follow"))?,
+                    );
+                }
+                "--paused" => opts.viewer.paused = true,
+                "--export-frames" => export_dir = Some(value("--export-frames")?.into()),
+                "--export-fps" => {
+                    let v = value("--export-fps")?;
+                    export_fps = Some(
+                        v.parse::<u32>()
+                            .ok()
+                            .filter(|f| (1..=240).contains(f))
+                            .ok_or_else(|| bad("--export-fps", v, "expected 1..=240"))?,
+                    );
+                }
+                "--export-speed" => {
+                    let v = value("--export-speed")?;
+                    export_speed = Some(
+                        Speed::from_label(&v)
+                            .filter(|s| *s != Speed::Max)
+                            .ok_or_else(|| {
+                                bad("--export-speed", v, "expected 0.25, 0.5, 1, 2, 4, 8 or 16")
+                            })?,
+                    );
+                }
+                "--export-from-s" => {
+                    export_from = Some(seconds("--export-from-s", value("--export-from-s")?)?);
+                }
+                "--export-to-s" => {
+                    export_to = Some(seconds("--export-to-s", value("--export-to-s")?)?);
+                }
                 "--agent" => {
                     let v = value("--agent")?;
                     opts.agent = Some(match v.as_str() {
@@ -187,6 +303,27 @@ impl LaunchOptions {
                 _ => return Err(CliError::Unknown(arg)),
             }
         }
+        let export_flags = export_fps.is_some()
+            || export_speed.is_some()
+            || export_from.is_some()
+            || export_to.is_some();
+        match export_dir {
+            Some(dir) => {
+                opts.export = Some(ExportOptions {
+                    dir,
+                    fps: export_fps.unwrap_or(DEFAULT_EXPORT_FPS),
+                    speed: export_speed.unwrap_or(DEFAULT_EXPORT_SPEED),
+                    from_tick: export_from.unwrap_or(0),
+                    to_tick: export_to,
+                });
+            }
+            None if export_flags => {
+                return Err(CliError::Conflict(
+                    "--export-fps, --export-speed, --export-from-s and --export-to-s need --export-frames",
+                ));
+            }
+            None => {}
+        }
         opts.validate()?;
         Ok(opts)
     }
@@ -214,13 +351,46 @@ impl LaunchOptions {
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
         }
+        if (self.record_dir.is_some() || self.no_record) && self.agent.is_none() {
+            return Err(CliError::Conflict(
+                "--record-dir and --no-record are for --agent sessions",
+            ));
+        }
+        if self.record_dir.is_some() && self.no_record {
+            return Err(CliError::Conflict(
+                "--record-dir and --no-record are exclusive",
+            ));
+        }
+        if self.viewer.any() && (self.replay.is_none() || self.mode.is_headless()) {
+            return Err(CliError::Conflict(
+                "--start-s, --speed, --map and --paused are for the windowed replay viewer \
+                 (--replay FILE without --headless)",
+            ));
+        }
+        if let Some(export) = &self.export {
+            if self.mode != RuntimeMode::HeadlessGpu || self.replay.is_none() {
+                return Err(CliError::Conflict(
+                    "--export-frames needs --headless gpu and --replay FILE",
+                ));
+            }
+            if self.record.is_some() {
+                return Err(CliError::Conflict(
+                    "--export-frames and --record are exclusive",
+                ));
+            }
+            if export.to_tick.is_some_and(|to| to <= export.from_tick) {
+                return Err(CliError::Conflict(
+                    "--export-to-s must be later than --export-from-s",
+                ));
+            }
+        }
         if self.agent_bind.is_some() && !matches!(self.agent, Some(AgentTransport::Tcp(_))) {
             return Err(CliError::Conflict("--agent-bind needs --agent tcp:PORT"));
         }
         if self.agent.is_some() {
             if !self.mode.is_headless() {
                 return Err(CliError::Conflict(
-                    "--agent needs --headless cpu|gpu (watching an agent in a window comes later)",
+                    "--agent needs --headless cpu|gpu (watch a session afterwards: pinger --replay FILE)",
                 ));
             }
             if self.ticks.is_some() || self.record.is_some() || self.sandbox || self.dive {
@@ -235,9 +405,14 @@ impl LaunchOptions {
                 ));
             }
         }
-        if !self.mode.is_headless() && (self.replay.is_some() || self.record.is_some()) {
+        if !self.mode.is_headless() && self.record.is_some() {
             return Err(CliError::Conflict(
-                "--record and --replay need --headless for now (windowed replay viewing comes later)",
+                "--record needs --headless (a windowed game is not recorded yet)",
+            ));
+        }
+        if !self.mode.is_headless() && self.replay.is_some() && (self.sandbox || self.dive) {
+            return Err(CliError::Conflict(
+                "a replay enters the dive or sandbox it recorded: drop --sandbox / --dive",
             ));
         }
         if self.mode.is_headless()
@@ -250,6 +425,16 @@ impl LaunchOptions {
             ));
         }
         Ok(())
+    }
+}
+
+/// Game seconds (finite, `>= 0`) as whole fixed ticks, rounded.
+fn seconds(flag: &'static str, v: String) -> Result<u64, CliError> {
+    match v.parse::<f64>() {
+        Ok(s) if s.is_finite() && (0.0..1.0e9).contains(&s) => {
+            Ok((s * pinger_core::units::FIXED_TICK_HZ).round() as u64)
+        }
+        _ => Err(bad(flag, v, "expected seconds >= 0")),
     }
 }
 
@@ -336,6 +521,9 @@ mod tests {
             "--headless cpu --agent stdio --dive",
             "--headless cpu --agent stdio --sandbox",
             "--headless gpu --agent stdio --wave-backend cpu",
+            "--headless cpu --ticks 5 --record-dir d",
+            "--headless cpu --ticks 5 --no-record",
+            "--headless cpu --agent stdio --no-record --record-dir d",
         ] {
             assert!(
                 matches!(parse(conflict), Err(CliError::Conflict(_))),
@@ -345,6 +533,103 @@ mod tests {
         let o = parse("--headless gpu --agent stdio --seed 3 --tunables t --wave-threads 1")
             .expect("defaults for resets");
         assert_eq!((o.seed, o.wave_threads), (3, Some(1)));
+        assert_eq!((o.record_dir.as_deref(), o.no_record), (None, false));
+        let o = parse("--headless cpu --agent stdio --record-dir runs").expect("valid");
+        assert_eq!(o.record_dir, Some(PathBuf::from("runs")));
+        let o = parse("--headless cpu --agent tcp:0 --no-record").expect("valid");
+        assert!(o.no_record);
+    }
+
+    #[test]
+    fn windowed_replay_viewer() {
+        let o = parse("--replay r.pingrec").expect("windowed replay is the viewer");
+        assert_eq!(o.mode, RuntimeMode::Windowed);
+        assert_eq!(o.replay, Some(PathBuf::from("r.pingrec")));
+        assert_eq!(o.viewer, ViewerLaunch::default());
+        let o = parse("--replay r.pingrec --start-s 12.5 --speed 0.25 --map follow --paused")
+            .expect("viewer flags");
+        assert_eq!(
+            o.viewer,
+            ViewerLaunch {
+                start_tick: Some(750),
+                speed: Some(Speed::Quarter),
+                map: Some(MapMode::Follow),
+                paused: true,
+            }
+        );
+        let o = parse("--replay r.pingrec --speed max --wave-backend cpu --screen-size 1280x720")
+            .expect("valid");
+        assert_eq!(o.viewer.speed, Some(Speed::Max));
+        for bad_value in [
+            "--replay r --speed 3",
+            "--replay r --map big",
+            "--replay r --start-s -1",
+            "--replay r --start-s nan",
+        ] {
+            assert!(
+                matches!(parse(bad_value), Err(CliError::BadValue { .. })),
+                "{bad_value}"
+            );
+        }
+        for conflict in [
+            "--speed 2",
+            "--headless cpu --replay r --speed 2",
+            "--headless cpu --ticks 5 --map off",
+            "--replay r --dive",
+            "--replay r --record s",
+        ] {
+            assert!(
+                matches!(parse(conflict), Err(CliError::Conflict(_))),
+                "{conflict}"
+            );
+        }
+    }
+
+    #[test]
+    fn export_frames() {
+        let o = parse("--headless gpu --replay r --export-frames f").expect("valid");
+        assert_eq!(
+            o.export,
+            Some(ExportOptions {
+                dir: PathBuf::from("f"),
+                fps: DEFAULT_EXPORT_FPS,
+                speed: DEFAULT_EXPORT_SPEED,
+                from_tick: 0,
+                to_tick: None,
+            })
+        );
+        let o = parse(
+            "--headless gpu --replay r --export-frames f --export-fps 24 --export-speed 8 \
+             --export-from-s 10 --export-to-s 20.5 --screen-size 640x360",
+        )
+        .expect("valid");
+        let e = o.export.expect("export");
+        assert_eq!(
+            (e.fps, e.speed, e.from_tick, e.to_tick),
+            (24, Speed::X8, 600, Some(1230))
+        );
+        for conflict in [
+            "--headless cpu --replay r --export-frames f",
+            "--headless gpu --ticks 5 --export-frames f",
+            "--replay r --export-frames f",
+            "--headless gpu --replay r --export-fps 30",
+            "--headless gpu --replay r --export-frames f --export-from-s 9 --export-to-s 9",
+            "--headless gpu --replay r --export-frames f --record x",
+        ] {
+            assert!(
+                matches!(parse(conflict), Err(CliError::Conflict(_))),
+                "{conflict}"
+            );
+        }
+        for bad_value in [
+            "--headless gpu --replay r --export-frames f --export-speed max",
+            "--headless gpu --replay r --export-frames f --export-fps 0",
+        ] {
+            assert!(
+                matches!(parse(bad_value), Err(CliError::BadValue { .. })),
+                "{bad_value}"
+            );
+        }
     }
 
     #[test]
@@ -434,7 +719,7 @@ mod tests {
         ));
         assert!(parse("--headless cpu --help").expect("help").help);
         assert!(matches!(
-            parse("--replay r.pingrec"),
+            parse("--record r.pingrec"),
             Err(CliError::Conflict(_))
         ));
         let o = parse("--headless cpu --replay r.pingrec --record s.pingrec").expect("valid");

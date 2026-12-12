@@ -9,7 +9,8 @@
 //!   warning and uses defaults.
 //! * In windowed mode the files are also loaded as assets and **hot-reload**
 //!   (with `cargo dev`, which enables the file watcher). A bad edit logs a
-//!   warning and keeps the previous values.
+//!   warning and keeps the previous values. Replays never hot-reload: the
+//!   recorded tunables stay in force (`ReplayRun`, P2-19).
 //! * [`TunablesInForce`] keeps the RON text in force per file. It goes into
 //!   `.pingrec` headers and the determinism checksum, and replays restore it
 //!   through [`apply_tunable_text`].
@@ -324,7 +325,9 @@ impl<T: Tunable> Plugin for TunablesPlugin<T> {
             .insert(T::NAME, apply::<T>);
 
         let windowed = app.world().get_resource::<RuntimeMode>() == Some(&RuntimeMode::Windowed);
-        if windowed && dir.is_default() && app.is_plugin_added::<AssetPlugin>() {
+        // A replay keeps its recorded tunables (P2-19).
+        let replay = app.world().contains_resource::<crate::runtime::ReplayRun>();
+        if windowed && !replay && dir.is_default() && app.is_plugin_added::<AssetPlugin>() {
             app.add_systems(Startup, watch::<T>)
                 .add_systems(PreUpdate, reload::<T>);
         }

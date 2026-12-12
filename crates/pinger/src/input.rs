@@ -63,9 +63,12 @@ use crate::vessel::impact::{ImpactSeen, ImpactTuning};
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
 /// Bevy's input and window plugins (tests build windowed-mode cores on
-/// `MinimalPlugins`, without them).
+/// `MinimalPlugins`, without them), and not a replay
+/// ([`ReplayRun`](crate::runtime::ReplayRun): the replay viewer's keys are
+/// its own and never reach the commands).
 pub fn human_input_available(app: &App) -> bool {
     app.world().get_resource::<RuntimeMode>() == Some(&RuntimeMode::Windowed)
+        && !app.world().contains_resource::<crate::runtime::ReplayRun>()
         && app.is_plugin_added::<bevy::input::InputPlugin>()
         && app.is_plugin_added::<bevy::window::WindowPlugin>()
 }

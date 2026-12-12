@@ -40,11 +40,26 @@ impl Plugin for PingerCorePlugin {
             crate::perception::PerceptionPlugin,
         ))
         .init_state::<AppState>()
+        .add_systems(
+            FixedFirst,
+            apply_state_transitions.before(crate::sim::advance_tick),
+        )
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));
         if crate::input::human_input_available(app) {
             app.add_plugins(crate::input::HumanInputPlugin);
         }
     }
+}
+
+/// `FixedFirst`, before the tick counter advances: apply state changes the
+/// previous tick asked for (a `UiCommand::Select` entering the dive) before
+/// this tick runs, as Bevy's per-frame `StateTransition` does when one
+/// update runs one tick. So an update that runs many fixed ticks (the
+/// windowed game, the replay viewer at speed) changes state at the same tick
+/// as a headless run, and replays stay bit-exact (P2-19). With nothing
+/// pending it does nothing.
+fn apply_state_transitions(world: &mut World) {
+    let _ = world.try_run_schedule(bevy::state::state::StateTransition);
 }
 
 /// Placeholder: nothing to load yet, so leave Boot immediately.

@@ -25,6 +25,6 @@ impl Plugin for SimClockPlugin {
     }
 }
 
-fn advance_tick(mut tick: ResMut<SimTick>) {
+pub(crate) fn advance_tick(mut tick: ResMut<SimTick>) {
     tick.0 += 1;
 }
