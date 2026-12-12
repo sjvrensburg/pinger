@@ -1,7 +1,7 @@
 //! [`TrenchSectorVolume`]: the stored 3D trench sector (ADR 0005).
 //!
 //! A sector is `slice_count` horizontal slices, one every
-//! [`SLICE_SPACING_M`](pinger_core::units::SLICE_SPACING_M) metres down from
+//! [`SLICE_SPACING_M`] metres down from
 //! `z_origin`. Each slice is `width x height` [`Cell`]s (1 m each), stored as
 //! [`TILE_SIZE`] x [`TILE_SIZE`] tiles. A tile is one of:
 //!
