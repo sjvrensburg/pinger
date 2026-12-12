@@ -29,6 +29,7 @@ use crate::observation::{
     ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity,
     SonarReadout,
 };
+use crate::oracle::{OracleCreature, OracleNav};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
 
@@ -336,8 +337,9 @@ pub enum GameEventKind {
     },
 }
 
-/// The true world state, only on the oracle channel (ADR 0008 R4). Phase 3
-/// adds creatures.
+/// The true world state, only on the oracle channel (ADR 0008 R4): the sub,
+/// the sector, the sonar capacitor, the creatures and the navigation graph
+/// (P3-11). Never part of the fair [`Observation`]; see [`ObservationMsg`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct OracleObservation {
@@ -350,6 +352,63 @@ pub struct OracleObservation {
     /// The sonar capacitor's exact charge and cycle factor (P2-17), during a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sonar: Option<OracleSonar>,
+    /// Every creature in the dive, by id (P3-11).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub creatures: Vec<OracleCreature>,
+    /// The dive's navigation graph (P3-11), during a dive, unless
+    /// `ObsConfig.oracle_nav` is off. The same in every observation of a
+    /// dive; sent each time so any observation stands on its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nav: Option<OracleNav>,
+}
+
+/// One observation as a session sends it ([`Response::Observation`],
+/// `AgentSession::observe_msg`): the fair [`Observation`] and, only on the oracle
+/// channel, the [`OracleObservation`]. On the wire it is one JSON object: the
+/// fair fields with an `oracle` key beside them.
+///
+/// The split is the fairness guard (ADR 0008 R4, P3-11). A fair-channel bot
+/// is handed `&Observation`, which has no oracle data, so code that reads
+/// the truth does not compile; only a harness holding the whole message can.
+/// The message derefs to its fair part (`msg.tick`, `msg.hud`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ObservationMsg {
+    /// What the agent perceives.
+    #[serde(flatten)]
+    pub fair: Observation,
+    /// Oracle data; `None` on the fair channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle: Option<OracleObservation>,
+}
+
+impl ObservationMsg {
+    /// A fair message (no oracle data).
+    pub fn fair(obs: Observation) -> Self {
+        Self {
+            fair: obs,
+            oracle: None,
+        }
+    }
+}
+
+impl From<Observation> for ObservationMsg {
+    fn from(obs: Observation) -> Self {
+        Self::fair(obs)
+    }
+}
+
+impl std::ops::Deref for ObservationMsg {
+    type Target = Observation;
+
+    fn deref(&self) -> &Observation {
+        &self.fair
+    }
+}
+
+impl std::ops::DerefMut for ObservationMsg {
+    fn deref_mut(&mut self) -> &mut Observation {
+        &mut self.fair
+    }
 }
 
 /// Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the
@@ -357,6 +416,32 @@ pub struct OracleObservation {
 ///
 /// Planned: `ui` (the `UiScreen` model, P6-01). Each arrives as an optional
 /// field.
+///
+/// **Fair only.** Oracle data is not part of this type: it travels beside
+/// it in an [`ObservationMsg`]. Code given an `&Observation` (every fair bot)
+/// cannot reach it:
+///
+/// ```
+/// use pinger_agent_protocol::Observation;
+/// fn depth(obs: &Observation) -> Option<f32> {
+///     obs.hud.as_ref().map(|h| h.depth_m)
+/// }
+/// # assert_eq!(depth(&Observation::default()), None);
+/// ```
+///
+/// ```compile_fail,E0609
+/// use pinger_agent_protocol::Observation;
+/// fn cheat(obs: &Observation) -> bool {
+///     obs.oracle.is_some()
+/// }
+/// ```
+///
+/// ```compile_fail,E0609
+/// use pinger_agent_protocol::Observation;
+/// fn cheat(obs: &Observation) -> usize {
+///     obs.creatures.len()
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Observation {
@@ -407,9 +492,6 @@ pub struct Observation {
     /// a fixed number of ticks). Absent on `headless-cpu`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screenshot: Option<ScreenshotFrame>,
-    /// Oracle data; `None` on the fair channel.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub oracle: Option<OracleObservation>,
 }
 
 /// One message on the wire: a [`Request`] or [`Response`] with an optional
@@ -449,8 +531,9 @@ pub enum Response {
         /// Supported features, e.g. `"fair"`, `"oracle"`, `"gpu"`.
         capabilities: Vec<String>,
     },
-    /// An observation (after `reset`, `observe`, `step`, `macro`).
-    Observation(Box<Observation>),
+    /// An observation (after `reset`, `observe`, `step`, `macro`): the fair
+    /// fields, plus `oracle` on the oracle channel.
+    Observation(Box<ObservationMsg>),
     /// Accepted; time did not advance.
     Ok {
         /// Current tick.

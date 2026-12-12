@@ -20,7 +20,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
 | P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
-| P3-11 | Oracle observation channel | P2-14, P3-06 | G | todo |
+| P3-11 | Oracle observation channel | P2-14, P3-06 | G | done |
 | P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | todo |
 
 ---
@@ -177,6 +177,16 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
   with `channel: Oracle`. The replay header and every report carry the channel. Fair-channel bots fail to compile
   against oracle fields (separate types, not `Option`s on the fair observation).
 - **Acceptance:** a fair session's observation JSON never contains oracle keys (test).
+- **As built:** game side `crates/pinger/src/agent/oracle.rs`, protocol types in
+  `pinger_agent_protocol::oracle`. `oracle.vessel` gained yaw rate, throttle, cavitation, trim lever, pump
+  flow, rock contact, exact `resources` and the `switches` as commanded and `powered`; `oracle.creatures`
+  (by id, with a Listener body's `footprint`) and `oracle.nav` (every observation, `ObsConfig.oracle_nav`,
+  Q56). No recorder or extraction fields yet (none exist before phase 4, Q57). The fair `Observation` type
+  has no oracle field: messages are `ObservationMsg { fair, oracle }`, one JSON object on the wire, and a
+  `Policy` sees only `&Observation` (`compile_fail` doc tests; Q55). `RunReport` carries the channel.
+  Tests: `crates/pinger/tests/agent_oracle.rs` (fair JSON key scan over a dive with a Latcher attaching,
+  a Listener hearing it and a scripted Listener body, in process and over `--agent stdio`; oracle equal
+  to the world; deterministic, observing changes nothing; only oracle sessions get it).
 
 ### P3-12 Â· Threat-response bots
 - **Depends:** P3-10, P2-16

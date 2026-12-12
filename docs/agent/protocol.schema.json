@@ -1036,6 +1036,11 @@
           "default": 64,
           "minimum": 0
         },
+        "oracle_nav": {
+          "description": "On the oracle channel, include the dive's navigation graph\n([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11) in\nevery observation during a dive. Ignored on the fair channel.\nDefault on.",
+          "type": "boolean",
+          "default": true
+        },
         "passive_dots": {
           "description": "Include the visible dots of the passive ambient sweep\n([`PassiveReadout::dots`], P2-18; a few hundred near walls). Without\nthem the readout still carries the beam bearing and range. Default on.",
           "type": "boolean",
@@ -1064,8 +1069,8 @@
         }
       }
     },
-    "Observation": {
-      "description": "Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the\nbasics are filled in by later phases and are absent until then.\n\nPlanned: `ui` (the `UiScreen` model, P6-01). Each arrives as an optional\nfield.",
+    "ObservationMsg": {
+      "description": "One observation as a session sends it ([`Response::Observation`],\n`AgentSession::observe_msg`): the fair [`Observation`] and, only on the oracle\nchannel, the [`OracleObservation`]. On the wire it is one JSON object: the\nfair fields with an `oracle` key beside them.\n\nThe split is the fairness guard (ADR 0008 R4, P3-11). A fair-channel bot\nis handed `&Observation`, which has no oracle data, so code that reads\nthe truth does not compile; only a harness holding the whole message can.\nThe message derefs to its fair part (`msg.tick`, `msg.hud`).",
       "type": "object",
       "properties": {
         "channel": {
@@ -1210,10 +1215,373 @@
         }
       }
     },
-    "OracleObservation": {
-      "description": "The true world state, only on the oracle channel (ADR 0008 R4). Phase 3\nadds creatures.",
+    "OracleCreature": {
+      "description": "One creature as it truly is (oracle only, P3-11).",
       "type": "object",
       "properties": {
+        "attached": {
+          "description": "Holding on to the sub's hull.",
+          "type": "boolean",
+          "default": false
+        },
+        "footprint": {
+          "description": "The body's footprint, for a creature with a Listener body.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleFootprint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "heading_rad": {
+          "description": "Heading, compass radians.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "home": {
+          "description": "Home (where it rests, and returns to after losing interest).",
+          "$ref": "#/$defs/OraclePoint",
+          "default": {
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "z_m": 0.0
+          }
+        },
+        "id": {
+          "description": "Stable id in the dive (1, 2, … in spawn order).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "interest": {
+          "description": "Interest, `[0, 1]` (investigates and hunts above thresholds in\n`fauna.ron`).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "kind": {
+          "description": "Species: `latcher`, `listener` (later phases add more).",
+          "type": "string",
+          "default": ""
+        },
+        "last_heard": {
+          "description": "The origin estimate of the last sound that counted, with its σ.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "since_heard_s": {
+          "description": "Seconds since the last sound that counted.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "state": {
+          "description": "Brain state: `idle`, `patrol`, `investigate`, `hunt`, `attack`,\n`lose_interest`; `attached` while holding on to the hull. `body`: a\nListener body with no brain (scripted, e.g. in tests).",
+          "type": "string",
+          "default": ""
+        },
+        "state_s": {
+          "description": "Seconds in the current brain state.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "target": {
+          "description": "Where an investigating or hunting brain is heading.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OraclePoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "track": {
+          "description": "The fused origin estimate it chases (P3-04 track), with its σ.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vx_mps": {
+          "description": "Velocity east, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vy_mps": {
+          "description": "Velocity north, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vz_mps": {
+          "description": "Velocity down, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Body centre, metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Body centre, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Body centre depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleEstimate": {
+      "description": "Where a creature believes a sound came from, and how sure it is.",
+      "type": "object",
+      "properties": {
+        "sigma_m": {
+          "description": "Its standard deviation per horizontal axis, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "t_s": {
+          "description": "When the (last) sound behind it arrived, game seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Estimated origin, metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Estimated origin, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Estimated origin depth, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleFootprint": {
+      "description": "The Listener's horizontal footprint (P3-06a): an ellipse centred on\n`(x_m, y_m)` with its long axis along `heading_rad`, between two depths.",
+      "type": "object",
+      "properties": {
+        "bottom_m": {
+          "description": "Depth of the bottom face, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "heading_rad": {
+          "description": "Direction of the long axis, compass radians (0 north, clockwise).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "semi_major_m": {
+          "description": "Half the length (along the heading), metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "semi_minor_m": {
+          "description": "Half the width, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "top_m": {
+          "description": "Depth of the top face, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Centre, metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Centre, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleNav": {
+      "description": "The dive's navigation graph: public map data the creatures route on\n(P3-04), in graph order.",
+      "type": "object",
+      "properties": {
+        "edges": {
+          "description": "Edges, in the graph's order.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OracleNavEdge"
+          }
+        },
+        "nodes": {
+          "description": "Nodes, by id.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OracleNavNode"
+          }
+        }
+      }
+    },
+    "OracleNavEdge": {
+      "description": "One (undirected) edge of the navigation graph.",
+      "type": "object",
+      "properties": {
+        "a": {
+          "description": "One end's node id.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "b": {
+          "description": "The other end's node id.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "kind": {
+          "description": "`chamber` (open water in a chamber), `tunnel` (a mostly horizontal\npassage) or `chimney` (a mostly vertical one).",
+          "type": "string",
+          "default": ""
+        },
+        "length_m": {
+          "description": "Straight-line length, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "thermocline_crossings": {
+          "description": "Thermocline planes between its ends.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
+    "OracleNavNode": {
+      "description": "One node of the navigation graph.",
+      "type": "object",
+      "properties": {
+        "bottom_m": {
+          "description": "Deepest depth of the open water around it, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "id": {
+          "description": "Index in [`OracleNav::nodes`] (edges refer to it).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "kind": {
+          "description": "`chamber` (a chamber centre) or `passage` (a waypoint along one).",
+          "type": "string",
+          "default": ""
+        },
+        "layer": {
+          "description": "Thermoclines above it (0: above all of them).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "name": {
+          "description": "Name, e.g. `A`, `A-B.mid`.",
+          "type": "string",
+          "default": ""
+        },
+        "top_m": {
+          "description": "Shallowest depth of the open water around it, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Depth, metres.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleObservation": {
+      "description": "The true world state, only on the oracle channel (ADR 0008 R4): the sub,\nthe sector, the sonar capacitor, the creatures and the navigation graph\n(P3-11). Never part of the fair [`Observation`]; see [`ObservationMsg`].",
+      "type": "object",
+      "properties": {
+        "creatures": {
+          "description": "Every creature in the dive, by id (P3-11).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OracleCreature"
+          }
+        },
+        "nav": {
+          "description": "The dive's navigation graph (P3-11), during a dive, unless\n`ObsConfig.oracle_nav` is off. The same in every observation of a\ndive; sent each time so any observation stands on its own.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleNav"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sector": {
           "description": "The sector being dived.",
           "anyOf": [
@@ -1246,6 +1614,78 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "OraclePoint": {
+      "description": "A point in the trench, metres (`z` depth, positive down).",
+      "type": "object",
+      "properties": {
+        "x_m": {
+          "description": "Metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleResources": {
+      "description": "The sub's exact resource levels (oracle only; the gauges round them).",
+      "type": "object",
+      "properties": {
+        "battery_pct": {
+          "description": "Battery charge, percent of capacity.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "battery_wh": {
+          "description": "Battery charge, Wh.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "co2_pct": {
+          "description": "Cabin CO2, percent of the air.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "hull_pct": {
+          "description": "Hull integrity, percent.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "o2_pct": {
+          "description": "O2 supply left, percent.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "power_w": {
+          "description": "Average electrical draw over the last tick, W.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "temp_c": {
+          "description": "Cabin and hull temperature, °C.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
         }
       }
     },
@@ -1327,6 +1767,27 @@
         }
       }
     },
+    "OracleSwitches": {
+      "description": "Three on/off systems: as switched, or as running.",
+      "type": "object",
+      "properties": {
+        "heater": {
+          "description": "Cabin heater.",
+          "type": "boolean",
+          "default": false
+        },
+        "scrubber": {
+          "description": "CO2 scrubber.",
+          "type": "boolean",
+          "default": false
+        },
+        "thrusters": {
+          "description": "Thrusters.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
     "OracleVessel": {
       "description": "The sub's true state (oracle only).",
       "type": "object",
@@ -1337,17 +1798,75 @@
           "format": "float",
           "default": 0.0
         },
+        "cavitating": {
+          "description": "The propeller cavitated in the last tick (P3-11).",
+          "type": "boolean",
+          "default": false
+        },
         "heading_rad": {
           "description": "Heading, compass radians (exact).",
           "type": "number",
           "format": "float",
           "default": 0.0
         },
+        "in_contact": {
+          "description": "The hull touched rock in the last tick (P3-11).",
+          "type": "boolean",
+          "default": false
+        },
         "neutral_trim": {
           "description": "The fill the trim computer takes as neutral.",
           "type": "number",
           "format": "float",
           "default": 0.0
+        },
+        "powered": {
+          "description": "The systems actually running (switched on and powered) (P3-11).",
+          "$ref": "#/$defs/OracleSwitches",
+          "default": {
+            "heater": false,
+            "scrubber": false,
+            "thrusters": false
+          }
+        },
+        "pump_flow": {
+          "description": "Pump flow over the last tick, fill per second, positive = flooding\n(P3-11).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "resources": {
+          "description": "Exact resource levels (P3-11).",
+          "$ref": "#/$defs/OracleResources",
+          "default": {
+            "battery_pct": 0.0,
+            "battery_wh": 0.0,
+            "co2_pct": 0.0,
+            "hull_pct": 0.0,
+            "o2_pct": 0.0,
+            "power_w": 0.0,
+            "temp_c": 0.0
+          }
+        },
+        "switches": {
+          "description": "The system switches as last commanded (P3-11).",
+          "$ref": "#/$defs/OracleSwitches",
+          "default": {
+            "heater": false,
+            "scrubber": false,
+            "thrusters": false
+          }
+        },
+        "throttle": {
+          "description": "Effective throttle of the last tick, `[-1, 1]` (P3-11).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "trim": {
+          "description": "The trim lever as the trim computer last saw it (P3-11).",
+          "$ref": "#/$defs/TrimSetting",
+          "default": "neutral"
         },
         "vx_mps": {
           "description": "Velocity east, m/s.",
@@ -1375,6 +1894,12 @@
         },
         "y_m": {
           "description": "Hull centre, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "yaw_rate_rps": {
+          "description": "Yaw rate, radians per second, clockwise positive (P3-11).",
           "type": "number",
           "format": "float",
           "default": 0.0
@@ -1810,6 +2335,7 @@
               "default": {
                 "fathometer_trace": true,
                 "max_events": 64,
+                "oracle_nav": true,
                 "passive_dots": true,
                 "recent_events_s": 10.0,
                 "scope": true,
@@ -2039,7 +2565,7 @@
           ]
         },
         {
-          "description": "An observation (after `reset`, `observe`, `step`, `macro`).",
+          "description": "An observation (after `reset`, `observe`, `step`, `macro`): the fair\nfields, plus `oracle` on the oracle channel.",
           "type": "object",
           "properties": {
             "type": {
@@ -2047,7 +2573,7 @@
               "const": "observation"
             }
           },
-          "$ref": "#/$defs/Observation",
+          "$ref": "#/$defs/ObservationMsg",
           "required": [
             "type"
           ]

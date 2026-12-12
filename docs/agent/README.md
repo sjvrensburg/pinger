@@ -89,8 +89,35 @@ Errors never end the session. They are answered with
 Observations are player-fair unless `reset` asked for `"channel":"oracle"`:
 they carry what a human could perceive (screen, cockpit gauges, fathometer,
 felt impacts, the scope, events) at gauge precision. The oracle channel adds
-the true state under `oracle`. The channel is stamped into every observation
-and replay, so oracle runs never pass as fair ones.
+the true state under `oracle`. The channel is stamped into every observation,
+replay and bot report, so oracle runs never pass as fair ones.
+
+`oracle` holds (P3-11), during a dive:
+
+- `vessel`: the sub's true position, velocity, heading and yaw rate,
+  effective throttle, cavitation, trim lever, ballast fill and neutral trim,
+  pump flow, rock contact, exact `resources` (battery, O2, CO2, temperature,
+  hull, power draw), and its `switches` as commanded and as `powered`;
+- `sector`: bounds, thermoclines, rock density and the unlimited-range rock
+  column at the sub;
+- `sonar`: the capacitor's exact charge and cycle factor;
+- `creatures`, by id: `kind` (`latcher`, `listener`), position, velocity,
+  heading, brain `state` (`idle`, `patrol`, `investigate`, `hunt`, `attack`,
+  `lose_interest`, `attached`; `body` for a scripted Listener body) and
+  seconds in it, `target`, `interest`, the `last_heard` origin estimate and
+  the fused `track` (each with `sigma_m`), `attached`, `home`, and a
+  Listener's `footprint` (ellipse and depth span);
+- `nav`: the creatures' navigation graph, `nodes` (id, name, kind,
+  position, depth band, layer) and `edges` (`a`, `b`, kind, length,
+  thermocline crossings). The same all dive; it is in every observation so
+  each stands alone. `"obs":{"oracle_nav":false}` leaves it out.
+
+Recorders and extraction points are not in it yet (nothing places them
+before phase 4). Kinds and states are strings: skip values you do not know.
+
+In Rust, the fair `Observation` type has no oracle data at all: it travels
+beside it in `ObservationMsg`, and a `pinger_bots::Policy` is handed only
+`&Observation`, so a fair bot that reads the truth does not compile.
 
 ## Macros
 
@@ -291,5 +318,6 @@ Shown without ids; on the wire each may carry one.
 {"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"fair","screen":"dive","events":[{"tick":1777,"type":"warning","id":"co2_warning","text":"CO2 HIGH","severity":"warning"},{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}],"macro_result":{"ticks":412,"stop":"salient","trigger":{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}},"hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":99.0,"co2_pct":2.0,"cabin_temp_c":14.0,"hull_pct":85.0,"systems":{"scrubber":"off","heater":"on","thrusters":"on"},"warnings":[{"kind":"co2","severity":"warning"}],"impact":{"side":"bow","severity":"damaging"}},"fathometer":{"now_s":30.566666666666666,"sample_period_s":0.1,"history_s":60.0,"trace":[{"t_s":30.5,"depth_m":3040.1,"ceiling_m":3021.2,"floor_m":3059.4}],"depth_m":3040.1,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"floor","depth_m":3059.4,"ping_t_s":29.0,"heard_t_s":29.43}],"ceiling_warning":false,"floor_warning":false},"impact":{"last":{"tick":1834,"speed_mps":2.9,"severity":"damaging","side":"bow"},"count":1}}
 {"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.0,"y_m":299.1,"z_m":3040.1,"vx_mps":0.0,"vy_mps":-0.4,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5},"sector":{"width_m":512.0,"height_m":512.0,"top_m":3000.0,"bottom_m":3195.0,"thermoclines_m":[3100.0],"density_at_sub":0.0,"ceiling_m":3020.0,"floor_m":3060.0}}}
 {"type":"observation","tick":2405,"time_s":40.083333333333336,"channel":"fair","screen":"dive","events":[{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}],"macro_result":{"ticks":212,"stop":"until_met","trigger":{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}},"heard":{"active":[{"id":3,"signature_id":"thrusters","band":"low","level_db":60,"snr_db":-2,"elevation":"level","onset_tick":3,"duration_ticks":2403,"is_self":true},{"id":41,"signature_id":"impact","band":"low","level_db":77,"snr_db":12,"bearing_deg":95,"elevation":"below","onset_tick":2405,"duration_ticks":18,"is_self":false}],"recent":[{"id":39,"signature_id":"ping.tick","band":"high","level_db":110,"snr_db":60,"elevation":"level","onset_tick":2193,"duration_ticks":3,"is_self":true}]}}
+{"type":"observation","tick":3120,"time_s":52.0,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.2,"y_m":256.4,"z_m":3040.3,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5,"yaw_rate_rps":0.0,"throttle":0.0,"cavitating":false,"trim":"neutral","pump_flow":0.0,"in_contact":false,"resources":{"battery_wh":1489.5,"battery_pct":99.3,"o2_pct":99.6,"co2_pct":0.45,"temp_c":18.0,"hull_pct":100.0,"power_w":610.0},"switches":{"scrubber":true,"heater":true,"thrusters":true},"powered":{"scrubber":true,"heater":true,"thrusters":true}},"sonar":{"charge":1.0,"cycle_factor":1.04},"creatures":[{"id":1,"kind":"latcher","x_m":110.9,"y_m":257.8,"z_m":3041.1,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":3.1,"state":"attached","state_s":14.5,"interest":1.0,"since_heard_s":0.0,"last_heard":{"x_m":108.5,"y_m":259.0,"z_m":3039.0,"sigma_m":2.0,"t_s":51.98},"track":{"x_m":109.7,"y_m":258.1,"z_m":3040.2,"sigma_m":1.4,"t_s":51.98},"attached":true,"home":{"x_m":110.0,"y_m":268.0,"z_m":3055.0}},{"id":2,"kind":"listener","x_m":201.3,"y_m":310.0,"z_m":3058.5,"vx_mps":-1.2,"vy_mps":-0.6,"vz_mps":0.0,"heading_rad":4.2,"state":"investigate","state_s":3.5,"target":{"x_m":118.0,"y_m":262.0,"z_m":3044.0},"interest":0.42,"since_heard_s":0.5,"last_heard":{"x_m":121.0,"y_m":263.5,"z_m":3046.0,"sigma_m":9.5,"t_s":51.5},"attached":false,"home":{"x_m":205.0,"y_m":312.5,"z_m":3058.5},"footprint":{"x_m":201.3,"y_m":310.0,"heading_rad":4.2,"semi_major_m":15.0,"semi_minor_m":6.0,"top_m":3055.5,"bottom_m":3061.5}}],"nav":{"nodes":[{"id":0,"name":"A","kind":"chamber","x_m":110.0,"y_m":256.0,"z_m":3040.0,"top_m":3020.0,"bottom_m":3060.0,"layer":0},{"id":1,"name":"A-B.a","kind":"passage","x_m":147.0,"y_m":282.0,"z_m":3045.0,"top_m":3039.0,"bottom_m":3051.0,"layer":0},{"id":2,"name":"A-B.mid","kind":"passage","x_m":205.0,"y_m":312.5,"z_m":3058.5,"top_m":3052.5,"bottom_m":3064.5,"layer":0}],"edges":[{"a":0,"b":1,"kind":"chamber","length_m":45.4,"thermocline_crossings":0},{"a":1,"b":2,"kind":"tunnel","length_m":66.9,"thermocline_crossings":0}]}}}
 ```
 <!-- END GENERATED EXAMPLES -->

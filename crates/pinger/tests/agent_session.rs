@@ -15,8 +15,8 @@ use pinger::agent::session::angle_between_deg;
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger_agent_protocol::{
     Channel, GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, MacroStop,
-    Observation, PilotCommand, PingKind, PingRec, SalientEvent, Severity, TrimSetting, UiCommand,
-    WaitEvent, WarningKind,
+    Observation, ObservationMsg, PilotCommand, PingKind, PingRec, SalientEvent, Severity,
+    TrimSetting, UiCommand, WaitEvent, WarningKind,
 };
 use serde_json::Value;
 
@@ -171,11 +171,7 @@ fn fly_down_20m_and_turn_90(mode: SessionMode) -> AgentSession {
     assert_eq!(end.hull_pct, 100.0, "no damage on the way");
 
     // The oracle agrees: 20 m down, out of chamber A into the ramp.
-    let truth = s
-        .observe()
-        .oracle
-        .and_then(|o| o.vessel)
-        .expect("oracle vessel");
+    let truth = s.oracle().and_then(|o| o.vessel).expect("oracle vessel");
     assert!(truth.z_m >= SPAWN_DEPTH_M + 20.0);
     let moved = ((truth.x_m - 110.0).powi(2) + (truth.y_m - 256.0).powi(2)).sqrt();
     assert!(moved > 45.0, "left the 45 m chamber: {moved}");
@@ -218,7 +214,7 @@ fn gpu_session_observes_screenshots() {
 // --- observe ----------------------------------------------------------------
 
 /// The same script, observing (everything, oracle and PNG rasters included) or not.
-fn scripted(observe: bool) -> (Vec<pinger_agent_protocol::Checkpoint>, Vec<Observation>) {
+fn scripted(observe: bool) -> (Vec<pinger_agent_protocol::Checkpoint>, Vec<ObservationMsg>) {
     let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 5).with_channel(Channel::Oracle);
     cfg.wave_threads = Some(1);
     cfg.obs.scope_png = true;
@@ -226,8 +222,8 @@ fn scripted(observe: bool) -> (Vec<pinger_agent_protocol::Checkpoint>, Vec<Obser
     let mut seen = Vec::new();
     let mut look = |s: &AgentSession| {
         if observe {
-            let a = s.observe();
-            let b = s.observe();
+            let a = s.observe_msg();
+            let b = s.observe_msg();
             assert_eq!(a, b, "observing twice gives the same");
             seen.push(a);
         }
@@ -289,7 +285,7 @@ fn keys(v: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-fn observed_keys(obs: &Observation) -> BTreeSet<String> {
+fn observed_keys(obs: &ObservationMsg) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     keys(&serde_json::to_value(obs).expect("serialise"), &mut out);
     out
@@ -340,7 +336,7 @@ const HIDDEN: [&str; 14] = [
 
 #[test]
 fn fair_observations_hold_no_hidden_fields_and_oracle_adds_them() {
-    let fair = eventful(Channel::Fair).observe();
+    let fair = eventful(Channel::Fair).observe_msg();
     assert_eq!(fair.channel, Channel::Fair);
     assert!(fair.oracle.is_none());
     let k = observed_keys(&fair);
@@ -367,7 +363,7 @@ fn fair_observations_hold_no_hidden_fields_and_oracle_adds_them() {
         assert!(k.contains(shown), "fair observation lacks {shown:?}: {k:?}");
     }
 
-    let oracle = eventful(Channel::Oracle).observe();
+    let oracle = eventful(Channel::Oracle).observe_msg();
     assert_eq!(oracle.channel, Channel::Oracle);
     let k = observed_keys(&oracle);
     for key in [
@@ -378,15 +374,14 @@ fn fair_observations_hold_no_hidden_fields_and_oracle_adds_them() {
     // The same run underneath: the fair part is identical.
     assert_eq!(
         Observation {
-            oracle: None,
             channel: Channel::Fair,
-            ..oracle.clone()
+            ..oracle.fair.clone()
         },
-        fair
+        fair.fair
     );
     let truth = oracle.oracle.and_then(|o| o.vessel).expect("vessel");
     // The HUD rounds to gauge precision; the oracle does not.
-    let hud = fair.hud.expect("hud");
+    let hud = fair.fair.hud.expect("hud");
     assert!((truth.z_m - hud.depth_m).abs() <= 0.05 + 1e-3);
     assert_eq!(hud.depth_m, (hud.depth_m * 10.0).round() / 10.0);
     assert_eq!(hud.hull_pct, hud.hull_pct.round());
@@ -664,7 +659,7 @@ fn refused_pings_and_the_capacitor_in_observations() {
         };
         pulse(&mut s); // a full capacitor: fires and empties it
         pulse(&mut s); // nothing left: refused
-        let obs = s.observe();
+        let obs = s.observe_msg();
         let sonar = obs.sonar.expect("sonar readout in a dive");
         assert_eq!(sonar.refused_count, 1);
         let refused = sonar.last_refused.expect("one refusal");

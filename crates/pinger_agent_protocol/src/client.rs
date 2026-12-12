@@ -41,7 +41,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 
 use crate::PROTOCOL_VERSION;
 use crate::codec::{BadLine, CodecError, decode_envelope, encode_line};
-use crate::session::{Envelope, ErrorCode, Observation, Request, Response};
+use crate::session::{Envelope, ErrorCode, ObservationMsg, Request, Response};
 
 /// A client call failed.
 #[derive(Debug, thiserror::Error)]
@@ -174,7 +174,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
 
     /// Send a request answered by an observation (`reset`, `observe`,
     /// `step`, `macro`) and return it; an error response is an `Err`.
-    pub fn request_observation(&mut self, req: &Request) -> Result<Observation, ClientError> {
+    pub fn request_observation(&mut self, req: &Request) -> Result<ObservationMsg, ClientError> {
         match self.request(req)? {
             Response::Observation(obs) => Ok(*obs),
             other => Err(ClientError::from_response("observation", other)),

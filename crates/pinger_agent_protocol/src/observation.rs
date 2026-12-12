@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{PingKind, TrimSetting};
+use crate::oracle::{OracleResources, OracleSwitches};
 
 /// What an observation includes, chosen at session start (`reset`). Costly
 /// parts are opt-in.
@@ -46,6 +47,11 @@ pub struct ObsConfig {
     /// ([`PassiveReadout::dots`], P2-18; a few hundred near walls). Without
     /// them the readout still carries the beam bearing and range. Default on.
     pub passive_dots: bool,
+    /// On the oracle channel, include the dive's navigation graph
+    /// ([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11) in
+    /// every observation during a dive. Ignored on the fair channel.
+    /// Default on.
+    pub oracle_nav: bool,
 }
 
 impl Default for ObsConfig {
@@ -58,6 +64,7 @@ impl Default for ObsConfig {
             recent_events_s: 10.0,
             max_events: 64,
             passive_dots: true,
+            oracle_nav: true,
         }
     }
 }
@@ -535,6 +542,25 @@ pub struct OracleVessel {
     pub ballast: f32,
     /// The fill the trim computer takes as neutral.
     pub neutral_trim: f32,
+    /// Yaw rate, radians per second, clockwise positive (P3-11).
+    pub yaw_rate_rps: f32,
+    /// Effective throttle of the last tick, `[-1, 1]` (P3-11).
+    pub throttle: f32,
+    /// The propeller cavitated in the last tick (P3-11).
+    pub cavitating: bool,
+    /// The trim lever as the trim computer last saw it (P3-11).
+    pub trim: TrimSetting,
+    /// Pump flow over the last tick, fill per second, positive = flooding
+    /// (P3-11).
+    pub pump_flow: f32,
+    /// The hull touched rock in the last tick (P3-11).
+    pub in_contact: bool,
+    /// Exact resource levels (P3-11).
+    pub resources: OracleResources,
+    /// The system switches as last commanded (P3-11).
+    pub switches: OracleSwitches,
+    /// The systems actually running (switched on and powered) (P3-11).
+    pub powered: OracleSwitches,
 }
 
 /// The sector being dived (oracle only).

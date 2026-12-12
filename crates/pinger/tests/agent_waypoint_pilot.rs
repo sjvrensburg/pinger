@@ -26,7 +26,7 @@ use pinger::agent::SessionMode;
 use pinger::agent::transport::{Server, ServerDefaults};
 use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::{
-    Channel, ObsConfig, Observation, OracleVessel, PingRec, Request, Response,
+    Channel, ObsConfig, ObservationMsg, OracleVessel, PingRec, Request, Response,
 };
 use pinger_bots::{FnTransport, RunReport, WaypointPilot, run};
 use pinger_trench::fixtures::{TestSector, shared_test_sector};
@@ -82,7 +82,7 @@ fn chamber_of(s: &TestSector, v: &OracleVessel) -> Option<usize> {
 
 /// Play `rec` into a new oracle session and return the true track, one
 /// sample at most every 15 ticks, and the final observation.
-fn oracle_track(rec: &PingRec) -> (Vec<OracleVessel>, Observation) {
+fn oracle_track(rec: &PingRec) -> (Vec<OracleVessel>, ObservationMsg) {
     let mut game = ProcessClient::spawn(pinger(&["--agent", "stdio", "--headless", "cpu"]))
         .expect("spawn oracle game");
     game.hello("waypoint-harness").expect("hello");

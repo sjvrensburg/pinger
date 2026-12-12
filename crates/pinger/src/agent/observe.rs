@@ -25,26 +25,25 @@
 //! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
 //!
 //! # Oracle
-//! Only with [`Channel::Oracle`]: `oracle.vessel` (true position, velocity,
-//! exact heading, ballast) and `oracle.sector` (sector bounds, thermoclines,
-//! density and the unlimited-range column at the sub) and `oracle.sonar` (the
-//! capacitor's exact charge and cycle factor, P2-17).
+//! Only with [`Channel::Oracle`], beside the fair [`Observation`] in an
+//! [`ObservationMsg`] (never in it): the true sub, sector, sonar, creatures
+//! and nav graph ([`super::oracle`], P3-11).
 
 use bevy::prelude::*;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
     Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample,
     HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt,
-    ImpactReadout, ImpactSeverity, ObsConfig, Observation, OracleObservation, OracleSector,
-    OracleSonar, OracleVessel, PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity,
-    SonarGauge, SonarReadout, SonarReady, SoundBand, SwitchLamp, TrimSetting, WarningKind,
+    ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg, PassiveDot,
+    PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
+    SoundBand, SwitchLamp, TrimSetting, WarningKind,
 };
 use pinger_core::Band;
-use pinger_core::DensityField;
-use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
+use pinger_core::units::FIXED_TICK_HZ;
 use pinger_vessel::ResourceKind;
 
 use super::events::AgentEvents;
+use super::oracle::oracle;
 use crate::crt::CrtTuning;
 use crate::perception::hud;
 use crate::perception::passive::{DOT_QUANTUM_M, RANGE_QUANTUM_M};
@@ -56,7 +55,6 @@ use crate::perception::{
 use crate::perception::{ImpactFeel, ImpactSide};
 use crate::sim::SimTick;
 use crate::state::AppState;
-use crate::trench::CurrentSector;
 use crate::tuning::Tuned;
 use crate::vessel::Vessel;
 use crate::wave::{PhosphorField, WaveFocus};
@@ -232,56 +230,6 @@ pub fn impact_felt(f: &ImpactFeel) -> ImpactFelt {
     }
 }
 
-/// The oracle data (true state) of the world.
-pub fn oracle(world: &World) -> OracleObservation {
-    let sub = the_sub(world);
-    let vessel = sub.map(|v| {
-        let s = &v.state;
-        OracleVessel {
-            x_m: s.pos.x,
-            y_m: s.pos.y,
-            z_m: s.pos.z,
-            vx_mps: s.vel.x,
-            vy_mps: s.vel.y,
-            vz_mps: s.vel.z,
-            heading_rad: s.heading,
-            ballast: s.ballast,
-            neutral_trim: s.neutral_trim,
-        }
-    });
-    let sector = world.get_resource::<CurrentSector>().map(|sector| {
-        let vol = &*sector.volume;
-        let mut out = OracleSector {
-            width_m: vol.width() as f32 * CELL_SIZE_M,
-            height_m: vol.height() as f32 * CELL_SIZE_M,
-            top_m: vol.z_origin(),
-            bottom_m: vol.z_bottom(),
-            thermoclines_m: vol.thermoclines().iter().map(|t| t.depth_m).collect(),
-            ..Default::default()
-        };
-        if let Some(v) = sub {
-            let pos = v.state.pos;
-            let col = pinger_trench::column(vol, pos.cell());
-            out.density_at_sub = vol.density(pos);
-            out.ceiling_m = col.ceiling_depth(pos.z);
-            out.floor_m = col.floor_depth(pos.z);
-        }
-        out
-    });
-    let sonar = sub.map(|v| {
-        let o = v.sonar.oracle();
-        OracleSonar {
-            charge: o.charge,
-            cycle_factor: o.cycle_factor,
-        }
-    });
-    OracleObservation {
-        vessel,
-        sector,
-        sonar,
-    }
-}
-
 /// The sub, if a dive is on.
 pub fn the_sub(world: &World) -> Option<&Vessel> {
     let mut q = world.try_query::<&Vessel>()?;
@@ -293,7 +241,17 @@ fn the_focus(world: &World) -> Option<WaveFocus> {
     q.iter(world).next().copied()
 }
 
-/// The whole observation of `world` for `channel` (see the [module docs](self)).
+/// The whole message for `channel`: the fair [`observation`] and, on the
+/// oracle channel only, the oracle part (see the [module docs](self)).
+pub fn message(world: &World, channel: Channel, cfg: &ObsConfig) -> ObservationMsg {
+    ObservationMsg {
+        fair: observation(world, channel, cfg),
+        oracle: (channel == Channel::Oracle).then(|| oracle(world, cfg)),
+    }
+}
+
+/// The fair observation of `world`, stamped with `channel` (see the
+/// [module docs](self)). Never oracle data, on either channel.
 pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observation {
     let tick = world.resource::<SimTick>().0;
     let state = *world.resource::<State<AppState>>().get();
@@ -393,7 +351,6 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         sonar,
         passive,
         heard,
-        oracle: (channel == Channel::Oracle).then(|| oracle(world)),
     }
 }
 

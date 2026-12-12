@@ -664,13 +664,16 @@ fn screenshot(app: &mut App) -> (u64, ScreenshotObservation) {
 fn through_the_wire(now: u64, shot: &ScreenshotObservation) -> image::RgbImage {
     use pinger_agent_protocol::codec::{decode_line, encode_line};
     use pinger_agent_protocol::{Observation, Response};
-    let line = encode_line(&Response::Observation(Box::new(Observation {
-        tick: now,
-        time_s: now as f64 / 60.0,
-        screen: "sandbox".into(),
-        screenshot: Some(shot.to_frame().expect("png")),
-        ..Default::default()
-    })))
+    let line = encode_line(&Response::Observation(Box::new(
+        Observation {
+            tick: now,
+            time_s: now as f64 / 60.0,
+            screen: "sandbox".into(),
+            screenshot: Some(shot.to_frame().expect("png")),
+            ..Default::default()
+        }
+        .into(),
+    )))
     .expect("encode");
     eprintln!(
         "screenshot observation: {} bytes of JSON for {}x{}",
@@ -681,7 +684,7 @@ fn through_the_wire(now: u64, shot: &ScreenshotObservation) -> image::RgbImage {
     let Response::Observation(obs) = decode_line::<Response>(&line).expect("decode") else {
         panic!("not an observation");
     };
-    let frame = obs.screenshot.expect("screenshot on the wire");
+    let frame = obs.fair.screenshot.expect("screenshot on the wire");
     assert_eq!(
         (frame.tick, frame.width, frame.height),
         (shot.tick, shot.size.x, shot.size.y)

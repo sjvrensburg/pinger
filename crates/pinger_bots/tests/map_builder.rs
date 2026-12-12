@@ -10,12 +10,12 @@
 //! (Recorded with a scripted session; the oracle positions written here are
 //! for the assertions only.)
 
-use pinger_agent_protocol::Observation;
+use pinger_agent_protocol::ObservationMsg;
 use pinger_bots::geom::Xy;
 use pinger_bots::map::{Plane, ScopeView, fit_circle_robust};
 use pinger_bots::{MapConfig, Occupancy, OccupancyMap};
 
-fn fixture(name: &str) -> Observation {
+fn fixture(name: &str) -> ObservationMsg {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect("fixture");
     serde_json::from_str(&text).expect("an observation")

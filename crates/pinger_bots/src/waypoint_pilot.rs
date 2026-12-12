@@ -283,6 +283,8 @@ impl WaypointPilot {
                 max_events: 32,
                 // It flies by pings and the fathometer, not the sweep (P2-18).
                 passive_dots: false,
+                // A fair-channel bot: no oracle data at all.
+                oracle_nav: false,
             },
             salient: vec![SalientEvent::Impact, SalientEvent::ScreenChanged],
             limits: RunLimits {

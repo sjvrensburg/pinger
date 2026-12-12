@@ -1,0 +1,304 @@
+//! The oracle channel (P2-14, P3-11, ADR 0008 R4): the true world state as a
+//! protocol [`OracleObservation`], read from a `&World` (building one never
+//! changes the game). Sent only to sessions created with
+//! [`Channel::Oracle`](pinger_agent_protocol::Channel::Oracle), beside the
+//! fair observation, never in it
+//! ([`ObservationMsg`](pinger_agent_protocol::ObservationMsg)).
+//!
+//! * `vessel`: the sub's true pose, velocity, heading, yaw rate, effective
+//!   throttle, cavitation, trim lever and ballast, pump flow, rock contact,
+//!   exact resources, and its switches as commanded and as running.
+//! * `sector`: sector bounds, thermoclines, the density and the
+//!   unlimited-range rock column at the sub.
+//! * `sonar`: the capacitor's exact charge and cycle factor (P2-17).
+//! * `creatures`: every [`Creature`] in [`CreatureId`] order: species, body
+//!   (position, velocity, heading), brain state label and time in it, its
+//!   target, interest, last heard origin estimate and fused track (each with
+//!   σ), whether it is attached, its home, and the footprint of its
+//!   [`ListenerBody`] (on the same entity, or the body with the same id). A
+//!   `ListenerBody` that belongs to no creature (scripted, e.g. in tests)
+//!   is listed too, with state `body`.
+//! * `nav`: the dive's nav graph ([`CreatureNav`]), with
+//!   `ObsConfig.oracle_nav` (default on). The same in every observation of a
+//!   dive; sent each time so any one observation stands alone (Q56).
+//!
+//! Not yet: recorders and extraction points (none exist before phase 4;
+//! Q57).
+
+use bevy::prelude::*;
+use pinger_agent_protocol::{
+    ObsConfig, OracleCreature, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,
+    OracleNavNode, OracleObservation, OraclePoint, OracleResources, OracleSector, OracleSonar,
+    OracleSwitches, OracleVessel, TrimSetting,
+};
+use pinger_core::DensityField;
+use pinger_core::TrenchPos;
+use pinger_core::units::CELL_SIZE_M;
+use pinger_fauna::nav::NodeKind;
+use pinger_fauna::{Brain, BrainState, EdgeKind, NavGraph};
+use pinger_vessel::{ResourceTuning, SystemSwitches, TrimState};
+
+use super::observe::the_sub;
+use crate::ai::{Creature, CreatureNav, ListenerBody};
+use crate::trench::CurrentSector;
+use crate::tuning::Tuned;
+use crate::vessel::Vessel;
+
+/// The oracle data (true state) of `world` (see the [module docs](self)).
+pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
+    let sub = the_sub(world);
+    let resources = world.get_resource::<Tuned<ResourceTuning>>();
+    let vessel = sub.map(|v| oracle_vessel(v, resources.map(|r| &r.0)));
+    let sector = world
+        .get_resource::<CurrentSector>()
+        .map(|sector| oracle_sector(sector, sub));
+    let sonar = sub.map(|v| {
+        let o = v.sonar.oracle();
+        OracleSonar {
+            charge: o.charge,
+            cycle_factor: o.cycle_factor,
+        }
+    });
+    let nav = cfg
+        .oracle_nav
+        .then(|| world.get_resource::<CreatureNav>())
+        .flatten()
+        .map(|n| oracle_nav(&n.0));
+    OracleObservation {
+        vessel,
+        sector,
+        sonar,
+        creatures: creatures(world),
+        nav,
+    }
+}
+
+fn point(p: TrenchPos) -> OraclePoint {
+    OraclePoint {
+        x_m: p.x,
+        y_m: p.y,
+        z_m: p.z,
+    }
+}
+
+fn switches(s: SystemSwitches) -> OracleSwitches {
+    OracleSwitches {
+        scrubber: s.scrubber,
+        heater: s.heater,
+        thrusters: s.thrusters,
+    }
+}
+
+/// The sub's true state (`tuning`: for the battery percentage).
+pub fn oracle_vessel(v: &Vessel, tuning: Option<&ResourceTuning>) -> OracleVessel {
+    let s = &v.state;
+    let r = &v.resources;
+    OracleVessel {
+        x_m: s.pos.x,
+        y_m: s.pos.y,
+        z_m: s.pos.z,
+        vx_mps: s.vel.x,
+        vy_mps: s.vel.y,
+        vz_mps: s.vel.z,
+        heading_rad: s.heading,
+        ballast: s.ballast,
+        neutral_trim: s.neutral_trim,
+        yaw_rate_rps: s.yaw_rate,
+        throttle: s.throttle,
+        cavitating: s.cavitating,
+        trim: match s.trim {
+            TrimState::Positive => TrimSetting::Positive,
+            TrimState::Neutral => TrimSetting::Neutral,
+            TrimState::Negative => TrimSetting::Negative,
+        },
+        pump_flow: s.pump_flow,
+        in_contact: s.in_contact,
+        resources: OracleResources {
+            battery_wh: r.battery_wh,
+            battery_pct: tuning.map_or(0.0, |t| r.battery_pct(t)),
+            o2_pct: r.o2_pct,
+            co2_pct: r.co2_pct,
+            temp_c: r.temp_c,
+            hull_pct: r.hull_pct,
+            power_w: r.power_w,
+        },
+        switches: switches(v.switches),
+        powered: switches(r.powered_switches(v.switches)),
+    }
+}
+
+fn oracle_sector(sector: &CurrentSector, sub: Option<&Vessel>) -> OracleSector {
+    let vol = &*sector.volume;
+    let mut out = OracleSector {
+        width_m: vol.width() as f32 * CELL_SIZE_M,
+        height_m: vol.height() as f32 * CELL_SIZE_M,
+        top_m: vol.z_origin(),
+        bottom_m: vol.z_bottom(),
+        thermoclines_m: vol.thermoclines().iter().map(|t| t.depth_m).collect(),
+        ..Default::default()
+    };
+    if let Some(v) = sub {
+        let pos = v.state.pos;
+        let col = pinger_trench::column(vol, pos.cell());
+        out.density_at_sub = vol.density(pos);
+        out.ceiling_m = col.ceiling_depth(pos.z);
+        out.floor_m = col.floor_depth(pos.z);
+    }
+    out
+}
+
+fn footprint(b: &ListenerBody) -> OracleFootprint {
+    let f = b.footprint();
+    OracleFootprint {
+        x_m: f.centre.x,
+        y_m: f.centre.y,
+        heading_rad: b.heading,
+        semi_major_m: f.semi_major,
+        semi_minor_m: f.semi_minor,
+        top_m: b.top_m(),
+        bottom_m: b.bottom_m(),
+    }
+}
+
+fn estimate(estimate: TrenchPos, sigma_m: f32, t_s: f64) -> OracleEstimate {
+    OracleEstimate {
+        x_m: estimate.x,
+        y_m: estimate.y,
+        z_m: estimate.z,
+        sigma_m,
+        t_s,
+    }
+}
+
+/// One creature as it truly is; `body`: its Listener body, if it has one.
+pub fn oracle_creature(c: &Creature, body: Option<&ListenerBody>) -> OracleCreature {
+    let memory = c.brain.memory();
+    let target = match c.brain.state() {
+        BrainState::Investigate { target } | BrainState::Hunt { target } => Some(point(target)),
+        _ => None,
+    };
+    OracleCreature {
+        id: c.id.0,
+        kind: c.species.label().into(),
+        x_m: c.body.pos.x,
+        y_m: c.body.pos.y,
+        z_m: c.body.pos.z,
+        vx_mps: c.body.vel.x,
+        vy_mps: c.body.vel.y,
+        vz_mps: c.body.vel.z,
+        heading_rad: c.body.heading,
+        state: c.state_label().into(),
+        state_s: c.brain.state_time_s(),
+        target,
+        interest: memory.interest,
+        since_heard_s: memory.since_heard_s,
+        last_heard: memory
+            .last_heard
+            .as_ref()
+            .map(|h| estimate(h.origin_estimate, h.sigma_m, h.t_arrival_s)),
+        track: memory
+            .track
+            .as_ref()
+            .map(|t| estimate(t.estimate, t.sigma_m, t.t_s)),
+        attached: c.attached.is_some(),
+        home: point(memory.territory.home),
+        footprint: body.map(footprint),
+    }
+}
+
+/// A Listener body that belongs to no creature (scripted).
+fn bare_body(b: &ListenerBody) -> OracleCreature {
+    OracleCreature {
+        id: b.id,
+        kind: crate::ai::Species::Listener.label().into(),
+        x_m: b.pos.x,
+        y_m: b.pos.y,
+        z_m: b.pos.z,
+        heading_rad: b.heading,
+        state: "body".into(),
+        home: point(b.pos),
+        footprint: Some(footprint(b)),
+        ..Default::default()
+    }
+}
+
+/// Every creature (and bare Listener body), by id. Never in `Entity` order.
+pub fn creatures(world: &World) -> Vec<OracleCreature> {
+    let mut bodies: Vec<(Entity, ListenerBody)> = world
+        .try_query::<(Entity, &ListenerBody)>()
+        .map(|mut q| q.iter(world).map(|(e, b)| (e, *b)).collect())
+        .unwrap_or_default();
+    bodies.sort_by_key(|(_, b)| b.id);
+    let mut used = vec![false; bodies.len()];
+    let mut list: Vec<(Entity, &Creature)> = world
+        .try_query::<(Entity, &Creature)>()
+        .map(|mut q| q.iter(world).collect())
+        .unwrap_or_default();
+    list.sort_by_key(|(_, c)| c.id);
+    let mut out = Vec::with_capacity(list.len() + bodies.len());
+    for (entity, c) in list {
+        let own = bodies.iter().position(|(e, _)| *e == entity);
+        let by_id = || {
+            bodies
+                .iter()
+                .enumerate()
+                .position(|(i, (_, b))| !used[i] && b.id == c.id.0)
+        };
+        let body = own.or_else(by_id).map(|i| {
+            used[i] = true;
+            &bodies[i].1
+        });
+        out.push(oracle_creature(c, body));
+    }
+    out.extend(
+        bodies
+            .iter()
+            .zip(&used)
+            .filter(|(_, used)| !**used)
+            .map(|((_, b), _)| bare_body(b)),
+    );
+    out.sort_by_key(|c| c.id);
+    out
+}
+
+/// The nav graph on the wire.
+pub fn oracle_nav(nav: &NavGraph) -> OracleNav {
+    OracleNav {
+        nodes: nav
+            .nodes()
+            .iter()
+            .enumerate()
+            .map(|(i, n)| OracleNavNode {
+                id: i as u32,
+                name: n.name.clone(),
+                kind: match n.kind {
+                    NodeKind::Chamber => "chamber",
+                    NodeKind::Passage => "passage",
+                }
+                .into(),
+                x_m: n.pos.x,
+                y_m: n.pos.y,
+                z_m: n.pos.z,
+                top_m: n.band.top_m,
+                bottom_m: n.band.bottom_m,
+                layer: n.layer,
+            })
+            .collect(),
+        edges: nav
+            .edges()
+            .iter()
+            .map(|e| OracleNavEdge {
+                a: e.a.0,
+                b: e.b.0,
+                kind: match e.kind {
+                    EdgeKind::Chamber => "chamber",
+                    EdgeKind::Tunnel => "tunnel",
+                    EdgeKind::Chimney => "chimney",
+                }
+                .into(),
+                length_m: e.length_m,
+                thermocline_crossings: e.thermocline_crossings,
+            })
+            .collect(),
+    }
+}

@@ -174,6 +174,31 @@ fn golden_responses_parse() {
     assert_eq!(sparse.elevation, CueElevation::Level);
     assert_eq!(sparse.bearing_deg, None);
     round_trip(&**obs);
+    // P3-11: the oracle's creatures and nav graph, beside the fair fields.
+    let Response::Observation(obs) = &resps[13] else {
+        panic!("expected an oracle observation with creatures")
+    };
+    let oracle = obs.oracle.as_ref().expect("oracle");
+    let vessel = oracle.vessel.expect("vessel");
+    assert_eq!(vessel.trim, TrimSetting::Neutral);
+    assert!(vessel.powered.scrubber && vessel.resources.hull_pct == 100.0);
+    let ids: Vec<u32> = oracle.creatures.iter().map(|c| c.id).collect();
+    assert_eq!(ids, [1, 2], "sorted by id");
+    let latcher = &oracle.creatures[0];
+    assert_eq!(
+        (latcher.kind.as_str(), latcher.state.as_str()),
+        ("latcher", "attached")
+    );
+    assert!(latcher.attached && latcher.footprint.is_none());
+    assert_eq!(latcher.last_heard.map(|e| e.sigma_m), Some(2.0));
+    let listener = &oracle.creatures[1];
+    assert_eq!(listener.state, "investigate");
+    assert!(listener.target.is_some() && listener.track.is_none());
+    assert_eq!(listener.footprint.map(|f| f.semi_major_m), Some(15.0));
+    let nav = oracle.nav.as_ref().expect("nav");
+    assert_eq!((nav.nodes.len(), nav.edges.len()), (3, 2));
+    assert_eq!(nav.edges[1].kind, "tunnel");
+    assert!(obs.hud.is_none(), "the fair part is the message's own");
 
     // Old warnings without a severity still parse (default: warning).
     let old: GameEvent =
@@ -202,24 +227,30 @@ fn scope_frames_round_trip_in_observations() {
         amber: (0..n).map(|i| (i % 3) as u8).collect(),
         png: Some(vec![0x89, b'P', b'N', b'G', 0, 1, 2]),
     };
-    let resp = Response::Observation(Box::new(Observation {
-        tick: 7,
-        time_s: 7.0 / 60.0,
-        screen: "sandbox".into(),
-        scope: Some(frame),
-        ..Default::default()
-    }));
+    let resp = Response::Observation(Box::new(
+        Observation {
+            tick: 7,
+            time_s: 7.0 / 60.0,
+            screen: "sandbox".into(),
+            scope: Some(frame),
+            ..Default::default()
+        }
+        .into(),
+    ));
     round_trip(&resp);
     let line = encode_line(&resp).expect("encode");
-    let with_screenshot = Response::Observation(Box::new(Observation {
-        screenshot: Some(ScreenshotFrame {
-            tick: 5,
-            width: 960,
-            height: 540,
-            png: (0..1000u32).map(|i| (i * 13 % 256) as u8).collect(),
-        }),
-        ..Default::default()
-    }));
+    let with_screenshot = Response::Observation(Box::new(
+        Observation {
+            screenshot: Some(ScreenshotFrame {
+                tick: 5,
+                width: 960,
+                height: 540,
+                png: (0..1000u32).map(|i| (i * 13 % 256) as u8).collect(),
+            }),
+            ..Default::default()
+        }
+        .into(),
+    ));
     round_trip(&with_screenshot);
     // Two 128² planes: 2 · 21 848 base64 characters plus a little JSON.
     assert!(line.len() < 2 * 21_848 + 400, "{} bytes", line.len());

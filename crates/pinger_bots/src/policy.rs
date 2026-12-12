@@ -21,9 +21,42 @@ pub enum PolicyStatus {
 /// should advance time (end with a `step` or `macro`); if it does not, the
 /// runner sends `observe`.
 ///
-/// Fair-channel bots must read only [`Observation`]'s fair fields: the
-/// runner resets the game on the channel [`channel`](Self::channel) asks for
-/// (fair by default), so `oracle` is always `None` for them.
+/// A policy is handed the fair [`Observation`] only: oracle data travels
+/// beside it ([`ObservationMsg`](pinger_agent_protocol::ObservationMsg)),
+/// and the runner keeps it (P3-11, ADR 0008 R4). So a bot that reads the
+/// truth does not compile:
+///
+/// ```
+/// use pinger_agent_protocol::{Observation, Request};
+/// use pinger_bots::Policy;
+///
+/// struct Fair;
+/// impl Policy for Fair {
+///     fn name(&self) -> &str { "fair" }
+///     fn act(&mut self, obs: &Observation) -> Vec<Request> {
+///         let _depth = obs.hud.as_ref().map(|h| h.depth_m);
+///         vec![Request::Step { ticks: 1 }]
+///     }
+/// }
+/// ```
+///
+/// ```compile_fail,E0609
+/// use pinger_agent_protocol::{Observation, Request};
+/// use pinger_bots::Policy;
+///
+/// struct Cheat;
+/// impl Policy for Cheat {
+///     fn name(&self) -> &str { "cheat" }
+///     fn act(&mut self, obs: &Observation) -> Vec<Request> {
+///         let _truth = obs.oracle.as_ref().map(|o| o.creatures.len());
+///         vec![Request::Step { ticks: 1 }]
+///     }
+/// }
+/// ```
+///
+/// The runner resets the game on the channel [`channel`](Self::channel)
+/// asks for (fair by default) and ends a fair run as a crash if the game
+/// ever sends oracle data.
 pub trait Policy {
     /// Short name, recorded as the protocol client name.
     fn name(&self) -> &str;

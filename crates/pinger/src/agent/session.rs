@@ -48,9 +48,12 @@
 //!
 //! # Observations
 //! [`observe`](AgentSession::observe) takes `&self` and reads the world only
-//! (see [`super::observe`]): it never changes the game. Fair observations
-//! carry what a player perceives; [`Channel::Oracle`] adds the true state in
-//! `oracle`, and the channel is stamped into every observation and replay.
+//! (see [`super::observe`]): it never changes the game. It returns the fair
+//! [`Observation`]: what a player perceives. [`Channel::Oracle`] adds the
+//! true state ([`oracle`](AgentSession::oracle), [`super::oracle`]), sent
+//! beside the fair part ([`observe_msg`](AgentSession::observe_msg),
+//! [`ObservationMsg`]); the channel is stamped into every observation and
+//! replay.
 //!
 //! # Replays
 //! [`save_replay`](AgentSession::save_replay) writes the run's `.pingrec`
@@ -67,14 +70,14 @@ use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_agent_protocol::{
     Backend, Channel, Checkpoint, Checksum, GameEvent, GameEventKind, MacroAction, MacroResult,
-    MacroStop, Note, ObsConfig, Observation, PilotAction, PilotCommand, PingKind, PingRec,
-    SalientEvent, UiCommand, WaitEvent,
+    MacroStop, Note, ObsConfig, Observation, ObservationMsg, OracleObservation, PilotAction,
+    PilotCommand, PingKind, PingRec, SalientEvent, UiCommand, WaitEvent,
 };
 use pinger_core::MaterialPalette;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
 
 use super::events::{AgentEvents, AgentEventsPlugin};
-use super::observe::{observation, the_sub};
+use super::observe::{message, observation, the_sub};
 use crate::cli::LaunchOptions;
 use crate::command::PendingCommands;
 use crate::crt::CrtTuning;
@@ -300,9 +303,23 @@ impl AgentSession {
         self.runner.app().world()
     }
 
-    /// The current observation. Never changes the game.
+    /// The current fair observation (what a player perceives, on either
+    /// channel). Never changes the game.
     pub fn observe(&self) -> Observation {
         observation(self.world(), self.config.channel, &self.config.obs)
+    }
+
+    /// The current observation as the session sends it: the fair part and,
+    /// on the oracle channel only, the oracle part. Never changes the game.
+    pub fn observe_msg(&self) -> ObservationMsg {
+        message(self.world(), self.config.channel, &self.config.obs)
+    }
+
+    /// The current true world state ([`super::oracle`]), only on the oracle
+    /// channel (`None` on the fair one). Never changes the game.
+    pub fn oracle(&self) -> Option<OracleObservation> {
+        (self.config.channel == Channel::Oracle)
+            .then(|| super::oracle::oracle(self.world(), &self.config.obs))
     }
 
     /// Every event of the run so far, oldest first.

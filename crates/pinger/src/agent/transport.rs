@@ -412,8 +412,8 @@ impl Server {
 }
 
 fn observation(s: &AgentSession, result: Option<pinger_agent_protocol::MacroResult>) -> Response {
-    let mut obs = s.observe();
-    obs.macro_result = result;
+    let mut obs = s.observe_msg();
+    obs.fair.macro_result = result;
     Response::Observation(Box::new(obs))
 }
 

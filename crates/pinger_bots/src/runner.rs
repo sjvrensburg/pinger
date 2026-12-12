@@ -25,8 +25,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
 use pinger_agent_protocol::{
-    Channel, MacroAction, MacroStop, ObsConfig, Observation, PROTOCOL_VERSION, PilotAction,
-    PingKind, Request, Response, SalientEvent,
+    Channel, MacroAction, MacroStop, ObsConfig, Observation, ObservationMsg, PROTOCOL_VERSION,
+    PilotAction, PingKind, Request, Response, SalientEvent,
 };
 
 use crate::policy::{Policy, PolicyStatus, advances_time};
@@ -147,6 +147,8 @@ impl PingCounts {
 pub struct RunReport {
     /// The policy's name.
     pub policy: String,
+    /// The observation channel it played on (also in the replay header).
+    pub channel: Channel,
     /// How it ended.
     pub outcome: RunOutcome,
     /// Where the game wrote the replay, if it did.
@@ -193,9 +195,13 @@ impl fmt::Display for RunReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{}: {:?} after {:.1} game s in {:.1} wall s ({:.1}x real time), {} requests, \
+            "{} [{}]: {:?} after {:.1} game s in {:.1} wall s ({:.1}x real time), {} requests, \
              pings {}T/{}S/{}P ({} refused), {} impacts, hull {:.0} %, progress {:.2}",
             self.policy,
+            match self.channel {
+                Channel::Fair => "fair",
+                Channel::Oracle => "oracle",
+            },
             self.outcome,
             self.game_s,
             self.wall_s,
@@ -238,6 +244,7 @@ pub fn run_with_hook(
     let mut state = RunState {
         report: RunReport {
             policy: policy.name().to_owned(),
+            channel: policy.channel(),
             outcome: RunOutcome::Completed,
             replay_path: None,
             replay_error: None,
@@ -293,7 +300,7 @@ impl RunState {
         &mut self,
         transport: &mut dyn Transport,
         req: &Request,
-    ) -> Result<Observation, RunOutcome> {
+    ) -> Result<ObservationMsg, RunOutcome> {
         match self.send(transport, req) {
             Ok(Response::Observation(obs)) => Ok(*obs),
             Ok(other) => Err(RunOutcome::Crash(format!("{req:?} was answered {other:?}"))),
@@ -329,15 +336,15 @@ impl RunState {
             Ok(o) => o,
             Err(e) => return e,
         };
-        if policy.channel() == Channel::Fair && obs.oracle.is_some() {
-            return RunOutcome::Crash("a fair reset returned oracle data".into());
-        }
 
         let limits = &config.limits;
         let mut best_progress = f64::NEG_INFINITY;
         let mut best_progress_s = obs.time_s;
         let mut idle_batches = 0;
         loop {
+            if policy.channel() == Channel::Fair && obs.oracle.is_some() {
+                return RunOutcome::Crash("a fair session returned oracle data".into());
+            }
             if let Some(verdict) = self.judge(&obs, limits) {
                 return verdict;
             }
@@ -483,16 +490,19 @@ mod tests {
         move |req| {
             let obs = |tick: u64| {
                 let time_s = tick as f64 / 60.0;
-                Response::Observation(Box::new(Observation {
-                    tick,
-                    time_s,
-                    screen: "dive".into(),
-                    hud: Some(HudFrame {
-                        hull_pct: 100.0 - wear * time_s as f32,
+                Response::Observation(Box::new(
+                    Observation {
+                        tick,
+                        time_s,
+                        screen: "dive".into(),
+                        hud: Some(HudFrame {
+                            hull_pct: 100.0 - wear * time_s as f32,
+                            ..Default::default()
+                        }),
                         ..Default::default()
-                    }),
-                    ..Default::default()
-                }))
+                    }
+                    .into(),
+                ))
             };
             Ok(match req {
                 Request::Hello { .. } => Response::Hello {
@@ -595,6 +605,31 @@ mod tests {
         // It acted on the 30 s observation once more before reporting done.
         assert!((r.game_s - 31.0).abs() < 1e-9, "{r}");
         assert!(r.to_string().contains("replay: out/x.pingrec"));
+        assert_eq!(r.channel, Channel::Fair);
+        assert!(r.to_string().starts_with("stepper [fair]: "), "{r}");
+    }
+
+    #[test]
+    fn oracle_data_in_a_fair_run_is_a_crash() {
+        // A game that leaks the truth into a fair session from the third
+        // second on: the runner stops before the policy sees it.
+        let mut game = fake_game(0.0);
+        let mut t = FnTransport(move |req: &Request| {
+            let mut resp = game(req)?;
+            if let Response::Observation(obs) = &mut resp
+                && obs.time_s >= 3.0
+            {
+                obs.oracle = Some(Default::default());
+            }
+            Ok(resp)
+        });
+        let mut p = stepper(30.0);
+        let r = run(&mut t, &mut p, &config());
+        assert!(
+            matches!(&r.outcome, RunOutcome::Crash(m) if m.contains("oracle data")),
+            "{r}"
+        );
+        assert!(p.t < 3.0, "the policy acted on it at {} s", p.t);
     }
 
     #[test]

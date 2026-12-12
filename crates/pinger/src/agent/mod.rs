@@ -6,6 +6,8 @@
 //! * [`observe`]: the game's perception data as a protocol
 //!   [`Observation`](pinger_agent_protocol::Observation) (fair, plus the
 //!   oracle channel);
+//! * [`oracle`]: the oracle channel's true world state (sub, sector, sonar,
+//!   creatures, nav graph; P3-11);
 //! * [`events`]: screen changes, cockpit warnings and felt impacts as
 //!   protocol [`GameEvent`](pinger_agent_protocol::GameEvent)s;
 //! * [`transport`]: the JSON-lines transport (`pinger --agent
@@ -13,6 +15,7 @@
 
 pub mod events;
 pub mod observe;
+pub mod oracle;
 pub mod session;
 pub mod transport;
 
