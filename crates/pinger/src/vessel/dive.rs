@@ -5,10 +5,11 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use pinger_agent_protocol::UiCommand;
 use pinger_trench::shared_test_sector;
-use pinger_vessel::{MotionTuning, ResourceTuning};
+use pinger_vessel::{MotionTuning, ResourceTuning, SonarState, SonarTuning};
 
 use super::Vessel;
 use crate::command::{CurrentCommands, PendingCommands};
+use crate::runtime::RunSeed;
 use crate::state::AppState;
 use crate::trench::CurrentSector;
 use crate::tuning::Tuned;
@@ -49,18 +50,23 @@ pub(super) fn select_from_title(cmds: Res<CurrentCommands>, mut next: ResMut<Nex
     }
 }
 
-/// `OnEnter(Dive)`: insert the sector and spawn the sub at its spawn point.
+/// `OnEnter(Dive)`: insert the sector and spawn the sub at its spawn point,
+/// its sonar capacitor full and seeded from the run seed.
 pub(super) fn enter_dive(
     mut commands: Commands,
     motion: Res<Tuned<MotionTuning>>,
     resources: Res<Tuned<ResourceTuning>>,
+    sonar: Res<Tuned<SonarTuning>>,
+    seed: Option<Res<RunSeed>>,
 ) {
     // The P2-04 fixture until procgen (phase 4) picks the sector.
     let sector = shared_test_sector();
     commands.insert_resource(CurrentSector {
         volume: Arc::new(sector.volume.clone()),
     });
-    let vessel = Vessel::new(sector.spawn, SPAWN_HEADING_RAD, &motion, &resources);
+    let run = seed.map_or(pinger_core::Seed(0), |s| s.0);
+    let vessel = Vessel::new(sector.spawn, SPAWN_HEADING_RAD, &motion, &resources)
+        .with_sonar(SonarState::new(run, &sonar));
     info!("dive: entered the test sector at {:?}", sector.spawn);
     commands.spawn((
         Name::new("sub"),

@@ -12,7 +12,8 @@
 //! | [`screenshot`] | [`ScreenshotObservation`]: the whole CRT screen read back from the GPU (`headless-gpu`), as PNG on the wire | P1-14 |
 //! | [`impact`] | [`ImpactObservation`]: the last hull impact as felt (when, how hard, which side, whether it hurt) and a count | P2-13 |
 //! | [`fathometer`] | [`FathometerState`]: the vertical echo sounder's trace, caret, crush line, thermoclines and echo blips, in a dive | P2-11 |
-//! | [`hud`] | [`HudState`]: the cockpit gauges and lit alarms, at gauge precision | P2-12 |
+//! | [`hud`] | [`HudState`]: the cockpit gauges and lit alarms, at gauge precision (the sonar capacitor gauge since P2-17) | P2-12 |
+//! | [`sonar`] | [`SonarObservation`]: pings refused for lack of charge (the "dry click"): the last one and a count | P2-17 |
 //!
 //! `HeardCue`s (P3-10) and the `UiScreen` (P6-01) follow.
 
@@ -21,6 +22,7 @@ pub mod hud;
 pub mod impact;
 pub mod scope;
 pub mod screenshot;
+pub mod sonar;
 
 use bevy::prelude::*;
 
@@ -34,6 +36,7 @@ pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, 
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
 };
+pub use sonar::{PingRefused, SonarObservation};
 
 use crate::determinism::DeterminismSystems;
 use crate::state::AppState;
@@ -55,6 +58,9 @@ pub enum PerceptionSystems {
     /// [`HudState`] from the vessel, this tick's levers and the impacts,
     /// after [`PerceptionSystems::Impact`].
     Hud,
+    /// [`SonarObservation`] from this tick's refused pings, right after
+    /// [`VesselSystems::Step`].
+    Sonar,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -78,6 +84,7 @@ impl Plugin for PerceptionPlugin {
             .init_resource::<LatestScreenshot>()
             .init_resource::<ImpactObservation>()
             .init_resource::<HudState>()
+            .init_resource::<SonarObservation>()
             .add_systems(
                 Last,
                 screenshot::request_screenshot.run_if(screenshot::screenshot_requested),
@@ -89,16 +96,18 @@ impl Plugin for PerceptionPlugin {
                     PerceptionSystems::Scope.after(WaveSystems::Backend),
                     PerceptionSystems::Impact.after(VesselSystems::Step),
                     PerceptionSystems::Hud.after(PerceptionSystems::Impact),
+                    PerceptionSystems::Sonar.after(VesselSystems::Step),
                 ),
             )
             .add_systems(
                 OnEnter(AppState::Dive),
-                (impact::reset_impacts, hud::reset_gauges),
+                (impact::reset_impacts, hud::reset_gauges, sonar::reset_sonar),
             )
             .add_systems(
                 FixedUpdate,
                 (
                     impact::feel_impacts.in_set(PerceptionSystems::Impact),
+                    sonar::hear_dry_clicks.in_set(PerceptionSystems::Sonar),
                     hud::read_gauges
                         .in_set(PerceptionSystems::Hud)
                         .run_if(in_state(AppState::Dive)),

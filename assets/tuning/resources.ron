@@ -1,6 +1,7 @@
 // Vessel resources (pinger_vessel::ResourceTuning, P2-06). Hot-reloads under `cargo dev`.
 // Battery in Wh and W, air in percent, temperatures in °C, depth in metres (positive down).
-// Ping costs are charged from the battery until the sonar capacitor (P2-17).
+// Ping costs are 0: the sonar capacitor (sonar.ron, P2-17) pays for pings by
+// recharging from the battery.
 // Defaults: open questions Q17 (depth rating 3150 m) and review B4.
 (
     // Battery capacity, Wh (a full battery at dive start).
@@ -23,12 +24,12 @@
     blow_wh: 15.0,
     // One ballast flood (vent valves), Wh.
     flood_wh: 1.0,
-    // One Tick ping, Wh.
-    ping_tick_wh: 0.5,
-    // One Sweep ping, Wh.
-    ping_sweep_wh: 2.0,
-    // One Pulse ping, Wh.
-    ping_pulse_wh: 6.0,
+    // One Tick ping, Wh (0: the capacitor pays; pre-P2-17 0.5).
+    ping_tick_wh: 0.0,
+    // One Sweep ping, Wh (0: the capacitor pays; pre-P2-17 2.0).
+    ping_sweep_wh: 0.0,
+    // One Pulse ping, Wh (0: the capacitor pays; pre-P2-17 6.0).
+    ping_pulse_wh: 0.0,
     // O2 used, percent of the supply per minute.
     o2_use_pct_per_min: 1.25,
     // Normal cabin CO2 (start value and the scrubber's floor), percent.

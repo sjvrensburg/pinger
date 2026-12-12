@@ -39,6 +39,7 @@ bevy-inspector-egui = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
+proptest.workspace = true
 wgpu.workspace = true
 naga.workspace = true
 bytemuck.workspace = true

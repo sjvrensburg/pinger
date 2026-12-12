@@ -23,16 +23,21 @@
 //!    thrusters), the cold factor from the cabin temperature,
 //!    `PilotAction::{Retrim, Blow, Flood}` as one-shots.
 //! 2. [`pinger_vessel::step`] against the [`CurrentSector`] volume.
-//! 3. [`pinger_vessel::resources::step`] with
-//!    [`ResourceInput::from_motion`], this tick's pings and the manipulator.
-//!    Ping costs are charged from the battery for now (P2-17 moves them to
-//!    the sonar capacitor and may refuse a ping).
-//! 4. [`pinger_vessel::emissions`] with the powered switches → one
-//!    [`SoundEmitted`] message per sound; the alarms → one [`ResourceAlarm`]
-//!    each.
-//! 5. An impact in the step also becomes a [`HullImpact`] message (P2-13,
+//! 3. The sonar capacitor (P2-17, [`pinger_vessel::sonar::step`]):
+//!    recharge from the battery, then this tick's pings in issue order. A
+//!    ping without enough charge is **refused**: it makes no emission (so it
+//!    never reaches the wave), and becomes a [`DryClick`] message (the soft
+//!    click of an empty sonar, for audio, P5) and a refusal in the fair
+//!    [`SonarObservation`](crate::perception::SonarObservation).
+//! 4. [`pinger_vessel::resources::step`] with
+//!    [`ResourceInput::from_motion`], the *accepted* pings and the
+//!    manipulator (ping battery costs default to 0: the capacitor pays).
+//! 5. [`pinger_vessel::emissions`] with the powered switches and the
+//!    accepted pings → one [`SoundEmitted`] message per sound; the alarms →
+//!    one [`ResourceAlarm`] each.
+//! 6. An impact in the step also becomes a [`HullImpact`] message (P2-13,
 //!    [`impact`]): its speed, the hull it cost, the contact point and normal.
-//! 6. The sub's [`WaveFocus`] follows: position, heading as a unit vector
+//! 7. The sub's [`WaveFocus`] follows: position, heading as a unit vector
 //!    (`(sin h, cos h)`: north `+y`, clockwise), depth `z`.
 //!
 //! The wave fires the sub's pings from its ping emissions
@@ -42,7 +47,10 @@
 //! Time: the tick's sounds start at `t = (tick − 1) / FIXED_TICK_HZ` seconds,
 //! and every step is `1 / FIXED_TICK_HZ` long.
 //!
-//! The whole [`Vessel`] is hashed into the determinism checksum.
+//! The whole [`Vessel`] (the capacitor included: charge, cycle factor, jitter
+//! stream position, gauge) is hashed into the determinism checksum. The
+//! capacitor's jitter stream is the run seed's `"vessel/sonar"`
+//! ([`pinger_vessel::SONAR_STREAM`]), seeded on entering the dive.
 
 pub mod dive;
 pub mod impact;
@@ -53,8 +61,8 @@ use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{PingKind, StableHasher};
 use pinger_vessel::{
     MotionInput, MotionTuning, NoiseInput, NoiseState, NoiseTuning, PingFired, ResourceEvent,
-    ResourceInput, ResourceState, ResourceTuning, StepEvents, SystemSwitches, TrimState,
-    VesselState,
+    ResourceInput, ResourceState, ResourceTuning, SonarState, SonarTuning, StepEvents,
+    SystemSwitches, TrimState, VesselState,
 };
 
 pub use dive::{DIVE_SELECT_ID, EnterDiveOnTitle, SPAWN_HEADING_RAD};
@@ -79,6 +87,9 @@ pub struct Vessel {
     pub resources: ResourceState,
     /// The noise model's creak timer (P2-07).
     pub noise: NoiseState,
+    /// The sonar capacitor (P2-17). Its exact charge is hidden state: the
+    /// pilot sees only [`HudState::sonar`](crate::perception::HudState::sonar).
+    pub sonar: SonarState,
     /// The pilot's switches as last commanded (before power gating).
     pub switches: SystemSwitches,
     /// What the last step reported (blow, flood, pumping, impact). The
@@ -88,7 +99,9 @@ pub struct Vessel {
 
 impl Vessel {
     /// A fresh sub at rest at `pos`, facing `heading` (compass radians),
-    /// trimmed neutral, with full resources and default switches.
+    /// trimmed neutral, with full resources and default switches. Its sonar
+    /// capacitor is full, with the jitter stream of seed 0: a dive seeds it
+    /// from the run seed ([`Vessel::with_sonar`]).
     pub fn new(
         pos: pinger_core::TrenchPos,
         heading: f32,
@@ -99,9 +112,16 @@ impl Vessel {
             state: VesselState::new(pos, heading, motion),
             resources: ResourceState::new(resources),
             noise: NoiseState::default(),
+            sonar: SonarState::default(),
             switches: SystemSwitches::default(),
             last_events: StepEvents::default(),
         }
+    }
+
+    /// This sub with the sonar capacitor `sonar` (e.g. seeded from the run).
+    pub fn with_sonar(mut self, sonar: SonarState) -> Self {
+        self.sonar = sonar;
+        self
     }
 
     /// The [`WaveFocus`] of a sub in this state: the window centres on it
@@ -136,6 +156,7 @@ impl Vessel {
         .write_u64(trim_code(s.trim));
         self.resources.hash_into(h);
         self.noise.hash_into(h);
+        self.sonar.hash_into(h);
         h.write_bool(self.switches.scrubber)
             .write_bool(self.switches.heater)
             .write_bool(self.switches.thrusters);
@@ -159,6 +180,41 @@ fn trim_code(t: TrimState) -> u64 {
     }
 }
 
+/// A ping refused for lack of capacitor charge (P2-17): the sonar's soft
+/// "dry click". For the audio (P5); the fair observation carries the
+/// refusal through [`SonarObservation`](crate::perception::SonarObservation).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DryClick {
+    /// The fixed tick of the refusal.
+    pub tick: u64,
+    /// The ping kind that was refused.
+    pub kind: PingKind,
+}
+
+/// What one [`tick_vessel`] produced.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VesselTick {
+    /// The tick's sounds (accepted pings included, refused ones not).
+    pub sounds: Vec<pinger_core::Emission>,
+    /// Resource alarms that fired.
+    pub alarms: Vec<ResourceEvent>,
+    /// Pings the capacitor refused, in issue order.
+    pub refused: Vec<PingKind>,
+}
+
+/// The tunables [`tick_vessel`] reads.
+#[derive(Debug, Clone, Copy)]
+pub struct VesselTunings<'a> {
+    /// Motion model.
+    pub motion: &'a MotionTuning,
+    /// Resources.
+    pub resources: &'a ResourceTuning,
+    /// Noise signature.
+    pub noise: &'a NoiseTuning,
+    /// Sonar capacitor.
+    pub sonar: &'a SonarTuning,
+}
+
 /// A resource alarm crossed this tick (edge-triggered, P2-06). The HUD
 /// (P2-12) and agent observations read it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq, Deref)]
@@ -180,6 +236,7 @@ impl Plugin for VesselPlugin {
         app.add_message::<SoundEmitted>()
             .add_message::<ResourceAlarm>()
             .add_message::<HullImpact>()
+            .add_message::<DryClick>()
             .configure_sets(
                 FixedUpdate,
                 VesselSystems::Step
@@ -233,7 +290,16 @@ pub fn commanded_switches(cmd: &PilotCommand) -> SystemSwitches {
     }
 }
 
-/// The pings a command fires, in issue order (aim `None` = straight ahead).
+/// The model's ping kind as the protocol's.
+pub fn wire_ping_kind(kind: PingKind) -> pinger_agent_protocol::PingKind {
+    match kind {
+        PingKind::Tick => pinger_agent_protocol::PingKind::Tick,
+        PingKind::Sweep => pinger_agent_protocol::PingKind::Sweep,
+        PingKind::Pulse => pinger_agent_protocol::PingKind::Pulse,
+    }
+}
+
+/// The pings a command asks for (before the capacitor), in issue order (aim `None` = straight ahead).
 pub fn commanded_pings(cmd: &PilotCommand) -> Vec<PingFired> {
     cmd.actions
         .iter()
@@ -249,17 +315,21 @@ pub fn commanded_pings(cmd: &PilotCommand) -> Vec<PingFired> {
 
 /// One fixed tick of the vessel. Pure apart from the tunables: `cmd` is this
 /// tick's (sanitised) pilot command, `tick` the 1-based [`SimTick`].
-/// Returns the tick's sounds and alarms. See the [module docs](self).
-#[allow(clippy::too_many_arguments)]
+/// Returns the tick's sounds, alarms and refused pings. See the
+/// [module docs](self).
 pub fn tick_vessel(
     vessel: &mut Vessel,
     cmd: &PilotCommand,
     tick: u64,
     field: &dyn pinger_core::DensityField,
-    motion: &MotionTuning,
-    resources: &ResourceTuning,
-    noise: &NoiseTuning,
-) -> (Vec<pinger_core::Emission>, Vec<ResourceEvent>) {
+    tunings: VesselTunings<'_>,
+) -> VesselTick {
+    let VesselTunings {
+        motion,
+        resources,
+        noise,
+        sonar,
+    } = tunings;
     let dt = (1.0 / FIXED_TICK_HZ) as f32;
     let has = |want: PilotAction| cmd.actions.contains(&want);
 
@@ -279,7 +349,15 @@ pub fn tick_vessel(
     let events = pinger_vessel::step(&mut vessel.state, &input, field, motion, dt);
     vessel.last_events = events;
 
-    let pings = commanded_pings(cmd);
+    let sonar_out = pinger_vessel::sonar::step(
+        &mut vessel.sonar,
+        &mut vessel.resources,
+        &commanded_pings(cmd),
+        cmd.silent_running,
+        sonar,
+        dt,
+    );
+    let pings = sonar_out.fired;
     let manipulator = has(PilotAction::Manipulator);
     let res_input = ResourceInput {
         pings: pings.iter().map(|p| p.kind).collect(),
@@ -303,7 +381,11 @@ pub fn tick_vessel(
         &mut vessel.noise,
         noise,
     );
-    (sounds, alarms)
+    VesselTick {
+        sounds,
+        alarms,
+        refused: sonar_out.refused,
+    }
 }
 
 /// `FixedUpdate` ([`VesselSystems::Step`], in a dive): run [`tick_vessel`]
@@ -316,24 +398,34 @@ fn step_vessel(
     motion: Res<Tuned<MotionTuning>>,
     resources: Res<Tuned<ResourceTuning>>,
     noise: Res<Tuned<NoiseTuning>>,
+    sonar: Res<Tuned<SonarTuning>>,
     mut subs: Query<(&mut Vessel, &mut WaveFocus)>,
     mut sounds: MessageWriter<SoundEmitted>,
     mut alarms: MessageWriter<ResourceAlarm>,
     mut impacts: MessageWriter<HullImpact>,
+    mut clicks: MessageWriter<DryClick>,
 ) {
     for (mut vessel, mut focus) in &mut subs {
         let hull_before = vessel.resources.hull_pct;
-        let (emitted, fired) = tick_vessel(
+        let out = tick_vessel(
             &mut vessel,
             &cmds.pilot,
             tick.0,
             &*sector.volume,
-            &motion,
-            &resources,
-            &noise,
+            VesselTunings {
+                motion: &motion,
+                resources: &resources,
+                noise: &noise,
+                sonar: &sonar,
+            },
         );
-        sounds.write_batch(emitted.into_iter().map(SoundEmitted));
-        alarms.write_batch(fired.into_iter().map(ResourceAlarm));
+        sounds.write_batch(out.sounds.into_iter().map(SoundEmitted));
+        alarms.write_batch(out.alarms.into_iter().map(ResourceAlarm));
+        clicks.write_batch(
+            out.refused
+                .into_iter()
+                .map(|kind| DryClick { tick: tick.0, kind }),
+        );
         if let Some(hit) = vessel.last_events.impact {
             impacts.write(HullImpact::new(tick.0, &hit, hull_before, &resources));
         }

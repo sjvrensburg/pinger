@@ -22,7 +22,7 @@
 //! | System switch lamps | `systems` | off / on / no power |
 //! | Alarm panel | `warnings` | kind + severity |
 //! | Impact lamp | `impact` | side + scrape/damaging, for `impact_window_s` |
-//! | Sonar capacitor gauge (P2-17) | `sonar` | segments + ready lamps |
+//! | Sonar capacitor gauge (P2-17) | `sonar` | lit segments + ready lamps |
 //!
 //! Values are rounded to that precision here, so an observation carries no
 //! more than the gauge shows. Warnings come from the resource model's latched
@@ -30,8 +30,13 @@
 //! they appear on exactly the tick the alarm fires.
 //!
 //! Hidden state never appears: no position, velocity vector, ballast fill,
-//! neutral trim, contact point or wall normal (the serialised keys are
-//! tested).
+//! neutral trim, contact point or wall normal, and no exact capacitor charge
+//! or recharge rate (the serialised keys are tested).
+//!
+//! The sonar gauge (P2-17) is `Some` in a dive: `segments` and `lit` from the
+//! capacitor's lagging, quantised gauge and a ready lamp per ping kind that
+//! lights only when the lit segments cover its cost, so a lit lamp means the
+//! ping will fire ([`pinger_vessel::sonar`]).
 //!
 //! # Update
 //! `FixedUpdate`, in a dive, after the vessel step and the impact perception
@@ -41,7 +46,8 @@
 
 use bevy::prelude::*;
 use pinger_agent_protocol::TrimSetting;
-use pinger_vessel::{ResourceKind, ResourceTuning, Severity, SystemSwitches};
+use pinger_core::PingKind;
+use pinger_vessel::{ResourceKind, ResourceTuning, Severity, SonarTuning, SystemSwitches};
 use serde::{Deserialize, Serialize};
 
 use super::impact::{ImpactObservation, ImpactSeverity, ImpactSide};
@@ -183,9 +189,6 @@ pub struct SonarReady {
 
 /// The sonar capacitor's approximate gauge (P2-17): lit segments (a lagging,
 /// quantised view of the charge) and ready lamps. Never the exact charge.
-///
-/// Extension point: P2-17 fills [`HudState::sonar`]; until then it is `None`
-/// and the HUD leaves its row dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SonarGauge {
     /// Segments on the gauge.
@@ -237,7 +240,8 @@ pub struct HudState {
     pub warnings: Vec<HudWarning>,
     /// A hull impact felt recently, if any.
     pub impact: Option<HudImpact>,
-    /// The sonar capacitor gauge (P2-17); `None` until the capacitor exists.
+    /// The sonar capacitor gauge (P2-17); `Some` in a dive, `None` where
+    /// there is no capacitor (the sandbox's unlimited pings).
     pub sonar: Option<SonarGauge>,
 }
 
@@ -251,6 +255,22 @@ pub fn quantise(x: f32, step: f32) -> f32 {
 /// Pump flows below this (fill per second) count as idle.
 const PUMP_IDLE_FLOW: f32 = 1e-6;
 
+impl SonarGauge {
+    /// The gauge of `vessel`'s capacitor: lit segments and lamps only.
+    pub fn read(vessel: &Vessel, tuning: &SonarTuning) -> Self {
+        let c = &vessel.sonar;
+        Self {
+            segments: tuning.gauge_segments,
+            lit: c.lit(tuning),
+            ready: SonarReady {
+                tick: c.ready(PingKind::Tick, tuning),
+                sweep: c.ready(PingKind::Sweep, tuning),
+                pulse: c.ready(PingKind::Pulse, tuning),
+            },
+        }
+    }
+}
+
 impl HudState {
     /// The gauges for `vessel` under this tick's levers (`silent_running`,
     /// `trim`), with the impacts felt so far and the fixed tick `now`.
@@ -259,9 +279,9 @@ impl HudState {
         levers: &pinger_agent_protocol::PilotCommand,
         impacts: &ImpactObservation,
         now: u64,
-        resources: &ResourceTuning,
-        hud: &HudTuning,
+        tunings: (&ResourceTuning, &HudTuning, &SonarTuning),
     ) -> Self {
+        let (resources, hud, sonar) = tunings;
         let s = &vessel.state;
         let r = vessel.resources.readout(resources, s.pos.z);
         let heading = (s.heading_deg().round() as i32).rem_euclid(360) as u16;
@@ -320,7 +340,7 @@ impl HudState {
                 side: f.side,
                 severity: f.severity,
             }),
-            sonar: None,
+            sonar: Some(SonarGauge::read(vessel, sonar)),
         }
     }
 
@@ -343,10 +363,17 @@ pub(super) fn read_gauges(
     tick: Res<SimTick>,
     resources: Res<Tuned<ResourceTuning>>,
     hud: Res<Tuned<HudTuning>>,
+    sonar: Res<Tuned<SonarTuning>>,
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
-        let next = HudState::read(vessel, &cmds.pilot, &impacts, tick.0, &resources, &hud);
+        let next = HudState::read(
+            vessel,
+            &cmds.pilot,
+            &impacts,
+            tick.0,
+            (&resources, &hud, &sonar),
+        );
         state.set_if_neq(next);
     }
 }
@@ -380,8 +407,11 @@ mod tests {
             cmd,
             impacts,
             now,
-            &ResourceTuning::default(),
-            &HudTuning::default(),
+            (
+                &ResourceTuning::default(),
+                &HudTuning::default(),
+                &SonarTuning::default(),
+            ),
         )
     }
 
@@ -416,7 +446,19 @@ mod tests {
         assert_eq!(hud.systems, HudSystems::default());
         assert!(hud.warnings.is_empty());
         assert_eq!(hud.impact, None);
-        assert_eq!(hud.sonar, None);
+        // A full capacitor: all segments, all lamps.
+        assert_eq!(
+            hud.sonar,
+            Some(SonarGauge {
+                segments: 5,
+                lit: 5,
+                ready: SonarReady {
+                    tick: true,
+                    sweep: true,
+                    pulse: true
+                }
+            })
+        );
         assert_eq!(quantise(-0.04, 0.1).to_bits(), 0.0_f32.to_bits(), "no -0");
     }
 
@@ -539,15 +581,31 @@ mod tests {
             severity: ImpactSeverity::Scrape,
             side: ImpactSide::Port,
         });
-        let mut hud = read(&v, &PilotCommand::default(), &obs, 2);
-        hud.sonar = Some(SonarGauge {
-            segments: 5,
-            lit: 3,
-            ready: SonarReady {
-                tick: true,
-                ..Default::default()
-            },
-        });
+        // A part-charged capacitor (after a Sweep and a Tick).
+        let tuning = SonarTuning::default();
+        let mut battery = v.resources;
+        let pings = [PingKind::Sweep, PingKind::Tick].map(pinger_vessel::PingFired::ahead);
+        pinger_vessel::sonar::step(
+            &mut v.sonar,
+            &mut battery,
+            &pings,
+            false,
+            &tuning,
+            1.0 / 60.0,
+        );
+        let hud = read(&v, &PilotCommand::default(), &obs, 2);
+        assert_eq!(
+            hud.sonar,
+            Some(SonarGauge {
+                segments: 5,
+                lit: 2,
+                ready: SonarReady {
+                    tick: true,
+                    sweep: true,
+                    pulse: false
+                }
+            })
+        );
         assert!(!hud.warnings.is_empty() && hud.impact.is_some());
         let json = serde_json::to_value(&hud).expect("json");
         let mut found = BTreeSet::new();
@@ -600,6 +658,10 @@ mod tests {
             text.contains("\"port\"") && text.contains("\"scrape\""),
             "{text}"
         );
+        // The capacitor shows segments and lamps only: never its charge or rate.
+        for hidden in ["charge", "rate", "factor", "jitter"] {
+            assert!(!text.contains(hidden), "{hidden} in {text}");
+        }
         let back: HudState = serde_json::from_str(&text).expect("parse");
         assert_eq!(back, hud);
         let ron_back: HudState =

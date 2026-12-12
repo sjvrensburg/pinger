@@ -37,9 +37,11 @@
 //! * one-shot costs: a blow `blow_wh`, a flood `flood_wh`, and a ping by
 //!   [`PingKind`] ([`ResourceTuning::ping_cost_wh`]: `ping_tick_wh`,
 //!   `ping_sweep_wh`, `ping_pulse_wh`; count a tick's pings in
-//!   [`PingCounts`], e.g. `kinds.into_iter().collect()`). Once the sonar
-//!   capacitor (P2-17) charges through [`ResourceState::draw_wh`], set the
-//!   ping costs to 0 so pings are not paid twice.
+//!   [`PingCounts`], e.g. `kinds.into_iter().collect()`). These default to
+//!   **0**: the sonar capacitor ([`crate::sonar`], P2-17) pays for pings by
+//!   recharging through [`ResourceState::draw_wh`] (6 Wh per full charge),
+//!   so pings are not paid twice. That draw is not on the ammeter
+//!   ([`ResourceState::power_w`]).
 //!
 //! When the request of a step exceeds the charge, the battery drains to
 //! exactly 0 and every continuous system runs for the powered fraction of
@@ -95,9 +97,11 @@
 //! The test `scripted_twenty_minute_dive_is_comfortable` pins these.
 //! * Battery 1500 Wh. Hotel 150 W, scrubber 100 W, heater 400 W, thrusters
 //!   30 W idle + 2400 W · throttle², manipulator 300 W, pumps 2 Wh per fill
-//!   (≈ 576 W at the full pump rate), blow 15 Wh, flood 1 Wh, pings Tick
-//!   0.5 / Sweep 2 / Pulse 6 Wh. Everything on, holding still: ≈ 2.2 h;
-//!   flat out: ≈ 29 min; the scripted 20-minute mix ends at ≈ 56 %.
+//!   (≈ 576 W at the full pump rate), blow 15 Wh, flood 1 Wh, pings 0 here
+//!   (the P2-17 capacitor: 6 Wh per full charge, so Tick 0.9 / Sweep 2.4 /
+//!   Pulse 6 Wh; before P2-17 they were 0.5 / 2 / 6 Wh). Everything on,
+//!   holding still: ≈ 2.2 h; flat out: ≈ 29 min; the scripted 20-minute mix
+//!   (pings through the capacitor) ends at ≈ 52 % (≈ 56 % before P2-17).
 //! * O2: 1.25 %/min, so the supply lasts 80 min (75 % after 20 min).
 //! * CO2: baseline 0.5 %, +0.75 %/min with the scrubber off: warning (2 %)
 //!   after 2 min, critical (3.5 %) after 4 min, failure (5 %) after
@@ -393,9 +397,10 @@ impl Default for ResourceTuning {
             pump_wh_per_fill: 2.0,
             blow_wh: 15.0,
             flood_wh: 1.0,
-            ping_tick_wh: 0.5,
-            ping_sweep_wh: 2.0,
-            ping_pulse_wh: 6.0,
+            // Pings are paid through the sonar capacitor (P2-17).
+            ping_tick_wh: 0.0,
+            ping_sweep_wh: 0.0,
+            ping_pulse_wh: 0.0,
 
             o2_use_pct_per_min: 1.25,
             co2_baseline_pct: 0.5,
@@ -1215,8 +1220,22 @@ mod tests {
     }
 
     #[test]
-    fn one_shot_costs_pings_pumps_blow_flood() {
+    fn ping_costs_default_to_zero_the_capacitor_pays() {
         let tuning = t();
+        for kind in PingKind::ALL {
+            assert_eq!(tuning.ping_cost_wh(kind), 0.0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn one_shot_costs_pings_pumps_blow_flood() {
+        // The per-ping battery costs still work when tuned (pre-P2-17 values).
+        let tuning = ResourceTuning {
+            ping_tick_wh: 0.5,
+            ping_sweep_wh: 2.0,
+            ping_pulse_wh: 6.0,
+            ..t()
+        };
         let one = |input: ResourceInput| {
             let mut s = ResourceState::new(&tuning);
             let quiet = ResourceInput {
@@ -1777,10 +1796,21 @@ mod tests {
     /// trim changes (pumps), blow/flood, pings and the manipulator, scrubber
     /// and heater on, coupled to the motion model. It must end
     /// "comfortable": no alarm at all, every resource well above critical.
+    ///
+    /// Since P2-17 the pings are paid by the sonar capacitor recharging from
+    /// the battery (per-ping costs are 0), in the bridge's order: motion,
+    /// capacitor, resources. The schedule is chosen so the capacitor accepts
+    /// every ping (asserted).
     #[test]
     fn scripted_twenty_minute_dive_is_comfortable() {
+        use crate::noise::PingFired;
+        use crate::sonar::{self, SonarState, SonarTuning};
+        use pinger_core::Seed;
         let motion = MotionTuning::default();
         let tuning = t();
+        let sonar_tuning = SonarTuning::default();
+        let mut cap = SonarState::new(Seed(1), &sonar_tuning);
+        let mut sonar_wh = 0.0;
         let mut v = VesselState::new(TrenchPos::new(0.0, 0.0, 3040.0), 0.0, &motion);
         let mut r = ResourceState::new(&tuning);
         let switches = SystemSwitches::default();
@@ -1822,17 +1852,28 @@ mod tests {
             depth.0 = depth.0.min(v.pos.z);
             depth.1 = depth.1.max(v.pos.z);
             let mut ri = ResourceInput::from_motion(&v, &ev, switches);
-            // Pings: a Tick every 10 s, a Sweep every 30 s, a Pulse every 2 min.
+            // Pings: a Tick every 10 s, a Sweep every 30 s, a Pulse every 2 min
+            // (at least 3 s after the Tick before it and 7 s before the next
+            // Tick + Sweep, so the capacitor is ready for each).
+            let mut want = Vec::new();
             if on_second {
-                ri.pings = PingCounts {
-                    tick: u32::from(sec % 10 == 5),
-                    sweep: u32::from(sec % 30 == 15),
-                    pulse: u32::from(sec % 120 == 95),
-                };
-                pings.tick += ri.pings.tick;
-                pings.sweep += ri.pings.sweep;
-                pings.pulse += ri.pings.pulse;
+                if sec % 10 == 5 {
+                    want.push(PingFired::ahead(PingKind::Tick));
+                }
+                if sec % 30 == 15 {
+                    want.push(PingFired::ahead(PingKind::Sweep));
+                }
+                if sec % 120 == 98 {
+                    want.push(PingFired::ahead(PingKind::Pulse));
+                }
             }
+            let out = sonar::step(&mut cap, &mut r, &want, silent, &sonar_tuning, DT);
+            assert!(out.refused.is_empty(), "refused at {sec} s: {out:?}");
+            sonar_wh += out.drawn_wh;
+            ri.pings = out.fired.iter().map(|p| p.kind).collect();
+            pings.tick += ri.pings.tick;
+            pings.sweep += ri.pings.sweep;
+            pings.pulse += ri.pings.pulse;
             // Thirty seconds of manipulator work.
             ri.manipulator = (900..930).contains(&sec);
             events.extend(step(&mut r, &ri, &tuning, DT));
@@ -1858,7 +1899,16 @@ mod tests {
             };
             assert!(above, "{kind:?} {value} not comfortable");
         }
-        // The documented budget: ≈ 55 % battery, 75 % O2, baseline CO2.
+        // The capacitor paid for every ping: 120 · 0.15 + 40 · 0.4 + 10 · 1.0
+        // = 44 charges · 6 Wh = 264 Wh (the last Tick's refill may still be
+        // running at the end).
+        let charges = 120.0 * 0.15 + 40.0 * 0.4 + 10.0;
+        let wh = charges * f64::from(sonar_tuning.battery_wh_per_charge);
+        assert!(
+            (wh - 0.15 * 6.0 - 1e-6..=wh + 1e-6).contains(&sonar_wh),
+            "{sonar_wh} Wh vs {wh}"
+        );
+        // The documented budget: ≈ 52 % battery, 75 % O2, baseline CO2.
         assert!(
             (45.0..=65.0).contains(&out.battery_pct),
             "{}",

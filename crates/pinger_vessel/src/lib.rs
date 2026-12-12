@@ -19,10 +19,15 @@
 //!   the sub makes each tick from its state, switches, [`StepEvents`], pings
 //!   and over-depth (hull creaks). Entry point: [`emissions`]; constants in
 //!   [`NoiseTuning`] (serde, `#[serde(default)]`, [`NoiseTuning::validate`]).
+//! * [`sonar`] *(P2-17)*: the sonar capacitor. Pings spend charge, the
+//!   charge comes back from the battery at a seed-jittered rate, and the
+//!   pilot sees only an approximate gauge (lit segments, ready lamps).
+//!   Entry point: [`sonar::step`]; constants in [`SonarTuning`].
 
 pub mod motion;
 pub mod noise;
 pub mod resources;
+pub mod sonar;
 pub mod systems;
 pub mod tuning;
 
@@ -34,5 +39,6 @@ pub use resources::{
     ActiveAlarm, AlarmLatch, PingCounts, ResourceEvent, ResourceInput, ResourceKind,
     ResourceReadout, ResourceState, ResourceTuning, Severity, Thresholds,
 };
+pub use sonar::{SONAR_STREAM, SonarOracle, SonarOutcome, SonarState, SonarTuning};
 pub use systems::{SystemSwitches, TrimState};
 pub use tuning::MotionTuning;

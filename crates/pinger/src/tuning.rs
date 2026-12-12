@@ -29,7 +29,7 @@ use pinger_acoustics::timing::{
 };
 use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
-use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning};
+use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning, SonarTuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -172,6 +172,14 @@ impl Tunable for ResourceTuning {
 
     fn validate(&self) -> Result<(), String> {
         ResourceTuning::validate(self)
+    }
+}
+
+impl Tunable for SonarTuning {
+    const NAME: &'static str = "sonar";
+
+    fn validate(&self) -> Result<(), String> {
+        SonarTuning::validate(self)
     }
 }
 
@@ -450,7 +458,8 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<ImpactTuning>::default(),
             TunablesPlugin::<FathometerTuning>::default(),
             TunablesPlugin::<HudTuning>::default(),
-        ));
+        ))
+        .add_plugins(TunablesPlugin::<SonarTuning>::default());
     }
 }
 
@@ -610,6 +619,12 @@ mod tests {
             ImpactTuning::default()
         );
         assert!(parse_tunable::<ImpactTuning>("(rumble_strength_max: 2.0)").is_err());
+        assert_eq!(
+            parse_tunable::<SonarTuning>(&read("sonar")).expect("parse"),
+            SonarTuning::default()
+        );
+        assert!(parse_tunable::<SonarTuning>("(rate_jitter: 1.0)").is_err());
+        assert!(parse_tunable::<SonarTuning>("(gauge_segments: 0)").is_err());
     }
 
     #[test]

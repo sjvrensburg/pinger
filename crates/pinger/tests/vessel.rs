@@ -301,12 +301,12 @@ fn sweep_is_one_emission_and_one_wave_ping_from_the_sub() {
 
     // An aimed Sweep: the cone and the wave ping turn with the aim (clockwise).
     ping(&mut app, PingKind::Sweep, Some(90.0));
-    // And a Tick and a Pulse in the same tick: three emissions, three wave pings.
+    // And a Tick in the same tick: two emissions, two wave pings (the
+    // capacitor has 0.6 left after the first Sweep: enough for 0.4 + 0.15).
     ping(&mut app, PingKind::Tick, None);
-    ping(&mut app, PingKind::Pulse, None);
     step_fixed(&mut app, 1);
     let (v, _) = sub(&mut app);
-    assert_eq!(fired(&app), before + 4);
+    assert_eq!(fired(&app), before + 3);
     let aimed = pings_heard(&app, PingKind::Sweep)[1].1;
     let want = (v.state.heading + FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
     let cone = aimed.directivity.expect("cone");
@@ -316,23 +316,22 @@ fn sweep_is_one_emission_and_one_wave_ping_from_the_sub() {
         cone.heading
     );
     assert_eq!(pings_heard(&app, PingKind::Tick).len(), 1);
-    assert_eq!(pings_heard(&app, PingKind::Pulse).len(), 1);
     let newest: Vec<_> = app
         .world()
         .resource::<PendingEmissions>()
         .recent
         .iter()
-        .take(3)
+        .take(2)
         .map(|(_, p)| p.kind())
         .collect();
     use pinger_acoustics::waveform::PingKind as W;
-    assert_eq!(newest, [W::Pulse, W::Tick, W::Sweep], "firing order");
+    assert_eq!(newest, [W::Tick, W::Sweep], "firing order");
     let aimed_wave = app
         .world()
         .resource::<PendingEmissions>()
         .recent
         .iter()
-        .nth(2)
+        .nth(1)
         .expect("aimed sweep")
         .1;
     assert!((aimed_wave.heading() - cone.axis()).length() < 1e-5);
@@ -417,6 +416,8 @@ fn vessel_state_is_in_the_checksum() {
 }
 
 /// A short scripted dive: turn, throttle, flood, retrim, pings, switches.
+/// The Sweep fires; 2 s later the Tick fires and the Pulse is refused (the
+/// capacitor is not full again yet).
 fn scripted_dive(app: &mut App) {
     enter(app);
     let script: [(PilotCommand, u64); 4] = [
@@ -448,6 +449,10 @@ fn scripted_dive(app: &mut App) {
                 actions: vec![
                     PilotAction::Retrim,
                     PilotAction::Ping {
+                        kind: PingKind::Tick,
+                        aim_deg: None,
+                    },
+                    PilotAction::Ping {
                         kind: PingKind::Pulse,
                         aim_deg: None,
                     },
@@ -475,7 +480,14 @@ fn scripted_dive(app: &mut App) {
 fn a_recorded_dive_replays_from_a_pingrec() {
     let mut original = launch(true);
     scripted_dive(&mut original);
-    assert!(fired(&original) >= 2);
+    assert_eq!(fired(&original), 2);
+    assert_eq!(
+        original
+            .world()
+            .resource::<pinger::perception::SonarObservation>()
+            .refused_count,
+        1
+    );
     let rec = recording(original.world());
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("vessel-dive.pingrec");
     rec.save(&path).expect("save");

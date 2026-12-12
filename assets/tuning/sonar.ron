@@ -1,0 +1,25 @@
+// Sonar capacitor (pinger_vessel::SonarTuning, P2-17). Hot-reloads under `cargo dev`.
+// Pings spend charge (0..1); the charge comes back from the battery at a rate that
+// is jittered per recharge cycle from the run seed ("vessel/sonar"), so the wait
+// between pings cannot be timed exactly. The pilot sees only the gauge: lit
+// segments (quantised down, lagging) and a ready lamp per ping kind.
+(
+    // Battery energy for one full charge (empty to full), Wh. 6 Wh: a Pulse costs
+    // what it did before P2-17; Tick 0.9 Wh, Sweep 2.4 Wh.
+    battery_wh_per_charge: 6.0,
+    // Base time from empty to full, s.
+    full_charge_s: 8.0,
+    // Each recharge cycle takes full_charge_s * (1 +- rate_jitter) for a full charge.
+    rate_jitter: 0.2,
+    // Charge each ping kind needs and spends, (0, 1].
+    tick_cost: 0.15,
+    sweep_cost: 0.4,
+    pulse_cost: 1.0,
+    // Segments on the cockpit gauge. A ready lamp lights once the lit segments
+    // cover the cost (never early; up to one segment late).
+    gauge_segments: 5,
+    // A rising gauge lights at most one more segment per this many seconds.
+    gauge_lag_s: 0.25,
+    // Silent running pauses charging (open question Q23; default false).
+    pause_when_silent: false,
+)
