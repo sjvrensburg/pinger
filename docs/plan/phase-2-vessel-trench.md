@@ -4,6 +4,10 @@ Goal: fly a sub through a hand-built **3D** sector. Depth changes the active
 slice, ghost contours show what lies 15 m above and below, and the fathometer
 strip keeps the player off the ceiling.
 
+**Agent gate (ADR 0008):** the scripted `waypoint_pilot` bot (P2-16), using only the fair channel, flies
+`test_sector` headlessly through 4 chambers, across the thermocline and back, over JSON-lines (P2-15). It runs
+≥ 5× real time on the CPU backend.
+
 Pure tasks (P2-01…P2-07) can start as soon as phase 0 is done, in parallel
 with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 
@@ -22,6 +26,9 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 | P2-11 | Fathometer strip | P2-03, P2-08, P1-07 | A | todo |
 | P2-12 | Cockpit HUD gauges + phosphor typography | P2-06, P2-08 | D | todo |
 | P2-13 | Collisions & hull impacts in-game (damage, impact emission, camera shake) | P2-08 | D | todo |
+| P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | todo |
+| P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | todo |
+| P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | todo |
 
 ---
 
@@ -104,13 +111,15 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 
 ### P2-08 · Bevy vessel bridge
 - **Paths:** `crates/pinger/src/vessel/`, `crates/pinger/src/input.rs`
-- **Spec:** `bevy_enhanced_input` 0.27 with a `Dive` input context. Actions: throttle (axis), yaw (axis), silent-running
+- **Spec:** `bevy_enhanced_input` 0.27 with a `Dive` input context. BEI actions are mapped to `PilotCommand`
+  in `input.rs` and nowhere else (ADR 0008 R1, P0-09). The vessel systems read only `CurrentCommands`. Actions: throttle (axis), yaw (axis), silent-running
   toggle, trim up/down, blow, flood, scrubber/heater/thruster toggles, ping Tick/Sweep/Pulse, manipulator (context).
   Gamepad and keyboard defaults are documented in `docs/controls.md`. `FixedUpdate` runs `pinger_vessel::step`.
   Emissions go into an ECS `Message`/event stream. The wave plugin consumes the in-slice ones (P1-06), and
   `WaveFocus` follows the sub.
 - **Acceptance:** you can fly the sub in `test_sector` on keyboard and gamepad. Pings come from the sub's position and heading.
-- **Tests:** a headless scenario: inject "flood" and the sub's depth increases. Inject "Sweep" and one Emission of
+- **Tests:** a headless scenario: inject a `PilotCommand` "flood" and the sub's depth increases. A BEI
+  `ActionMock` test checks the key → command mapping. Inject "Sweep" and one Emission of
   kind Sweep is produced with the correct heading.
 
 ### P2-09 · Slice-window streaming
@@ -132,8 +141,11 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
   do not crawl while the sub moves.
 
 ### P2-11 · Fathometer strip
-- **Paths:** `crates/pinger/src/fathometer/`, `assets/shaders/fathometer.wgsl` (or bevy_ui with a custom material)
-- **Spec:** It takes the right 12 % of the screen. A scrolling depth-vs-time trace of the ceiling and the seabed
+- **Paths:** `crates/pinger/src/perception/fathometer.rs` (data, headless-safe), `crates/pinger/src/fathometer/`
+  (rendering only), `assets/shaders/fathometer.wgsl` (or bevy_ui with a custom material)
+- **Spec:** ADR 0008 R3: a `FathometerState` (trace samples, caret, v_z, crush line, thermocline bands,
+  blips) is computed headlessly, and the strip only draws it. The same struct is part of the agent observation.
+  On screen it takes the right 12 %. A scrolling depth-vs-time trace of the ceiling and the seabed
   comes from `column()` at the sub, sampled at 10 Hz and kept for 60 s. It also shows the sub caret at the current
   depth, a `v_z` vector, the red crush-depth line, shimmering thermocline bands, and vertical echo blips (P3-06
   feeds blips for vertical contacts; for now, blips are ceiling and floor returns after each ping, delayed by
@@ -142,7 +154,8 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 
 ### P2-12 · Cockpit HUD
 - **Paths:** `crates/pinger/src/hud/`, `assets/fonts/` (an OFL monospace font, licence recorded)
-- **Spec:** Minimal phosphor-styled readouts for depth, heading, speed, battery, O2, CO2, hull, trim state and
+- **Spec:** Data first (ADR 0008 R3): a `HudState` (values plus active warnings, with severity) is computed
+  headlessly and serialised into observations. The HUD only draws it. Minimal phosphor-styled readouts for depth, heading, speed, battery, O2, CO2, hull, trim state and
   system toggles, plus warnings in amber or red. The layout must not cover the scope centre.
 - **Acceptance:** every value updates live, and warnings appear at the P2-06 thresholds.
 
@@ -151,3 +164,44 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 - **Spec:** `StepEvents` impacts lead to hull damage (P2-06), an impact `Emission`, a short CRT jolt, and gamepad
   rumble (stub until P5-07).
 - **Acceptance:** scraping a wall at crawl speed does no damage. Ramming at full speed does 10–20 %, tunable.
+
+### P2-14 · `AgentSession` API v0
+- **Depends:** P0-09, P1-13, P2-08
+- **Paths:** `crates/pinger/src/agent/session.rs`
+- **Goal:** ADR 0008 decision 2, innermost layer: drive the whole game in-process.
+- **Spec:**
+  - `AgentSession::new(SessionConfig { mode: HeadlessCpu|HeadlessGpu, seed, tunables, channel: Fair|Oracle,
+    obs: ObsConfig })`. Methods: `reset()`, `observe() -> Observation`, `act(PilotCommand | UiCommand)` (the
+    command is held until changed), `step(ticks) -> Vec<Event>`, `note(text)`, `save_replay(path)`.
+  - Macros (ADR 0008 R6): `hold(cmd, secs)`, `wait_until(EventFilter | secs)`, `ping_and_listen(kind, secs)`.
+    Each returns the events that fired and stops early on a "salient" event (new `HeardCue`, warning, contact,
+    state change). The set of salient events is configurable.
+  - The v0 observation holds: scope (P1-13), fathometer and HUD state (P2-11, P2-12), vessel readouts the
+    player can see, the current `AppState`, the tick and time, and recent events. Oracle adds the true vessel
+    position and sector info.
+  - The simulation only advances inside `step` and macros (virtual time).
+- **Acceptance:** a Rust integration test flies the sub down 20 m and turns 90° using only session calls, in
+  both modes.
+- **Tests:** as above, plus "observe() never mutates state" (checksum unchanged).
+
+### P2-15 · JSON-lines transport
+- **Depends:** P2-14, P0-11
+- **Paths:** `crates/pinger/src/agent/transport.rs`, `docs/agent/README.md`
+- **Spec:** `pinger --agent stdio` reads one request per line on stdin and writes one response per line on stdout.
+  Logs go to stderr only. `--agent tcp:<port>` serves one session per connection, on localhost only, unless
+  `--agent-bind` is given. Responses carry the request id. Malformed requests get an error response, not a
+  crash. `docs/agent/README.md` documents the protocol with examples (generated from the P0-11 golden files).
+- **Acceptance:** a Python-free smoke test (`crates/pinger_agent_protocol` process client) runs a session through
+  stdio. `echo '{"id":1,"Hello":{}}' | pinger --agent stdio --headless cpu` prints a hello response.
+
+### P2-16 · `pinger_bots` + `waypoint_pilot`
+- **Depends:** P2-15
+- **Paths:** `crates/pinger_bots/` (pure: depends on `pinger_agent_protocol` only)
+- **Spec:** `trait Policy { fn act(&mut self, obs: &Observation) -> Vec<Request> }`. `waypoint_pilot` builds a crude
+  occupancy map **from the scope and fathometer observations only**. It pings with Sweep when uncertain, steers
+  with heading + throttle, and uses trim and flood/blow for depth. Targets are given as bearings or depths from the
+  briefing (as a human would get them), not as coordinates from the oracle. It can run in-process (session API) or
+  out-of-process (stdio client).
+- **Acceptance:** the phase gate above. A bot crash or stall is reported with its replay.
+- **Tests:** a unit test of the map builder on a recorded observation. A gated integration test
+  (`#[ignore]`, `agent_waypoint_pilot`) runs in `scripts/check.sh` when `PINGER_AGENT_TESTS=1`.

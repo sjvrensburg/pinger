@@ -36,4 +36,9 @@ if [[ "${PINGER_GPU_TESTS:-0}" == "1" ]]; then
   cargo test --workspace -- --ignored gpu_
 fi
 
+if [[ "${PINGER_AGENT_TESTS:-0}" == "1" ]]; then
+  step "agent tests (PINGER_AGENT_TESTS=1)"
+  cargo test --workspace --release -- --ignored agent_
+fi
+
 step "all checks passed"

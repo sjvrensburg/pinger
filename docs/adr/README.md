@@ -14,3 +14,4 @@ followed as defaults until they are answered.
 | [0005](0005-trench-storage.md) | 2-byte cells, tiled slices, material palette | Accepted 2026-12-12 |
 | [0006](0006-hybrid-acoustic-perception.md) | One emission pipeline; analytic ledger + GPU readback | Accepted 2026-12-12 |
 | [0007](0007-audio-stack.md) | bevy_seedling (Firewheel) with built-in HRTF; no bevy_audio | Accepted 2026-12-12 |
+| [0008](0008-headless-agent-play.md) | Fully playable headlessly by AI agents (fair/oracle, CPU+GPU backends, JSON-lines + MCP) | Accepted 2026-12-12 |

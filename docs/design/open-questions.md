@@ -27,3 +27,7 @@ work is not blocked. The owner (project lead) answers by moving the question to
 | — | Wave window scrolling | World-anchored wrap-around window with absorbing border | ADR 0003 |
 | — | Trench storage | 2-byte cells in 32×32 tiles + material palette | ADR 0005 |
 | — | Audio stack | bevy_seedling with its built-in HRTF | ADR 0007 |
+| — | Headless agent play: what agents see | Player-fair by default; oracle opt-in, flagged, never mixed | ADR 0008 |
+| — | Headless agent play: interface | Rust session API + JSON-lines (stdio/TCP) + MCP server | ADR 0008 |
+| — | Headless agent play: sim backend | Both CPU and GPU-offscreen; CPU default for batches | ADR 0008 |
+| — | Headless agent play: timing | From phase 1; every phase has an agent gate | ADR 0008 |

@@ -6,6 +6,9 @@ navigable and acoustically readable. Reject the seeds that are not.
 
 Can start once P2-01/P2-04 (storage) exist. P4-07 needs P1-02 (CPU FDTD).
 
+**Agent gate (ADR 0008):** an oracle `completionist` bot recovers all three recorders and extracts on ≥ 95 %
+of accepted seeds (P4-11), so no accepted seed is unwinnable. `waypoint_pilot` (fair channel) completes ≥ 50 %.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | todo |
@@ -18,6 +21,7 @@ Can start once P2-01/P2-04 (storage) exist. P4-07 needs P1-02 (CPU FDTD).
 | P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | todo |
 | P4-09 | Determinism & snapshot tests | P4-06 | C | todo |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | todo |
+| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | todo |
 
 ---
 
@@ -90,3 +94,13 @@ Can start once P2-01/P2-04 (storage) exist. P4-07 needs P1-02 (CPU FDTD).
   ("CALIBRATING HYDROPHONE…"). On rejection, retry with `seed.derive("retry/<n>")` up to 8 times, then fall back
   to `test_sector`. `--seed N` CLI flag.
 - **Acceptance:** the main thread never stalls more than 50 ms during generation.
+
+### P4-11 · Playability check
+- **Depends:** P4-10, P3-11, P6-02 (recorders and extraction must exist; until then, check reachability of placements only)
+- **Paths:** `crates/pinger_bots/src/completionist.rs`, `pinger_procgen` (`trenchgen --playability`)
+- **Spec:** `completionist` uses the oracle channel (nav graph and placements) to plan a route through every
+  recorder to extraction. It flies it with sensible stealth and resource management. For each seed it reports:
+  completed?, time, battery/O2 margins, the closest creature encounter, and the failure cause.
+  `trenchgen --batch K --playability` runs it headless-cpu in parallel processes. Seeds that are unwinnable even
+  for the oracle are a generator bug: file them with the seed.
+- **Acceptance:** the phase gate above. A batch of 100 seeds takes < 30 min on the dev box.

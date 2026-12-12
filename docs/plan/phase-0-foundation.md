@@ -1,7 +1,12 @@
 # Phase 0: Foundation
 
-Goal: a workspace any agent can build, test and extend safely. Most of it was
+Goal: a workspace any agent can build, test and extend safely, and the
+foundations for headless agent play (ADR 0008): runtime modes, one command
+stream, determinism checks and the protocol crate. Most of the tooling was
 delivered by the scaffold commit.
+
+**Agent gate:** `pinger --headless cpu --seed 1 --ticks 600` runs to completion without a window and
+prints a world checksum, and two runs print the same checksum.
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
@@ -12,6 +17,10 @@ delivered by the scaffold commit.
 | P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | todo |
 | P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | todo |
 | P0-07 | Headless test harness helpers | P0-01 | — | todo |
+| P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | todo |
+| P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | todo |
+| P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | todo |
+| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | todo |
 
 ---
 
@@ -70,8 +79,69 @@ delivered by the scaffold commit.
 ### P0-07 · Headless test harness helpers
 - **Depends:** P0-01
 - **Paths:** `crates/pinger/src/testing.rs` (`#[cfg(any(test, feature = "testing"))]`), `crates/pinger/tests/`
-- **Spec:** `headless_app()` builds MinimalPlugins + StatesPlugin + the core plugins with
+- **Spec:** `headless_app()` builds the `headless-cpu` runtime mode (P0-08): MinimalPlugins + StatesPlugin + the core plugins with
   `TimeUpdateStrategy::ManualDuration(1/60 s)`. Also `step_fixed(app, n)` and
   `run_until(app, pred, max_frames)`, and a way to inject input actions (after P2-08).
 - **Acceptance:** `tests/headless_core.rs` uses the helpers. A test proves that `FixedUpdate` runs exactly `n` times for `n` steps.
 - **Tests:** as above.
+
+### P0-08 · Runtime modes + CLI
+- **Depends:** P0-07
+- **Paths:** `crates/pinger/src/{lib,cli,runtime}.rs`
+- **Goal:** One function builds the app for any of the three modes in ADR 0008 R5, so tests, agents and
+  humans run the same game.
+- **Spec:**
+  - `RuntimeMode::{Windowed, HeadlessCpu, HeadlessGpu}` and `build_app(mode, &LaunchOptions) -> App`.
+    `HeadlessCpu` adds no render, winit or audio plugins at all. `HeadlessGpu` follows Bevy 0.20's
+    `examples/app/externally_driven_headless_renderer.rs` (no winit, `RenderTarget::Image`, the harness pumps
+    `update()` and polls the device).
+  - CLI (no clap needed; a hand-rolled parser like `trenchgen` is fine): `--headless cpu|gpu`, `--seed N`,
+    `--ticks N` (run N fixed ticks, then exit), `--tunables dir`, `--agent stdio|tcp:<port>` (P2-15),
+    `--replay file.pingrec` (P0-10), `--sandbox`.
+  - Plugins are tagged by the mode they need. A plugin that needs a window must not be added in headless
+    modes: add a test that builds each mode.
+  - Fixed tick rate `FIXED_TICK_HZ`. In headless modes, `TimeUpdateStrategy::ManualDuration(1/60 s)`, so one
+    `update()` is exactly one fixed tick.
+- **Acceptance:** `cargo run -- --headless cpu --ticks 600` exits 0 in well under 10 s with no display
+  (also under `env -u WAYLAND_DISPLAY -u DISPLAY`). `--headless gpu --ticks 60` exits 0 on the dev box.
+- **Tests:** a build-each-mode test (GPU mode `#[ignore]` as `gpu_headless_builds`).
+
+### P0-09 · Command stream
+- **Depends:** P0-07
+- **Paths:** `crates/pinger/src/command.rs`, types in `crates/pinger_agent_protocol` (P0-11) or
+  `pinger_core` until that crate exists
+- **Goal:** ADR 0008 R1: rules read only commands.
+- **Spec:**
+  - `PilotCommand` (per tick: throttle, yaw, trim target, `blow`/`flood` impulses, system toggles, ping kind +
+    optional aim, manipulator, decoy) and `UiCommand` (`Select(id)`, `Back`, `SetSetting{key, value}`,
+    `Advance`). Use plain `serde` structs with explicit field names (they are part of the agent protocol).
+  - A `CommandSource` resource selects Human (filled from BEI, P2-08), Agent (filled by the session, P2-14) or
+    Replay (P0-10). The rules read a `CurrentCommands` resource written once per fixed tick, before the rule sets.
+  - `CommandLog` records the commands per tick, run-length encoded.
+- **Acceptance:** a test shows that no system outside `command.rs`/`input.rs` reads `ButtonInput`,
+  `Gamepad` or the BEI action state (grep-based test over `crates/pinger/src`). Exemptions: dev-only tooling
+  (`dev.rs`, the sandbox camera pan) behind `feature = "dev"` or the sandbox state, which never affects gameplay.
+- **Tests:** RLE round trip. The grep test above.
+
+### P0-10 · Determinism checksum + replay verify
+- **Depends:** P0-09
+- **Paths:** `crates/pinger/src/determinism.rs`, `crates/pinger/tests/determinism.rs`
+- **Spec:** `WorldChecksum`: a stable hash (FNV/xxhash, never `std` hashers) over the gameplay-relevant state
+  (vessel state, creature states, RNG positions, wave-field hash on the CPU backend), computed every N
+  ticks. `--replay` runs a `.pingrec` and compares the checksums stored in it, failing on the first
+  divergence and naming the tick.
+- **Acceptance:** the same seed and command log give an identical checksum sequence in two processes and at
+  different `RAYON_NUM_THREADS`.
+- **Tests:** a two-run comparison in-process, plus a process-level test using the binary.
+
+### P0-11 · `pinger_agent_protocol` crate
+- **Depends:** P0-09
+- **Paths:** `crates/pinger_agent_protocol/` (pure; `serde`, `serde_json`, `schemars`)
+- **Spec:** `PROTOCOL_VERSION`. Request/Response enums (`Hello`, `Reset{seed, tunables, backend, channel}`,
+  `Observe`, `Act{commands}`, `Step{ticks}`, `Macro{..}`, `Note{text}`, `SaveReplay{path}`, `Close`).
+  `Observation` (filled in over phases 1–6, with every field optional and versioned). Events. The
+  JSON-lines codec. `.pingrec` read/write. JSON Schema export (`cargo run -p pinger_agent_protocol
+  --bin schema > docs/agent/protocol.schema.json`).
+- **Acceptance:** every type round-trips through JSON. The schema file is generated and committed. Unknown
+  fields are ignored (forward-compatible), and a version mismatch is a clean error.
+- **Tests:** round trip (proptest), golden JSON samples in `docs/agent/examples/`.

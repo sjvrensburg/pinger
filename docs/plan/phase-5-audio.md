@@ -4,6 +4,9 @@ Goal: listening is a skill. Internal hull sounds are dry and close. External
 sounds are spatialised (HRTF), occluded and muffled by thermoclines, and
 each creature has a learnable signature.
 
+**Agent gate (ADR 0008):** audio/perception parity (P5-10). Every external sound the HydrophoneBus plays
+corresponds to a `HeardCue` in the agent observation, and vice versa, so agents and humans hear the same game.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | todo |
@@ -15,6 +18,7 @@ each creature has a learnable signature.
 | P5-07 | Haptics (gamepad rumble) | P2-13 | F | todo |
 | P5-08 | Audio scheduling tests | P5-03 | F | todo |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | todo |
+| P5-10 | Audio/perception parity test | P5-03, P3-10 | G | todo |
 
 ---
 
@@ -30,8 +34,8 @@ each creature has a learnable signature.
 - **Acceptance:** each sound starts and stops with its system. Creaks audibly intensify past the rated depth.
 
 ### P5-03 · External emitters
-- **Spec:** Each external `Emission` (creatures, decoys, echoes of the sub's own pings) becomes a spatial
-  sampler in the `HydrophoneBus`, with HRTF, distance gain consistent with the ledger TL, a per-emitter low-pass whose
+- **Spec:** The audio plugin renders `HeardCue`s (P3-10), not raw emissions (ADR 0008 R3). Each cue
+  (creatures, decoys, echoes of the sub's own pings) becomes a spatial sampler in the `HydrophoneBus`, with HRTF, distance gain consistent with the ledger TL, a per-emitter low-pass whose
   cutoff falls with occlusion and thermocline crossings, and playback **delayed by the arrival time** (ADR 0004).
   The listener orientation is the sub's heading.
 - **Acceptance:** a blindfold test: a tester identifies the bearing of a looping contact within ±30° in ≥ 80 % of trials.
@@ -50,7 +54,7 @@ each creature has a learnable signature.
 
 ### P5-06 · Bearing ring
 - **Spec:** An optional ring around the sub showing loud passive contacts as arcs quantised to 30°, with intensity
-  by received level. It is driven by the ledger (what the **sub** hears), not by true positions. Off by default.
+  by received level. It renders `HeardCue`s (P3-10), what the **sub** hears, not true positions. Off by default.
 - **Acceptance:** it shows the same contacts a hearing player would hear, no more.
 
 ### P5-07 · Haptics
@@ -66,3 +70,11 @@ each creature has a learnable signature.
   generally US public domain, but check each one. Verify the terms of the IRCAM HRIR data embedded in
   `firewheel-ircam-hrtf` (the crate's code is MIT/Apache). If they are incompatible, replace it (ADR 0007).
   Binary files go through git-lfs automatically (P0-03).
+
+### P5-10 · Audio/perception parity
+- **Depends:** P5-03, P3-10
+- **Paths:** `crates/pinger/tests/audio_parity.rs`
+- **Spec:** Run a scripted dive in `windowed`-equivalent mode with a null audio backend that records every
+  sampler start (cue id, time). Compare it with the `HeardCue` stream from the same run. Hull-bus foley
+  (P5-02) is compared with the `self` cues.
+- **Acceptance:** a 1:1 match (allowing for arrival-delay alignment of ±1 tick).

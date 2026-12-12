@@ -5,6 +5,11 @@ project lead turns each phase into a `phase-N-*.md` file with tasks in the
 standard format, adjusted for what the playtest showed. Agents should not
 start these phases before then, except for research spikes that are explicitly assigned.
 
+**Standing rule for every later phase (ADR 0008):** each new mechanic, screen, sound or upgrade ships with
+its command and perception data, an agent test, and (where relevant) a bot behaviour, so it is playable
+headlessly the day it lands. The agent playtest matrix (P6-10) runs nightly once CI exists, and regressions
+in its proxies block merges, like failing tests.
+
 ## Phase 7: Campaign meta & the Ostrander
 - The **Ostrander hub**: the only lit, safe space. Use a different visual register (warm, readable UI) from the CRT.
 - Contracts per dive: depth target, recorder quota, pay. Halvorsen paperwork as UI flavour.
@@ -43,6 +48,13 @@ start these phases before then, except for research spikes that are explicitly a
   plotter, clatter charges (if not in the vertical slice), electric deterrent, hull reinforcement, battery bank.
 - Each upgrade is a tunables delta plus, where needed, a UI module. Every one is a trade-off, never a flat buff.
 - Optional: microphone input (Q5) and cockpit glance-away (Q4).
+
+## Cross-cutting: agent playtesting growth
+- Bots for new fauna (chatterer rhythm-sneaking, Mimic-echo discrimination) and for the hub (contract choice, upgrade buying).
+- Campaign-length agent runs (10–15 dives) to measure the economy and the difficulty curve.
+- Optional: an audio-spectrogram observation (a "waterfall" image of the hydrophone bus) for vision agents, which
+  pairs with the waterfall display upgrade.
+- Optional: a Python Gymnasium binding over the JSON-lines protocol for RL experiments (not required by any gate).
 
 ## Phase 12: Polish & release
 - Full accessibility pass: remapping, subtitles, bearing ring, haptics, photosensitivity, colour-blind-safe danger cues.

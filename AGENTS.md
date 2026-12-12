@@ -1,6 +1,7 @@
 # AGENTS.md: working on PINGER
 
-PINGER is a 2.5D top-down sonar horror game written in Rust with **Bevy 0.20.1**.
+PINGER is a 2.5D top-down sonar horror game written in Rust with **Bevy 0.20.1**. It must also be **fully
+playable headlessly by AI agents** for automated playtesting (ADR 0008).
 The screen is a CRT sonar display, and what the player sees comes from a GPU wave
 simulation. Every ping that reveals the world also tells creatures where you are.
 
@@ -22,6 +23,8 @@ cargo test -p pinger_acoustics      # one crate
 cargo trenchgen --seed 42           # procgen CLI
 scripts/fetch-bevy-ref.sh   # Bevy examples at the pinned version → target/bevy-ref/
 PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a GPU)
+PINGER_AGENT_TESTS=1 scripts/check.sh # also run #[ignore]d agent_* bot tests (slower)
+# planned (phase 0-2): cargo run -- --headless cpu --seed 1 --agent stdio
 ```
 
 ## Hard rules
@@ -35,6 +38,11 @@ PINGER_GPU_TESTS=1 scripts/check.sh # also run #[ignore]d gpu_* tests (needs a G
   time, and no `HashMap` iteration order in generated content.
 - **Shaders:** plain, self-contained `.wgsl` in `assets/shaders/` (no `#import`). Each Rust struct shared with
   WGSL is `#[repr(C)]` + `Pod`, with a layout test. The CPU reference in `pinger_acoustics` is canonical, and the GPU must match it.
+- **Agent parity (ADR 0008).** The rules read only `PilotCommand`/`UiCommand` (never keyboard or gamepad state).
+  Everything the player can perceive is produced as data in `perception`, and renderers/audio only draw it.
+  Gameplay runs in `FixedUpdate` (including the wave clock) and must be deterministic for a given seed and
+  command log. Fair observations never leak hidden state, and oracle data is a separate type. Every
+  feature ships with a headless test that drives it through commands.
 - **Tunables, not magic numbers:** gameplay values live in serde structs with `Default`, loaded from
   `assets/tuning/*.ron` (P0-05).
 - **Tests come with the code.** Every task lists the tests it needs. Untested work is not done.

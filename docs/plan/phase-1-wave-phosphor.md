@@ -4,6 +4,10 @@ Goal: a pannable, hand-built 2D cavern on the CRT. Tick, Sweep and Pulse
 pings propagate through it, light up rock, silt and metal differently, and
 fade like phosphor. The CPU reference and the GPU kernel agree.
 
+**Agent gate (ADR 0008):** in both `headless-cpu` and `headless-gpu`, a test drives the sandbox with
+`PilotCommand` pings and gets a scope observation in which the cavern walls are lit. CPU and GPU
+observations agree within tolerance.
+
 Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 `compute_shader_game_of_life.rs` (`scripts/fetch-bevy-ref.sh`).
 
@@ -20,6 +24,9 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | todo |
 | P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | todo |
 | P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08 | — | todo |
+| P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | todo |
+| P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | todo |
+| P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | todo |
 
 ---
 
@@ -61,7 +68,10 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
   - Scrolling by k cells gives the same field (in world coordinates) as a run without scrolling,
     for cells away from the sponge.
   - Deterministic: two runs produce bit-identical buffers.
-  - Throughput: a 512² step takes ≤ 4 ms in `--release` on the dev box (the procgen check depends on it).
+  - Throughput (`--release`, dev box): a 512² substep takes ≤ 1.0 ms serial and ≤ 0.25 ms with rayon. The procgen
+    check (P4-07) and the headless CPU backend (P1-12) both depend on this. Lay buffers out to suit SIMD.
+  - Quiescence skip: when max |p| < ε and no source is active, `step()` returns immediately. Silent stretches
+    of a dive then cost almost nothing headlessly.
 - **Tests:** one test per acceptance point. Use `fixtures::closed_box`, `fixtures::straight_wall`.
 
 ### P1-03 · Ping waveforms
@@ -110,8 +120,9 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 ### P1-06 · `WavePlugin` (Bevy render integration)
 - **Paths:** `crates/pinger/src/wave/{mod,render}.rs`
 - **Spec:** Follow ADR 0002.
-  - Main world: `WaveSimSettings` (from `wave.ron`), a `WaveClock` accumulator computing N substeps per
-    frame (`WaveTiming::substeps_for_frame`, clamped to `MAX_SUBSTEPS_PER_FRAME` with a warning), re-reading
+  - Main world: `WaveSimSettings` (from `wave.ron`), a `WaveClock` accumulator **advanced in `FixedUpdate`**
+    (ADR 0008 R2: substeps belong to fixed ticks, never to rendered frames) computing N substeps per
+    tick (`WaveTiming::substeps_for_frame`, clamped to `MAX_SUBSTEPS_PER_FRAME` with a warning), re-reading
     the sound speed every frame so live changes take effect immediately (ADR 0004), a `PendingEmissions`
     queue, and a `WaveWindow { origin }` that follows a `WaveFocus` entity (the sub, or the sandbox camera).
   - Extract: N, emitter samples `[N][≤64]`, window origin, palette, the dirty strips of the material window.
@@ -165,3 +176,38 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
   Write a short checklist: can a tester tell rock, silt and metal apart? Do they understand the Sweep's direction?
   Is the Pulse overwhelming?
 - **Acceptance:** chosen defaults are committed, with notes. Open questions are added to `open-questions.md`.
+
+### P1-12 · `WaveBackend`: CPU backend in-game
+- **Depends:** P1-02, P1-06, P0-08
+- **Paths:** `crates/pinger/src/wave/{backend,cpu}.rs`
+- **Goal:** ADR 0008 decision 3: the game runs its wave simulation on the CPU or the GPU behind one interface.
+- **Spec:** A `WaveBackend` resource (`Cpu` | `Gpu`) is chosen by the runtime mode (`headless-cpu` → Cpu, by
+  default; `windowed`/`headless-gpu` → Gpu; `--wave-backend` overrides). Both consume the same extracted inputs
+  (substep emitter samples, material strips, window origin, palette) and produce the same outputs: the phosphor
+  persistence and listener samples. The CPU backend runs `pinger_acoustics::fdtd` in `FixedUpdate`, uses rayon when
+  `threads > 1`, and returns listener samples **synchronously**. The GPU backend's readback lag is a fixed,
+  documented number of ticks, and the CPU backend can emulate the same lag (`emulate_gpu_lag`) for parity runs.
+- **Acceptance:** `headless-cpu` sandbox runs ≥ 5× real time on the dev box with a ping in flight, and ≥ 50×
+  while quiet. The checksum (P0-10) is bit-identical across runs.
+- **Tests:** a headless test: a Pulse in `test_cavern` lights the expected wall cells. A determinism test.
+
+### P1-13 · Scope perception data + software raster
+- **Depends:** P1-04, P1-12
+- **Paths:** `crates/pinger/src/perception/scope.rs`
+- **Spec:** `ScopeObservation`: the phosphor persistence (green and amber) of the visible window, downsampled
+  to a configurable size (default 128², max-pooled so thin walls survive), in **sub-relative** orientation
+  (heading-up or north-up, as on the human display), as u8 quantised arrays. There is also an optional `png`
+  rendering via a CPU rasteriser with the CRT palette but no CRT effects, for vision agents on the CPU
+  backend. The human scope (P1-07) and this observation read the same persistence data.
+- **Acceptance:** with the same field, the CPU raster and the GPU composite (effects off) match within a small
+  per-pixel tolerance.
+- **Tests:** downsampling keeps a 1-cell wall visible. Orientation tests.
+
+### P1-14 · `headless-gpu` scope screenshots
+- **Depends:** P1-07, P0-08
+- **Paths:** `crates/pinger/src/perception/screenshot.rs`
+- **Spec:** In `headless-gpu`, render the full CRT composite (with effects, exactly what a human sees) into a
+  `RenderTarget::Image`. On request, read it back (Bevy `Screenshot`/`Readback`) and attach it to the
+  observation as PNG bytes, at a configurable resolution (default 960×540).
+- **Acceptance:** an observation PNG is byte-identical in layout to a windowed screenshot at the same resolution
+  (allowing for noise and flicker effects, which take a seeded RNG in headless mode).

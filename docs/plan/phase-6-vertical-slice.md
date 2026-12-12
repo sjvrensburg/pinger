@@ -4,6 +4,9 @@ Goal: one complete, procedurally generated dive (6–8 chambers, 3 recorders,
 extraction) that can be judged against the GDD section 12 success criteria.
 It ends in a go/no-go decision.
 
+**Agent gate (ADR 0008):** an LLM agent connected through MCP (P6-09) can play a full dive from the title
+screen to the debrief using only the fair channel. The automated playtest report (P6-10) is part of the gate evidence.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P6-01 | Dive flow + fail states | P4-10, P2-06, P3-06 | — | todo |
@@ -14,14 +17,20 @@ It ends in a go/no-go decision.
 | P6-06 | Playtest protocol + questionnaire | — | — | todo |
 | P6-07 | Performance/stability pass + Windows build | P6-01 | A | todo |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
+| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | todo |
+| P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | todo |
+| P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 
 ---
 
 ### P6-01 · Dive flow + fail states
-- **Spec:** `AppState`: Title → Briefing (text contract) → Dive (descent from the entry) → Extraction → Debrief
+- **Spec:** Every screen is data first (ADR 0008 R3): a headless `UiScreen` model (title, body text, a list of
+  selectable items with stable ids, and settings with their ranges) driven by `UiCommand`. bevy_ui only
+  renders it. So agents can navigate menus with `Select("start_dive")`. `AppState`: Title → Briefing (text contract) → Dive (descent from the entry) → Extraction → Debrief
   (recovered items, time, damage). Failure covers hull breach, O2 exhausted, CO2 blackout, battery dead, and the Listener.
   Each failure has a short CRT and audio death sequence and a cause-specific debrief line. No saves (B5).
-- **Acceptance:** every path is reachable, and every fail state has a headless test.
+- **Acceptance:** every path is reachable through `UiCommand`/`PilotCommand` alone, and every fail state has a
+  headless test.
 
 ### P6-02 · Recorders & extraction
 - **Spec:** The manipulator is a context action within 6 m of a recorder: it takes 3 s, makes a whine emission, and
@@ -39,7 +48,7 @@ It ends in a go/no-go decision.
   (bevy_enhanced_input), invert axes. Persisted to the platform config dir (RON).
 
 ### P6-05 · Telemetry
-- **Spec:** A local JSON log per dive: pings by kind and position, depth over time, chamber visits, time per chamber,
+- **Spec:** One event log shared by humans and agents (the replay `.pingrec` plus a derived JSON summary, ADR 0008 R7). Per dive: pings by kind and position, depth over time, chamber visits, time per chamber,
   creature states, death cause. `trenchgen --heatmap log.json` overlays paths on slice PNG images. It is opt-in and never leaves the machine.
 - **Acceptance:** the "lost in more than 20 % of rooms" metric can be computed from logs (definition: a chamber
   re-entered ≥ 3 times without progress, or time in a chamber > 3× the median).
@@ -63,6 +72,41 @@ It ends in a go/no-go decision.
 ### P6-08 · Go / no-go gate
 - **Paths:** `docs/playtests/vs-01.md`
 - **Spec:** Run ≥ 5 playtests with the protocol. Score each success criterion: pass, partial or fail, with evidence.
-  Include the sound speed A/B (ADR 0004). Decide: **Go** (start phase 7 planning), **Iterate** (list specific fixes and re-test), or **Rethink** (a core
+  Include the sound speed A/B (ADR 0004) and the automated report (P6-10, P6-11). Compare agent proxies with
+  human results, and note where they disagree. Agents cannot judge tension or fear: those criteria are scored
+  from humans only. Decide: **Go** (start phase 7 planning), **Iterate** (list specific fixes and re-test), or **Rethink** (a core
   mechanic is not working; revise the GDD). Then break phases 7–12 of
   [`roadmap-post-slice.md`](roadmap-post-slice.md) into tasks in this same format.
+
+### P6-09 · MCP server `pinger-mcp`
+- **Depends:** P2-15, P6-01
+- **Paths:** `crates/pinger_playtest/src/bin/pinger-mcp.rs` (`rmcp`)
+- **Spec:** Tools: `start_session{seed?, backend, image?: bool}`, `observe{image?: bool}`, `act{pilot | ui}`,
+  `step{ticks}`, `hold{cmd, seconds}`, `wait_until{events, max_seconds}`, `ping_and_listen{kind, seconds}`,
+  `note{text}`, `end_session{save_replay}`. Each session is a `pinger --agent stdio` child process (crash
+  isolation, parallel sessions). Observations are summarised for LLMs: a compact text rendering of the HUD,
+  fathometer and cues, plus an optional scope image (CPU raster, or a GPU screenshot in `headless-gpu`). There is
+  no oracle access through MCP, ever. A `docs/agent/llm-player-guide.md` gives the LLM the same briefing and
+  controls sheet a human gets, and nothing more.
+- **Acceptance:** Claude Code with the MCP server configured completes the P6 tutorial dive in a manual run, and the
+  replay plays back in windowed mode.
+
+### P6-10 · `pinger-playtest` runner + report
+- **Depends:** P4-11, P3-12, P6-05
+- **Paths:** `crates/pinger_playtest/src/bin/pinger-playtest.rs`
+- **Spec:** `pinger-playtest --agents cautious,reckless,waypoint_pilot --seeds 1..200 --tunables
+  speed=60,90,120 --jobs 16 --out playtest_logs/<date>`. Runs a matrix of parallel headless-cpu processes. Writes
+  replays, per-run JSON and a Markdown/HTML report with **GDD section 12 proxies**: % of rooms "lost" in (P6-05
+  definition), time from first threat cue to systems-off, thermocline-drop success rate, completion rate,
+  causes of death, ping usage by kind, and resource margins. Reports compare tunable variants with confidence
+  intervals and flag the worst 5 replays per agent to watch.
+- **Acceptance:** a 3-agent × 3-speed × 50-seed matrix finishes overnight on the dev box, and the report renders.
+
+### P6-11 · LLM agent playtest protocol
+- **Depends:** P6-09, P6-10
+- **Paths:** `docs/playtests/llm-protocol.md`, `docs/playtests/vs-01-agents.md`
+- **Spec:** A fixed system prompt (a playtester persona: "think aloud with `note`") and a fixed briefing.
+  Use ≥ 3 LLM runs per variant and compare models where possible. Analyse the think-aloud notes for confusion
+  points ("I can't tell if that's a wall") and tag them against the success criteria. Run this **before** the human
+  playtests, to catch blockers and unreadable moments cheaply.
+- **Acceptance:** the report is filed, and its blocker list is triaged into tasks before P6-08 human sessions.

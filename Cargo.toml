@@ -42,6 +42,11 @@ noise = "0.9"
 rayon = "1.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+# --- agent play (ADR 0008); added to crates as phases need them ---
+serde_json = "1"
+schemars = "1.2"
+rmcp = "3.13"
+
 # --- test / tooling ---
 # naga must match the wgpu/naga that bevy 0.20.1 uses (30.x) so offline WGSL
 # validation agrees with what the game will accept at runtime.

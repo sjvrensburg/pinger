@@ -15,7 +15,15 @@ crates/
 ├── pinger_trench      pure   TrenchSectorVolume, slice windows, ghost slices, fathometer column, thermoclines
 ├── pinger_vessel      pure   submersible motion, ballast, resources, noise signature
 ├── pinger_procgen     pure   generation pipeline + `trenchgen` CLI
-└── pinger             Bevy   the game: plugins adapting the pure crates
+└── pinger             Bevy   the game: plugins adapting the pure crates; runtime modes; agent session
+```
+
+Planned (ADR 0008, headless agent play):
+
+```
+├── pinger_agent_protocol  pure   versioned Observation/Command/Request schemas, JSON-lines codec, .pingrec (P0-11)
+├── pinger_bots            pure   scripted policies over the protocol: waypoint_pilot, cautious, reckless, completionist
+└── pinger_playtest        pure   bins `pinger-playtest` (batch matrix + reports) and `pinger-mcp` (MCP server)
 ```
 
 Dependency direction (no cycles, and no `bevy` below the line):
@@ -35,6 +43,10 @@ pinger_procgen │            │             │
 | Module / plugin | Phase | Responsibility |
 |---|---|---|
 | `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
+| `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu) and launch options |
+| `command` | P0-09 | `PilotCommand`/`UiCommand` stream: the **only** input to the rules; command log |
+| `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen` |
+| `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |
 | `presentation` | 0 | cameras, placeholder screens |
 | `tuning` | P0-05 | RON tunables as hot-reloadable assets → resources |
 | `wave` | 1 | GPU FDTD: buffers, substep dispatch, emitter upload (render world) |
@@ -51,8 +63,9 @@ pinger_procgen │            │             │
 ### Frame / schedule outline
 
 ```
-FixedUpdate (60 Hz)          input → vessel model → collisions → emissions → ledger → AI brains
-Update                       slice-window streaming, HUD/fathometer, audio parameter updates
+FixedUpdate (60 Hz)          commands (human BEI | agent | replay) → vessel model → collisions → emissions
+                             → wave clock (substeps; CPU backend steps here) → ledger → AI brains → perception
+Update                       slice-window streaming; renderers/audio draw perception data (windowed only)
 Render world:
   Render/Prepare             upload emitters, material window strips, listener positions
   Render/PrepareBindGroups   bind groups
@@ -75,7 +88,11 @@ default hydrophone resolves).
 is a `TrenchPos` component (or `pinger_vessel` state). Screen-space is a
 projection that the presentation code owns.
 
-**Time.** Simulation rules run in `FixedUpdate`. Anything about acoustic arrival
+**Agent parity (ADR 0008).** The rules read only `CurrentCommands`. Everything perceivable is produced as data in
+`perception`, and presentation/audio only render it. Each feature is playable headlessly through the same path.
+Fair observations never include hidden state, and the oracle is a separate, flagged channel.
+
+**Time.** Simulation rules run in `FixedUpdate`, and that includes the wave clock. Anything about acoustic arrival
 time uses `pinger_acoustics::timing::WaveTiming` (ADR 0004). The game sound speed
 (default 90 m/s) is a **playtest dial**: read the resource every frame and never cache
 anything derived from it. Express ranges in metres or cells, and loudness in dB.
@@ -111,6 +128,9 @@ They return data.
 | Determinism and snapshots | `insta` hashes of generated sectors | `pinger_procgen/tests` | `check.sh --quick` |
 | Headless ECS scenarios | `MinimalPlugins` + `StatesPlugin` + plugins | `crates/pinger/tests` | `check.sh` |
 | GPU parity | raw `wgpu` 30, same WGSL, compared with the CPU reference | `#[ignore]`d tests named `gpu_*` | `PINGER_GPU_TESTS=1 scripts/check.sh` |
+| Determinism | checksum sequence over replays, 2 processes, varied thread counts | `crates/pinger/tests/determinism.rs` | `check.sh` |
+| Agent scenarios | bots via session API / stdio, headless-cpu | `#[ignore]`d `agent_*` tests | `PINGER_AGENT_TESTS=1 scripts/check.sh` |
+| Agent playtests | `pinger-playtest` matrix + MCP LLM runs | `playtest_logs/` | phase gates, nightly later |
 | Manual | playtest checklists in `docs/playtests/` | — | phase gates |
 
 ## Performance budgets
@@ -128,6 +148,7 @@ figure. Re-measure on real minimum-spec hardware (or a Steam Deck-class device) 
 | FixedUpdate (vessel + AI + ledger) | ≤ 1.0 ms CPU |
 | Sector generation incl. readability check | ≤ 10 s (background task) |
 | Sector memory | ≤ 100 MB |
+| Headless-cpu speed (dev box, 1 process) | ≥ 5× real time with a ping in flight; ≥ 50× quiet |
 | Max FDTD substeps per frame | 16 (`MAX_SUBSTEPS_PER_FRAME`) |
 
 ## Dev environment

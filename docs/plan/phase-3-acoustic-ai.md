@@ -4,6 +4,10 @@ Goal: creatures that hear the sub through the same emissions the player sees
 and hears, with a Latcher and a simplified Listener, both defeatable with sound
 discipline and the thermocline drop.
 
+**Agent gate (ADR 0008):** a `cautious` bot playing from the fair channel, including `HeardCue`s, survives a
+scripted Listener encounter in `test_sector` by using the thermocline drop in ≥ 60 % of 50 seeded runs. A
+`reckless` bot does so in ≤ 20 %. That gap is the first automated evidence for pillar 1.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | todo |
@@ -15,6 +19,9 @@ discipline and the thermocline drop.
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | todo |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
+| P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | todo |
+| P3-11 | Oracle observation channel | P2-14, P3-06 | G | todo |
+| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | todo |
 
 ---
 
@@ -93,5 +100,36 @@ discipline and the thermocline drop.
 
 ### P3-09 · Headless AI scenario suite
 - **Paths:** `crates/pinger/tests/ai_scenarios.rs`
-- **Spec:** Scripted inputs on `test_sector` with fixed seeds, and assertions on creature state over time. Uses the P0-07
+- **Spec:** Scripted `PilotCommand` sequences on `test_sector` with fixed seeds, and assertions on creature state over time. Uses the P0-07
   harness and runs the ledger only (no GPU). Covers P3-04 to P3-07 acceptance. Each scenario takes < 2 s of wall time.
+
+### P3-10 · `HeardCue` perception
+- **Depends:** P3-01, P2-14
+- **Paths:** `crates/pinger/src/perception/hearing.rs`, `crates/pinger_acoustics/src/ledger.rs` (sub as listener)
+- **Goal:** ADR 0008 R3. Agents can't hear, so they get exactly what a human could hear, as data.
+- **Spec:** Run the ledger with the **sub's hydrophone** as listener. For each emission that is audible over the
+  ambient and self-noise (the sub's own running systems mask quiet contacts), produce a `HeardCue { id, signature_id,
+  band, level_db, snr_db, bearing_deg, elevation, onset_tick, duration }`. Bearing is quantised and jittered to the
+  hydrophone's precision (tunable; better with the phase 11 upgrade). Elevation is "above / level / below" only.
+  It is delayed by the arrival time. The audio plugin (P5-03) and the bearing ring (P5-06) render **these cues and
+  nothing else**. Own-ship sounds appear as `self` cues, the way a human hears their own scrubber.
+- **Acceptance:** a cue appears for every sound the P5 audio would play, and none for inaudible ones. Running
+  dark lets quieter contacts appear (self-noise masking works).
+- **Tests:** masking table tests; arrival-delay test; quantisation test.
+
+### P3-11 · Oracle channel
+- **Depends:** P2-14, P3-06
+- **Paths:** `crates/pinger/src/agent/oracle.rs`
+- **Spec:** `OracleObservation`: true sub state, creatures (kind, position, FSM state, interest, last heard
+  estimate), recorder and extraction positions, and the nav graph. It is only present when the session was created
+  with `channel: Oracle`. The replay header and every report carry the channel. Fair-channel bots fail to compile
+  against oracle fields (separate types, not `Option`s on the fair observation).
+- **Acceptance:** a fair session's observation JSON never contains oracle keys (test).
+
+### P3-12 · Threat-response bots
+- **Depends:** P3-10, P2-16
+- **Paths:** `crates/pinger_bots/src/{cautious,reckless}.rs`
+- **Spec:** `cautious`: pings sparingly, and when it hears an unknown or threat signature it runs dark, trims
+  neutral, and uses the thermocline drop if the threat cue closes in. `reckless`: pulses often and runs at full
+  throttle. Both use the fair channel only. Their decision logs (why it ran dark at tick N) go into replay notes.
+- **Acceptance:** the phase gate above.
