@@ -357,6 +357,17 @@
           "type": "string",
           "default": ""
         },
+        "screenshot": {
+          "description": "The whole CRT screen as a human sees it (P1-14): a PNG of the real\ncomposite with every effect, on the GPU backend (`headless-gpu`) when\nasked for. `screenshot.tick` says which tick it shows (readback lags\na fixed number of ticks). Absent on `headless-cpu`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenshotFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "tick": {
           "description": "Fixed tick (60 per game second).",
           "type": "integer",
@@ -1100,6 +1111,38 @@
           "const": "heading_up"
         }
       ]
+    },
+    "ScreenshotFrame": {
+      "description": "One full-screen CRT image. See the [module docs](self).",
+      "type": "object",
+      "properties": {
+        "height": {
+          "description": "Height in pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "png": {
+          "description": "8-bit RGB PNG of the screen, base64.",
+          "type": "string",
+          "default": ""
+        },
+        "tick": {
+          "description": "Fixed tick whose frame this is (at most the observation's tick).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "width": {
+          "description": "Width in pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
     },
     "SettingValue": {
       "description": "A value for [`UiCommand::SetSetting`].",

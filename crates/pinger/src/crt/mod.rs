@@ -29,9 +29,11 @@
 //!
 //! # For later tasks
 //!
-//! * P1-14: in `headless-gpu` the default view already renders into
-//!   `OffscreenTarget` (every camera is retargeted there). Another target:
-//!   [`spawn_crt_view`] with its own `RenderTarget` and render layer.
+//! * P1-14 (done): in `headless-gpu` the default view renders into
+//!   `OffscreenTarget` (cameras left on the default primary-window target are
+//!   retargeted there), which `perception::screenshot` reads back. Another
+//!   target: [`spawn_crt_view`] with its own `RenderTarget` and render layer
+//!   (kept as given).
 //! * P1-08b (sandbox picking, overlays): [`CrtLayout`] (`Res<CrtLayout>`
 //!   for the default view, or [`CrtLayout::new`]) maps screen pixels ↔
 //!   logical cells / world metres, curvature included. [`CrtOverlay`] is an

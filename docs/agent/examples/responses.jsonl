@@ -3,6 +3,7 @@
 {"type":"observation","tick":60,"time_s":1.0,"channel":"fair","screen":"dive","events":[{"tick":31,"type":"screen_changed","screen":"dive"},{"tick":58,"type":"warning","id":"hull_stress","text":"HULL STRESS"}]}
 {"type":"observation","tick":60,"time_s":1.0,"channel":"oracle","screen":"dive","oracle":{}}
 {"type":"observation","tick":120,"time_s":2.0,"channel":"fair","screen":"sandbox","scope":{"size":4,"orientation":"north_up","up_deg":0.0,"metres_per_px":110.0,"saturation":1.0,"gamma":1.0,"green":"AAAAAAAoyAAA/1oAAAAAAA==","amber":"AAAAAAAAAAAAAAAAAAAAAA=="}}
+{"type":"observation","tick":122,"time_s":2.033333333333333,"channel":"fair","screen":"sandbox","screenshot":{"tick":120,"width":2,"height":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR42mNgYGAw/p8GAAMEAZkVUatGAAAAAElFTkSuQmCC"}}
 {"type":"ok","tick":60}
 {"type":"error","code":"not_ready","message":"step before reset"}
 {"type":"error","code":"version_mismatch","message":"protocol version 2, this build speaks 1"}

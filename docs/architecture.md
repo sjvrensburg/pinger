@@ -75,6 +75,7 @@ Render world:
       fdtd substeps ×N  →  per-frame envelope  →  listener sampling  →  phosphor persistence
   Readback (async, ~1 frame late) → ReadbackComplete observer → AI perception (main world)
 Camera pass                  CRT composite (phosphor + ghost contours + fathometer + HUD)
+  headless-gpu: Readback of OffscreenTarget on request → LatestScreenshot (frame of tick T after update T+2, P1-14)
 ```
 
 ## Conventions

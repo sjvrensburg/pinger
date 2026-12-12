@@ -16,11 +16,11 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::render_resource::{PollType, TextureFormat};
+use bevy::render::render_resource::{PollType, TextureFormat, TextureUsages};
 use bevy::render::renderer::RenderDevice;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
-use bevy::window::ExitCondition;
+use bevy::window::{ExitCondition, WindowRef, WindowResolution};
 use bevy::winit::WinitPlugin;
 use pinger_core::Seed;
 
@@ -71,12 +71,27 @@ impl RuntimeMode {
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunSeed(pub Seed);
 
-/// Size of the offscreen render target in `headless-gpu` mode (matches the window).
-pub const OFFSCREEN_SIZE: UVec2 = UVec2::new(1600, 900);
+/// Default window size (logical pixels) in `windowed` mode.
+pub const WINDOW_SIZE: UVec2 = UVec2::new(1600, 900);
 
-/// The image every camera renders into in `headless-gpu` mode (P1-14 reads it back).
+/// Default size of the offscreen render target in `headless-gpu` mode, and so
+/// of its screenshots (P1-14). `--screen-size` changes it.
+pub const DEFAULT_SCREEN_SIZE: UVec2 = UVec2::new(960, 540);
+
+/// Largest `--screen-size` side accepted (wgpu's guaranteed 2D texture limit).
+pub const MAX_SCREEN_SIDE: u32 = 8192;
+
+/// The image every camera renders into in `headless-gpu` mode: the screen a
+/// human would see, which [`crate::perception::screenshot`] reads back.
+///
+/// `Rgba8UnormSrgb` with `COPY_SRC`, so `Readback::texture(image)` works on it.
 #[derive(Resource, Debug, Clone)]
-pub struct OffscreenTarget(pub Handle<Image>);
+pub struct OffscreenTarget {
+    /// The render target image (render world only: no main-world pixels).
+    pub image: Handle<Image>,
+    /// Its size in pixels (`--screen-size`, default [`DEFAULT_SCREEN_SIZE`]).
+    pub size: UVec2,
+}
 
 /// Build the app for `opts.mode`. Headless apps must then go through
 /// [`HeadlessRunner`] (or [`prepare_manual`] + [`update_once`]); windowed apps call `run()`.
@@ -94,7 +109,7 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     match mode {
         RuntimeMode::Windowed => {
             app.insert_resource(ClearColor(Color::BLACK))
-                .add_plugins(windowed_plugins());
+                .add_plugins(windowed_plugins(opts.screen_size));
         }
         RuntimeMode::HeadlessCpu => {
             app.add_plugins((MinimalPlugins, StatesPlugin));
@@ -102,7 +117,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
         RuntimeMode::HeadlessGpu => {
             app.insert_resource(ClearColor(Color::BLACK))
                 .add_plugins(offscreen_plugins())
-                .add_plugins(OffscreenPlugin);
+                .add_plugins(OffscreenPlugin {
+                    size: opts.screen_size.unwrap_or(DEFAULT_SCREEN_SIZE),
+                });
         }
     }
     if mode.is_headless() {
@@ -135,12 +152,19 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     app
 }
 
-fn windowed_plugins() -> impl PluginGroup {
+/// `screen_size` (`--screen-size`) asks for exactly that many physical
+/// pixels (scale factor 1), the size a `headless-gpu` screenshot of the same
+/// size is laid out for; otherwise [`WINDOW_SIZE`] logical pixels.
+fn windowed_plugins(screen_size: Option<UVec2>) -> impl PluginGroup {
+    let resolution = match screen_size {
+        Some(size) => WindowResolution::from(size).with_scale_factor_override(1.0),
+        None => WINDOW_SIZE.into(),
+    };
     DefaultPlugins
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: "PINGER".into(),
-                resolution: OFFSCREEN_SIZE.into(),
+                resolution,
                 ..default()
             }),
             ..default()
@@ -167,28 +191,50 @@ fn offscreen_plugins() -> impl PluginGroup {
         .disable::<WinitPlugin>()
 }
 
-/// Creates [`OffscreenTarget`] and points every camera at it.
-struct OffscreenPlugin;
+/// Creates [`OffscreenTarget`] and points every camera that would render to
+/// the (absent) primary window at it.
+struct OffscreenPlugin {
+    size: UVec2,
+}
 
 impl Plugin for OffscreenPlugin {
     fn build(&self, app: &mut App) {
         let mut image = Image::new_target_texture(
-            OFFSCREEN_SIZE.x,
-            OFFSCREEN_SIZE.y,
+            self.size.x,
+            self.size.y,
             TextureFormat::Rgba8UnormSrgb,
             None,
         );
+        // Screenshots read it back (`Readback::texture` copies texture → buffer).
+        image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         image.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(OffscreenTarget(handle))
-            .add_observer(retarget_camera);
+        app.insert_resource(OffscreenTarget {
+            image: handle,
+            size: self.size,
+        })
+        .add_observer(retarget_camera);
     }
 }
 
-fn retarget_camera(add: On<Add<Camera>>, target: Res<OffscreenTarget>, mut commands: Commands) {
+/// A camera spawned with the default target (the primary window, which does
+/// not exist offscreen) renders into [`OffscreenTarget`] instead. Cameras that
+/// chose their own target (an image, another window, a texture view) keep it.
+fn retarget_camera(
+    add: On<Add<Camera>>,
+    targets: Query<&RenderTarget>,
+    target: Res<OffscreenTarget>,
+    mut commands: Commands,
+) {
+    if !targets
+        .get(add.entity)
+        .is_ok_and(|t| matches!(t, RenderTarget::Window(WindowRef::Primary)))
+    {
+        return;
+    }
     commands
         .entity(add.entity)
-        .insert(RenderTarget::from(target.0.clone()));
+        .insert(RenderTarget::from(target.image.clone()));
 }
 
 /// Finish plugin setup for an app that is pumped manually instead of `run()`.

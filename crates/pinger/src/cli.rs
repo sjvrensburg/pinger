@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use crate::runtime::RuntimeMode;
+use bevy::math::UVec2;
+
+use crate::runtime::{MAX_SCREEN_SIDE, RuntimeMode};
 use crate::wave::WaveBackend;
 
 /// Help text for `pinger --help`.
@@ -22,6 +24,8 @@ usage: pinger [options]
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec and verify its checksums (headless)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
+  --screen-size WxH       screen size in pixels: the headless-gpu render target and its
+                          screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
 ";
 
@@ -58,6 +62,11 @@ pub struct LaunchOptions {
     /// CPU wave solver threads ([`CpuWaveSettings::threads`](crate::wave::CpuWaveSettings::threads);
     /// `None`: all cores).
     pub wave_threads: Option<usize>,
+    /// Screen size in physical pixels: the `headless-gpu` render target (and
+    /// screenshot) size, default [`DEFAULT_SCREEN_SIZE`](crate::runtime::DEFAULT_SCREEN_SIZE),
+    /// or the window size at scale factor 1. Fixed for the process (the
+    /// target is created at startup); presentation only, so not in replays.
+    pub screen_size: Option<UVec2>,
     /// `--help` was given.
     pub help: bool,
 }
@@ -148,6 +157,13 @@ impl LaunchOptions {
                             .map_err(|_| bad("--wave-threads", v, "expected a count"))?,
                     );
                 }
+                "--screen-size" => {
+                    let v = value("--screen-size")?;
+                    opts.screen_size =
+                        Some(parse_size(&v).ok_or_else(|| {
+                            bad("--screen-size", v, "expected WxH, e.g. 960x540")
+                        })?);
+                }
                 _ => return Err(CliError::Unknown(arg)),
             }
         }
@@ -166,6 +182,11 @@ impl LaunchOptions {
         }
         if let Err(err) = self.wave_backend() {
             return Err(CliError::NoGpu(err));
+        }
+        if self.screen_size.is_some() && !self.mode.renders() {
+            return Err(CliError::Conflict(
+                "--screen-size needs a renderer (windowed or --headless gpu)",
+            ));
         }
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
@@ -186,6 +207,14 @@ impl LaunchOptions {
         }
         Ok(())
     }
+}
+
+/// `WxH` with both sides in `1..=MAX_SCREEN_SIDE`.
+fn parse_size(text: &str) -> Option<UVec2> {
+    let (w, h) = text.split_once(['x', 'X'])?;
+    let size = UVec2::new(w.parse().ok()?, h.parse().ok()?);
+    let ok = |side: u32| (1..=MAX_SCREEN_SIDE).contains(&side);
+    (ok(size.x) && ok(size.y)).then_some(size)
 }
 
 fn bad(flag: &'static str, value: String, reason: &'static str) -> CliError {
@@ -264,6 +293,41 @@ mod tests {
         assert!(matches!(
             parse("--wave-threads -2"),
             Err(CliError::BadValue { .. })
+        ));
+    }
+
+    #[test]
+    fn screen_size() {
+        let o = parse("--headless gpu --ticks 1 --screen-size 960x540").expect("valid");
+        assert_eq!(o.screen_size, Some(UVec2::new(960, 540)));
+        let o = parse("--screen-size 1280X720").expect("valid windowed");
+        assert_eq!(o.screen_size, Some(UVec2::new(1280, 720)));
+        assert_eq!(
+            parse("--headless gpu --ticks 1").expect("ok").screen_size,
+            None
+        );
+        for bad_size in [
+            "960",
+            "0x540",
+            "960x",
+            "x540",
+            "-1x2",
+            "9000x10",
+            "960x540x1",
+        ] {
+            assert!(
+                matches!(
+                    parse(&format!(
+                        "--headless gpu --ticks 1 --screen-size {bad_size}"
+                    )),
+                    Err(CliError::BadValue { .. })
+                ),
+                "{bad_size}"
+            );
+        }
+        assert!(matches!(
+            parse("--headless cpu --ticks 1 --screen-size 960x540"),
+            Err(CliError::Conflict(_))
         ));
     }
 

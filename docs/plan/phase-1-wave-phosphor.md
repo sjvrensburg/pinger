@@ -7,6 +7,7 @@ fade like phosphor. The CPU reference and the GPU kernel agree.
 **Agent gate (ADR 0008):** in both `headless-cpu` and `headless-gpu`, a test drives the sandbox with
 `PilotCommand` pings and gets a scope observation in which the cavern walls are lit. CPU and GPU
 observations agree within tolerance.
+**Met (P1-14):** CPU `agent_gate_cpu_drives_the_sandbox_through_commands` + `cpu_sandbox_pulse_lights_the_walls_near_start`; GPU `gpu_agent_gate_screenshot_shows_the_lit_walls` (233/233 wall pixels lit); agreement `gpu_agent_gate_cpu_and_gpu_observations_agree` (worst 2/255) — all in `crates/pinger/tests/sandbox.rs`.
 
 Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 `compute_shader_game_of_life.rs` (`scripts/fetch-bevy-ref.sh`).
@@ -27,7 +28,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08b | — | todo |
 | P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | done (3199a11) |
 | P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | done (739ba63) |
-| P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | todo |
+| P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (pending merge) |
 | P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
 
 ---

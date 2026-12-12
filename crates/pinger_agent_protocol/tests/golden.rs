@@ -4,8 +4,8 @@
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
     Backend, Channel, MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request,
-    Response, SandboxAction, ScopeFrame, ScopeOrientation, SettingValue, TrimSetting, UiCommand,
-    WaitEvent,
+    Response, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue,
+    TrimSetting, UiCommand, WaitEvent,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -77,6 +77,20 @@ fn golden_responses_parse() {
     assert_eq!(scope.green_at(2, 1), Some(200));
     assert!(scope.amber.iter().all(|&a| a == 0));
     assert!(obs.oracle.is_none());
+    assert!(obs.screenshot.is_none());
+    // P1-14: a full-screen CRT image (base64 PNG) and the tick it shows.
+    let Response::Observation(obs) = &resps[5] else {
+        panic!("expected an observation with a screenshot")
+    };
+    let shot = obs.screenshot.as_ref().expect("screenshot");
+    assert_eq!((shot.tick, shot.width, shot.height), (120, 2, 1));
+    assert!(shot.tick <= obs.tick);
+    assert!(
+        shot.png.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "{:?}",
+        &shot.png[..8]
+    );
+    assert!(obs.scope.is_none());
 }
 
 #[test]
@@ -103,6 +117,16 @@ fn scope_frames_round_trip_in_observations() {
     });
     round_trip(&resp);
     let line = encode_line(&resp).expect("encode");
+    let with_screenshot = Response::Observation(Observation {
+        screenshot: Some(ScreenshotFrame {
+            tick: 5,
+            width: 960,
+            height: 540,
+            png: (0..1000u32).map(|i| (i * 13 % 256) as u8).collect(),
+        }),
+        ..Default::default()
+    });
+    round_trip(&with_screenshot);
     // Two 128² planes: 2 · 21 848 base64 characters plus a little JSON.
     assert!(line.len() < 2 * 21_848 + 400, "{} bytes", line.len());
 }

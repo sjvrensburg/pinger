@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::scope::ScopeFrame;
+use crate::screenshot::ScreenshotFrame;
 
 /// Which wave backend a session runs on (ADR 0008 decision 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
@@ -231,6 +232,12 @@ pub struct Observation {
     /// shows its scope as screenshots, P1-14).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeFrame>,
+    /// The whole CRT screen as a human sees it (P1-14): a PNG of the real
+    /// composite with every effect, on the GPU backend (`headless-gpu`) when
+    /// asked for. `screenshot.tick` says which tick it shows (readback lags
+    /// a fixed number of ticks). Absent on `headless-cpu`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screenshot: Option<ScreenshotFrame>,
     /// Oracle data; `None` on the fair channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleObservation>,

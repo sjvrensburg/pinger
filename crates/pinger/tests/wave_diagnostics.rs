@@ -27,6 +27,8 @@ use pinger_agent_protocol::{PilotAction, PingKind};
 fn app_with_diagnostics(mode: RuntimeMode) -> App {
     let mut app = build_app(&LaunchOptions {
         mode,
+        // The P1-10 numbers were taken with a 1600×900 target.
+        screen_size: mode.renders().then_some(pinger::runtime::WINDOW_SIZE),
         ..Default::default()
     });
     app.add_plugins(WaveDiagnosticsPlugin);

@@ -1,16 +1,23 @@
 //! P1-08b: the sandbox scene, driven headlessly through `build_app` and
-//! `PendingCommands` only (the phase-1 agent gate, CPU side).
+//! `PendingCommands` only (the phase-1 agent gate).
 //!
-//! The `gpu_` test fires a Pulse in `headless-gpu` and reads the phosphor
-//! display texture back to check that the cavern walls near the start light up.
+//! The `gpu_` tests fire a Pulse in `headless-gpu`: one reads the phosphor
+//! display texture back, one takes the agent's screenshot observation (P1-14)
+//! and finds the walls near the start lit on it, and one checks that the GPU
+//! screenshot and the `headless-cpu` scope observation agree.
 
 use bevy::prelude::*;
 use pinger::command::{PendingCommands, RecordedCommands};
+use pinger::crt::{CrtLayout, CrtTuning};
 use pinger::determinism::{ChecksumSettings, WorldChecksum, install_replay, recording};
-use pinger::perception::{LatestScope, ScopeCapture};
+use pinger::perception::{
+    LatestScope, LatestScreenshot, SCREENSHOT_LAG_TICKS, ScopeCapture, ScreenshotCapture,
+    ScreenshotObservation,
+};
 use pinger::runtime::RuntimeMode;
 use pinger::sandbox::{SANDBOX_SELECT_ID, SandboxFocus};
-use pinger::testing::{headless_app_with, run_until, step_fixed};
+use pinger::testing::{headless_app_with, run_until, sim_tick, step_fixed};
+use pinger::tuning::Tuned;
 use pinger::wave::{
     PendingEmissions, PhosphorField, WaveClock, WaveFocus, WaveTick, WaveWindow, WaveWorldSource,
 };
@@ -147,8 +154,9 @@ fn title_select_enters_and_sandbox_commands_are_ignored_elsewhere() {
 /// steps, all through `PendingCommands`, change the main-world state as the
 /// controls promise.
 // The CPU phosphor field and the scope observation after a Pulse:
-// `cpu_sandbox_pulse_lights_the_walls_near_start` (P1-12, P1-13).
-// TODO(P1-14): compare with the headless-gpu (screenshot) observation.
+// `cpu_sandbox_pulse_lights_the_walls_near_start` (P1-12, P1-13); the GPU
+// screenshot observation: `gpu_agent_gate_screenshot_shows_the_lit_walls`,
+// and the two compared: `gpu_agent_gate_cpu_and_gpu_observations_agree` (P1-14).
 #[test]
 fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     let mut app = launch(RuntimeMode::HeadlessCpu, true);
@@ -599,4 +607,299 @@ fn gpu_sandbox_pulse_lights_the_walls_near_start() {
         lit * 2 > wall,
         "only {lit} of {wall} wall cells near START lit"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Phase-1 agent gate, GPU half (P1-14): the screenshot observation
+// ---------------------------------------------------------------------------
+
+/// A `headless-gpu` sandbox app (GPU wave backend), entered, or `None`
+/// without an adapter.
+fn gpu_sandbox(name: &str, crt: Option<CrtTuning>) -> Option<App> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let built = catch_unwind(AssertUnwindSafe(|| launch(RuntimeMode::HeadlessGpu, true)));
+    let mut app = match built {
+        Ok(app)
+            if app
+                .world()
+                .contains_resource::<bevy::render::renderer::RenderDevice>() =>
+        {
+            app
+        }
+        _ => {
+            eprintln!("{name}: no GPU adapter; skipped");
+            return None;
+        }
+    };
+    if let Some(crt) = crt {
+        app.world_mut().insert_resource(Tuned(crt));
+    }
+    enter(&mut app);
+    Some(app)
+}
+
+/// Ask for the screen of the next tick and step until it has arrived (the
+/// documented lag). Returns the observation's tick and the screenshot.
+fn screenshot(app: &mut App) -> (u64, ScreenshotObservation) {
+    app.world_mut().insert_resource(ScreenshotCapture::Once);
+    step_fixed(app, 1);
+    let shown = sim_tick(app);
+    step_fixed(app, SCREENSHOT_LAG_TICKS);
+    let shot = app
+        .world()
+        .resource::<LatestScreenshot>()
+        .0
+        .clone()
+        .expect("screenshot arrived");
+    assert_eq!(shot.tick, shown, "the screenshot shows the requested tick");
+    (sim_tick(app), shot)
+}
+
+/// The screenshot as an agent receives it: in a JSON-lines `observation`,
+/// base64 PNG, decoded back to RGB.
+fn through_the_wire(now: u64, shot: &ScreenshotObservation) -> image::RgbImage {
+    use pinger_agent_protocol::codec::{decode_line, encode_line};
+    use pinger_agent_protocol::{Observation, Response};
+    let line = encode_line(&Response::Observation(Observation {
+        tick: now,
+        time_s: now as f64 / 60.0,
+        screen: "sandbox".into(),
+        screenshot: Some(shot.to_frame().expect("png")),
+        ..Default::default()
+    }))
+    .expect("encode");
+    eprintln!(
+        "screenshot observation: {} bytes of JSON for {}x{}",
+        line.len(),
+        shot.size.x,
+        shot.size.y
+    );
+    let Response::Observation(obs) = decode_line::<Response>(&line).expect("decode") else {
+        panic!("not an observation");
+    };
+    let frame = obs.screenshot.expect("screenshot on the wire");
+    assert_eq!(
+        (frame.tick, frame.width, frame.height),
+        (shot.tick, shot.size.x, shot.size.y)
+    );
+    image::load_from_memory_with_format(&frame.png, image::ImageFormat::Png)
+        .expect("PNG")
+        .into_rgb8()
+}
+
+/// Screen pixels (deduplicated) of the water cells along a wall within 80 m
+/// of START, through the composite's own mapping (curvature included).
+fn wall_pixels(layout: &CrtLayout) -> Vec<UVec2> {
+    let px = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    walls_near_start_lit(|c| {
+        if let Some(p) = layout.world_to_screen(c.center()) {
+            px.borrow_mut().insert((p.x as u32, p.y as u32));
+        }
+        0.0
+    });
+    px.into_inner()
+        .into_iter()
+        .map(|(x, y)| UVec2::new(x, y))
+        .collect()
+}
+
+/// Phosphor green on screen: the palette's green dominates and is bright
+/// (the noise floor stays under 80 in `g`).
+fn green_lit(p: &image::Rgb<u8>) -> bool {
+    let [r, g, b] = p.0;
+    g >= 100 && g > r && g > b
+}
+
+/// Phase-1 agent gate (GPU half): in `headless-gpu`, a Pulse fired through
+/// `PendingCommands` in the sandbox lights the cavern walls near START on the
+/// agent's screenshot observation, the full CRT screen with every effect on,
+/// received as a PNG in a JSON observation. The fathometer strip is black.
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_agent_gate_screenshot_shows_the_lit_walls() {
+    let Some(mut app) = gpu_sandbox("gpu_agent_gate_screenshot_shows_the_lit_walls", None) else {
+        return;
+    };
+    assert_eq!(
+        app.world().resource::<Tuned<CrtTuning>>().0,
+        CrtTuning::default(),
+        "effects on"
+    );
+    let (now, dark) = screenshot(&mut app);
+    let dark = through_the_wire(now, &dark);
+
+    ping(&mut app, PingKind::Pulse);
+    step_fixed(&mut app, 80);
+    let (now, shot) = screenshot(&mut app);
+    let img = through_the_wire(now, &shot);
+    assert_eq!(img.dimensions(), (960, 540));
+
+    let layout = *app.world().resource::<CrtLayout>();
+    let crt = app.world().resource::<Tuned<CrtTuning>>().0;
+    assert_eq!(layout.viewport, Vec2::new(960.0, 540.0));
+    let wall = wall_pixels(&layout);
+    let lit = |img: &image::RgbImage| {
+        wall.iter()
+            .filter(|p| green_lit(img.get_pixel(p.x, p.y)))
+            .count()
+    };
+    let (lit_before, lit_after) = (lit(&dark), lit(&img));
+    // The fathometer strip (right of the scope tube) is black, before and after.
+    let strip = (960.0 * crt.scope_fraction).ceil() as u32 + 1;
+    let strip_max = |img: &image::RgbImage| {
+        (0..540)
+            .flat_map(|y| (strip..960).map(move |x| (x, y)))
+            .map(|(x, y)| img.get_pixel(x, y).0.into_iter().max().unwrap_or(0))
+            .max()
+            .unwrap_or(0)
+    };
+    eprintln!(
+        "sandbox screenshot: {lit_after} of {} wall pixels near START lit at tick {} ({lit_before} before the ping); strip max {}",
+        wall.len(),
+        shot.tick,
+        strip_max(&img)
+    );
+    assert!(wall.len() > 200, "{} wall pixels", wall.len());
+    assert!(
+        lit_before * 50 < wall.len(),
+        "{lit_before} lit before any ping"
+    );
+    assert!(
+        lit_after * 10 > wall.len() * 9,
+        "only {lit_after} of {} wall pixels near START lit",
+        wall.len()
+    );
+    assert_eq!(strip_max(&dark), 0, "fathometer strip must be black");
+    assert_eq!(strip_max(&img), 0, "fathometer strip must be black");
+}
+
+/// Phase-1 agent gate ("CPU and GPU observations agree"): the same commands
+/// in `headless-cpu` (CPU wave backend, the P1-13 scope observation: 128²,
+/// max-pooled, quantised) and in `headless-gpu` (GPU wave backend, the
+/// screenshot with `CrtTuning::effects_off`), at the same tick. The
+/// screenshot is pooled onto the observation's pixels the same way (max of
+/// the green of every screen pixel whose cell falls in the pixel, through the
+/// composite's mapping) and compared with the observation's raster (the CRT
+/// tone curve, P1-13), in sRGB green bytes.
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_agent_gate_cpu_and_gpu_observations_agree() {
+    use pinger::crt::mapping::{ppi_offset, scope_coords};
+    let name = "gpu_agent_gate_cpu_and_gpu_observations_agree";
+    let crt = CrtTuning::default().effects_off();
+    let Some(mut gpu) = gpu_sandbox(name, Some(crt)) else {
+        return;
+    };
+    let mut cpu = launch(RuntimeMode::HeadlessCpu, true);
+    enter(&mut cpu);
+    assert_eq!(sim_tick(&cpu), sim_tick(&gpu));
+    for app in [&mut cpu, &mut gpu] {
+        ping(app, PingKind::Pulse);
+        step_fixed(app, 80);
+    }
+    cpu.world_mut().insert_resource(ScopeCapture::Once);
+    step_fixed(&mut cpu, 1);
+    let obs = cpu
+        .world()
+        .resource::<LatestScope>()
+        .0
+        .clone()
+        .expect("CPU scope observation");
+    let (_, shot) = screenshot(&mut gpu);
+    assert_eq!(obs.tick, shot.tick, "same tick");
+    assert!(
+        gpu.world().resource::<LatestScope>().0.is_none(),
+        "the GPU backend has no CPU scope"
+    );
+
+    let layout = *gpu.world().resource::<CrtLayout>();
+    let size = shot.size;
+    assert_eq!(layout.viewport, size.as_vec2());
+    let aspect = layout.aspect();
+    // The green each world cell shows on screen (max over its screen pixels;
+    // at ~1.2 px per cell every cell inside the PPI has at least one).
+    let mut shown = std::collections::BTreeMap::<(i32, i32), u8>::new();
+    for y in 0..size.y {
+        for x in 0..size.x {
+            let uv = (Vec2::new(x as f32, y as f32) + 0.5) / size.as_vec2();
+            let Some(c) = scope_coords(uv, layout.scope_fraction) else {
+                continue;
+            };
+            let Some(off) = ppi_offset(c, aspect, layout.ppi_radius, layout.view_cells, 0.0) else {
+                continue;
+            };
+            let cell = layout.origin.0 + (layout.view_centre + off).floor().as_ivec2();
+            let g = shot.pixel(x, y).expect("in the image")[1];
+            let m = shown.entry((cell.x, cell.y)).or_insert(g);
+            *m = (*m).max(g);
+        }
+    }
+    // Pool the screen onto the observation's pixels exactly as the
+    // observation pools the phosphor (P1-13: max over the cells under an
+    // `s × s` grid of sample points per pixel, north-up).
+    let n = obs.size as usize;
+    let k = obs.cells_per_px();
+    let s = k.ceil() as i64;
+    let step = obs.geometry.span_cells / (2 * i64::from(obs.size) * s) as f32;
+    let offset =
+        |x: u32, a: i64| (2 * (i64::from(x) * s + a) + 1 - i64::from(obs.size) * s) as f32 * step;
+    let pooled_at = |px: u32, py: u32| -> Option<u8> {
+        let mut m: Option<u8> = None;
+        for b in 0..s {
+            for a in 0..s {
+                let v = Vec2::new(offset(px, a), -offset(py, b));
+                let cell = obs.geometry.centre + v.floor().as_ivec2();
+                let g = *shown.get(&(cell.x, cell.y))?;
+                m = Some(m.map_or(g, |m| m.max(g)));
+            }
+        }
+        m
+    };
+    let raster = obs.raster_rgb(&crt);
+    let half = obs.size as f32 * 0.5;
+    let (mut compared, mut lit, mut sum, mut worst, mut flips) = (0u64, 0u64, 0u64, 0u8, 0u64);
+    let mut diffs = Vec::new();
+    for py in 0..obs.size {
+        for px in 0..obs.size {
+            // Inside 90 % of the disc: the rim pixels are partly outside it.
+            let r = (Vec2::new(px as f32, py as f32) + 0.5 - half).length();
+            if r > 0.9 * half {
+                continue;
+            }
+            let i = py as usize * n + px as usize;
+            let gpu_g = pooled_at(px, py).expect("every inner pixel's cells are on screen");
+            let cpu_g = raster[i * 3 + 1];
+            let d = cpu_g.abs_diff(gpu_g);
+            compared += 1;
+            sum += u64::from(d);
+            worst = worst.max(d);
+            diffs.push(d);
+            if cpu_g > 40 || gpu_g > 40 {
+                lit += 1;
+            }
+            // Lit on one side, dark on the other.
+            if (cpu_g >= 64 && gpu_g <= 16) || (gpu_g >= 64 && cpu_g <= 16) {
+                flips += 1;
+            }
+        }
+    }
+    diffs.sort_unstable();
+    let pct = |q: f64| diffs[((diffs.len() - 1) as f64 * q) as usize];
+    let mean = sum as f64 / compared as f64;
+    eprintln!(
+        "cpu scope vs gpu screenshot at tick {}: {compared} pixels, {lit} lit, mean |dg| {mean:.2}, p50 {} p90 {} p99 {} worst {worst}, lit/dark flips {flips}",
+        obs.tick,
+        pct(0.5),
+        pct(0.9),
+        pct(0.99)
+    );
+    // Tolerance: with one field (P1-13, `gpu_cpu_raster_matches_the_crt_composite`)
+    // the raster and the composite differ by at most 2/255 (quantisation and
+    // the f16 display texture); 2 more for the two solvers (GPU vs CPU wave
+    // within the P1-09 parity tolerance). Measured: mean 0.14, worst 2, no flips.
+    assert!(compared > 9_000, "{compared}");
+    assert!(lit > 1_000, "the Pulse is on both ({lit})");
+    assert!(mean < 0.5, "mean |dg| {mean}");
+    assert!(worst <= 4, "worst |dg| {worst}");
+    assert_eq!(flips, 0, "lit on one backend, dark on the other");
 }

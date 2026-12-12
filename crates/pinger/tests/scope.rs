@@ -277,10 +277,9 @@ fn read_target(app: &mut App, image: Handle<Image>, size: UVec2) -> Vec<[u8; 4]>
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_cpu_raster_matches_the_crt_composite() {
-    use bevy::render::render_resource::TextureUsages;
     use pinger::crt::CrtLayout;
     use pinger::crt::mapping::{ppi_offset, scope_coords};
-    use pinger::runtime::{OFFSCREEN_SIZE, OffscreenTarget};
+    use pinger::runtime::{OffscreenTarget, WINDOW_SIZE};
     use pinger::wave::WaveBackend;
     use pinger_agent_protocol::{SandboxAction, UiCommand};
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -290,6 +289,7 @@ fn gpu_cpu_raster_matches_the_crt_composite() {
             mode: RuntimeMode::HeadlessGpu,
             sandbox: true,
             wave_backend: Some(WaveBackend::Cpu),
+            screen_size: Some(WINDOW_SIZE),
             ..Default::default()
         })
     }));
@@ -306,13 +306,7 @@ fn gpu_cpu_raster_matches_the_crt_composite() {
             return;
         }
     };
-    let target = app.world().resource::<OffscreenTarget>().0.clone();
-    app.world_mut()
-        .resource_mut::<Assets<Image>>()
-        .get_mut(&target)
-        .expect("offscreen image")
-        .texture_descriptor
-        .usage |= TextureUsages::COPY_SRC;
+    let target = app.world().resource::<OffscreenTarget>().image.clone();
     let crt = CrtTuning::default().effects_off();
     app.world_mut().insert_resource(Tuned(crt));
     // Full resolution: one cell per pixel, so no pooling between the two.
@@ -340,7 +334,7 @@ fn gpu_cpu_raster_matches_the_crt_composite() {
     let obs = latest(&app).expect("CPU backend observation");
     assert_eq!(obs.cells_per_px(), 1.0);
     let frozen = app.world().resource::<PhosphorField>().texels().to_vec();
-    let size = OFFSCREEN_SIZE;
+    let size = WINDOW_SIZE;
     let gpu = read_target(&mut app, target, size);
     assert_eq!(
         app.world().resource::<PhosphorField>().texels(),

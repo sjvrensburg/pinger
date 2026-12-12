@@ -172,9 +172,8 @@ fn read_target(app: &mut App, image: Handle<Image>, size: UVec2) -> Vec<[u8; 4]>
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_crt_scope_lights_after_a_ping() {
-    use bevy::render::render_resource::TextureUsages;
     use pinger::command::PendingCommands;
-    use pinger::runtime::{OFFSCREEN_SIZE, OffscreenTarget};
+    use pinger::runtime::{OffscreenTarget, WINDOW_SIZE};
     use pinger::wave::WaveFocus;
     use pinger_acoustics::fixtures::TestCavern;
     use pinger_agent_protocol::{PilotAction, PingKind};
@@ -183,6 +182,7 @@ fn gpu_crt_scope_lights_after_a_ping() {
     let built = catch_unwind(AssertUnwindSafe(|| {
         headless_app_with(&LaunchOptions {
             mode: RuntimeMode::HeadlessGpu,
+            screen_size: Some(WINDOW_SIZE),
             ..Default::default()
         })
     }));
@@ -199,13 +199,7 @@ fn gpu_crt_scope_lights_after_a_ping() {
             return;
         }
     };
-    let target = app.world().resource::<OffscreenTarget>().0.clone();
-    app.world_mut()
-        .resource_mut::<Assets<Image>>()
-        .get_mut(&target)
-        .expect("offscreen image")
-        .texture_descriptor
-        .usage |= TextureUsages::COPY_SRC;
+    let target = app.world().resource::<OffscreenTarget>().image.clone();
     // Noise and flicker off so "lit" means phosphor; the layout is unchanged.
     let clean = CrtTuning {
         noise_intensity: 0.0,
@@ -217,7 +211,7 @@ fn gpu_crt_scope_lights_after_a_ping() {
     app.world_mut()
         .spawn(WaveFocus::at(TestCavern::START.center()));
     step_fixed(&mut app, 5);
-    let size = OFFSCREEN_SIZE;
+    let size = WINDOW_SIZE;
     let before = read_target(&mut app, target.clone(), size);
 
     app.world_mut()

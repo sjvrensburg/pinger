@@ -34,12 +34,24 @@ fn headless_cpu_builds_without_render_code() {
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_headless_builds() {
-    let mut runner = HeadlessRunner::new(build_app(&opts(RuntimeMode::HeadlessGpu)));
+    use bevy::render::render_resource::TextureUsages;
+    let app = build_app(&opts(RuntimeMode::HeadlessGpu));
+    // P1-14: the target can be read back, at the default screenshot size.
+    let target = app.world().resource::<OffscreenTarget>().clone();
+    assert_eq!(target.size, pinger::runtime::DEFAULT_SCREEN_SIZE);
+    let image = app.world().resource::<Assets<Image>>().get(&target.image);
+    let desc = &image.expect("offscreen image").texture_descriptor;
+    assert!(
+        desc.usage
+            .contains(TextureUsages::COPY_SRC | TextureUsages::RENDER_ATTACHMENT)
+    );
+    assert_eq!((desc.size.width, desc.size.height), (960, 540));
+    let mut runner = HeadlessRunner::new(app);
     assert_eq!(runner.step(5), None);
     assert_eq!(runner.tick(), 5);
     let app = runner.app_mut();
     assert!(app.world().get_resource::<RenderDevice>().is_some());
-    let target = app.world().resource::<OffscreenTarget>().0.clone();
+    let target = app.world().resource::<OffscreenTarget>().image.clone();
     let mut cameras = app.world_mut().query::<(&Camera, &RenderTarget)>();
     let targets: Vec<_> = cameras
         .iter(app.world())
