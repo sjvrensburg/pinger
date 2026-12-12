@@ -1,6 +1,6 @@
 //! The 2.5D trench data model (GDD section 9, ADR 0005).
 //!
-//! A sector is a stack of horizontal slices every 5 m. Modules (planned ones in italics):
+//! A sector is a stack of horizontal slices every 5 m. Modules:
 //!
 //! * [`volume`]: [`TrenchSectorVolume`], tiled storage of
 //!   [`pinger_core::Cell`] with uniform and palette tiles.
@@ -9,14 +9,20 @@
 //!   z +/- 15 m), whole or as the strips a scroll exposes.
 //! * [`column`](mod@column): fathometer column queries ([`ColumnProfile`], distance to
 //!   ceiling and floor) and the volume's trilinear [`pinger_core::DensityField`].
-//! * `fixtures` *(P2-04)*: hand-built test sectors until procgen lands.
+//! * [`fixtures`]: hand-built test sectors ([`test_sector`]), the regression
+//!   fixtures that stay after procgen lands.
 
 pub mod column;
+pub mod fixtures;
 pub mod thermocline;
 pub mod volume;
 pub mod window;
 
 pub use column::{ColumnProfile, column};
+pub use fixtures::{
+    Chamber, Feature, Passage, TestSector, WALL_LEVELS, WALL_RAMP_M, shared_test_sector,
+    test_sector, wall_cell, wall_level,
+};
 pub use thermocline::Thermocline;
 pub use volume::{
     OutOfBounds, PALETTE_MAX, PaletteTile, TILE_CELLS, TILE_SIZE, Tile, TileStats,
