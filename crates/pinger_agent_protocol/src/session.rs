@@ -22,6 +22,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
+use crate::scope::ScopeFrame;
 
 /// Which wave backend a session runs on (ADR 0008 decision 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
@@ -225,6 +226,11 @@ pub struct Observation {
     /// Events since the previous observation, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<GameEvent>,
+    /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
+    /// quantised. Absent when the backend has none to give (the GPU backend
+    /// shows its scope as screenshots, P1-14).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeFrame>,
     /// Oracle data; `None` on the fair channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleObservation>,

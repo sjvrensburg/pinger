@@ -3,8 +3,9 @@
 
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
-    Backend, Channel, MacroAction, PilotAction, PilotCommand, PingKind, Request, Response,
-    SandboxAction, SettingValue, TrimSetting, UiCommand, WaitEvent,
+    Backend, Channel, MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request,
+    Response, SandboxAction, ScopeFrame, ScopeOrientation, SettingValue, TrimSetting, UiCommand,
+    WaitEvent,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -64,6 +65,46 @@ fn golden_responses_parse() {
     };
     assert_eq!(obs.events.len(), 2);
     assert!(obs.oracle.is_none());
+    assert!(obs.scope.is_none());
+    // P1-13: the scope frame, base64 planes.
+    let Response::Observation(obs) = &resps[4] else {
+        panic!("expected an observation with a scope")
+    };
+    let scope = obs.scope.as_ref().expect("scope");
+    assert!(scope.is_consistent());
+    assert_eq!(scope.orientation, ScopeOrientation::NorthUp);
+    assert_eq!(scope.green_at(1, 2), Some(255));
+    assert_eq!(scope.green_at(2, 1), Some(200));
+    assert!(scope.amber.iter().all(|&a| a == 0));
+    assert!(obs.oracle.is_none());
+}
+
+#[test]
+fn scope_frames_round_trip_in_observations() {
+    let size = 128u32;
+    let n = (size * size) as usize;
+    let frame = ScopeFrame {
+        size,
+        orientation: ScopeOrientation::HeadingUp,
+        up_deg: 90.0,
+        metres_per_px: 4.0,
+        saturation: 1.0,
+        gamma: 2.2,
+        green: (0..n).map(|i| (i * 7 % 256) as u8).collect(),
+        amber: (0..n).map(|i| (i % 3) as u8).collect(),
+        png: Some(vec![0x89, b'P', b'N', b'G', 0, 1, 2]),
+    };
+    let resp = Response::Observation(Observation {
+        tick: 7,
+        time_s: 7.0 / 60.0,
+        screen: "sandbox".into(),
+        scope: Some(frame),
+        ..Default::default()
+    });
+    round_trip(&resp);
+    let line = encode_line(&resp).expect("encode");
+    // Two 128² planes: 2 · 21 848 base64 characters plus a little JSON.
+    assert!(line.len() < 2 * 21_848 + 400, "{} bytes", line.len());
 }
 
 #[test]

@@ -1,0 +1,15 @@
+// Scope observation for agents (crates/pinger/src/perception/scope.rs, P1-13).
+// The phosphor persistence of the human scope's PPI disc (crt.ron view_cells
+// across, centred on the sub), max-pooled to size x size pixels and quantised
+// to bytes. Hot-reloads under `cargo dev`.
+(
+    // Side in pixels (1..=2048). 128 over 440 cells: 3.44 cells a pixel.
+    size: 128,
+    // north_up, or heading_up (turns about the sub with its heading).
+    orientation: north_up,
+    // Linear, or Gamma(g): byte = 255 * (v / saturation)^(1 / g), more codes for dim glow.
+    quantisation: Gamma(2.0),
+    // Persistence that maps to byte 255. A fresh rock return peaks near 1.8;
+    // at 4.0 the CRT tone (crt.ron green_gain 1.5) is already 99.8 % white.
+    saturation: 4.0,
+)

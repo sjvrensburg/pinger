@@ -33,6 +33,7 @@ impl Plugin for PingerCorePlugin {
             crate::tuning::GameTunablesPlugin,
             crate::wave::WavePlugin,
             crate::sandbox::SandboxPlugin,
+            crate::perception::PerceptionPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));

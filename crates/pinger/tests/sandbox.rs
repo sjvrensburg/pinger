@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 use pinger::command::{PendingCommands, RecordedCommands};
 use pinger::determinism::{ChecksumSettings, WorldChecksum, install_replay, recording};
+use pinger::perception::{LatestScope, ScopeCapture};
 use pinger::runtime::RuntimeMode;
 use pinger::sandbox::{SANDBOX_SELECT_ID, SandboxFocus};
 use pinger::testing::{headless_app_with, run_until, step_fixed};
@@ -145,9 +146,9 @@ fn title_select_enters_and_sandbox_commands_are_ignored_elsewhere() {
 /// Phase-1 agent gate (CPU side): pings, ping-at, pan, pause and single
 /// steps, all through `PendingCommands`, change the main-world state as the
 /// controls promise.
-// The CPU phosphor field after a Pulse: `cpu_sandbox_pulse_lights_the_walls_near_start`.
-// TODO(P1-13): also assert that the scope observation after the Pulse has the
-// cavern walls near START lit, and that it agrees with headless-gpu within tolerance.
+// The CPU phosphor field and the scope observation after a Pulse:
+// `cpu_sandbox_pulse_lights_the_walls_near_start` (P1-12, P1-13).
+// TODO(P1-14): compare with the headless-gpu (screenshot) observation.
 #[test]
 fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     let mut app = launch(RuntimeMode::HeadlessCpu, true);
@@ -496,6 +497,61 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
         lit * 2 > wall,
         "only {lit} of {wall} wall cells near START lit"
     );
+
+    // P1-13: the scope observation (what an agent gets) shows the same
+    // walls: the pixels over the wall cells near START are lit, and the
+    // corners of the window, beyond the Pulse's reach, are dark.
+    app.world_mut().insert_resource(ScopeCapture::Once);
+    step_fixed(&mut app, 1);
+    let obs = app
+        .world()
+        .resource::<LatestScope>()
+        .0
+        .clone()
+        .expect("scope observation on the CPU backend");
+    assert_eq!(obs.size, 128);
+    let field = app.world().resource::<PhosphorField>();
+    let wall_px = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    walls_near_start_lit(|c| {
+        if let Some(p) = obs.pixel_of(c) {
+            wall_px.borrow_mut().insert((p.x, p.y));
+        }
+        field.green_at(c)
+    });
+    let wall_px = wall_px.into_inner();
+    let lit_px = wall_px
+        .iter()
+        .filter(|&&(x, y)| obs.green_at(x, y).is_some_and(|g| g > 0))
+        .count();
+    eprintln!(
+        "sandbox scope: {lit_px} of {} wall pixels near START lit",
+        wall_px.len()
+    );
+    assert!(wall_px.len() > 25, "{} wall pixels", wall_px.len());
+    assert!(
+        lit_px * 10 > wall_px.len() * 9,
+        "only {lit_px} of {} wall pixels near START lit",
+        wall_px.len()
+    );
+    // Far regions: every pixel whose cells are all > 180 m from START is
+    // dark (the disc reaches 220 m; the Pulse has gone ~120 m).
+    let centre = obs.geometry.centre.as_vec2();
+    let start = TestCavern::START.center();
+    let k = obs.cells_per_px();
+    let half = obs.geometry.span_cells * 0.5;
+    let mut far = 0;
+    for y in 0..obs.size {
+        for x in 0..obs.size {
+            // North-up: column x spans x·k.., row y spans half − (y+1)·k.. from the centre.
+            let lo = centre + Vec2::new(x as f32 * k - half, half - (y + 1) as f32 * k);
+            let nearest = start.clamp(lo, lo + Vec2::splat(k));
+            if nearest.distance(start) > 180.0 {
+                far += 1;
+                assert_eq!(obs.green_at(x, y), Some(0), "far pixel ({x}, {y}) lit");
+            }
+        }
+    }
+    assert!(far > 1000, "{far} far pixels");
 }
 
 /// Phase-1 agent gate (GPU side): in `headless-gpu`, a Pulse fired through

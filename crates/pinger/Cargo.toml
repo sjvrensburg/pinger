@@ -32,6 +32,7 @@ ron.workspace = true
 serde.workspace = true
 bytemuck.workspace = true
 rayon.workspace = true
+image.workspace = true
 bevy_egui = { workspace = true, optional = true }
 bevy-inspector-egui = { workspace = true, optional = true }
 

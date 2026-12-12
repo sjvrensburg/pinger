@@ -9,6 +9,8 @@
 //! keep working when fields are added.
 //!
 //! * [`session`]: requests, responses and observations of an agent session;
+//! * [`scope`]: the scope image in observations (P1-13);
+//! * [`bytes`]: base64 byte arrays on the wire;
 //! * [`codec`]: the JSON-lines transport encoding;
 //! * [`replay`]: the `.pingrec` format (ADR 0008 R7).
 //!
@@ -16,10 +18,12 @@
 //! regenerates the JSON Schema for tools in other languages; examples of every
 //! message are in `docs/agent/examples/`.
 
+pub mod bytes;
 pub mod codec;
 pub mod command;
 pub mod log;
 pub mod replay;
+pub mod scope;
 pub mod session;
 
 /// Version of the wire format and the `.pingrec` format. Bump on any
@@ -32,6 +36,7 @@ pub use command::{
 };
 pub use log::{CommandLog, CommandRun};
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
+pub use scope::{ScopeFrame, ScopeOrientation};
 pub use session::{
     Backend, Channel, ErrorCode, GameEvent, GameEventKind, MacroAction, Observation,
     OracleObservation, Request, Response, WaitEvent,

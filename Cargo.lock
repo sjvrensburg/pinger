@@ -4834,6 +4834,7 @@ dependencies = [
  "bevy-inspector-egui",
  "bevy_egui",
  "bytemuck",
+ "image",
  "naga",
  "pinger_acoustics",
  "pinger_agent_protocol",

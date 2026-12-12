@@ -23,5 +23,5 @@ Files:
 | [`examples/requests.jsonl`](examples/requests.jsonl) | one example of every request |
 | [`examples/responses.jsonl`](examples/responses.jsonl) | example responses |
 
-Observations grow phase by phase (scope in P1-13, fathometer/HUD in phase 2,
+Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; fathometer/HUD in phase 2,
 `HeardCue`s in P3-10, `UiScreen` in P6-01). Every new field is optional.

@@ -12,6 +12,9 @@
 //! * [`crt::CrtPlugin`] (part of the presentation plugin): the CRT composite
 //!   that draws the phosphor display texture as a PPI scope.
 //!
+//! * [`perception::PerceptionPlugin`] (part of the core plugin): what the
+//!   player perceives, as data (the scope observation, P1-13).
+//!
 //! Planned plugin modules (see `docs/architecture.md`): `trench` (slice streaming, phase 2), `vessel` (phase 2),
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
@@ -21,6 +24,7 @@ pub mod command;
 pub mod crt;
 pub mod determinism;
 pub mod palette;
+pub mod perception;
 pub mod presentation;
 pub mod runtime;
 pub mod sandbox;

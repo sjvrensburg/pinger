@@ -32,6 +32,7 @@ use serde::de::DeserializeOwned;
 
 use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
+use crate::perception::ScopeTuning;
 use crate::runtime::RuntimeMode;
 
 /// A struct loaded from `assets/tuning/<NAME>.ron`.
@@ -110,6 +111,14 @@ impl Tunable for FdtdParams {
             return Err(format!("quiet_epsilon {} must be >= 0", self.quiet_epsilon));
         }
         Ok(())
+    }
+}
+
+impl Tunable for ScopeTuning {
+    const NAME: &'static str = "scope";
+
+    fn validate(&self) -> Result<(), String> {
+        ScopeTuning::validate(self)
     }
 }
 
@@ -371,6 +380,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<PingTuning>::default(),
             TunablesPlugin::<FdtdParams>::default(),
             TunablesPlugin::<CrtTuning>::default(),
+            TunablesPlugin::<ScopeTuning>::default(),
         ));
     }
 }
@@ -503,5 +513,25 @@ mod tests {
         let t = parse_tunable::<PhosphorTuning>(&text).expect("parse");
         assert_eq!(t, PhosphorTuning::default());
         assert!(parse_tunable::<PhosphorTuning>("(green_decay_per_s: 0.0)").is_err());
+    }
+
+    #[test]
+    fn shipped_scope_parses_as_default() {
+        let path = TuningDir::default_dir().join("scope.ron");
+        let text = std::fs::read_to_string(path).expect("shipped scope.ron");
+        assert_eq!(
+            parse_tunable::<ScopeTuning>(&text).expect("parse"),
+            ScopeTuning::default()
+        );
+        let heading = parse_tunable::<ScopeTuning>(
+            "(size: 64, orientation: heading_up, quantisation: Gamma(2.2), saturation: 0.5)",
+        )
+        .expect("parse");
+        assert_eq!(heading.size, 64);
+        assert_eq!(heading.quantisation.gamma(), 2.2);
+        assert!(parse_tunable::<ScopeTuning>("(size: 0)").is_err());
+        assert!(parse_tunable::<ScopeTuning>("(size: 4096)").is_err());
+        assert!(parse_tunable::<ScopeTuning>("(saturation: 0.0)").is_err());
+        assert!(parse_tunable::<ScopeTuning>("(quantisation: Gamma(-1.0))").is_err());
     }
 }
