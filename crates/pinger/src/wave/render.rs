@@ -7,7 +7,7 @@
 //! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the four compute pipelines, all buffers |
 //! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters and material strips |
 //! | `Render` / `PrepareBindGroups` | `prepare_wave_bind_groups` | the two ping-pong FDTD groups, the clear-rect group, the phosphor group |
-//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material copies, `clear_rect`s, envelope clear, N × `wave_step`, `phosphor_update`, per tick |
+//! | `RenderGraph` (before `camera_driver`) | `dispatch_wave` | runs the [`WaveOp`]s: material copies, `clear_rect`s, envelope clear, N × `wave_step`, `phosphor_update`, per tick; GPU timing spans ([`super::diagnostics`]) |
 //!
 //! Uniforms that change within a frame (one `SimParams` per substep, one
 //! `PhosphorParams` per tick, one `ClearRect` per strip) live in one buffer
@@ -27,6 +27,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::core_pipeline::schedule::camera_driver;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
     storage_buffer_read_only_sized, storage_buffer_sized, texture_storage_2d, uniform_buffer_sized,
@@ -39,6 +40,7 @@ use bevy::shader::ShaderCacheError;
 use pinger_acoustics::gpu::{ClearRect, GpuEmitter, GpuPalette, SimParams};
 use pinger_acoustics::phosphor::{PhosphorParams, PhosphorTexel};
 
+use super::diagnostics::{SPAN_FDTD, SPAN_PHOSPHOR, SPAN_WAVE};
 use super::frame::{GpuTick, PackedFrame, WaveOp};
 use super::{WaveGpuQueue, WavePhosphorImage, WaveSimSettings, WaveSystems, WaveWorldSource};
 
@@ -602,7 +604,11 @@ fn dispatch_wave(
         return;
     };
     let full = groups(frame.grid_size);
+    // GPU timing spans (P1-10, `super::diagnostics`): no-ops without `RenderDiagnosticsPlugin`.
+    let recorder = ctx.diagnostic_recorder();
+    let diag = recorder.as_deref();
     let encoder = ctx.command_encoder();
+    let total = diag.time_span(encoder, SPAN_WAVE);
     let ops = &frame.ops;
     let mut i = 0;
     while i < ops.len() {
@@ -628,6 +634,8 @@ fn dispatch_wave(
                     label: Some("wave"),
                     ..default()
                 });
+                // One span over a tick's substeps, one over its phosphor update.
+                let mut fdtd = None;
                 while let Some(&op) = ops.get(i) {
                     match op {
                         WaveOp::ClearField { rect, current } => {
@@ -646,20 +654,32 @@ fn dispatch_wave(
                             pass.dispatch_workgroups(groups(size.x), groups(size.y), 1);
                         }
                         WaveOp::Step { slot, src } => {
+                            if fdtd.is_none() {
+                                fdtd = Some(diag.pass_span(&mut pass, SPAN_FDTD));
+                            }
                             pass.set_pipeline(step);
                             pass.set_bind_group(0, &bg.fdtd[src as usize], &[b.slot(slot)]);
                             pass.dispatch_workgroups(full, full, 1);
                         }
                         WaveOp::Phosphor { slot } => {
+                            if let Some(span) = fdtd.take() {
+                                span.end(&mut pass);
+                            }
+                            let span = diag.pass_span(&mut pass, SPAN_PHOSPHOR);
                             pass.set_pipeline(phosphor);
                             pass.set_bind_group(0, &bg.phosphor, &[b.slot(slot)]);
                             pass.dispatch_workgroups(full, full, 1);
+                            span.end(&mut pass);
                         }
                         WaveOp::CopyMaterial { .. } | WaveOp::ClearEnvelope => break,
                     }
                     i += 1;
                 }
+                if let Some(span) = fdtd.take() {
+                    span.end(&mut pass);
+                }
             }
         }
     }
+    total.end(encoder);
 }

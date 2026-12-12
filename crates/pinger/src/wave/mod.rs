@@ -36,6 +36,7 @@
 pub mod backend;
 pub mod clock;
 pub mod cpu;
+pub mod diagnostics;
 pub mod emission;
 pub mod frame;
 pub mod render;

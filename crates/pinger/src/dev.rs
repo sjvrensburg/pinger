@@ -3,7 +3,7 @@
 //! | Key | Panel |
 //! |---|---|
 //! | F1 | world inspector (`bevy-inspector-egui`) |
-//! | F2 | frame rate / frame time |
+//! | F2 | frame rate / frame time, wave GPU timings ([`crate::wave::diagnostics`]) |
 //! | F3 | cycle the registered [`DebugOverlays`] (none → first → … → none) |
 //! | F4 | playtest tuning: sound speed (with 60 / 90 / 120 m/s presets), Courant number, material reflection and absorption; "save to RON" writes `assets/tuning/*.ron` keeping comments |
 //!
@@ -70,6 +70,7 @@ impl Plugin for DevPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FrameTimeDiagnosticsPlugin::default(),
+            crate::wave::diagnostics::WaveDiagnosticsPlugin,
             EguiPlugin::default(),
             WorldInspectorPlugin::new().run_if(|p: Res<DevPanels>| p.inspector),
         ))
@@ -122,6 +123,9 @@ fn perf_panel(
         .show(contexts.ctx_mut()?, |ui| {
             ui.monospace(format!("{fps:6.1} fps"));
             ui.monospace(format!("{ms:6.2} ms / frame"));
+            for line in crate::wave::diagnostics::overlay_lines(&diagnostics) {
+                ui.monospace(line);
+            }
             ui.monospace(format!(
                 "overlay (F3): {}",
                 overlays.active().unwrap_or("none")
