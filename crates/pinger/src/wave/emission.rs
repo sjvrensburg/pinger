@@ -1,4 +1,4 @@
-//! Pings: commands in, per-substep emitter samples out.
+//! Pings: [`PingRequest`]s in, per-substep emitter samples out.
 
 use std::collections::VecDeque;
 
@@ -9,9 +9,12 @@ use pinger_acoustics::timing::WaveTiming;
 use pinger_acoustics::waveform::{self, PingSchedule, PingTuning};
 use pinger_agent_protocol::{PilotAction, PingKind};
 use pinger_core::StableHasher;
+use pinger_core::units::SLICE_SPACING_M;
 
 use super::{WaveClock, WaveFocus, WaveSimSettings, WaveWindow};
 use crate::command::CurrentCommands;
+use crate::emission::SoundEmitted;
+use crate::state::AppState;
 use crate::tuning::Tuned;
 
 /// Most emitters in one substep row (the `[substep][emitter]` upload). A Sweep
@@ -192,17 +195,57 @@ pub fn aimed_heading(heading: Vec2, aim_deg: Option<f32>) -> Vec2 {
     }
 }
 
-/// `FixedUpdate`: turn this tick's `PilotAction::Ping`s into [`PingSchedule`]s
-/// starting on the tick's first substep, at the [`WaveFocus`] (or the window
-/// centre, facing east, without one).
-pub(super) fn fire_pings(
+/// A ping for the wave simulation: the **only** way a ping enters
+/// [`PendingEmissions`] (besides tests). Written in `FixedUpdate` before
+/// [`WaveSystems::Commands`](super::WaveSystems::Commands) (or inside it,
+/// before [`fire_pings`]), fired on the same tick in write order.
+///
+/// Producers, one per scene, so no ping is fired twice:
+///
+/// | Scene | Producer |
+/// |---|---|
+/// | dive ([`AppState::Dive`]) | the vessel's ping [`Emission`](pinger_core::Emission)s ([`SoundEmitted`]), in-slice only ([`pings_from_sound`]) |
+/// | elsewhere (sandbox, title) | `PilotAction::Ping` in [`CurrentCommands`] at the [`WaveFocus`] ([`pings_from_commands`]); the sandbox's `ping_at` |
+///
+/// In a dive the pilot's ping commands reach the wave only through the
+/// vessel, which may refuse them (P2-17: no charge, no ping).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct PingRequest {
+    /// Which ping.
+    pub kind: waveform::PingKind,
+    /// Where, world metres (`x` east, `y` north).
+    pub pos: Vec2,
+    /// Firing direction (any non-zero vector; a Sweep fires along it).
+    pub heading: Vec2,
+}
+
+/// How far (metres, vertically) a sound may be from the window's slice (the
+/// [`WaveFocus`] depth) and still enter the wave simulation: half the slice
+/// spacing, so each sound belongs to the slice nearest to it. Sounds further
+/// away are only heard through the ledger (ADR 0006). The window follows the
+/// sub's depth, so the sub's own pings are always in the slice.
+pub const IN_SLICE_TOLERANCE_M: f32 = SLICE_SPACING_M / 2.0;
+
+/// Whether a sound at depth `z` is in the slice shown at `focus_depth`
+/// ([`IN_SLICE_TOLERANCE_M`], edge included).
+pub fn in_slice(z: f32, focus_depth: f32) -> bool {
+    (z - focus_depth).abs() <= IN_SLICE_TOLERANCE_M
+}
+
+/// Run condition: not diving, so pings come straight from the commands.
+pub(super) fn pings_from_commands_enabled(state: Option<Res<State<AppState>>>) -> bool {
+    state.is_none_or(|s| *s.get() != AppState::Dive)
+}
+
+/// `FixedUpdate` ([`WaveSystems::Commands`](super::WaveSystems::Commands),
+/// not in a dive): this tick's `PilotAction::Ping`s become [`PingRequest`]s
+/// at the [`WaveFocus`] (or the window centre, facing east, without one).
+pub(super) fn pings_from_commands(
     commands: Res<CurrentCommands>,
-    tuning: Res<Tuned<PingTuning>>,
-    clock: Res<WaveClock>,
     settings: Res<WaveSimSettings>,
     window: Res<WaveWindow>,
     focus: Query<&WaveFocus>,
-    mut pending: ResMut<PendingEmissions>,
+    mut out: MessageWriter<PingRequest>,
 ) {
     let (pos, heading) = match focus.single() {
         Ok(f) => (f.pos, f.heading),
@@ -212,16 +255,57 @@ pub(super) fn fire_pings(
         let PilotAction::Ping { kind, aim_deg } = *action else {
             continue;
         };
-        let ping = PingSchedule::new(
-            &tuning,
-            acoustic_kind(kind),
+        out.write(PingRequest {
+            kind: acoustic_kind(kind),
             pos,
-            aimed_heading(heading, aim_deg),
-            clock.substep,
-        );
+            heading: aimed_heading(heading, aim_deg),
+        });
+    }
+}
+
+/// `FixedUpdate` ([`WaveSystems::Commands`](super::WaveSystems::Commands)):
+/// ping [`Emission`](pinger_core::Emission)s within [`IN_SLICE_TOLERANCE_M`]
+/// of the focus depth become [`PingRequest`]s at their origin. A Sweep fires
+/// along its cone's axis; an omni ping faces the focus heading (it does not
+/// matter which way).
+pub(super) fn pings_from_sound(
+    mut sounds: MessageReader<SoundEmitted>,
+    focus: Query<&WaveFocus>,
+    mut out: MessageWriter<PingRequest>,
+) {
+    let (depth, heading) = focus
+        .single()
+        .map_or((0.0, Vec2::X), |f| (f.depth, f.heading));
+    for sound in sounds.read() {
+        let Some(kind) = sound.kind.ping() else {
+            continue;
+        };
+        if !in_slice(sound.pos.z, depth) {
+            continue;
+        }
+        out.write(PingRequest {
+            kind,
+            pos: Vec2::new(sound.pos.x, sound.pos.y),
+            heading: sound.directivity.map_or(heading, |cone| cone.axis()),
+        });
+    }
+}
+
+/// `FixedUpdate` ([`WaveSystems::Commands`](super::WaveSystems::Commands),
+/// last): every [`PingRequest`] of this tick becomes a [`PingSchedule`]
+/// starting on the tick's first substep, in write order.
+pub(super) fn fire_pings(
+    mut requests: MessageReader<PingRequest>,
+    tuning: Res<Tuned<PingTuning>>,
+    clock: Res<WaveClock>,
+    mut pending: ResMut<PendingEmissions>,
+) {
+    for req in requests.read() {
+        let ping = PingSchedule::new(&tuning, req.kind, req.pos, req.heading, clock.substep);
         if !pending.push(ping) {
             warn!(
-                "wave: {kind:?} ping dropped: more than {MAX_EMITTERS_PER_SUBSTEP} emitters in flight"
+                "wave: {:?} ping dropped: more than {MAX_EMITTERS_PER_SUBSTEP} emitters in flight",
+                req.kind
             );
         }
     }
@@ -230,6 +314,16 @@ pub(super) fn fire_pings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_slice_is_half_a_slice_either_way() {
+        assert!(in_slice(3100.0, 3100.0));
+        assert!(in_slice(3102.5, 3100.0));
+        assert!(in_slice(3097.5, 3100.0));
+        assert!(!in_slice(3102.6, 3100.0));
+        assert!(!in_slice(3094.0, 3100.0));
+        assert!(!in_slice(f32::NAN, 3100.0));
+    }
 
     #[test]
     fn kinds_map_one_to_one() {

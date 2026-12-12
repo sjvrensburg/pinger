@@ -13,7 +13,9 @@ pub enum AppState {
     Title,
     /// On the support vessel between dives (phase 7).
     Surface,
-    /// Underwater (phases 1-6).
+    /// Underwater (phases 1-6): the sub in a trench sector
+    /// ([`crate::vessel`], P2-08). Entered with `--dive`, `Enter` on the
+    /// title screen, or `UiCommand::Select { id: "dive" }` there.
     Dive,
     /// The phase-1 wave/phosphor sandbox: a developer scene in the test
     /// cavern (P1-08b, [`crate::sandbox`]). Entered with `--sandbox`, `F5` on
@@ -33,10 +35,14 @@ impl Plugin for PingerCorePlugin {
             crate::tuning::GameTunablesPlugin,
             crate::wave::WavePlugin,
             crate::sandbox::SandboxPlugin,
+            crate::vessel::VesselPlugin,
             crate::perception::PerceptionPlugin,
         ))
         .init_state::<AppState>()
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));
+        if crate::input::human_input_available(app) {
+            app.add_plugins(crate::input::HumanInputPlugin);
+        }
     }
 }
 

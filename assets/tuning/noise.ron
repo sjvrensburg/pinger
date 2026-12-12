@@ -1,0 +1,93 @@
+// Vessel noise signature (pinger_vessel::NoiseTuning, P2-07). Hot-reloads under `cargo dev`.
+// Levels are dB at 1 m, durations in seconds; nothing here depends on the sound speed
+// (ADR 0004). Defaults: open question Q16.
+(
+    // CO2 scrubber hum.
+    scrubber: (
+        level_db: 95.0,
+        band: Low,
+    ),
+    // Heater ticking.
+    heater: (
+        level_db: 90.0,
+        band: High,
+    ),
+    // Thrusters at zero throttle (switched on).
+    thrusters: (
+        level_db: 100.0,
+        band: Low,
+    ),
+    // Thruster level added per unit of `|throttle|`, dB.
+    thrusters_db_per_throttle: 25.0,
+    // Cavitation level above the thruster level, dB (>= 0).
+    cavitation_gain_db: 20.0,
+    // Cavitation band.
+    cavitation_band: High,
+    // Ballast pumps while moving water.
+    pump: (
+        level_db: 120.0,
+        band: Low,
+    ),
+    // Ballast blow (air vent hiss).
+    blow: (
+        level_db: 115.0,
+        band: High,
+        duration_s: 2.0,
+    ),
+    // Ballast flood (water rushing in).
+    flood: (
+        level_db: 115.0,
+        band: Mid,
+        duration_s: 2.0,
+    ),
+    // Manipulator arm, per use.
+    manipulator: (
+        level_db: 105.0,
+        band: Mid,
+        duration_s: 1.5,
+    ),
+    // Hull impact; `level_db` is the level at 0 m/s.
+    impact: (
+        level_db: 120.0,
+        band: Low,
+        duration_s: 0.3,
+    ),
+    // Impact level added per m/s of impact speed, dB.
+    impact_db_per_mps: 10.0,
+    // Hull creak; `level_db` is the level just past the rated depth.
+    creak: (
+        level_db: 110.0,
+        band: Low,
+        duration_s: 1.0,
+    ),
+    // Creak level at and beyond `creak_full_over_depth`, dB.
+    creak_max_db: 130.0,
+    // Over-depth fraction `(z − rated) / rated` at which creaks reach `creak_max_db` and
+    // `creak_interval_full_s` (> 0).
+    creak_full_over_depth: 0.25,
+    // Seconds between creaks just past the rated depth (> 0).
+    creak_interval_s: 8.0,
+    // Seconds between creaks at `creak_full_over_depth` (> 0).
+    creak_interval_full_s: 1.5,
+    // Tick ping.
+    ping_tick: (
+        level_db: 150.0,
+        band: High,
+        duration_s: 0.05,
+    ),
+    // Sweep ping (directional).
+    ping_sweep: (
+        level_db: 170.0,
+        band: Mid,
+        duration_s: 0.08,
+    ),
+    // Pulse ping.
+    ping_pulse: (
+        level_db: 190.0,
+        band: Low,
+        duration_s: 0.15,
+    ),
+    // Half-angle of the Sweep's `Cone`, degrees, `(0, 180]`. Keep it near the beam the wave
+    // simulation measures for the Sweep (`PingTuning`, ~40–45° at the default Courant number).
+    sweep_half_angle_deg: 45.0,
+)

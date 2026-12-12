@@ -1,0 +1,87 @@
+// Vessel motion (pinger_vessel::MotionTuning, P2-05). Hot-reloads under `cargo dev`.
+// SI units: kg, N, m, s, m/s. See crates/pinger_vessel/src/motion.rs for the model.
+(
+    // Mass of the sub including entrained water, kg.
+    mass_kg: 5000.0,
+    // Main thruster force at throttle 1, N (`thrust = throttle · max_thrust_n`).
+    max_thrust_n: 4950.0,
+    // Quadratic drag along the heading, N per (m/s)².
+    drag_forward_quadratic: 500.0,
+    // Linear drag along the heading, N per m/s. Keeps a coasting sub from drifting on for ever at
+    // low speed, where quadratic drag vanishes.
+    drag_forward_linear: 150.0,
+    // Quadratic drag across the heading (the keel), N per (m/s)². Much larger than forward drag,
+    // so the sub goes where it points (no strafe).
+    drag_lateral_quadratic: 5000.0,
+    // Linear drag across the heading, N per m/s.
+    drag_lateral_linear: 1500.0,
+    // Throttle cap while silent running, `(0, 1]` of full throttle.
+    crawl_fraction: 0.1,
+    // The sub cavitates while `|effective throttle| > cavitation_threshold` (strictly). Upgrades
+    // raise it.
+    cavitation_threshold: 0.8,
+    // Yaw rate at full yaw input, degrees per second. Independent of speed.
+    max_yaw_rate_deg_s: 30.0,
+    // Time constant of the yaw thrusters spinning up or down, s (0 = instant). Divided by the cold
+    // factor: a cold sub turns in more slowly.
+    yaw_response_s: 0.25,
+    // Net weight per unit of fill above neutral, N. The vertical force is `buoyancy_n_per_fill ·
+    // (fill − neutral_fill(z))`, positive = down.
+    buoyancy_n_per_fill: 20000.0,
+    // Quadratic vertical drag, N per (m/s)².
+    drag_vertical_quadratic: 1500.0,
+    // Linear vertical drag, N per m/s.
+    drag_vertical_linear: 500.0,
+    // Fill that is neutral at the surface (`z = 0`).
+    neutral_fill_surface: 0.9,
+    // How much the neutral fill drops per metre of depth (hull compression makes the sub displace
+    // less, so it needs less water to be neutral). Neutral trim set at one depth is therefore
+    // heavy below it and light above it: depth holding is unstable and needs occasional
+    // re-trimming.
+    neutral_fill_per_m: 0.0001,
+    // Fill offset of positive / negative trim from neutral.
+    trim_offset: 0.1,
+    // Ballast pump rate, fill per second (multiplied by the cold factor).
+    pump_rate: 0.08,
+    // Fill vented at once by a blow (compressed air: loud).
+    blow_delta: 0.15,
+    // Fill taken on at once by a flood (vents open: loud).
+    flood_delta: 0.15,
+    // At or above this hull temperature, °C, pumps and yaw respond fully.
+    warm_temp_c: 10.0,
+    // At or below this hull temperature, °C, they are at `cold_min_factor`.
+    cold_temp_c: 2.0,
+    // Response factor when fully cold, `(0, 1]`.
+    cold_min_factor: 0.25,
+    // Hull ellipsoid length along the heading, m.
+    hull_length_m: 6.0,
+    // Hull ellipsoid beam (width), m.
+    hull_beam_m: 3.0,
+    // Hull ellipsoid height, m.
+    hull_height_m: 3.0,
+    // Collision sample rings from bow to stern (poles included as 1 point each).
+    hull_rings: 12,
+    // Collision samples around each ring.
+    hull_segments: 16,
+    // Fraction of the normal speed kept (reversed) after an impact.
+    restitution: 0.2,
+    // Contacts slower than this, m/s, are resting contact: no bounce, no impact event (so a sub
+    // sitting on the floor does not "impact" every tick).
+    impact_min_speed: 0.05,
+    // Longest integration substep, s.
+    substep_max_s: 0.016666668,
+    // Most any hull point may move in one substep, m. Must stay below half the thinnest wall (a
+    // 1-cell wall is 1 m thick) so a push-out never crosses a wall's mid-plane: this is what
+    // prevents tunnelling.
+    substep_max_travel_m: 0.25,
+    // Hard cap on substeps per step (only reached at absurd speeds).
+    max_substeps: 512,
+    // Push-out passes per substep.
+    contact_iterations: 4,
+    // Extra distance pushed beyond the wall surface, m. The default 0 leaves the hull exactly on
+    // the surface, so a sub resting on rock registers contact on every substep
+    // (`VesselState::in_contact`(crate::VesselState::in_contact) stays set).
+    contact_skin_m: 0.0,
+    // Largest single push-out, m (guards against tiny gradients).
+    contact_max_push_m: 0.5,
+)

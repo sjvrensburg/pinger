@@ -7,7 +7,7 @@
 //!
 //! | Set | System | Does |
 //! |---|---|---|
-//! | `Commands` | `fire_pings` | `PilotAction::Ping` in [`CurrentCommands`](crate::command::CurrentCommands) → a [`PingSchedule`](pinger_acoustics::waveform::PingSchedule) in [`PendingEmissions`], at the [`WaveFocus`] |
+//! | `Commands` | `pings_from_commands` (not in a dive), `pings_from_sound`, `fire_pings` | [`PingRequest`]s → [`PingSchedule`](pinger_acoustics::waveform::PingSchedule)s in [`PendingEmissions`]: from `PilotAction::Ping` in [`CurrentCommands`](crate::command::CurrentCommands) at the [`WaveFocus`] outside a dive, from the in-slice ping [`SoundEmitted`](crate::emission::SoundEmitted)s (the vessel's) in one ([`PingRequest`] has the table) |
 //! | `Window` | `follow_focus` | [`WaveWindow`] follows the focus; records the strips that entered ([`ClearRect::scroll_strips`]) |
 //! | `Clock` | `advance_clock` | [`WaveClock`]: N substeps for this tick from `Res<Tuned<WaveTiming>>`, read every tick |
 //! | `Emit` | `emit_tick` | builds this tick's [`WaveTickInput`] into [`WaveTick`]; retires finished pings |
@@ -54,7 +54,8 @@ pub use backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBa
 pub use clock::{ClockStep, WaveClock};
 pub use cpu::{CpuWave, CpuWaveSettings};
 pub use emission::{
-    MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, RecentPings, acoustic_kind, aimed_heading, ping_id,
+    IN_SLICE_TOLERANCE_M, MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, PingRequest, RecentPings,
+    acoustic_kind, aimed_heading, in_slice, ping_id,
 };
 pub use frame::{GpuTick, PackedFrame, WaveOp};
 pub use window::{CellFn, WaveFocus, WaveWindow, WaveWorldSource};
@@ -192,7 +193,7 @@ pub struct WavePhosphorImage(pub Handle<Image>);
 /// Per-tick wave systems in `FixedUpdate`, chained in this order.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WaveSystems {
-    /// Commands → pings.
+    /// Commands and sounds → pings.
     Commands,
     /// The window follows the focus.
     Window,
@@ -220,6 +221,8 @@ impl Plugin for WavePlugin {
             .init_resource::<ListenerSamples>()
             .init_resource::<CpuWave>()
             .init_resource::<CpuWaveSettings>()
+            .add_message::<PingRequest>()
+            .add_message::<crate::emission::SoundEmitted>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -234,7 +237,13 @@ impl Plugin for WavePlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    emission::fire_pings.in_set(WaveSystems::Commands),
+                    (
+                        emission::pings_from_commands.run_if(emission::pings_from_commands_enabled),
+                        emission::pings_from_sound,
+                        emission::fire_pings,
+                    )
+                        .chain()
+                        .in_set(WaveSystems::Commands),
                     window::follow_focus.in_set(WaveSystems::Window),
                     clock::advance_clock.in_set(WaveSystems::Clock),
                     emit_tick.in_set(WaveSystems::Emit),

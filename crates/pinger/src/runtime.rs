@@ -142,6 +142,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if opts.sandbox {
         app.insert_resource(crate::sandbox::EnterSandboxOnTitle);
     }
+    if opts.dive {
+        app.insert_resource(crate::vessel::EnterDiveOnTitle);
+    }
     if mode.renders() {
         app.add_plugins(PingerPresentationPlugin);
     }

@@ -60,6 +60,16 @@ impl PendingCommands {
         &self.levers
     }
 
+    /// One-shot actions queued for the next tick, in issue order.
+    pub fn queued_actions(&self) -> &[PilotAction] {
+        &self.actions
+    }
+
+    /// UI commands queued for the next tick, in issue order.
+    pub fn queued_ui(&self) -> &[UiCommand] {
+        &self.ui
+    }
+
     /// The next tick's commands; clears the queued actions and UI commands.
     fn take_tick(&mut self) -> TickCommands {
         TickCommands {

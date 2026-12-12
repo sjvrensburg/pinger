@@ -29,6 +29,7 @@ use pinger_acoustics::timing::{
 };
 use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
+use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -145,6 +146,30 @@ impl Tunable for CrtTuning {
 
     fn validate(&self) -> Result<(), String> {
         CrtTuning::validate(self)
+    }
+}
+
+impl Tunable for MotionTuning {
+    const NAME: &'static str = "motion";
+
+    fn validate(&self) -> Result<(), String> {
+        MotionTuning::validate(self)
+    }
+}
+
+impl Tunable for ResourceTuning {
+    const NAME: &'static str = "resources";
+
+    fn validate(&self) -> Result<(), String> {
+        ResourceTuning::validate(self)
+    }
+}
+
+impl Tunable for NoiseTuning {
+    const NAME: &'static str = "noise";
+
+    fn validate(&self) -> Result<(), String> {
+        NoiseTuning::validate(self)
     }
 }
 
@@ -391,6 +416,11 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<FdtdParams>::default(),
             TunablesPlugin::<CrtTuning>::default(),
             TunablesPlugin::<ScopeTuning>::default(),
+        ))
+        .add_plugins((
+            TunablesPlugin::<MotionTuning>::default(),
+            TunablesPlugin::<ResourceTuning>::default(),
+            TunablesPlugin::<NoiseTuning>::default(),
         ));
     }
 }
@@ -523,6 +553,29 @@ mod tests {
         let t = parse_tunable::<PhosphorTuning>(&text).expect("parse");
         assert_eq!(t, PhosphorTuning::default());
         assert!(parse_tunable::<PhosphorTuning>("(lock_fraction: 1.5)").is_err());
+    }
+
+    #[test]
+    fn shipped_vessel_tunables_parse_as_default() {
+        let read = |name: &str| {
+            std::fs::read_to_string(TuningDir::default_dir().join(format!("{name}.ron")))
+                .unwrap_or_else(|e| panic!("shipped {name}.ron: {e}"))
+        };
+        assert_eq!(
+            parse_tunable::<MotionTuning>(&read("motion")).expect("parse"),
+            MotionTuning::default()
+        );
+        assert_eq!(
+            parse_tunable::<ResourceTuning>(&read("resources")).expect("parse"),
+            ResourceTuning::default()
+        );
+        assert_eq!(
+            parse_tunable::<NoiseTuning>(&read("noise")).expect("parse"),
+            NoiseTuning::default()
+        );
+        assert!(parse_tunable::<MotionTuning>("(mass_kg: -1.0)").is_err());
+        assert!(parse_tunable::<ResourceTuning>("(battery_capacity_wh: 0.0)").is_err());
+        assert!(parse_tunable::<NoiseTuning>("(sweep_half_angle_deg: 0.0)").is_err());
     }
 
     #[test]

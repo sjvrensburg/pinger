@@ -17,7 +17,14 @@
 //!
 //! * [`trench`]: the [`trench::CurrentSector`] being dived (P2-09 adds slice streaming).
 //!
-//! Planned plugin modules (see `docs/architecture.md`): `vessel` (phase 2),
+//! * [`vessel::VesselPlugin`] (part of the core plugin): entering a dive and
+//!   the sub's fixed-tick model (P2-08); its sounds go into the
+//!   [`emission::SoundEmitted`] stream.
+//!
+//! * [`input`]: keyboard and gamepad → commands (`bevy_enhanced_input`,
+//!   P2-08), only where a human can press keys.
+//!
+//! Planned plugin modules (see `docs/architecture.md`):
 //! `fathometer`/`hud` (phase 2), `ai` (phase 3), `audio` (phase 5),
 //! `dive` (phase 6).
 
@@ -25,6 +32,8 @@ pub mod cli;
 pub mod command;
 pub mod crt;
 pub mod determinism;
+pub mod emission;
+pub mod input;
 pub mod palette;
 pub mod perception;
 pub mod presentation;
@@ -35,6 +44,7 @@ pub mod state;
 pub mod testing;
 pub mod trench;
 pub mod tuning;
+pub mod vessel;
 pub mod wave;
 
 #[cfg(feature = "dev")]

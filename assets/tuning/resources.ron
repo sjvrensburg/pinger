@@ -1,0 +1,92 @@
+// Vessel resources (pinger_vessel::ResourceTuning, P2-06). Hot-reloads under `cargo dev`.
+// Battery in Wh and W, air in percent, temperatures in °C, depth in metres (positive down).
+// Ping costs are charged from the battery until the sonar capacitor (P2-17).
+// Defaults: open questions Q17 (depth rating 3150 m) and review B4.
+(
+    // Battery capacity, Wh (a full battery at dive start).
+    battery_capacity_wh: 1500.0,
+    // Always-on load (instruments, display, lights), W.
+    hotel_w: 150.0,
+    // Thrusters switched on at zero throttle, W.
+    thruster_idle_w: 30.0,
+    // Extra thruster draw at full throttle, W (`· throttle²`).
+    thruster_max_w: 2400.0,
+    // CO2 scrubber, W.
+    scrubber_w: 100.0,
+    // Heater, W (drawn whenever it is switched on; the thermostat only limits the heat).
+    heater_w: 400.0,
+    // Manipulator arm while working, W.
+    manipulator_w: 300.0,
+    // Ballast pumps, Wh per unit of fill moved.
+    pump_wh_per_fill: 2.0,
+    // One ballast blow, Wh.
+    blow_wh: 15.0,
+    // One ballast flood (vent valves), Wh.
+    flood_wh: 1.0,
+    // One Tick ping, Wh.
+    ping_tick_wh: 0.5,
+    // One Sweep ping, Wh.
+    ping_sweep_wh: 2.0,
+    // One Pulse ping, Wh.
+    ping_pulse_wh: 6.0,
+    // O2 used, percent of the supply per minute.
+    o2_use_pct_per_min: 1.25,
+    // Normal cabin CO2 (start value and the scrubber's floor), percent.
+    co2_baseline_pct: 0.5,
+    // CO2 the crew breathes out, percent per minute.
+    co2_production_pct_per_min: 0.75,
+    // Most CO2 the scrubber removes, percent per minute.
+    scrubber_removal_pct_per_min: 2.0,
+    // Water temperature when the input does not give one, °C.
+    water_temp_c: 2.0,
+    // Cabin start temperature and heater thermostat setpoint, °C.
+    heater_setpoint_c: 14.0,
+    // Heat-loss time constant toward the water temperature, s.
+    heat_loss_tau_s: 300.0,
+    // Heater warming rate, °C per second (must beat the loss at the setpoint to hold it).
+    heater_c_per_s: 0.1,
+    // Impacts at or below this normal speed do no damage, m/s.
+    impact_threshold_mps: 1.0,
+    // Impact damage, percent per (m/s)² above the threshold.
+    impact_damage_pct_per_mps2: 1.875,
+    // Depth rating, m (upgrades raise it).
+    depth_rating_m: 3150.0,
+    // Hull loss per second at a depth 100 % beyond the rating, percent (scales linearly with `(z −
+    // rated) / rated`).
+    depth_stress_pct_per_s: 5.0,
+    // Battery alarms, percent of capacity.
+    battery_alarms: (
+        warning: 25.0,
+        critical: 10.0,
+        failure: Some(0.0),
+        hysteresis: 2.0,
+    ),
+    // O2 alarms, percent of supply.
+    oxygen_alarms: (
+        warning: 30.0,
+        critical: 15.0,
+        failure: Some(0.0),
+        hysteresis: 2.0,
+    ),
+    // CO2 alarms, percent (rising is bad).
+    co2_alarms: (
+        warning: 2.0,
+        critical: 3.5,
+        failure: Some(5.0),
+        hysteresis: 0.25,
+    ),
+    // Hull alarms, percent.
+    hull_alarms: (
+        warning: 60.0,
+        critical: 30.0,
+        failure: Some(0.0),
+        hysteresis: 5.0,
+    ),
+    // Temperature alarms, °C.
+    temperature_alarms: (
+        warning: 8.0,
+        critical: 4.0,
+        failure: None,
+        hysteresis: 1.0,
+    ),
+)

@@ -1,0 +1,389 @@
+//! Human input (P2-08, ADR 0008 R1): keyboard and gamepad →
+//! [`PendingCommands`], through `bevy_enhanced_input` (BEI) 0.27. This is the
+//! **only** file that maps BEI actions to commands; the rules read
+//! [`CurrentCommands`](crate::command::CurrentCommands) and never this.
+//!
+//! Added only where a human can press keys ([`human_input_available`]: the
+//! windowed runtime with Bevy's input and window plugins). Headless runs and
+//! agents never build it.
+//!
+//! # Contexts
+//! * [`TitleControls`] (on the title screen): [`StartDive`] pushes
+//!   `UiCommand::Select { id: "dive" }`. (`F5` for the sandbox stays in
+//!   `sandbox/input.rs`.)
+//! * [`DiveControls`] (in a dive): the pilot's levers and actions below.
+//!
+//! Each context entity is spawned on entering its state and despawned (with
+//! its actions and bindings) on leaving it.
+//!
+//! # Dive mapping
+//! Defaults, also in `docs/controls.md`:
+//!
+//! | Action | Keyboard | Gamepad | Command |
+//! |---|---|---|---|
+//! | [`Throttle`] (axis) | `W` / `S`, `↑` / `↓` | left stick Y | `throttle` lever, while held |
+//! | [`Yaw`] (axis) | `D` / `A`, `→` / `←` | left stick X | `yaw` lever, while held (positive = starboard) |
+//! | [`PingTick`] | `1` | West (X) | `PilotAction::Ping { kind: tick }` |
+//! | [`PingSweep`] | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` |
+//! | [`PingPulse`] | `3` | East (B) | `PilotAction::Ping { kind: pulse }` |
+//! | [`TrimUp`] | `R` | D-pad up | `trim` lever one step toward positive (rise) |
+//! | [`TrimDown`] | `F` | D-pad down | `trim` lever one step toward negative (sink) |
+//! | [`Retrim`] | `T` | right stick click | `PilotAction::Retrim` |
+//! | [`Blow`] | `B` | left bumper | `PilotAction::Blow` |
+//! | [`Flood`] | `V` | right bumper | `PilotAction::Flood` |
+//! | [`SilentRunning`] | `Q` | left stick click | toggles the `silent_running` lever |
+//! | [`ToggleScrubber`] | `Z` | D-pad left | toggles the `scrubber` lever |
+//! | [`ToggleHeater`] | `X` | D-pad right | toggles the `heater` lever |
+//! | [`ToggleThrusters`] | `C` | Select | toggles the `thrusters` lever |
+//! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
+//!
+//! The axes are spring-loaded: the lever follows the key or stick every
+//! frame and returns to 0 on release. Buttons act once per press
+//! (`Start<A>`). Toggles flip the lever held in [`PendingCommands`].
+
+use bevy::prelude::*;
+use bevy_enhanced_input::prelude::*;
+use pinger_agent_protocol::{PilotAction, PilotCommand, PingKind, TrimSetting, UiCommand};
+
+use crate::command::PendingCommands;
+use crate::runtime::RuntimeMode;
+use crate::state::AppState;
+use crate::vessel::DIVE_SELECT_ID;
+
+/// Whether this app has a human at a keyboard: the windowed runtime with
+/// Bevy's input and window plugins (tests build windowed-mode cores on
+/// `MinimalPlugins`, without them).
+pub fn human_input_available(app: &App) -> bool {
+    app.world().get_resource::<RuntimeMode>() == Some(&RuntimeMode::Windowed)
+        && app.is_plugin_added::<bevy::input::InputPlugin>()
+        && app.is_plugin_added::<bevy::window::WindowPlugin>()
+}
+
+/// The title screen's input context.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct TitleControls;
+
+/// The dive's input context (the pilot's seat).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct DiveControls;
+
+/// Title: start a dive.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct StartDive;
+
+/// Dive: throttle, `[-1, 1]`, positive ahead.
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct Throttle;
+
+/// Dive: yaw, `[-1, 1]`, positive clockwise (starboard).
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct Yaw;
+
+/// Dive: fire a Tick.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct PingTick;
+
+/// Dive: fire a Sweep (straight ahead).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct PingSweep;
+
+/// Dive: fire a Pulse.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct PingPulse;
+
+/// Dive: trim lever one step toward positive (rise).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct TrimUp;
+
+/// Dive: trim lever one step toward negative (sink).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct TrimDown;
+
+/// Dive: re-calibrate the trim at the current depth.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct Retrim;
+
+/// Dive: blow ballast.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct Blow;
+
+/// Dive: flood ballast.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct Flood;
+
+/// Dive: silent running on/off.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct SilentRunning;
+
+/// Dive: CO2 scrubber on/off.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ToggleScrubber;
+
+/// Dive: heater on/off.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ToggleHeater;
+
+/// Dive: thrusters on/off.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ToggleThrusters;
+
+/// Dive: use the manipulator arm.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct Manipulator;
+
+/// Keyboard and gamepad → [`PendingCommands`]. Added by
+/// [`PingerCorePlugin`](crate::PingerCorePlugin) when
+/// [`human_input_available`]; needs `InputPlugin`, `StatesPlugin`, the
+/// [`AppState`] state and [`PendingCommands`].
+pub struct HumanInputPlugin;
+
+impl Plugin for HumanInputPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<EnhancedInputPlugin>() {
+            app.add_plugins(EnhancedInputPlugin);
+        }
+        app.add_input_context::<TitleControls>()
+            .add_input_context::<DiveControls>()
+            .add_systems(OnEnter(AppState::Title), spawn_title_controls)
+            .add_systems(OnEnter(AppState::Dive), spawn_dive_controls)
+            .add_systems(
+                PreUpdate,
+                dive_axes
+                    .after(EnhancedInputSystems::Apply)
+                    .run_if(in_state(AppState::Dive)),
+            )
+            .add_observer(
+                |_: On<Start<StartDive>>, mut pending: ResMut<PendingCommands>| {
+                    pending.push_ui(UiCommand::Select {
+                        id: DIVE_SELECT_ID.into(),
+                    });
+                },
+            );
+        on_press::<PingTick>(app, |p| push(p, ping(PingKind::Tick)));
+        on_press::<PingSweep>(app, |p| push(p, ping(PingKind::Sweep)));
+        on_press::<PingPulse>(app, |p| push(p, ping(PingKind::Pulse)));
+        on_press::<Retrim>(app, |p| push(p, PilotAction::Retrim));
+        on_press::<Blow>(app, |p| push(p, PilotAction::Blow));
+        on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
+        on_press::<Manipulator>(app, |p| push(p, PilotAction::Manipulator));
+        on_press::<TrimUp>(app, |p| lever(p, |l| l.trim = trim_up(l.trim)));
+        on_press::<TrimDown>(app, |p| lever(p, |l| l.trim = trim_down(l.trim)));
+        on_press::<SilentRunning>(app, |p| {
+            lever(p, |l| l.silent_running = !l.silent_running);
+        });
+        on_press::<ToggleScrubber>(app, |p| lever(p, |l| l.scrubber = !l.scrubber));
+        on_press::<ToggleHeater>(app, |p| lever(p, |l| l.heater = !l.heater));
+        on_press::<ToggleThrusters>(app, |p| lever(p, |l| l.thrusters = !l.thrusters));
+
+        #[cfg(feature = "dev")]
+        app.add_systems(
+            PreUpdate,
+            egui_blocks_keyboard.before(EnhancedInputSystems::Update),
+        );
+    }
+}
+
+/// While an egui panel has keyboard focus (dev builds), keys do not fly the sub.
+#[cfg(feature = "dev")]
+fn egui_blocks_keyboard(
+    egui: Option<Res<bevy_egui::input::EguiWantsInput>>,
+    mut sources: ResMut<ActionSources>,
+) {
+    let wants = egui.is_some_and(|e| e.wants_any_keyboard_input());
+    if sources.keyboard == wants {
+        sources.keyboard = !wants;
+    }
+}
+
+/// Run `f` on [`PendingCommands`] once per press of `A`.
+fn on_press<A: InputAction>(app: &mut App, f: fn(&mut PendingCommands)) {
+    app.add_observer(
+        move |_: On<Start<A>>, mut pending: ResMut<PendingCommands>| {
+            f(&mut pending);
+        },
+    );
+}
+
+fn ping(kind: PingKind) -> PilotAction {
+    PilotAction::Ping {
+        kind,
+        aim_deg: None,
+    }
+}
+
+fn push(pending: &mut PendingCommands, action: PilotAction) {
+    pending.push_action(action);
+}
+
+/// Change the held levers.
+fn lever(pending: &mut PendingCommands, f: impl FnOnce(&mut PilotCommand)) {
+    let mut levers = pending.levers().clone();
+    f(&mut levers);
+    pending.set_pilot(levers);
+}
+
+/// One notch toward positive trim (rise).
+pub fn trim_up(t: TrimSetting) -> TrimSetting {
+    match t {
+        TrimSetting::Negative => TrimSetting::Neutral,
+        TrimSetting::Neutral | TrimSetting::Positive => TrimSetting::Positive,
+    }
+}
+
+/// One notch toward negative trim (sink).
+pub fn trim_down(t: TrimSetting) -> TrimSetting {
+    match t {
+        TrimSetting::Positive => TrimSetting::Neutral,
+        TrimSetting::Neutral | TrimSetting::Negative => TrimSetting::Negative,
+    }
+}
+
+/// `PreUpdate` (dive, after BEI): the throttle and yaw levers follow the
+/// axes, so they apply to this frame's fixed ticks.
+fn dive_axes(
+    throttle: Query<&Action<Throttle>>,
+    yaw: Query<&Action<Yaw>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let (Ok(throttle), Ok(yaw)) = (throttle.single(), yaw.single()) else {
+        return;
+    };
+    let t = (**throttle).clamp(-1.0, 1.0);
+    let y = (**yaw).clamp(-1.0, 1.0);
+    let levers = pending.levers();
+    if levers.throttle != t || levers.yaw != y {
+        lever(&mut pending, |l| {
+            l.throttle = t;
+            l.yaw = y;
+        });
+    }
+}
+
+/// `OnEnter(Title)`: the title context.
+fn spawn_title_controls(mut commands: Commands) {
+    let ctx = commands
+        .spawn((
+            Name::new("title controls"),
+            TitleControls,
+            DespawnOnExit(AppState::Title),
+        ))
+        .id();
+    button::<TitleControls, StartDive>(
+        &mut commands,
+        ctx,
+        &[KeyCode::Enter, KeyCode::NumpadEnter],
+        &[GamepadButton::Start],
+    );
+}
+
+/// `OnEnter(Dive)`: the pilot's context with the default bindings.
+fn spawn_dive_controls(mut commands: Commands) {
+    let ctx = commands
+        .spawn((
+            Name::new("dive controls"),
+            DiveControls,
+            DespawnOnExit(AppState::Dive),
+        ))
+        .id();
+    let c = &mut commands;
+    axis::<Throttle>(
+        c,
+        ctx,
+        &[KeyCode::KeyW, KeyCode::ArrowUp],
+        &[KeyCode::KeyS, KeyCode::ArrowDown],
+        GamepadAxis::LeftStickY,
+    );
+    axis::<Yaw>(
+        c,
+        ctx,
+        &[KeyCode::KeyD, KeyCode::ArrowRight],
+        &[KeyCode::KeyA, KeyCode::ArrowLeft],
+        GamepadAxis::LeftStickX,
+    );
+    use GamepadButton as G;
+    use KeyCode as K;
+    button::<DiveControls, PingTick>(c, ctx, &[K::Digit1], &[G::West]);
+    button::<DiveControls, PingSweep>(c, ctx, &[K::Digit2], &[G::North]);
+    button::<DiveControls, PingPulse>(c, ctx, &[K::Digit3], &[G::East]);
+    button::<DiveControls, TrimUp>(c, ctx, &[K::KeyR], &[G::DPadUp]);
+    button::<DiveControls, TrimDown>(c, ctx, &[K::KeyF], &[G::DPadDown]);
+    button::<DiveControls, Retrim>(c, ctx, &[K::KeyT], &[G::RightThumb]);
+    button::<DiveControls, Blow>(c, ctx, &[K::KeyB], &[G::LeftTrigger]);
+    button::<DiveControls, Flood>(c, ctx, &[K::KeyV], &[G::RightTrigger]);
+    button::<DiveControls, SilentRunning>(c, ctx, &[K::KeyQ], &[G::LeftThumb]);
+    button::<DiveControls, ToggleScrubber>(c, ctx, &[K::KeyZ], &[G::DPadLeft]);
+    button::<DiveControls, ToggleHeater>(c, ctx, &[K::KeyX], &[G::DPadRight]);
+    button::<DiveControls, ToggleThrusters>(c, ctx, &[K::KeyC], &[G::Select]);
+    button::<DiveControls, Manipulator>(c, ctx, &[K::KeyE], &[G::South]);
+}
+
+/// A button action `A` in context `C` bound to `keys` and `buttons`.
+fn button<C: Component, A: InputAction>(
+    commands: &mut Commands,
+    ctx: Entity,
+    keys: &[KeyCode],
+    buttons: &[GamepadButton],
+) {
+    let action = commands
+        .spawn((Action::<A>::new(), ActionOf::<C>::new(ctx)))
+        .id();
+    for &key in keys {
+        commands.spawn((Binding::from(key), BindingOf(action)));
+    }
+    for &button in buttons {
+        commands.spawn((Binding::from(button), BindingOf(action)));
+    }
+}
+
+/// A 1D axis action `A` in the dive context: `positive` keys give +1,
+/// `negative` keys −1, plus a gamepad axis with a dead zone.
+fn axis<A: InputAction>(
+    commands: &mut Commands,
+    ctx: Entity,
+    positive: &[KeyCode],
+    negative: &[KeyCode],
+    stick: GamepadAxis,
+) {
+    let action = commands
+        .spawn((Action::<A>::new(), ActionOf::<DiveControls>::new(ctx)))
+        .id();
+    for &key in positive {
+        commands.spawn((Binding::from(key), BindingOf(action)));
+    }
+    for &key in negative {
+        commands.spawn((Binding::from(key), Negate::all(), BindingOf(action)));
+    }
+    commands.spawn((Binding::from(stick), DeadZone::default(), BindingOf(action)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trim_notches_stop_at_the_ends() {
+        use TrimSetting::*;
+        assert_eq!(trim_up(Negative), Neutral);
+        assert_eq!(trim_up(Neutral), Positive);
+        assert_eq!(trim_up(Positive), Positive);
+        assert_eq!(trim_down(Positive), Neutral);
+        assert_eq!(trim_down(Neutral), Negative);
+        assert_eq!(trim_down(Negative), Negative);
+    }
+}

@@ -24,8 +24,9 @@
 //! | `step { substeps }` | pauses the clock and queues `substeps` single steps |
 //! | `ping_at { kind, x_m, y_m }` | queues a ping at that point, facing the focus heading |
 //!
-//! Pings from the focus are ordinary `PilotAction::Ping`s (handled by
-//! `wave::emission::fire_pings`, after the pan of the same tick). Sandbox
+//! Pings from the focus are ordinary `PilotAction::Ping`s (turned into
+//! [`PingRequest`]s by the wave's `pings_from_commands`, after the pan of the
+//! same tick); `ping_at` writes a [`PingRequest`] itself. Sandbox
 //! commands are ignored outside the sandbox. The focus is hashed into the
 //! determinism checksum.
 //!
@@ -57,17 +58,14 @@ pub mod overlay;
 
 use bevy::prelude::*;
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
-use pinger_acoustics::waveform::{PingSchedule, PingTuning};
 use pinger_agent_protocol::{SandboxAction, UiCommand};
 
 use crate::command::{CurrentCommands, PendingCommands};
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::runtime::RuntimeMode;
 use crate::state::AppState;
-use crate::tuning::Tuned;
 use crate::wave::{
-    MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, WaveClock, WaveFocus, WaveSystems, WaveWorldSource,
-    acoustic_kind, aimed_heading,
+    PingRequest, WaveClock, WaveFocus, WaveSystems, WaveWorldSource, acoustic_kind, aimed_heading,
 };
 
 /// The title-screen item id that enters the sandbox.
@@ -178,9 +176,8 @@ fn enter_sandbox(mut commands: Commands, mut source: ResMut<WaveWorldSource>) {
 /// tick's [`SandboxAction`]s in order.
 fn apply_sandbox_commands(
     cmds: Res<CurrentCommands>,
-    tuning: Res<Tuned<PingTuning>>,
     mut clock: ResMut<WaveClock>,
-    mut pending: ResMut<PendingEmissions>,
+    mut pings: MessageWriter<PingRequest>,
     mut focus: Query<&mut WaveFocus, With<SandboxFocus>>,
 ) {
     for cmd in &cmds.ui {
@@ -215,18 +212,11 @@ fn apply_sandbox_commands(
                     continue;
                 }
                 let heading = focus.iter().next().map_or(Vec2::X, |f| f.heading);
-                let ping = PingSchedule::new(
-                    &tuning,
-                    acoustic_kind(kind),
+                pings.write(PingRequest {
+                    kind: acoustic_kind(kind),
                     pos,
-                    aimed_heading(heading, None),
-                    clock.substep,
-                );
-                if !pending.push(ping) {
-                    warn!(
-                        "sandbox: {kind:?} ping dropped: more than {MAX_EMITTERS_PER_SUBSTEP} emitters in flight"
-                    );
-                }
+                    heading: aimed_heading(heading, None),
+                });
             }
         }
     }

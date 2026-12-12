@@ -1,0 +1,251 @@
+//! P2-08: human input → commands (`bevy_enhanced_input`). Keys, gamepad
+//! buttons and sticks, and BEI `ActionMock`s on the dive actions must land in
+//! `PendingCommands` as the documented `PilotCommand` (docs/controls.md).
+
+use bevy::input::InputPlugin;
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use bevy_enhanced_input::prelude::*;
+use pinger::AppState;
+use pinger::command::PendingCommands;
+use pinger::input::{Blow, HumanInputPlugin, PingSweep, Throttle};
+use pinger::runtime::prepare_manual;
+use pinger::vessel::DIVE_SELECT_ID;
+use pinger_agent_protocol::{PilotAction, PingKind, TrimSetting, UiCommand};
+
+/// Input, states, the command buffer and the human input plugin; no window.
+fn app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
+        .init_resource::<PendingCommands>()
+        .init_state::<AppState>()
+        .add_plugins(HumanInputPlugin);
+    prepare_manual(&mut app);
+    app
+}
+
+fn go(app: &mut App, state: AppState) {
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(state);
+    app.update();
+    app.update();
+}
+
+fn keys(app: &mut App) -> Mut<'_, ButtonInput<KeyCode>> {
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>()
+}
+
+/// Press `key` for one frame, release it for one, and return the actions queued.
+fn tap(app: &mut App, key: KeyCode) -> Vec<PilotAction> {
+    keys(app).press(key);
+    app.update();
+    keys(app).release(key);
+    app.update();
+    take_actions(app)
+}
+
+fn take_actions(app: &mut App) -> Vec<PilotAction> {
+    let mut pending = app.world_mut().resource_mut::<PendingCommands>();
+    let actions = pending.queued_actions().to_vec();
+    // Latching is the core plugin's job; here just start afresh.
+    let levers = pending.levers().clone();
+    *pending = PendingCommands::default();
+    pending.set_pilot(levers);
+    actions
+}
+
+fn levers(app: &App) -> pinger_agent_protocol::PilotCommand {
+    app.world().resource::<PendingCommands>().levers().clone()
+}
+
+fn sweep() -> PilotAction {
+    PilotAction::Ping {
+        kind: PingKind::Sweep,
+        aim_deg: None,
+    }
+}
+
+#[test]
+fn title_enter_selects_the_dive() {
+    let mut app = app();
+    go(&mut app, AppState::Title);
+    keys(&mut app).press(KeyCode::Enter);
+    app.update();
+    let ui = app
+        .world()
+        .resource::<PendingCommands>()
+        .queued_ui()
+        .to_vec();
+    assert_eq!(
+        ui,
+        [UiCommand::Select {
+            id: DIVE_SELECT_ID.into()
+        }]
+    );
+    // Held: no repeat.
+    app.update();
+    assert_eq!(
+        app.world().resource::<PendingCommands>().queued_ui().len(),
+        1
+    );
+}
+
+#[test]
+fn keys_map_to_pilot_commands() {
+    let mut app = app();
+    go(&mut app, AppState::Dive);
+    assert!(take_actions(&mut app).is_empty());
+
+    let ping = |kind| PilotAction::Ping {
+        kind,
+        aim_deg: None,
+    };
+    assert_eq!(tap(&mut app, KeyCode::Digit1), [ping(PingKind::Tick)]);
+    assert_eq!(tap(&mut app, KeyCode::Digit2), [sweep()]);
+    assert_eq!(tap(&mut app, KeyCode::Digit3), [ping(PingKind::Pulse)]);
+    assert_eq!(tap(&mut app, KeyCode::KeyT), [PilotAction::Retrim]);
+    assert_eq!(tap(&mut app, KeyCode::KeyB), [PilotAction::Blow]);
+    assert_eq!(tap(&mut app, KeyCode::KeyV), [PilotAction::Flood]);
+    assert_eq!(tap(&mut app, KeyCode::KeyE), [PilotAction::Manipulator]);
+
+    // Trim lever: one notch per press, stopping at the ends.
+    assert_eq!(levers(&app).trim, TrimSetting::Neutral);
+    tap(&mut app, KeyCode::KeyF);
+    assert_eq!(levers(&app).trim, TrimSetting::Negative);
+    tap(&mut app, KeyCode::KeyF);
+    assert_eq!(levers(&app).trim, TrimSetting::Negative);
+    tap(&mut app, KeyCode::KeyR);
+    tap(&mut app, KeyCode::KeyR);
+    assert_eq!(levers(&app).trim, TrimSetting::Positive);
+
+    // Toggles flip held levers.
+    let before = levers(&app);
+    assert!(!before.silent_running && before.scrubber && before.heater && before.thrusters);
+    for key in [KeyCode::KeyQ, KeyCode::KeyZ, KeyCode::KeyX, KeyCode::KeyC] {
+        assert!(tap(&mut app, key).is_empty(), "{key:?} is a lever");
+    }
+    let after = levers(&app);
+    assert!(after.silent_running && !after.scrubber && !after.heater && !after.thrusters);
+    tap(&mut app, KeyCode::KeyQ);
+    assert!(!levers(&app).silent_running);
+
+    // Axes follow the keys while held and spring back.
+    keys(&mut app).press(KeyCode::KeyW);
+    keys(&mut app).press(KeyCode::KeyD);
+    app.update();
+    assert_eq!((levers(&app).throttle, levers(&app).yaw), (1.0, 1.0));
+    keys(&mut app).release(KeyCode::KeyW);
+    keys(&mut app).release(KeyCode::KeyD);
+    keys(&mut app).press(KeyCode::ArrowDown);
+    keys(&mut app).press(KeyCode::KeyA);
+    app.update();
+    assert_eq!((levers(&app).throttle, levers(&app).yaw), (-1.0, -1.0));
+    keys(&mut app).release(KeyCode::ArrowDown);
+    keys(&mut app).release(KeyCode::KeyA);
+    app.update();
+    assert_eq!((levers(&app).throttle, levers(&app).yaw), (0.0, 0.0));
+    // A held ping key fires once.
+    keys(&mut app).press(KeyCode::Digit2);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(take_actions(&mut app), [sweep()]);
+}
+
+#[test]
+fn gamepad_maps_to_pilot_commands() {
+    let mut app = app();
+    go(&mut app, AppState::Dive);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    let press = |app: &mut App, b: GamepadButton, down: bool| {
+        let mut e = app.world_mut().entity_mut(pad);
+        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
+        // BEI reads a button's analog value; the digital state is what Bevy keeps.
+        if down {
+            g.digital_mut().press(b);
+            g.analog_mut().set(b, 1.0);
+        } else {
+            g.digital_mut().release(b);
+            g.analog_mut().set(b, 0.0);
+        }
+        app.update();
+    };
+    press(&mut app, GamepadButton::North, true);
+    press(&mut app, GamepadButton::North, false);
+    assert_eq!(take_actions(&mut app), [sweep()]);
+    press(&mut app, GamepadButton::DPadDown, true);
+    press(&mut app, GamepadButton::DPadDown, false);
+    assert_eq!(levers(&app).trim, TrimSetting::Negative);
+
+    // The left stick: Y is the throttle, X the yaw (past the dead zone).
+    {
+        let mut e = app.world_mut().entity_mut(pad);
+        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
+        g.analog_mut().set(GamepadAxis::LeftStickY, 1.0);
+        g.analog_mut().set(GamepadAxis::LeftStickX, -1.0);
+    }
+    app.update();
+    let l = levers(&app);
+    assert!(l.throttle > 0.9, "{}", l.throttle);
+    assert!(l.yaw < -0.9, "{}", l.yaw);
+}
+
+/// The entity of action `A`.
+fn action<A: InputAction>(app: &mut App) -> Entity {
+    let mut q = app.world_mut().query_filtered::<Entity, With<Action<A>>>();
+    q.single(app.world()).expect("one action")
+}
+
+#[test]
+fn action_mocks_map_to_pilot_commands() {
+    let mut app = app();
+    go(&mut app, AppState::Dive);
+    let (s, b, t) = (
+        action::<PingSweep>(&mut app),
+        action::<Blow>(&mut app),
+        action::<Throttle>(&mut app),
+    );
+    app.world_mut()
+        .entity_mut(s)
+        .insert(ActionMock::once(TriggerState::Fired, true));
+    app.world_mut()
+        .entity_mut(b)
+        .insert(ActionMock::once(TriggerState::Fired, true));
+    app.world_mut()
+        .entity_mut(t)
+        .insert(ActionMock::once(TriggerState::Fired, 0.5f32));
+    app.update();
+    let mut got = take_actions(&mut app);
+    got.sort_by_key(|a| format!("{a:?}"));
+    assert_eq!(got, [PilotAction::Blow, sweep()]);
+    assert_eq!(levers(&app).throttle, 0.5);
+    app.update();
+    assert_eq!(levers(&app).throttle, 0.0, "the mock lasted one update");
+}
+
+#[test]
+fn dive_controls_exist_only_in_a_dive() {
+    let mut app = app();
+    go(&mut app, AppState::Title);
+    let mut q = app
+        .world_mut()
+        .query_filtered::<Entity, With<Action<PingSweep>>>();
+    assert_eq!(q.iter(app.world()).count(), 0);
+    go(&mut app, AppState::Dive);
+    assert_eq!(q.iter(app.world()).count(), 1);
+    // Title keys do nothing in a dive, dive keys nothing on the title.
+    keys(&mut app).press(KeyCode::Enter);
+    app.update();
+    keys(&mut app).release(KeyCode::Enter);
+    assert!(
+        app.world()
+            .resource::<PendingCommands>()
+            .queued_ui()
+            .is_empty()
+    );
+    go(&mut app, AppState::Title);
+    assert_eq!(q.iter(app.world()).count(), 0);
+    assert!(tap(&mut app, KeyCode::Digit2).is_empty());
+}

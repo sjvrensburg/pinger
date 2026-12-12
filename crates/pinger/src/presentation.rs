@@ -43,7 +43,7 @@ fn spawn_title(mut commands: Commands) {
         DespawnOnExit(AppState::Title),
     ));
     commands.spawn((
-        Text2d::new("scaffold build - see docs/plan/README.md"),
+        Text2d::new("ENTER  dive        F5  sandbox"),
         TextFont {
             font_size: FontSize::Px(18.0),
             ..default()

@@ -24,6 +24,7 @@ usage: pinger [options]
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec and verify its checksums (headless)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
+  --dive                  start a dive in the test sector (also Enter on the title)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
@@ -57,6 +58,8 @@ pub struct LaunchOptions {
     pub record: Option<PathBuf>,
     /// Start in the phase-1 sandbox.
     pub sandbox: bool,
+    /// Start a dive (P2-08).
+    pub dive: bool,
     /// Wave backend override (`None`: the mode's default, [`WaveBackend::default_for`]).
     pub wave_backend: Option<WaveBackend>,
     /// CPU wave solver threads ([`CpuWaveSettings::threads`](crate::wave::CpuWaveSettings::threads);
@@ -143,6 +146,7 @@ impl LaunchOptions {
                     });
                 }
                 "--sandbox" => opts.sandbox = true,
+                "--dive" => opts.dive = true,
                 "--wave-backend" => {
                     let v = value("--wave-backend")?;
                     opts.wave_backend = Some(
@@ -187,6 +191,9 @@ impl LaunchOptions {
             return Err(CliError::Conflict(
                 "--screen-size needs a renderer (windowed or --headless gpu)",
             ));
+        }
+        if self.sandbox && self.dive {
+            return Err(CliError::Conflict("--sandbox and --dive are exclusive"));
         }
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
@@ -248,6 +255,18 @@ mod tests {
         assert_eq!(o.ticks, Some(600));
         assert_eq!(o.tunables, Some(PathBuf::from("t")));
         assert!(o.sandbox);
+        assert!(!o.dive);
+    }
+
+    #[test]
+    fn dive_flag() {
+        let o = parse("--headless cpu --ticks 60 --dive").expect("valid");
+        assert!(o.dive && !o.sandbox);
+        assert!(parse("--dive").expect("valid").dive);
+        assert!(matches!(
+            parse("--dive --sandbox"),
+            Err(CliError::Conflict(_))
+        ));
     }
 
     #[test]
