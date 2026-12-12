@@ -18,7 +18,7 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 | P1-03 | Ping waveforms: Ricker sources; Tick/Sweep/Pulse; Sweep cone | P1-02 | B | done (668c032) |
 | P1-04 | Phosphor/envelope reference model (CPU) | P1-02 | B | done (30db4ec) |
 | P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | done (7510b15) |
-| P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | done (pending merge) |
+| P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | done (43e046d) |
 | P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | todo |
 | P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (e821135) |
 | P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | todo |
