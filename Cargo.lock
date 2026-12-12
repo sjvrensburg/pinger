@@ -4839,6 +4839,7 @@ dependencies = [
  "pinger_core",
  "pinger_trench",
  "pinger_vessel",
+ "rayon",
  "ron",
  "serde",
  "thiserror 2.0.21",

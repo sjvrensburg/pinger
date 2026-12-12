@@ -21,6 +21,9 @@ use pinger_acoustics::waveform::{self, PingSchedule, PingTuning};
 use pinger_agent_protocol::{PilotAction, PingKind};
 use pinger_core::{Cell, CellCoord, MaterialId, MaterialPalette};
 
+mod common;
+use common::CpuReference;
+
 fn app() -> App {
     headless_app_with(&LaunchOptions {
         mode: RuntimeMode::HeadlessCpu,
@@ -346,46 +349,6 @@ fn f16_to_f32(bits: u16) -> f32 {
             }
         }
         _ => sign * (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
-    }
-}
-
-/// Runs the CPU reference on the same tick inputs (a minimal CPU backend:
-/// what P1-12 will do in `WaveSystems::Backend`).
-struct CpuReference {
-    grid: WaveGrid,
-    phosphor: pinger_acoustics::phosphor::PhosphorGrid,
-}
-
-impl CpuReference {
-    fn apply(
-        this: &mut Option<Self>,
-        t: &WaveTickInput,
-        fdtd: FdtdParams,
-        palette: &MaterialPalette,
-        tuning: &pinger_acoustics::phosphor::PhosphorTuning,
-        world: &impl Fn(CellCoord) -> Cell,
-    ) {
-        let r = this.get_or_insert_with(|| {
-            let grid = WaveGrid::with_world(t.grid_size, t.window_origin, palette, fdtd, world);
-            let phosphor = pinger_acoustics::phosphor::PhosphorGrid::for_wave(&grid);
-            Self { grid, phosphor }
-        });
-        r.grid.scroll_to(t.window_origin, world);
-        r.phosphor.scroll_to(t.window_origin);
-        r.grid.begin_frame();
-        for i in 0..t.substeps {
-            r.grid.step(&t.timing, t.row(i));
-        }
-        let params = pinger_acoustics::phosphor::PhosphorParams::build(
-            tuning,
-            palette,
-            &t.timing,
-            t.sim_dt,
-            t.listener_pos,
-            t.window_origin,
-            t.grid_size,
-        );
-        r.phosphor.update_from_wave(&r.grid, None, &params);
     }
 }
 

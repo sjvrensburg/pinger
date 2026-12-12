@@ -504,6 +504,9 @@ pub struct PhosphorGrid {
     n: usize,
     origin: CellCoord,
     texels: Vec<PhosphorTexel>,
+    /// Max of `green`, `amber` and `pending` over every texel after the last
+    /// update (an upper bound after scrolling, which only darkens).
+    peak: f32,
 }
 
 impl PhosphorGrid {
@@ -517,6 +520,7 @@ impl PhosphorGrid {
             n: n as usize,
             origin,
             texels: vec![PhosphorTexel::DARK; (n as usize) * (n as usize)],
+            peak: 0.0,
         }
     }
 
@@ -540,6 +544,16 @@ impl PhosphorGrid {
         &self.texels
     }
 
+    /// Max of `green`, `amber` and `pending` over every texel after the last
+    /// [`PhosphorGrid::update`] (0 after [`PhosphorGrid::clear`]; an upper
+    /// bound after [`PhosphorGrid::scroll_to`]). `0` means every texel is
+    /// [`PhosphorTexel::DARK`]: then an update with a zero envelope and no
+    /// ghost input changes nothing, so a caller may skip it (the headless CPU
+    /// backend, P1-12, does).
+    pub fn peak(&self) -> f32 {
+        self.peak
+    }
+
     /// Texel at world cell `at`, if it is inside the window.
     pub fn texel_at(&self, at: CellCoord) -> Option<PhosphorTexel> {
         let d = at.0 - self.origin.0;
@@ -561,6 +575,7 @@ impl PhosphorGrid {
     /// Darken every cell and drop every pending echo.
     pub fn clear(&mut self) {
         self.texels.fill(PhosphorTexel::DARK);
+        self.peak = 0.0;
     }
 
     /// Move the window like [`WaveGrid::scroll_to`]: cells that stay keep their
@@ -596,6 +611,43 @@ impl PhosphorGrid {
     /// If a slice is not `n * n` long, or `params` describes another window
     /// (`grid_size` / `window_origin`).
     pub fn update(&mut self, input: PhosphorInput<'_>, params: &PhosphorParams) {
+        self.check(&input, params);
+        let n = self.n;
+        let origin = self.origin;
+        let mut peak = 0.0f32;
+        for (y, row) in self.texels.chunks_exact_mut(n).enumerate() {
+            peak = peak.max(update_row(n, origin, y, row, &input, params));
+        }
+        self.peak = peak;
+    }
+
+    /// [`PhosphorGrid::update`] split by rows across the current rayon pool.
+    /// Bit-identical to `update` for any thread count (every cell depends only
+    /// on its own texel and the inputs).
+    #[cfg(feature = "rayon")]
+    pub fn update_par(&mut self, input: PhosphorInput<'_>, params: &PhosphorParams) {
+        use rayon::prelude::*;
+        /// Rows per rayon task.
+        const ROWS_PER_TASK: usize = 16;
+        self.check(&input, params);
+        let n = self.n;
+        let origin = self.origin;
+        self.peak = self
+            .texels
+            .par_chunks_mut(n * ROWS_PER_TASK)
+            .enumerate()
+            .map(|(chunk, rows)| {
+                let mut peak = 0.0f32;
+                for (r, row) in rows.chunks_exact_mut(n).enumerate() {
+                    let y = chunk * ROWS_PER_TASK + r;
+                    peak = peak.max(update_row(n, origin, y, row, &input, params));
+                }
+                peak
+            })
+            .reduce(|| 0.0, f32::max);
+    }
+
+    fn check(&self, input: &PhosphorInput<'_>, params: &PhosphorParams) {
         let n = self.n;
         let len = n * n;
         assert_eq!(input.envelope.len(), len, "envelope size");
@@ -611,36 +663,6 @@ impl PhosphorGrid {
             params.window_origin, self.origin.0,
             "params for another window origin"
         );
-        let ni = n as i32;
-        let o = self.origin.0;
-        let mat = input.material;
-        for y in 0..n {
-            let ys = if y == 0 { n - 1 } else { y - 1 };
-            let yn = if y + 1 == n { 0 } else { y + 1 };
-            let wy = o.y + (y as i32 - o.y).rem_euclid(ni);
-            for x in 0..n {
-                let xw = if x == 0 { n - 1 } else { x - 1 };
-                let xe = if x + 1 == n { 0 } else { x + 1 };
-                let i = y * n + x;
-                let wx = o.x + (x as i32 - o.x).rem_euclid(ni);
-                let neighbours = [
-                    mat[y * n + xw],
-                    mat[y * n + xe],
-                    mat[ys * n + x],
-                    mat[yn * n + x],
-                ];
-                let ghost = input.ghost.map_or(0.0, |g| g[i]);
-                self.texels[i] = phosphor_cell(
-                    params,
-                    mat[i],
-                    neighbours,
-                    CellCoord::new(wx, wy),
-                    input.envelope[i],
-                    ghost,
-                    self.texels[i],
-                );
-            }
-        }
     }
 
     /// [`PhosphorGrid::update`] from `wave`'s envelope and materials.
@@ -664,6 +686,73 @@ impl PhosphorGrid {
             params,
         );
     }
+
+    /// [`PhosphorGrid::update_par`] from `wave`'s envelope and materials.
+    ///
+    /// # Panics
+    /// If `wave` is another window (size or origin) than this grid.
+    #[cfg(feature = "rayon")]
+    pub fn update_from_wave_par(
+        &mut self,
+        wave: &WaveGrid,
+        ghost: Option<&[f32]>,
+        params: &PhosphorParams,
+    ) {
+        assert_eq!(wave.n() as usize, self.n, "wave window size");
+        assert_eq!(wave.origin(), self.origin, "wave window origin");
+        self.update_par(
+            PhosphorInput {
+                envelope: wave.envelope(),
+                material: wave.material(),
+                ghost,
+            },
+            params,
+        );
+    }
+}
+
+/// One storage row `y` of [`PhosphorGrid::update`]; returns the row's max of
+/// `green`, `amber` and `pending`.
+fn update_row(
+    n: usize,
+    origin: CellCoord,
+    y: usize,
+    row: &mut [PhosphorTexel],
+    input: &PhosphorInput<'_>,
+    params: &PhosphorParams,
+) -> f32 {
+    let ni = n as i32;
+    let o = origin.0;
+    let mat = input.material;
+    let ys = if y == 0 { n - 1 } else { y - 1 };
+    let yn = if y + 1 == n { 0 } else { y + 1 };
+    let wy = o.y + (y as i32 - o.y).rem_euclid(ni);
+    let mut peak = 0.0f32;
+    for (x, texel) in row.iter_mut().enumerate() {
+        let xw = if x == 0 { n - 1 } else { x - 1 };
+        let xe = if x + 1 == n { 0 } else { x + 1 };
+        let i = y * n + x;
+        let wx = o.x + (x as i32 - o.x).rem_euclid(ni);
+        let neighbours = [
+            mat[y * n + xw],
+            mat[y * n + xe],
+            mat[ys * n + x],
+            mat[yn * n + x],
+        ];
+        let ghost = input.ghost.map_or(0.0, |g| g[i]);
+        let t = phosphor_cell(
+            params,
+            mat[i],
+            neighbours,
+            CellCoord::new(wx, wy),
+            input.envelope[i],
+            ghost,
+            *texel,
+        );
+        peak = peak.max(t.green).max(t.amber).max(t.pending);
+        *texel = t;
+    }
+    peak
 }
 
 #[cfg(test)]

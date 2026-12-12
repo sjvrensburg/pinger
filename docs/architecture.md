@@ -51,7 +51,7 @@ pinger_procgen │            │             │
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |
 | `presentation` | 0 | cameras, placeholder screens |
 | `tuning` | P0-05 | `impl Tunable for T` (file name + `validate`) + `TunablesPlugin::<T>` → `Res<Tuned<T>>`. Read synchronously at build (deterministic; tick 1 has final values), hot-reload in windowed mode; `TunablesInForce` text goes into replays and checksums |
-| `wave` | 1 | `WavePlugin` (part of the core plugin, every mode): in `FixedUpdate`, chained `WaveSystems::{Commands, Window, Clock, Emit, Backend}` turn `PilotAction::Ping` into `PingSchedule`s, move the toroidal `WaveWindow` with the `WaveFocus` entity, advance the `WaveClock` (N substeps per tick) and build the per-tick `WaveTickInput` (`Res<WaveTick>`): **the backend seam**, consumed in `WaveSystems::Backend` by the GPU backend (`wave::render`, render modes only: render-world buffers, uploads, `RenderGraph` dispatch, display texture `WavePhosphorImage`) and the CPU backend (P1-12). The envelope and phosphor run once per fixed tick, never per rendered frame |
+| `wave` | 1 | `WavePlugin` (part of the core plugin, every mode): in `FixedUpdate`, chained `WaveSystems::{Commands, Window, Clock, Emit, Backend}` turn `PilotAction::Ping` into `PingSchedule`s, move the toroidal `WaveWindow` with the `WaveFocus` entity, advance the `WaveClock` (N substeps per tick) and build the per-tick `WaveTickInput` (`Res<WaveTick>`): **the backend seam**, consumed in `WaveSystems::Backend` by exactly one backend, the `WaveBackend` resource (`headless-cpu` → `Cpu`, other modes → `Gpu`, `--wave-backend` overrides): the GPU backend (`wave::render`, render modes only: render-world buffers, uploads, `RenderGraph` dispatch, display texture `WavePhosphorImage`) or the CPU backend (`wave::cpu`, P1-12: `WaveGrid` + `PhosphorGrid` in the main world, rayon per `--wave-threads`, hashed into checksums). **Consumers read the backend-agnostic outputs** `PhosphorField` (persistence) and `ListenerSamples` (p at the listener per substep; synchronous on CPU, `GPU_READBACK_LAG_TICKS` late on GPU), never a backend's internals. The envelope and phosphor run once per fixed tick, never per rendered frame |
 | `crt` | 1 | phosphor persistence, CRT post-process, screen composition |
 | `trench` | 2 | current sector, slice-window streaming to the GPU, ghost slices |
 | `vessel` | 2 | input → `pinger_vessel` model in `FixedUpdate`; emissions |
@@ -104,6 +104,9 @@ sub-streams (`derive("sector/3/carve")`), fed into `rand_chacha::ChaCha8Rng`.
 `thread_rng`/`rand::rng()`, `HashMap` iteration order and wall-clock time never
 influence generated content. Rayon parallelism must give the same output for
 every thread count (seed per work item; collect in index order).
+Checksums include the CPU wave field, so they are bit-exact on the CPU wave
+backend only and differ between backends: replay on the backend a `.pingrec`
+names (its `backend` field, e.g. `headless-gpu+cpu-wave`).
 
 **GPU ↔ CPU layouts.** Every struct shared with WGSL is `#[repr(C)]` + `Pod`, has a
 size/offset test, and has a comment naming the WGSL struct it mirrors. WGSL files

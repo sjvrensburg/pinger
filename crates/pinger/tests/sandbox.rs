@@ -10,7 +10,9 @@ use pinger::determinism::{ChecksumSettings, WorldChecksum, install_replay, recor
 use pinger::runtime::RuntimeMode;
 use pinger::sandbox::{SANDBOX_SELECT_ID, SandboxFocus};
 use pinger::testing::{headless_app_with, run_until, step_fixed};
-use pinger::wave::{PendingEmissions, WaveClock, WaveFocus, WaveTick, WaveWindow, WaveWorldSource};
+use pinger::wave::{
+    PendingEmissions, PhosphorField, WaveClock, WaveFocus, WaveTick, WaveWindow, WaveWorldSource,
+};
 use pinger::{AppState, LaunchOptions};
 use pinger_acoustics::fixtures::{TestCavern, test_cavern};
 use pinger_acoustics::gpu::ClearRect;
@@ -143,9 +145,9 @@ fn title_select_enters_and_sandbox_commands_are_ignored_elsewhere() {
 /// Phase-1 agent gate (CPU side): pings, ping-at, pan, pause and single
 /// steps, all through `PendingCommands`, change the main-world state as the
 /// controls promise.
-// TODO(P1-12/P1-13): once the CPU backend and the scope perception exist,
-// also assert that the scope observation after the Pulse has the cavern walls
-// near START lit, and that it agrees with headless-gpu within tolerance.
+// The CPU phosphor field after a Pulse: `cpu_sandbox_pulse_lights_the_walls_near_start`.
+// TODO(P1-13): also assert that the scope observation after the Pulse has the
+// cavern walls near START lit, and that it agrees with headless-gpu within tolerance.
 #[test]
 fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     let mut app = launch(RuntimeMode::HeadlessCpu, true);
@@ -437,6 +439,65 @@ fn read_green(app: &mut App) -> Vec<f32> {
     panic!("display texture readback never completed");
 }
 
+/// Water cells along a wall within 80 m of START, and how many of them glow
+/// above `0.05` in `green_at`.
+fn walls_near_start_lit(green_at: impl Fn(CellCoord) -> f32) -> (usize, usize) {
+    let world = test_cavern();
+    let solid = |c: CellCoord| world(c).density >= 128;
+    let s = TestCavern::START.0;
+    let mut wall = 0;
+    let mut lit = 0;
+    for y in s.y - 80..=s.y + 80 {
+        for x in s.x - 80..=s.x + 80 {
+            let c = CellCoord::new(x, y);
+            if (c.0 - s).length_squared() > 80 * 80 || solid(c) {
+                continue;
+            }
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|&(dx, dy)| solid(CellCoord::new(x + dx, y + dy)));
+            if edge {
+                wall += 1;
+                if green_at(c) > 0.05 {
+                    lit += 1;
+                }
+            }
+        }
+    }
+    (wall, lit)
+}
+
+/// Phase-1 agent gate (CPU side, P1-12): in `headless-cpu`, a Pulse fired
+/// through `PendingCommands` in the sandbox lights the cavern walls around
+/// the start in the CPU backend's phosphor field (same criterion as the GPU
+/// test below).
+#[test]
+fn cpu_sandbox_pulse_lights_the_walls_near_start() {
+    let mut app = launch(RuntimeMode::HeadlessCpu, true);
+    enter(&mut app);
+    let field = app.world().resource::<PhosphorField>();
+    assert!(
+        field.texels().iter().all(|t| t.green == 0.0),
+        "lit before any ping"
+    );
+
+    ping(&mut app, PingKind::Pulse);
+    step_fixed(&mut app, 80);
+    let field = app.world().resource::<PhosphorField>();
+    assert_eq!(
+        field.origin(),
+        WaveWindow::origin_for(TestCavern::START.center(), 512)
+    );
+    let (wall, lit) = walls_near_start_lit(|c| field.green_at(c));
+    let peak = field.texels().iter().fold(0.0f32, |m, t| m.max(t.green));
+    eprintln!("sandbox cpu: {lit} of {wall} wall cells within 80 m lit, peak {peak}");
+    assert!(wall > 100, "the fixture has walls near START ({wall})");
+    assert!(
+        lit * 2 > wall,
+        "only {lit} of {wall} wall cells near START lit"
+    );
+}
+
 /// Phase-1 agent gate (GPU side): in `headless-gpu`, a Pulse fired through
 /// `PendingCommands` in the sandbox lights the cavern walls around the start
 /// (the water cells along the rock face, Q12) on the phosphor display.
@@ -474,28 +535,7 @@ fn gpu_sandbox_pulse_lights_the_walls_near_start() {
     );
 
     // Water cells along a wall within 80 m of START.
-    let world = test_cavern();
-    let solid = |c: CellCoord| world(c).density >= 128;
-    let s = TestCavern::START.0;
-    let mut wall = 0;
-    let mut lit = 0;
-    for y in s.y - 80..=s.y + 80 {
-        for x in s.x - 80..=s.x + 80 {
-            let c = CellCoord::new(x, y);
-            if (c.0 - s).length_squared() > 80 * 80 || solid(c) {
-                continue;
-            }
-            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                .iter()
-                .any(|&(dx, dy)| solid(CellCoord::new(x + dx, y + dy)));
-            if edge {
-                wall += 1;
-                if green[c.toroidal_index(n)] > 0.05 {
-                    lit += 1;
-                }
-            }
-        }
-    }
+    let (wall, lit) = walls_near_start_lit(|c| green[c.toroidal_index(n)]);
     let peak = green.iter().fold(0.0f32, |m, &g| m.max(g));
     eprintln!("sandbox gpu: {lit} of {wall} wall cells within 80 m lit, peak {peak}");
     assert!(wall > 100, "the fixture has walls near START ({wall})");

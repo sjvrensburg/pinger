@@ -154,7 +154,13 @@ pub fn recording(world: &World) -> pinger_agent_protocol::PingRec {
             build: env!("CARGO_PKG_VERSION").into(),
             git_sha: option_env!("PINGER_GIT_SHA").map(Into::into),
             seed: world.get_resource::<RunSeed>().map_or(0, |s| s.0.0),
-            backend: mode.label().into(),
+            backend: crate::wave::backend::run_label(
+                mode,
+                world
+                    .get_resource::<crate::wave::WaveBackend>()
+                    .copied()
+                    .unwrap_or(crate::wave::WaveBackend::default_for(mode)),
+            ),
             channel: "fair".into(),
             checksum_every: world.resource::<ChecksumSettings>().every,
             tunables: world

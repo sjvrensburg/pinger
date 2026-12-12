@@ -2,7 +2,7 @@
 //!
 //! | Where | System | Does |
 //! |---|---|---|
-//! | main `FixedUpdate` ([`WaveSystems::Backend`]) | `queue_gpu_tick` | [`WaveTick`](super::WaveTick) → [`GpuTick`] in [`WaveGpuQueue`] |
+//! | main `FixedUpdate` ([`WaveSystems::Backend`], [`WaveBackend::Gpu`](super::WaveBackend) only) | `queue_gpu_tick` | [`WaveTick`](super::WaveTick) → [`GpuTick`] in [`WaveGpuQueue`] |
 //! | `ExtractSchedule` | `extract_wave` | drains [`WaveGpuQueue`] into the render-world [`WaveBacklog`]; copies the world source and the display image handle |
 //! | `RenderStartup` | `init_wave_gpu` | bind group layouts, the four compute pipelines, all buffers |
 //! | `Render` / `Prepare` | `prepare_wave` | once the pipelines and the display texture exist: [`PackedFrame::pack`] the backlog, upload uniforms, emitters and material strips |
@@ -73,10 +73,18 @@ impl Plugin for WaveRenderPlugin {
                 ),
             )
             .add_systems(RenderGraph, dispatch_wave.before(camera_driver));
-        app.init_resource::<WaveGpuQueue>().add_systems(
-            FixedUpdate,
-            super::queue_gpu_tick.in_set(WaveSystems::Backend),
-        );
+        app.init_resource::<WaveGpuQueue>()
+            .add_systems(
+                FixedUpdate,
+                super::queue_gpu_tick
+                    .in_set(WaveSystems::Backend)
+                    .run_if(super::gpu_backend),
+            )
+            // With `--wave-backend cpu` the display texture shows the CPU field.
+            .add_systems(
+                Update,
+                super::cpu::upload_cpu_phosphor.run_if(super::cpu::cpu_backend),
+            );
     }
 
     fn finish(&self, app: &mut App) {

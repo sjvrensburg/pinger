@@ -30,6 +30,8 @@ use crate::cli::LaunchOptions;
 use crate::determinism::{WorldChecksum, install_replay, recording};
 use crate::sim::SimTick;
 use crate::tuning::TuningDir;
+use crate::wave::backend::{run_label, wave_backend_of_label};
+use crate::wave::{CpuWaveSettings, WaveBackend};
 use crate::{PingerCorePlugin, PingerPresentationPlugin};
 
 /// Which kind of process this is. Inserted as a resource so plugins can ask.
@@ -78,8 +80,16 @@ pub struct OffscreenTarget(pub Handle<Image>);
 
 /// Build the app for `opts.mode`. Headless apps must then go through
 /// [`HeadlessRunner`] (or [`prepare_manual`] + [`update_once`]); windowed apps call `run()`.
+///
+/// # Panics
+/// If `opts` asks for a wave backend the mode cannot run (`--wave-backend gpu`
+/// in `headless-cpu`); [`LaunchOptions::parse`] rejects that already.
 pub fn build_app(opts: &LaunchOptions) -> App {
     let mode = opts.mode;
+    let backend = match opts.wave_backend() {
+        Ok(b) => b,
+        Err(err) => panic!("build_app: {err}"),
+    };
     let mut app = App::new();
     match mode {
         RuntimeMode::Windowed => {
@@ -106,6 +116,11 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     }
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
+        .insert_resource(backend)
+        .insert_resource(CpuWaveSettings {
+            threads: opts.wave_threads.unwrap_or(0),
+            ..default()
+        })
         .add_plugins(PingerCorePlugin);
     if opts.sandbox {
         app.insert_resource(crate::sandbox::EnterSandboxOnTitle);
@@ -274,11 +289,25 @@ pub fn run_headless(opts: &LaunchOptions) -> AppExit {
     let mut opts = opts.clone();
     if let Some(rec) = &replay {
         opts.seed = rec.header.seed;
-        if rec.header.backend != opts.mode.label() {
+        // Checksums depend on the wave backend: replay on the recorded one
+        // unless the command line picks one.
+        if opts.wave_backend.is_none()
+            && let Some(b) = wave_backend_of_label(&rec.header.backend)
+            && WaveBackend::resolve(opts.mode, Some(b)).is_ok()
+        {
+            opts.wave_backend = Some(b);
+        }
+        let here = match opts.wave_backend() {
+            Ok(b) => run_label(opts.mode, b),
+            Err(err) => {
+                eprintln!("pinger: {err}");
+                return AppExit::from_code(2);
+            }
+        };
+        if rec.header.backend != here {
             eprintln!(
-                "pinger: warning: replay was recorded on {}, playing on {}",
+                "pinger: warning: replay was recorded on {}, playing on {here}",
                 rec.header.backend,
-                opts.mode.label()
             );
         }
     }

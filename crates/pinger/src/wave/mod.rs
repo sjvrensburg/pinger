@@ -11,17 +11,18 @@
 //! | `Window` | `follow_focus` | [`WaveWindow`] follows the focus; records the strips that entered ([`ClearRect::scroll_strips`]) |
 //! | `Clock` | `advance_clock` | [`WaveClock`]: N substeps for this tick from `Res<Tuned<WaveTiming>>`, read every tick |
 //! | `Emit` | `emit_tick` | builds this tick's [`WaveTickInput`] into [`WaveTick`]; retires finished pings |
-//! | `Backend` | GPU: `queue_gpu_tick` (render modes); CPU: P1-12 | consume [`WaveTick`] |
+//! | `Backend` | GPU: `queue_gpu_tick`; CPU: `run_cpu_tick` ([`cpu`]); only the one [`WaveBackend`] names | consume [`WaveTick`] |
 //!
 //! [`WaveTickInput`] is the **backend seam**: everything a backend needs for
 //! one tick (window origin and entered strips, N, the `[substep][emitter]`
 //! samples, the timing in force, the simulated seconds, the listener). The
-//! CPU backend (P1-12) adds a system in [`WaveSystems::Backend`] that applies
-//! it to a `WaveGrid` (`scroll_to(origin, source)`, `begin_frame`, N ×
-//! `step(timing, row)`, phosphor update with `sim_dt`).
+//! backend is picked per runtime mode ([`backend`]); the CPU backend ([`cpu`])
+//! applies it to a `WaveGrid` and writes the backend-agnostic outputs
+//! [`PhosphorField`] and [`ListenerSamples`] synchronously.
 //!
 //! The clock, window, world generation and pending pings are hashed into the
-//! determinism checksum ([`DeterminismSystems::Contribute`]).
+//! determinism checksum ([`DeterminismSystems::Contribute`]), and so is the
+//! CPU backend's field (so checksums differ between backends).
 //!
 //! # GPU backend (`windowed`, `headless-gpu`)
 //!
@@ -32,7 +33,9 @@
 //! `rgba16float` `Image` in toroidal storage order (`r` = green persistence,
 //! `g` = amber) for the CRT composite (P1-07).
 
+pub mod backend;
 pub mod clock;
+pub mod cpu;
 pub mod emission;
 pub mod frame;
 pub mod render;
@@ -45,7 +48,9 @@ use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::{CellCoord, MaterialPalette};
 
+pub use backend::{GPU_READBACK_LAG_TICKS, ListenerSamples, PhosphorField, WaveBackend};
 pub use clock::{ClockStep, WaveClock};
+pub use cpu::{CpuWave, CpuWaveSettings};
 pub use emission::{MAX_EMITTERS_PER_SUBSTEP, PendingEmissions, acoustic_kind, aimed_heading};
 pub use frame::{GpuTick, PackedFrame, WaveOp};
 pub use window::{CellFn, WaveFocus, WaveWindow, WaveWorldSource};
@@ -181,6 +186,10 @@ impl Plugin for WavePlugin {
             .init_resource::<WaveWindow>()
             .init_resource::<WaveWorldSource>()
             .init_resource::<WaveTick>()
+            .init_resource::<PhosphorField>()
+            .init_resource::<ListenerSamples>()
+            .init_resource::<CpuWave>()
+            .init_resource::<CpuWaveSettings>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -199,14 +208,25 @@ impl Plugin for WavePlugin {
                     window::follow_focus.in_set(WaveSystems::Window),
                     clock::advance_clock.in_set(WaveSystems::Clock),
                     emit_tick.in_set(WaveSystems::Emit),
+                    cpu::run_cpu_tick
+                        .in_set(WaveSystems::Backend)
+                        .run_if(cpu::cpu_backend),
                 ),
             )
-            .add_systems(FixedLast, hash_wave.in_set(DeterminismSystems::Contribute));
+            .add_systems(
+                FixedLast,
+                (hash_wave, cpu::hash_cpu_wave.run_if(cpu::cpu_backend))
+                    .in_set(DeterminismSystems::Contribute),
+            );
 
-        let renders = app
-            .world()
-            .get_resource::<RuntimeMode>()
-            .is_some_and(|m| m.renders());
+        let mode = app.world().get_resource::<RuntimeMode>().copied();
+        if !app.world().contains_resource::<WaveBackend>() {
+            // `build_app` inserts the resolved backend; plugins built alone
+            // (tests) get the mode's default.
+            let backend = WaveBackend::default_for(mode.unwrap_or(RuntimeMode::HeadlessCpu));
+            app.insert_resource(backend);
+        }
+        let renders = mode.is_some_and(|m| m.renders());
         // A rendering mode without a renderer (tests that build the core
         // plugin alone) runs the main-world half only.
         if renders && app.get_sub_app(bevy::render::RenderApp).is_some() {
@@ -262,7 +282,12 @@ fn hash_wave(
     });
 }
 
-/// `FixedUpdate` ([`WaveSystems::Backend`], render modes): queue this tick for the GPU.
+/// Run condition: the GPU backend is selected.
+pub(crate) fn gpu_backend(backend: Option<Res<WaveBackend>>) -> bool {
+    backend.is_some_and(|b| *b == WaveBackend::Gpu)
+}
+
+/// `FixedUpdate` ([`WaveSystems::Backend`], render modes, GPU backend): queue this tick for the GPU.
 pub(crate) fn queue_gpu_tick(
     tick: Res<WaveTick>,
     fdtd: Res<Tuned<FdtdParams>>,

@@ -689,6 +689,83 @@ fn identical_inputs_give_bit_identical_outputs() {
     assert!(a.texels().iter().any(|t| t.pending > 0.0));
 }
 
+/// `peak` is the exact max of green, amber and pending after every update,
+/// and a dark grid stays bit-for-bit dark under a zero envelope (so callers
+/// may skip that update).
+#[test]
+fn peak_tracks_the_brightest_texel() {
+    for t in [tuning(), delayed()] {
+        let mut g = solver_run(60.0, 1.0, &t, true);
+        let max = g
+            .texels()
+            .iter()
+            .fold(0.0f32, |m, x| m.max(x.green).max(x.amber).max(x.pending));
+        assert!(max > 0.0);
+        assert_eq!(g.peak().to_bits(), max.to_bits());
+        g.clear();
+        assert_eq!(g.peak(), 0.0);
+        let mat = materials(
+            &g,
+            &fixtures::closed_box(
+                CellCoord::new(4, 4),
+                CellCoord::new(20, 20),
+                MaterialId::Metal,
+            ),
+        );
+        let p = params_for(&g, &t, &WaveTiming::default(), 1.0 / 60.0, Vec2::ZERO);
+        frame(&mut g, &mat, 0.0, &p);
+        assert_eq!(g.peak(), 0.0);
+        assert!(
+            bytemuck::cast_slice::<PhosphorTexel, u32>(g.texels())
+                .iter()
+                .all(|&b| b == 0)
+        );
+    }
+}
+
+/// The row-parallel update gives the same bits (and peak) as the serial one,
+/// with every channel and the delayed reveal in play, in a window that is
+/// not row-aligned with the rayon chunks.
+#[test]
+fn update_par_is_bit_identical() {
+    for t in [tuning(), delayed()] {
+        let n = 72u32;
+        let world = scattered_world();
+        let mut serial = PhosphorGrid::new(n, CellCoord::new(-30, 11));
+        let mut par = serial.clone();
+        let mat = materials(&serial, &world);
+        let timing = WaveTiming::default();
+        let p = params_for(&serial, &t, &timing, 1.0 / 60.0, Vec2::new(3.0, 40.0));
+        for f in 0..40u32 {
+            let env: Vec<f32> = (0..n * n)
+                .map(|i| {
+                    ((i.wrapping_mul(2_654_435_761) ^ f.wrapping_mul(97)) % 1000) as f32 * 1e-3
+                })
+                .map(|v| if f % 3 == 0 { v } else { 0.0 })
+                .collect();
+            let ghost: Vec<f32> = (0..n * n).map(|i| ((i + f) % 11) as f32 * 0.01).collect();
+            let input = PhosphorInput {
+                envelope: &env,
+                material: &mat,
+                ghost: (f < 10).then_some(ghost.as_slice()),
+            };
+            serial.update(input, &p);
+            par.update_par(input, &p);
+            assert_eq!(
+                bytemuck::cast_slice::<PhosphorTexel, u32>(serial.texels()),
+                bytemuck::cast_slice::<PhosphorTexel, u32>(par.texels()),
+                "frame {f}"
+            );
+            assert_eq!(serial.peak().to_bits(), par.peak().to_bits());
+        }
+        assert!(serial.peak() > 0.0);
+    }
+}
+
+fn scattered_world() -> impl Fn(CellCoord) -> Cell {
+    fixtures::scattered_rocks()
+}
+
 #[test]
 fn window_origin_must_match() {
     let g = PhosphorGrid::new(8, CellCoord::new(0, 0));

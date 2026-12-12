@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::runtime::RuntimeMode;
+use crate::wave::WaveBackend;
 
 /// Help text for `pinger --help`.
 pub const USAGE: &str = "\
@@ -14,6 +15,9 @@ usage: pinger [options]
   --seed N                run seed (default 0)
   --ticks N               run N fixed ticks (60 per second), then exit (headless)
   --tunables DIR          load tunables from DIR instead of assets/tuning
+  --wave-backend cpu|gpu  wave simulation backend (default: cpu in headless-cpu, else gpu;
+                          headless-cpu has no gpu)
+  --wave-threads N        CPU wave solver threads (default 0: all cores; 1: serial)
   --agent stdio|tcp:PORT  serve the agent protocol (ADR 0008; P2-15)
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec and verify its checksums (headless)
@@ -49,6 +53,11 @@ pub struct LaunchOptions {
     pub record: Option<PathBuf>,
     /// Start in the phase-1 sandbox.
     pub sandbox: bool,
+    /// Wave backend override (`None`: the mode's default, [`WaveBackend::default_for`]).
+    pub wave_backend: Option<WaveBackend>,
+    /// CPU wave solver threads ([`CpuWaveSettings::threads`](crate::wave::CpuWaveSettings::threads);
+    /// `None`: all cores).
+    pub wave_threads: Option<usize>,
     /// `--help` was given.
     pub help: bool,
 }
@@ -75,6 +84,9 @@ pub enum CliError {
     /// Flags that make no sense together.
     #[error("{0}")]
     Conflict(&'static str),
+    /// `--wave-backend gpu` without a GPU.
+    #[error(transparent)]
+    NoGpu(#[from] crate::wave::backend::NoGpuInHeadlessCpu),
 }
 
 impl LaunchOptions {
@@ -122,6 +134,20 @@ impl LaunchOptions {
                     });
                 }
                 "--sandbox" => opts.sandbox = true,
+                "--wave-backend" => {
+                    let v = value("--wave-backend")?;
+                    opts.wave_backend = Some(
+                        WaveBackend::from_label(&v)
+                            .ok_or_else(|| bad("--wave-backend", v, "expected cpu or gpu"))?,
+                    );
+                }
+                "--wave-threads" => {
+                    let v = value("--wave-threads")?;
+                    opts.wave_threads = Some(
+                        v.parse()
+                            .map_err(|_| bad("--wave-threads", v, "expected a count"))?,
+                    );
+                }
                 _ => return Err(CliError::Unknown(arg)),
             }
         }
@@ -129,9 +155,17 @@ impl LaunchOptions {
         Ok(opts)
     }
 
+    /// The wave backend this run uses: `--wave-backend`, else the mode's default.
+    pub fn wave_backend(&self) -> Result<WaveBackend, crate::wave::backend::NoGpuInHeadlessCpu> {
+        WaveBackend::resolve(self.mode, self.wave_backend)
+    }
+
     fn validate(&self) -> Result<(), CliError> {
         if self.help {
             return Ok(());
+        }
+        if let Err(err) = self.wave_backend() {
+            return Err(CliError::NoGpu(err));
         }
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
@@ -196,6 +230,39 @@ mod tests {
         assert_eq!(o.agent, Some(AgentTransport::Stdio));
         assert!(matches!(
             parse("--agent tcp:x"),
+            Err(CliError::BadValue { .. })
+        ));
+    }
+
+    #[test]
+    fn wave_backend_override() {
+        let o = parse("--headless cpu --ticks 1").expect("valid");
+        assert_eq!(o.wave_backend, None);
+        assert_eq!(o.wave_backend(), Ok(WaveBackend::Cpu));
+        let o = parse("--headless gpu --ticks 1").expect("valid");
+        assert_eq!(o.wave_backend(), Ok(WaveBackend::Gpu));
+        assert_eq!(
+            parse("").expect("valid").wave_backend(),
+            Ok(WaveBackend::Gpu)
+        );
+        let o =
+            parse("--headless gpu --ticks 1 --wave-backend cpu --wave-threads 4").expect("valid");
+        assert_eq!(o.wave_backend, Some(WaveBackend::Cpu));
+        assert_eq!(o.wave_backend(), Ok(WaveBackend::Cpu));
+        assert_eq!(o.wave_threads, Some(4));
+        let o = parse("--wave-backend cpu").expect("valid");
+        assert_eq!(o.wave_backend(), Ok(WaveBackend::Cpu));
+        let o = parse("--headless cpu --ticks 1 --wave-backend cpu").expect("valid");
+        assert_eq!(o.wave_backend(), Ok(WaveBackend::Cpu));
+        let err = parse("--headless cpu --ticks 1 --wave-backend gpu").expect_err("no gpu");
+        assert!(matches!(err, CliError::NoGpu(_)));
+        assert!(err.to_string().contains("headless-cpu"), "{err}");
+        assert!(matches!(
+            parse("--wave-backend tpu"),
+            Err(CliError::BadValue { .. })
+        ));
+        assert!(matches!(
+            parse("--wave-threads -2"),
             Err(CliError::BadValue { .. })
         ));
     }
