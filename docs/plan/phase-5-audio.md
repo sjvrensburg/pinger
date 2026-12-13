@@ -19,7 +19,7 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 | P5-08 | Audio scheduling tests | P5-03 | F | done (d0b04cf) |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (6a65335) |
 | P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (d0b04cf) |
-| P5-11 | Fit the approved MOSS-SoundEffect sounds; condensation-drip foley | P5-09, P5-05, P5-02 | F | done (5eb6f54) |
+| P5-11 | Fit the approved MOSS-SoundEffect sounds; condensation-drip foley | P5-09, P5-05, P5-02 | F | done (1cfab51) |
 
 ---
 
