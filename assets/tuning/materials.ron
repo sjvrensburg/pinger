@@ -3,6 +3,9 @@
 // FDTD substep inside the cell at Courant 0.8 (rescaled to the Courant in force, so
 // it is a fixed loss per metre; P1-17; the GDD's numbers, read at 0.8).  ambient_noise: self-noise (vents).  phosphor_hold:
 // relative CRT glow duration (metal lingers; 0 = never glows).  Hot-reloads under `cargo dev`.
+// Solid cells hold no pressure, so absorption acts only on open cells: water, the
+// Absorber, and the wall ramp's water, which the wave window always labels rock
+// (open question Q98). So in a trench sector silt's, metal's and vent's absorption go unused.
 (
     // A fixed-size array: RON writes it as a tuple, ( ... ).
     entries: (

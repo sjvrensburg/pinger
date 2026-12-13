@@ -24,6 +24,22 @@
 //!   contribution beats water (density 0). **Ties** go to the nearer slice,
 //!   and to the lower (shallower) one at `t = 0.5`.
 //!
+//! Then **ramp water** ([`ramp_water`], open question Q98): a sampled cell
+//! that is not solid (density below [`SOLID_DENSITY_MIN`], the wave solver's
+//! `solid_density_min`) and not water takes [`RAMP_WATER_MATERIAL`] (rock),
+//! its density kept. The wall ramp (Q14) gives the water up to 4.5 m in
+//! front of a surface that surface's material at a low density, and
+//! interpolation spreads it up to one more slice spacing. The solver damps
+//! every non-solid cell by its own material's absorption, so a slice cut a
+//! few metres above a silt floor (all of it ramp water, labelled silt, 0.15
+//! per substep) swallowed every ping within 10-20 m. Now the water in front
+//! of any surface damps like the water in front of rock (0.01), as it did
+//! before the material pass (P4-04) painted the surface: a floor's or wall's
+//! own material shows only where it is solid, in its reflection and glow,
+//! which come from the solid cells. Rock-only sectors sample exactly as
+//! before. [`lerp_cell`] itself is unchanged (it gives the surface
+//! material, which placement reads).
+//!
 //! # Scrolling
 //! When the window origin moves from `old` to `new` (and `z` stays within
 //! [`SLICE_RESAMPLE_EPSILON_M`](pinger_core::units::SLICE_RESAMPLE_EPSILON_M)),
@@ -71,7 +87,7 @@
 //! versions, so the output is identical.
 
 use pinger_core::units::GHOST_OFFSET_M;
-use pinger_core::{Cell, CellCoord, SliceSample};
+use pinger_core::{Cell, CellCoord, MaterialId, SliceSample};
 use rayon::prelude::*;
 
 use crate::TrenchSectorVolume;
@@ -146,6 +162,35 @@ pub fn ghost_coord(world: CellCoord) -> CellCoord {
 /// [module docs](self) for the density rounding and the material rule.
 pub fn lerp_cell(lower: Cell, upper: Cell, t: f32) -> Cell {
     lerp_fixed(lower, upper, quantise_t(t))
+}
+
+/// The smallest solid density byte: `density / 255 >=`
+/// [`SOLID_DENSITY_THRESHOLD`](pinger_core::units::SOLID_DENSITY_THRESHOLD).
+/// Equal to the wave solver's `solid_density_min()` (tests here and in
+/// `pinger_procgen`'s readability check pin it).
+pub const SOLID_DENSITY_MIN: u8 = 128;
+
+/// The material the wave window gives non-solid cells that are not water:
+/// the wall ramp in front of a surface (open question Q98). Rock, the
+/// material every carved wall starts as, so ramp water damps like the
+/// water in front of rock (`absorption` 0.01 per substep in `materials.ron`)
+/// whatever the surface is painted with.
+pub const RAMP_WATER_MATERIAL: MaterialId = MaterialId::Rock;
+
+/// `cell` as the wave window holds it: a cell that is not solid (density
+/// below [`SOLID_DENSITY_MIN`]) and not water is ramp water and takes
+/// [`RAMP_WATER_MATERIAL`], keeping its density; water and solid cells are
+/// unchanged. See the [module docs](self).
+#[inline]
+pub fn ramp_water(cell: Cell) -> Cell {
+    if cell.density < SOLID_DENSITY_MIN && cell.material != MaterialId::Water as u8 {
+        Cell {
+            material: RAMP_WATER_MATERIAL as u8,
+            density: cell.density,
+        }
+    } else {
+        cell
+    }
 }
 
 /// `t` in 1/256 steps, clamped to `0..=256`.
@@ -348,19 +393,25 @@ impl<'a> SliceSampler<'a> {
         }
     }
 
-    /// Interpolated world cells `x0 .. x0 + out.len()` of world row `y`.
+    /// Interpolated world cells `x0 .. x0 + out.len()` of world row `y`,
+    /// non-solid ones as [`ramp_water`].
     fn lerp_row(&self, x0: i32, y: i32, out: &mut [Cell], upper: &mut Vec<Cell>) {
         let v = self.volume;
         match self.weight {
             // lerp_fixed returns the lower / upper cell unchanged at the ends.
-            0 => v.read_row(x0, y, self.lower, out),
-            256 => v.read_row(x0, y, self.upper, out),
+            w @ (0 | 256) => {
+                let slice = if w == 0 { self.lower } else { self.upper };
+                v.read_row(x0, y, slice, out);
+                for o in out.iter_mut() {
+                    *o = ramp_water(*o);
+                }
+            }
             w => {
                 v.read_row(x0, y, self.lower, out);
                 upper.resize(out.len(), TrenchSectorVolume::OUTSIDE);
                 v.read_row(x0, y, self.upper, upper);
                 for (o, u) in out.iter_mut().zip(upper.iter()) {
-                    *o = lerp_fixed(*o, *u, w);
+                    *o = ramp_water(lerp_fixed(*o, *u, w));
                 }
             }
         }

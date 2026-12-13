@@ -1,7 +1,10 @@
 use super::*;
 use glam::IVec3;
+use glam::Vec2;
 use pinger_core::MaterialId;
-use pinger_core::units::{GHOST_WINDOW_CELLS, SIM_WINDOW_CELLS, SLICE_SPACING_M};
+use pinger_core::units::{
+    GHOST_WINDOW_CELLS, SIM_WINDOW_CELLS, SLICE_SPACING_M, SOLID_DENSITY_THRESHOLD,
+};
 use proptest::prelude::*;
 
 const WATER: Cell = Cell::WATER;
@@ -51,12 +54,13 @@ fn mixed_volume() -> TrenchSectorVolume {
     v
 }
 
-/// Reference: one interpolated world cell, through `get`.
+/// Reference: one interpolated world cell, through `get`, as ramp water
+/// when it is neither solid nor water.
 fn ref_cell(v: &TrenchSectorVolume, c: CellCoord, z: f32) -> Cell {
     let s = SliceSample::at_depth(z, v.z_origin(), v.slice_count());
     let lo = v.get(c.0.x, c.0.y, s.lower as i32);
     let hi = v.get(c.0.x, c.0.y, s.upper as i32);
-    lerp_cell(lo, hi, s.t)
+    ramp_water(lerp_cell(lo, hi, s.t))
 }
 
 /// Reference: one ghost cell, the densest (first on ties) of its 2 x 2 block.
@@ -120,13 +124,130 @@ fn window_interpolates_between_slices_by_depth() {
     v.fill_box(IVec3::new(0, 0, 2), IVec3::new(16, 16, 3), ROCK);
     let at = |z: f32| sample_window(&v, CellCoord::new(0, 0), 16, z)[17];
     // t = 0 on a slice, t = 0.5 between, and the next slice (t = 1 of the pair).
-    assert_eq!(at(Z0 + SLICE_SPACING_M), cell(MaterialId::Silt, 40));
+    // Non-solid silt is ramp water (Q98): the density stays, rock's material.
+    assert_eq!(at(Z0 + SLICE_SPACING_M), cell(MaterialId::Rock, 40));
     assert_eq!(at(Z0 + 1.5 * SLICE_SPACING_M), cell(MaterialId::Rock, 148));
     assert_eq!(at(Z0 + 2.0 * SLICE_SPACING_M), ROCK);
-    assert_eq!(at(Z0 + 0.5 * SLICE_SPACING_M), cell(MaterialId::Silt, 20));
+    assert_eq!(at(Z0 + 0.5 * SLICE_SPACING_M), cell(MaterialId::Rock, 20));
     // Clamped above and below the stack.
     assert_eq!(at(Z0 - 100.0), WATER);
     assert_eq!(at(Z0 + 100.0), WATER);
+}
+
+#[test]
+fn solid_density_min_is_the_first_solid_byte() {
+    // The definition of the wave solver's `solid_density_min()`.
+    let solid = |d: u8| f32::from(d) / 255.0 >= SOLID_DENSITY_THRESHOLD;
+    assert!(solid(SOLID_DENSITY_MIN));
+    assert!(!solid(SOLID_DENSITY_MIN - 1));
+}
+
+#[test]
+fn ramp_water_takes_rock_and_solid_cells_keep_their_material() {
+    // A silt floor's wall ramp, one level per slice: water, then the ramp's
+    // three open levels, then solid (Q14 levels).
+    let levels = [0, 48, 80, 112, 143, 255];
+    let mut v = TrenchSectorVolume::new(8, 8, levels.len() as u32, Z0, WATER);
+    for (s, &d) in levels.iter().enumerate().skip(1) {
+        v.fill_box(
+            IVec3::new(0, 0, s as i32),
+            IVec3::new(8, 8, s as i32 + 1),
+            cell(MaterialId::Silt, d),
+        );
+    }
+    assert_eq!(RAMP_WATER_MATERIAL, MaterialId::Rock);
+    assert_eq!(
+        ramp_water(cell(MaterialId::Silt, 127)),
+        cell(MaterialId::Rock, 127)
+    );
+    assert_eq!(
+        ramp_water(cell(MaterialId::Vent, 0)),
+        cell(MaterialId::Rock, 0)
+    );
+    assert_eq!(
+        ramp_water(cell(MaterialId::Silt, 128)),
+        cell(MaterialId::Silt, 128)
+    );
+    assert_eq!(ramp_water(ROCK), ROCK);
+    assert_eq!(ramp_water(WATER), WATER);
+    assert_eq!(
+        ramp_water(cell(MaterialId::Rock, 48)),
+        cell(MaterialId::Rock, 48)
+    );
+    for k in 0..=(levels.len() as u32 - 1) * 8 {
+        let z = Z0 + k as f32 * SLICE_SPACING_M / 8.0;
+        let w = sample_window(&v, CellCoord::new(0, 0), 8, z);
+        let s = SliceSample::at_depth(z, Z0, v.slice_count());
+        let lerp = lerp_cell(
+            v.get(0, 0, s.lower as i32),
+            v.get(0, 0, s.upper as i32),
+            s.t,
+        );
+        for c in &w {
+            assert_eq!(c.density, lerp.density, "z {z}");
+            let expected = if c.density >= SOLID_DENSITY_MIN {
+                MaterialId::Silt
+            } else if lerp.material == MaterialId::Water as u8 {
+                MaterialId::Water
+            } else {
+                MaterialId::Rock
+            };
+            assert_eq!(c.material, expected as u8, "z {z}: {c:?}");
+        }
+    }
+}
+
+/// The hand-built silt basin (chamber C, silt from 3152 m): the slice 2 m
+/// and 5 m above the silt is all ramp water (silt's density ramp reaches
+/// 4.5 m up, interpolation one slice more). It must damp like the water in
+/// front of rock, not like silt (Q98). Inside the silt the solid cells stay
+/// silt.
+#[test]
+fn the_test_sector_silt_basin_is_ramp_water_above_its_floor() {
+    let t = crate::shared_test_sector();
+    let c = &t.chambers[2];
+    assert_eq!(c.name, "C silt basin");
+    let n = 128u32;
+    let origin = CellCoord::new(c.centre.x as i32 - 64, c.centre.y as i32 - 64);
+    let near = |k: CellCoord| {
+        let d = Vec2::new(
+            k.0.x as f32 + 0.5 - c.centre.x,
+            k.0.y as f32 + 0.5 - c.centre.y,
+        );
+        d.length() < c.radius_m - 5.0
+    };
+    let silt_top = c.floor_m;
+    for above in [1.0, 2.0, 3.0, 5.0, 8.0] {
+        let w = sample_window(&t.volume, origin, n, silt_top - above);
+        let mut ramp = 0;
+        for k in window_cells(origin, n).filter(|&k| near(k)) {
+            let cell = w[k.toroidal_index(n)];
+            assert!(
+                cell.density < SOLID_DENSITY_MIN,
+                "{above} m above: {k:?} {cell:?}"
+            );
+            let expected = if cell.density == 0 {
+                MaterialId::Water
+            } else {
+                MaterialId::Rock
+            };
+            assert_eq!(cell.material, expected as u8, "{above} m above: {cell:?}");
+            ramp += usize::from(cell.density > 0);
+        }
+        if above <= 5.0 {
+            assert!(
+                ramp > 1000,
+                "{above} m above: the floor's ramp is in the slice"
+            );
+        }
+    }
+    let w = sample_window(&t.volume, origin, n, silt_top + 3.0);
+    let silt = window_cells(origin, n)
+        .filter(|&k| near(k))
+        .map(|k| w[k.toroidal_index(n)])
+        .filter(|c| c.density >= SOLID_DENSITY_MIN && c.material == MaterialId::Silt as u8)
+        .count();
+    assert!(silt > 1000, "3 m into the silt: {silt} solid silt cells");
 }
 
 #[test]
@@ -220,7 +341,8 @@ fn ghost_takes_the_densest_cell_and_its_material() {
     let z = Z0 + GHOST_OFFSET_M; // the Above ghost sits on slice 0
     let g = sample_ghost_window(&v, CellCoord::new(0, 0), 4, z, GhostLayer::Above);
     assert_eq!(g[0], metal);
-    assert_eq!(g[1], silt);
+    // Not solid: ramp water with the silt's density (Q98).
+    assert_eq!(g[1], cell(MaterialId::Rock, 100));
     assert_eq!(g[4], WATER);
     // Ties between rock and metal go to the first in (x, y) order.
     v.set(1, 0, 0, rock).expect("inside");

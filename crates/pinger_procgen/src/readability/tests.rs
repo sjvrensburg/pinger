@@ -79,14 +79,16 @@ fn a_sealed_round_rock_room_is_fully_lit_but_rings() {
     );
 }
 
-/// Water that carries silt's absorption (as the game's slice sampling gives
-/// the water just above a silt floor) eats the ping: the walls behind it
-/// stay dark and form a dead zone, as in generated chambers (Q98).
+/// Water that the volume labels silt (as the wall ramp labels the water
+/// just above a silt floor) is sampled as ramp water, which damps like the
+/// water in front of rock (Q98): the ping crosses it and lights the walls
+/// behind, as in a plain rock room. Before the fix it took silt's
+/// absorption and left a 100 m dead zone.
 #[test]
-fn an_absorbing_floor_leaves_a_dead_zone() {
+fn water_over_a_silt_floor_carries_the_ping() {
     let silt_water = Cell {
         material: MaterialId::Silt as u8,
-        density: 1,
+        density: 48,
     };
     let v = room(40.0, MaterialId::Rock, |x, _, c| {
         if c == Cell::WATER && x as f32 > CENTRE + 12.0 {
@@ -96,12 +98,32 @@ fn an_absorbing_floor_leaves_a_dead_zone() {
         }
     });
     let r = measure_one(&v, 40.0);
-    // Walls east of x = centre + 12 m: an arc of 2 acos(12 / 40) = 145°, 101 m.
-    assert!(r.coverage < 0.8, "{r:?}");
-    assert!(r.dead_zones >= 1, "{r:?}");
-    assert!((60.0..140.0).contains(&r.longest_dead_arc_m), "{r:?}");
+    assert_eq!(r.coverage, 1.0, "{r:?}");
+    assert_eq!((r.dead_zones, r.longest_dead_arc_m), (0, 0.0), "{r:?}");
     let cfg = ReadabilityConfig::default();
-    assert!(r.failure(&cfg).is_some());
+    assert!(r.failure(&cfg).is_none(), "{r:?}");
+    // Exactly as if the volume had labelled that water rock.
+    let rock_water = Cell {
+        material: MaterialId::Rock as u8,
+        ..silt_water
+    };
+    let rock = room(40.0, MaterialId::Rock, |x, _, c| {
+        if c == Cell::WATER && x as f32 > CENTRE + 12.0 {
+            rock_water
+        } else {
+            c
+        }
+    });
+    assert_eq!(measure_one(&rock, 40.0), r);
+}
+
+/// The sampler's solid threshold is the solver's.
+#[test]
+fn the_sampler_and_the_solver_agree_on_solid() {
+    assert_eq!(
+        pinger_trench::window::SOLID_DENSITY_MIN,
+        solid_density_min()
+    );
 }
 
 #[test]
@@ -277,4 +299,23 @@ fn shots_are_a_pulse_then_sweeps_clockwise_from_north() {
     });
     assert_eq!(six.len(), 7);
     assert!((six[2].heading - Vec2::new(60f32.to_radians().sin(), 0.5)).length() < 1e-6);
+}
+
+/// A rock baffle 12-17 m east of the centre, 64 m long, shadows the wall
+/// behind it: a dead zone, and the seed is rejected.
+#[test]
+fn a_baffle_leaves_a_dead_zone_behind_it() {
+    let v = room(40.0, MaterialId::Rock, |x, y, c| {
+        let (dx, dy) = (x as f32 + 0.5 - CENTRE, y as f32 + 0.5 - CENTRE);
+        if dx > 12.0 && dx < 17.0 && dy.abs() < 32.0 {
+            Cell::solid(MaterialId::Rock)
+        } else {
+            c
+        }
+    });
+    let r = measure_one(&v, 40.0);
+    assert!(r.coverage < 0.85, "{r:?}");
+    assert!(r.dead_zones >= 1, "{r:?}");
+    assert!((30.0..100.0).contains(&r.longest_dead_arc_m), "{r:?}");
+    assert!(r.failure(&ReadabilityConfig::default()).is_some());
 }

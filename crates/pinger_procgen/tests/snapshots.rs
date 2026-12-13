@@ -5,8 +5,10 @@
 //! hash). Their hashes ([`GeneratedSector::content_hash`]: FNV-1a over the
 //! volume's cells, graph, carving, placements, nav graph, thermoclines and
 //! metrics, readability included) and a few numbers are pinned by an `insta`
-//! snapshot, together with the verdict on two seeds the generator rejects
-//! (one for recorder spacing, one for readability).
+//! snapshot, together with the verdict on a seed the generator rejects (for
+//! recorder spacing). Seed 49 was rejected for readability until the
+//! ramp-water fix (open question Q98) and is pinned as accepted; no seed of
+//! 0–199 fails readability under the shipped thresholds any more.
 //!
 //! A deliberate change to the generator changes the snapshot: review the
 //! diff (`cargo insta review`, or accept `snapshots/*.snap.new` by hand)
@@ -17,10 +19,11 @@ use std::fmt::Write as _;
 use pinger_core::Seed;
 use pinger_procgen::{GenConfig, GenError, GeneratedSector, generate};
 
-/// Accepted under the shipped config.
-const SEEDS: [u64; 5] = [1, 2, 3, 4, 5];
-/// Rejected: 19 for recorder spacing (P4-06), 49 for readability (P4-07).
-const REJECTED: [u64; 2] = [19, 49];
+/// Accepted under the shipped config (49: once rejected for readability,
+/// its silt-floor chamber went dark before Q98's fix).
+const SEEDS: [u64; 6] = [1, 2, 3, 4, 5, 49];
+/// Rejected: 19 for recorder spacing (P4-06).
+const REJECTED: [u64; 1] = [19];
 
 fn on_pool(
     threads: Option<usize>,

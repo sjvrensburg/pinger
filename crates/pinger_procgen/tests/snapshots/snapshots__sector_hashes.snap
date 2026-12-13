@@ -2,10 +2,10 @@
 source: crates/pinger_procgen/tests/snapshots.rs
 expression: text
 ---
-seed 1: content c39a12f93375273b volume 021963384a6895bc; 7 chambers, 9 passages, 473375 open cells, worst coverage 0.9964
-seed 2: content a133fd281f7c077e volume e81bcc5de178a569; 6 chambers, 8 passages, 374046 open cells, worst coverage 0.9898
-seed 3: content cd3a850065c08f5d volume a5aa5f127843cd15; 8 chambers, 12 passages, 568705 open cells, worst coverage 0.9585
-seed 4: content 44537f9bff7e2596 volume fe48554ae1735084; 8 chambers, 11 passages, 545848 open cells, worst coverage 0.9813
-seed 5: content a56310f33d4e2167 volume c1fc8f20669e1165; 8 chambers, 12 passages, 662561 open cells, worst coverage 1.0000
+seed 1: content df59a329fc23428a volume 021963384a6895bc; 7 chambers, 9 passages, 473375 open cells, worst coverage 1.0000
+seed 2: content 2fda8002db06b2be volume e81bcc5de178a569; 6 chambers, 8 passages, 374046 open cells, worst coverage 1.0000
+seed 3: content aa5dd304891421e3 volume a5aa5f127843cd15; 8 chambers, 12 passages, 568705 open cells, worst coverage 0.9793
+seed 4: content 1d4d6512a10c6840 volume fe48554ae1735084; 8 chambers, 11 passages, 545848 open cells, worst coverage 0.9888
+seed 5: content c0fa4071ee874bd8 volume c1fc8f20669e1165; 8 chambers, 12 passages, 662561 open cells, worst coverage 1.0000
+seed 49: content cd7c18a57d611f01 volume 451d60ccf1add6bd; 6 chambers, 8 passages, 420096 open cells, worst coverage 0.9799
 seed 19: rejected: no recorder chambers far enough apart, with enough below the thermocline
-seed 49: rejected: chamber 3 is unreadable: coverage 0.55263156

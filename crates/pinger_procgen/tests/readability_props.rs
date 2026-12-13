@@ -5,8 +5,9 @@
 //!
 //! `READABILITY_SWEEP_SEEDS=N` widens the sweep (run it with `--release`;
 //! the gate uses 8 seeds). The tuning batch is `trenchgen --batch` (P4-08):
-//! seeds 0–199 (2026-12-13): 181 accepted (90.5 %); 17 rejected for
-//! readability (5 coverage, 12 dead zones), 2 for recorder spacing (Q99).
+//! seeds 0–199 (2026-12-13, after the ramp-water fix of Q98): 198 accepted
+//! (99 %), 2 rejected for recorder spacing, none for readability (before
+//! it: 181, with 17 rejected for readability; Q99).
 
 use std::time::Instant;
 
