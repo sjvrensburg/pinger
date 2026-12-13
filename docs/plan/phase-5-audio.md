@@ -10,10 +10,10 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | done (6a65335) |
-| P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | done (994b88d) |
+| P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | done (641d756) |
 | P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | todo |
 | P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | todo |
-| P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (994b88d) |
+| P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (641d756) |
 | P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (7bca61e) |
 | P5-07 | Haptics (gamepad rumble) | P2-13 | F | todo |
 | P5-08 | Audio scheduling tests | P5-03 | F | todo |
