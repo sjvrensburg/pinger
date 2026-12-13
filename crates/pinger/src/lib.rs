@@ -83,6 +83,7 @@ pub mod hud;
 pub mod input;
 pub mod palette;
 pub mod perception;
+pub mod perf;
 pub mod presentation;
 pub mod recorders;
 pub mod runtime;

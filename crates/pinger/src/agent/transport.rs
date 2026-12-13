@@ -125,6 +125,10 @@ pub struct ServerDefaults {
     /// Where every game writes its `.pingrec` when it ends (`None`:
     /// `--no-record`).
     pub record_dir: Option<PathBuf>,
+    /// `--perf-log`: every game appends to it ([`crate::perf`], P6-07).
+    pub perf_log: Option<PathBuf>,
+    /// `--pace-hz`: every game's update rate cap (P6-07).
+    pub pace_hz: Option<u32>,
 }
 
 impl ServerDefaults {
@@ -148,6 +152,8 @@ impl ServerDefaults {
                         .unwrap_or_else(|| PathBuf::from(DEFAULT_RECORD_DIR)),
                 )
             },
+            perf_log: opts.perf_log.clone(),
+            pace_hz: opts.pace_hz,
         }
     }
 
@@ -189,6 +195,8 @@ impl ServerDefaults {
         cfg.screen_size = self
             .screen_size
             .filter(|_| mode == SessionMode::HeadlessGpu);
+        cfg.perf_log = self.perf_log.clone();
+        cfg.pace_hz = self.pace_hz;
         Ok(cfg)
     }
 }
@@ -583,6 +591,8 @@ mod tests {
             wave_threads: Some(1),
             screen_size: Some(UVec2::new(4, 4)),
             record_dir: None,
+            perf_log: Some(PathBuf::from("perf.csv")),
+            pace_hz: Some(60),
         }
     }
 
@@ -605,6 +615,8 @@ mod tests {
         assert_eq!((cfg.mode, cfg.seed), (SessionMode::HeadlessCpu, 5));
         assert_eq!(cfg.screen_size, None, "CPU games have no screen");
         assert_eq!(cfg.wave_threads, Some(1));
+        assert_eq!(cfg.perf_log, Some(PathBuf::from("perf.csv")));
+        assert_eq!(cfg.pace_hz, Some(60));
         let cfg = d
             .session_config(reset(Some(Backend::Cpu), Some(9)))
             .expect("cfg");

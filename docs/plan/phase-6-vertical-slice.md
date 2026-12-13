@@ -15,7 +15,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (5c5dff9) |
 | P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | done (ae20f34) |
 | P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
-| P6-07 | Performance/stability pass + Windows build | P6-01 | A | todo |
+| P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (SHA), Windows smoke test pending |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5), manual LLM run pending |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
@@ -69,6 +69,47 @@ screen to the debrief using only the fair channel. The automated playtest report
   `mingw64-gcc` is installed on the dev box (`cargo build --target x86_64-pc-windows-gnu`).
 - **Acceptance:** 60 fps for the whole dive at the minimum spec (or within half the budgets on the dev box).
   The Windows build launches and completes a dive.
+- **Done (2026-12-13):** tooling, measurements and the cross-build. **The Windows smoke test is pending:**
+  there is no Windows machine and no `wine` on the dev box. Steps are in `docs/windows.md`.
+  - *Tooling.*
+    - `pinger --perf-log FILE` (any mode, also agent sessions; `crates/pinger/src/perf.rs`) logs per
+      60 frames: frame, main, fixed-tick and update CPU; the GPU spans (wave, FDTD, phosphor, CRT
+      composite, ui, upscaling); entity and asset counts; RSS and GPU memory (DRM fdinfo, amdgpu sysfs);
+      the load average and the run-queue wait.
+    - `--pace-hz N` (headless) paces updates as vsync would.
+    - `pinger-soak` (`pinger_playtest::soak`) plays dive after dive in one process through title →
+      briefing → dive (the `completionist`; abandoned from the pause menu after `--max-dive-s`) →
+      debrief → title, then checks the log's title rows for leaks (Q203).
+    - Scripts: `scripts/perf-dive.sh` (one paced whole dive), `scripts/soak.sh` (30 min) and
+      `scripts/perf-summary.py`.
+    - Tests: `tests/perf_log.rs`, `agent_soak_short` (4 dives, headless CPU) and `gpu_soak_short`
+      (4 short dives, headless GPU: the presentation too).
+  - *Performance* (`docs/perf.md`, "Whole dives"). Headless GPU paced at 60 Hz, whole `completionist`
+    dives in the test sector at 1600×900 and in a generated sector at 1080p (Q201). **60 fps held**: a
+    16.73 ms frame interval and no hitch in uncontended seconds. All 1082 non-warm-up hitches fell in
+    seconds when other processes held the CPUs (`runq_wait_ms`). Half-budgets:
+    - FDTD: 0.09–0.11 ms, **met**.
+    - FixedUpdate: 0.30 ms mean, **met**; per-second p95 0.8–0.97 ms, within the full budget.
+    - Listener sampling: **met**.
+    - Phosphor + composite: **0.50 ms at 1600×900, at the line**, and 0.56 at 1080p (Q204: no change,
+      the look is frozen).
+
+    The frame's timed GPU work is about 0.9 ms.
+  - *Fix.* `Msaa::Off` on the CRT and scene cameras. It removes the 4× target, the resolve and the
+    `msaa_writeback` pass, about 0.18 ms of GPU per frame at 1080p. The look is unchanged: 25 exported
+    frames are byte-identical before and after.
+  - *Soak* (`docs/perf.md`, "Soak"). 30 minutes in headless GPU, 7 generated-sector dives in one
+    process. The first run found a **leak**: the HUD font unloaded and reloaded on every lap, and
+    bevy_text 0.20 never frees the old glyph atlases (+5 images and about 6 MB of RSS per dive). *Fix:*
+    `presentation::HudFontHandle` keeps the font loaded for the whole run. After the fix, from the second
+    title to the last: entities 493 → 493, images 14 → 14, fonts, meshes and materials flat, process GTT
+    312 → 314 MB, RSS 373 → 424 MB, levelling off (the last lap −0.7 MB). No leak.
+  - *Windows.* `scripts/package-windows.sh` cross-builds `x86_64-pc-windows-gnu` with MinGW (the runtime
+    linked statically, system DLLs only), strips the executable (72 MB) and zips it with `assets/`
+    (31 MB; layout and steps in `docs/windows.md`). The build is verified; running it is not (Q200
+    cross-platform checksums, Q202 distribution).
+  - *Departures.* The measurements are headless GPU, not windowed: an unattended background window gets
+    no frames on this session. There is no minimum-spec hardware. GPU memory columns are Linux-only.
 
 ### P6-08 · Go / no-go gate
 - **Paths:** `docs/playtests/vs-01.md`

@@ -168,7 +168,8 @@ They return data.
 **Minimum spec (decided 2026-12-12):** a mid-range integrated GPU (Radeon 780M / Intel Arc
 iGPU class, 2023+) at 1080p60. The budgets below are for the **minimum spec**. The dev box
 (Radeon 8060S) is roughly 2× faster, so on the dev box aim for about **half** of each GPU
-figure. Re-measure on real minimum-spec hardware (or a Steam Deck-class device) at P6-07.
+figure. Re-measure on real minimum-spec hardware (or a Steam Deck-class device) when one is available;
+P6-07 measured whole dives on the dev box (`docs/perf.md`, `scripts/perf-dive.sh`).
 
 | Item | Budget |
 |---|---|
@@ -193,4 +194,5 @@ figure. Re-measure on real minimum-spec hardware (or a Steam Deck-class device) 
 - `BEVY_ASSET_ROOT` is set in `.cargo/config.toml`, so every crate uses the
   workspace-level `assets/`.
 - Bevy API reference for the pinned version: `scripts/fetch-bevy-ref.sh` → `target/bevy-ref/`.
-- Windows cross-builds need `mingw64-gcc` (not installed yet, see P6-07).
+- Windows cross-builds: `mingw64-gcc` (installed on the dev box) and `scripts/package-windows.sh`;
+  see [`windows.md`](windows.md) (P6-07).

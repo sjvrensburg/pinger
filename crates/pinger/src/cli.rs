@@ -67,6 +67,13 @@ usage: pinger [options]
                           headless: read only; headless runs never read the user's file)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
+  --perf-log FILE         append a performance/soak row to FILE every 60 frames: frame, fixed-tick
+                          and GPU pass times, entity and asset counts, RSS and GPU memory
+                          (docs/perf.md; any mode, also --agent sessions; windowed: keeps
+                          updating while unfocused)
+  --pace-hz HZ            headless: at most HZ updates per wall-clock second (perf measurements:
+                          the GPU idles between frames as behind vsync; the simulation is
+                          unchanged). Also the default of every --agent session
   -h, --help              this text
 ";
 
@@ -185,6 +192,11 @@ pub struct LaunchOptions {
     /// no `--settings` is given (windowed game only). Set by the `pinger`
     /// binary, never by tests, so a test never reads or writes it.
     pub user_settings: bool,
+    /// `--perf-log FILE`: the performance and soak log ([`crate::perf`], P6-07).
+    pub perf_log: Option<PathBuf>,
+    /// `--pace-hz HZ`: headless updates per wall-clock second at most
+    /// ([`crate::perf::PacePlugin`], P6-07).
+    pub pace_hz: Option<u32>,
     /// `--help` was given.
     pub help: bool,
 }
@@ -258,6 +270,14 @@ impl LaunchOptions {
                 "--summary" => opts.summary = Some(value("--summary")?.into()),
                 "--record-dir" => opts.record_dir = Some(value("--record-dir")?.into()),
                 "--no-record" => opts.no_record = true,
+                "--perf-log" => opts.perf_log = Some(value("--perf-log")?.into()),
+                "--pace-hz" => {
+                    let v = value("--pace-hz")?;
+                    opts.pace_hz =
+                        Some(v.parse::<u32>().ok().filter(|hz| *hz > 0).ok_or_else(|| {
+                            bad("--pace-hz", v, "expected a positive whole number")
+                        })?);
+                }
                 "--start-s" => {
                     opts.viewer.start_tick = Some(seconds("--start-s", value("--start-s")?)?);
                 }
@@ -410,6 +430,11 @@ impl LaunchOptions {
         if self.audio_bearing_test && (self.dive || self.sandbox || self.replay.is_some()) {
             return Err(CliError::Conflict(
                 "--audio-bearing-test runs on the title screen (no --dive, --sandbox or --replay)",
+            ));
+        }
+        if self.pace_hz.is_some() && !self.mode.is_headless() {
+            return Err(CliError::Conflict(
+                "--pace-hz is for headless runs (the windowed game is paced by vsync)",
             ));
         }
         if self.sandbox && self.dive {
@@ -597,6 +622,27 @@ mod tests {
             parse("--dive --sandbox"),
             Err(CliError::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn perf_flags() {
+        let o =
+            parse("--headless gpu --ticks 60 --perf-log out/p.csv --pace-hz 60").expect("valid");
+        assert_eq!(o.perf_log, Some(PathBuf::from("out/p.csv")));
+        assert_eq!(o.pace_hz, Some(60));
+        assert_eq!(
+            parse("--perf-log p.csv").expect("valid").perf_log,
+            Some(PathBuf::from("p.csv")),
+            "the windowed game logs too"
+        );
+        assert!(matches!(parse("--pace-hz 60"), Err(CliError::Conflict(_))));
+        for bad in [
+            "--headless cpu --ticks 1 --pace-hz 0",
+            "--headless cpu --ticks 1 --pace-hz x",
+            "--perf-log",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

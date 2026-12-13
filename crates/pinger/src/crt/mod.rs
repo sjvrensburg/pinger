@@ -225,6 +225,10 @@ pub fn spawn_crt_view(
                 },
                 ..OrthographicProjection::default_2d()
             }),
+            // One full-screen quad: multisampling changes no pixel, and off
+            // it saves the 4× target, its resolve and the next camera's
+            // write-back (P6-07, docs/perf.md).
+            Msaa::Off,
             RenderLayers::layer(layer),
             CrtCamera,
         ))

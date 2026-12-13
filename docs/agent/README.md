@@ -38,6 +38,8 @@ echo '{"id":1,"type":"hello","protocol_version":1}' | pinger --agent stdio --hea
   | `--screen-size WxH` | Screenshot size of GPU games. |
   | `--record-dir DIR` | Where every game writes its `.pingrec` when it ends (default `out/agent-sessions`). |
   | `--no-record` | Games are not recorded automatically (`save_replay` still works). |
+  | `--perf-log FILE` | Every game appends its performance rows to `FILE` (frame and GPU times, entity and asset counts, memory; `docs/perf.md`, P6-07). |
+  | `--pace-hz HZ` | Every game runs at most `HZ` updates per wall-clock second (perf measurements; the simulation is unchanged). |
 
   `--ticks`, `--record`, `--replay`, `--dive`, `--sandbox` and `--wave-backend`
   are refused with `--agent`: use `step`, `save_replay`, the `ui` command

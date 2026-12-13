@@ -106,7 +106,7 @@ the GPU idles in the same way.
 
 All measured items are within half the budget, so **no follow-up task is needed**. With clocks up, the
 hardware has about 4× more headroom. When P1-07 lands, add the CRT composite's pass to the same
-diagnostics and re-check the "phosphor + composite" line.
+diagnostics and re-check the "phosphor + composite" line. (Done in P6-07: see "Whole dives" below.)
 
 ## CPU wave backend (P1-12)
 
@@ -173,3 +173,136 @@ dev box, headless CPU, `test_sector`, sub idling in the C silt basin).
 Budget: `FixedUpdate` (vessel + AI + ledger) ≤ 1.0 ms. **Met** with a wide margin; the line-of-water check
 samples only the centre line (1 m steps) and checks the radius at the end point, which took hunting from 17.7 µs
 to 2.1 µs.
+
+## Whole dives, soak and the MSAA fix (P6-07, 2026-12-13)
+
+### Method
+
+- **The log.** `pinger --perf-log FILE` (any mode; `crates/pinger/src/perf.rs`) appends one CSV row every
+  60 frames. A row holds:
+  - frame interval, main-schedule CPU, fixed-tick CPU, and `Update` + `PostUpdate` CPU (mean, p95 and max
+    per row);
+  - the GPU spans per frame from Bevy's render diagnostics: wave work, FDTD, phosphor, the 2D opaque pass
+    (the CRT composite, the only opaque draw), `ui`, and upscaling;
+  - entity and asset counts;
+  - process RSS, this process's VRAM and GTT (DRM `fdinfo`), and the GPU-wide VRAM and GTT;
+  - the load average, and the time this process's threads waited for a CPU (`runq_wait_ms`, from
+    `schedstat`).
+
+  `scripts/perf-summary.py` turns a log into the tables below.
+- **The dive.** `scripts/perf-dive.sh` runs `pinger-soak --dives 1`. The `completionist` flies one whole
+  dive through the flow (title → briefing → dive → debrief) in **headless-gpu**. Every frame is rendered
+  offscreen at the given size and **paced at 60 updates per second** (`--pace-hz 60`), so the GPU idles
+  and clocks down between frames as it does behind vsync. A windowed measurement was not possible
+  unattended: on this Wayland session a background window gets no frames at all, under X11 too (open
+  question Q201).
+- **Contention.** Other agents' builds and bot sweeps shared the box (load average 6–53 during the runs).
+  Wall-clock CPU times and GPU times inflate when other processes take the cores or the GPU. So each
+  table also gives the **uncontended seconds**: rows where this process waited less than 50 ms for a CPU
+  in that second (out of about 60 thread-seconds).
+- Test sector at **1600×900** (the budget table's resolution) and generated sector 0 of campaign 1 at
+  **1920×1080** (the minimum spec's resolution). Release build; seed 1; the `completionist`, lost to the
+  Listener after 396 s (test) and 792 s (generated).
+
+Reproduce:
+
+```bash
+scripts/perf-dive.sh --sector test --size 1600x900
+scripts/perf-dive.sh --sector generated --size 1920x1080
+scripts/perf-summary.py out/perf/<run>/perf.csv --state Dive --skip 3
+```
+
+### Results (ms; per-second means: median, and the p95 of the per-second p95s)
+
+| Measure | Test 1600×900, all | Test, uncontended | Generated 1080p, all | Generated, uncontended |
+|---|---|---|---|---|
+| Seconds in the dive / uncontended | 396 | 201 | 792 | 297 |
+| Frame interval: median / p95 | 16.73 / 33.0 | 16.73 / **16.76** | 16.74 / 26.4 | 16.73 / **16.77** |
+| Frames over 25 ms | 463 | **1** (warm-up) | 620 | **0** |
+| Main schedule CPU: median / p95 | 1.64 / 24.6 | 1.54 / 2.86 | 1.87 / 18.3 | 1.45 / 2.64 |
+| Fixed tick CPU (rules), per tick: median / p95 | 0.34 / 8.7 | **0.31 / 0.97** | 0.38 / 5.4 | **0.30 / 0.80** |
+| `Update` + `PostUpdate` CPU: median / p95 | 0.75 / 11.3 | 0.71 / 1.50 | 0.84 / 7.1 | 0.67 / 1.38 |
+| GPU, all timed work per frame: median / p95 | 0.89 / 2.11 | 0.86 / 2.07 | 1.23 / 4.82 | 0.93 / 2.01 |
+| GPU FDTD (substeps + listeners): median / p95 | 0.087 / 0.097 | 0.088 / 0.096 | 0.091 / 0.105 | 0.090 / 0.107 |
+| GPU phosphor update: median / p95 | 0.140 / 0.148 | 0.141 / 0.147 | 0.140 / 0.152 | 0.140 / 0.158 |
+| GPU CRT composite: median / p95 | 0.38 / 0.74 | 0.36 / 0.61 | 0.61 / 0.99 | 0.42 / 0.91 |
+| GPU wave work (copies, clears, FDTD, phosphor): median / p95 | 0.32 / 1.64 | 0.31 / 1.59 | 0.31 / 3.66 | 0.30 / 1.57 |
+| GPU ui / upscaling: median | 0.056 / 0.113 | 0.055 / 0.113 | 0.073 / 0.142 | 0.050 / 0.129 |
+
+**Every hitch came from contention.** Of 1083 frames over 25 ms in the two dives, 1082 fell in seconds
+in which the process waited at least 100 ms for a CPU (median 1.3 s, summed over its threads). In the
+uncontended seconds the frame interval is 16.73 ms, with a p95 of 16.77 and no hitch after warm-up.
+
+**The wave span's p95 of about 1.6 ms is not work.** The FDTD and phosphor passes inside it stay at or
+below 0.16 ms. The whole span stays at or below 0.3 ms in an unpaced run, where the GPU never idles.
+The extra time appears on the first GPU work of a frame after the GPU has idled. The likely cause is
+the clocks ramping up again. It is at most about 2 ms in a 16.7 ms frame.
+
+### Against half the minimum-spec budgets (whole dives)
+
+| Budget item (minimum spec) | Half (dev-box target) | Measured (uncontended, median / p95) | Result |
+|---|---|---|---|
+| FDTD 512², up to 8 substeps + envelope: ≤ 2.0 ms GPU | ≤ 1.0 ms | 0.09 / 0.11 (about 1.9 substeps per tick at 90 m/s) | **met** (9× headroom) |
+| Phosphor + CRT composite at 1600×900: ≤ 1.0 ms GPU | ≤ 0.5 ms | 1600×900: 0.14 + 0.36 = **0.50** / 0.76; 1080p: 0.14 + 0.42 = 0.56 / 1.07 | **at the line** at 1600×900; 10 % over at 1080p; within the full budget. Open question Q204 |
+| Listener sampling + readback: ≤ 0.2 ms GPU | ≤ 0.1 ms | inside the FDTD span above (P3-02: +0.004 ms) | **met** |
+| FixedUpdate (vessel + AI + ledger): ≤ 1.0 ms CPU | ≤ 0.5 ms | the whole fixed tick: 0.30–0.31 / 0.80–0.97 | **met** on the mean; the per-second p95 is within the full budget |
+| Sector memory: ≤ 100 MB | (not a GPU figure: the full budget) | the volume itself: `perf_volume_memory_and_reads` (P2-01) asserts ≤ 100 MB for a 30 %-carved sector. Process RSS at the start of a dive: 179 MB (test) and 327 MB (generated). The difference includes procgen's freed working memory, which the allocator keeps | **met** (volume); RSS stays flat across dives (soak below) |
+| 60 fps for the whole dive | 16.7 ms frames | 16.73 ms, no hitch without contention | **met** |
+
+The frame's whole timed GPU work (median 0.86–0.93 ms, p95 about 2 ms) is about 6 % of a 60 Hz frame at
+idle clocks. The CPU main schedule takes about 1.5 ms. On the dev box the game is far from either
+limit. The one item at the edge of its own share, the composite, is a fragment shader over every pixel
+of the screen, so it scales with resolution. The look is frozen, so it stays as it is (Q204).
+
+### The fix: no MSAA on the game cameras
+
+Both game cameras (the CRT camera and the scene/UI camera) used Bevy's default 4× MSAA. That meant a
+multisampled 1920×1080 target, a resolve, and an `msaa_writeback` pass for the scene camera, which
+draws over the composite without clearing. The composite is one full-screen quad and the HUD is text, so
+MSAA changed no pixel. Both cameras now have `Msaa::Off`. Verified by exporting 25 frames (title, dive,
+death sequence, debrief) of the same GPU replay before and after: they are **byte-identical**. The
+`msaa_writeback` pass is gone, and the frame's timed GPU work dropped from about 1.05 to 0.87 ms (1080p,
+paced, quiet).
+
+### Soak (30 minutes)
+
+
+`scripts/soak.sh 30 --record`: one release game process, headless GPU at 1600×900 (every frame rendered
+offscreen), unpaced, the `completionist` in generated sector 0 of campaign 1 (built again for every
+dive), seed 1. Each lap runs title (150 ticks idle) → briefing → dive → debrief → title. 7 dives, 5069
+game seconds (304,124 ticks) in about 37 wall minutes. 6 dives were lost to the Listener and 1 was
+abandoned from the pause menu at 900 game seconds. The leak check compares the title rows (Q203).
+
+**First run: a leak.** Images went from 19 on the second title to 49 on the last, +5 on every lap,
+and RSS grew by 7–16 MB per lap without levelling off (389 → 473 MB). The cause: every screen loads
+the VT323 HUD font itself. Between the title and the debrief no screen holds a handle (the
+headless agent dive has no HUD), so the font unloaded, and the next screen loaded it again under a
+new asset id. bevy_text 0.20 keys its glyph atlases (`FontAtlasSet`) by font id and never removes
+them, so every reload added a new set of atlas images.
+
+**The fix.** `PresentationPlugin` keeps one strong `HudFontHandle` for the whole run
+(`presentation.rs`). The font now loads once and its atlases are reused. Nothing changes on screen.
+`gpu_soak_short` (headless GPU, 4 short dives, `PINGER_GPU_TESTS=1`) guards it: the counts must not
+grow between title screens. The short tests (`agent_soak_short` too) run the game with
+`MALLOC_ARENA_MAX=1`. A few seconds of generated dives otherwise still grow glibc's per-thread
+arenas (headless CPU: +102, +46, +7 MB per lap), and with one arena RSS is flat from the second lap.
+
+**After the fix** (the same seed and the same dives, so the same outcomes):
+
+| Column | Start | 2nd title | Last title | Max | Before the fix (2nd → last title) |
+|---|---|---|---|---|---|
+| entities | 478 | 493 | 493 | 495 | 492 → 492 |
+| images | 11 | 14 | 14 | 15 | 19 → **49** |
+| fonts | 2 | 2 | 2 | 2 | 2 → 2 (1 during dives) |
+| meshes / materials | 3 / 2 | 3 / 2 | 3 / 2 | 3 / 3 | flat |
+| RSS (MB) | 163 | 373 | 424 | 424 | 389 → 473 |
+| process GTT (MB) | 298 | 312 | 314 | 314 | 312 → 314 |
+| process VRAM (MB) | 0.5 | 0.5 | 0.5 | 0.5 | 1 → 1 |
+
+RSS on successive title screens rises by +26, +10, +6.5, +5.5, +3 and −0.7 MB. It levels off: the
+allocator's arenas fill up (procgen builds a sector on every dive) and then stay at their peak. The
+fixed rate of about 6 MB per lap from the font is gone. Process GTT (the wave grids, the render
+targets) rises by 2 MB over 6 laps and then holds. Entities return to 493 on every title. The jump
+from the start (478 entities, 11 images, 163 MB) to the second title is everything a first dive builds
+lazily, which is why Q203 takes the second title as the baseline. **No leak found.** Artefacts
+(perf logs, reports, replays) are not committed. Run `scripts/soak.sh` to repeat it.

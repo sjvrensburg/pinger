@@ -18,7 +18,9 @@
 //! * [`stats`]: Wilson and bootstrap intervals;
 //! * [`report`]: the Markdown report;
 //! * [`mcp`]: the MCP server through which an LLM plays (P6-09,
-//!   `pinger-mcp`, `docs/agent/mcp.md`).
+//!   `pinger-mcp`, `docs/agent/mcp.md`);
+//! * [`soak`]: the P6-07 soak driver (many dives in one game) and its leak
+//!   check over the game's perf log (`pinger-soak`).
 //!
 //! See `docs/playtests/telemetry.md` ("Automated playtests") and open
 //! questions Q180–Q183.
@@ -28,6 +30,7 @@ pub mod mcp;
 pub mod metrics;
 pub mod report;
 pub mod run;
+pub mod soak;
 pub mod stats;
 pub mod tunables;
 

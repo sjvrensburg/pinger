@@ -14,8 +14,23 @@ impl Plugin for PingerPresentationPlugin {
             crate::hud::LoadingScreenPlugin,
             crate::hud::MenuScreenPlugin,
         ))
-        .add_systems(Startup, spawn_camera);
+        .add_systems(Startup, (spawn_camera, keep_hud_font));
     }
+}
+
+/// A strong handle to the HUD font for the whole run (P6-07).
+///
+/// Every screen loads [`HUD_FONT`](crate::hud::HUD_FONT) itself. Without this
+/// handle the font unloads whenever no screen shows it (a dive without the
+/// HUD, between two screens), and the next load registers it with
+/// bevy_text again under a new id: bevy_text 0.20 never drops the glyph
+/// atlases of the old one, so every reload leaked a set of atlas images (the
+/// P6-07 soak: +5 images and about 6 MB of RSS per dive).
+#[derive(Resource, Debug, Clone)]
+pub struct HudFontHandle(pub Handle<Font>);
+
+fn keep_hud_font(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.insert_resource(HudFontHandle(assets.load(crate::hud::HUD_FONT)));
 }
 
 /// The scene camera (text, sprites, UI). It draws over the CRT composite, which
@@ -31,5 +46,8 @@ fn spawn_camera(mut commands: Commands) {
             clear_color: ClearColorConfig::None,
             ..default()
         },
+        // As the CRT camera (P6-07): no multisampled copy of the composite to
+        // write back into before drawing over it. Text and UI are unchanged.
+        Msaa::Off,
     ));
 }

@@ -9,6 +9,7 @@ flamegraph.svg
 /out/
 /trenchgen_out/
 /playtest_logs/
+/dist/
 
 # Local env / secrets
 .env

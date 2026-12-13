@@ -252,6 +252,8 @@ fn agent_waypoint_pilot_in_process() {
         wave_threads: None,
         screen_size: None,
         record_dir: None,
+        perf_log: None,
+        pace_hz: None,
     });
     let mut transport = FnTransport(
         |req: &Request| -> Result<Response, pinger_bots::TransportError> {

@@ -138,6 +138,10 @@ pub struct SessionConfig {
     pub wave_threads: Option<usize>,
     /// Screenshot size in `headless-gpu` (`None`: 960×540).
     pub screen_size: Option<UVec2>,
+    /// `--perf-log`: append the game's performance rows here (P6-07).
+    pub perf_log: Option<PathBuf>,
+    /// `--pace-hz`: cap the game's updates per wall-clock second (P6-07).
+    pub pace_hz: Option<u32>,
 }
 
 impl SessionConfig {
@@ -154,6 +158,8 @@ impl SessionConfig {
             salient: SalientEvent::default_set(),
             wave_threads: None,
             screen_size: None,
+            perf_log: None,
+            pace_hz: None,
         }
     }
 
@@ -171,6 +177,8 @@ impl SessionConfig {
             tunables: self.tunables_dir.clone(),
             wave_threads: self.wave_threads,
             screen_size: self.screen_size,
+            perf_log: self.perf_log.clone(),
+            pace_hz: self.pace_hz,
             ..Default::default()
         }
     }
