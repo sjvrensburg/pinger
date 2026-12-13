@@ -1,0 +1,33 @@
+// Hull foley levels and curves (P5-02, crates/pinger/src/audio/foley.rs,
+// open question Q120). Sound design, not gameplay: read once at startup in the
+// windowed game, never recorded in replays or checksums.
+//
+// Levels are dB on the sound bank's -6 dBFS buffers, before the hull bus
+// volume (assets/settings/audio.ron). A Ramp goes from (level_db, speed) at
+// its low end to (full_db, full_speed) at its high end; speed is the playback
+// rate (pitch: 2.0 = an octave up).
+//
+// Sound files that replace the synthesised placeholders also live in this
+// directory: <name>.wav (open question Q119, docs/design/signatures.md).
+(
+    scrubber_db: -20.0,
+    heater_db: -24.0,
+    // By |throttle|, 0 (idle, powered) to 1 (full ahead or astern).
+    thrusters: (level_db: -20.0, full_db: -10.0, speed: 0.8, full_speed: 1.3),
+    cavitation_db: -14.0,
+    pump_db: -14.0,
+    vent_hiss_db: -10.0,
+    flood_db: -10.0,
+    manipulator_db: -16.0,
+    // By the over-depth fraction (depth - rating) / rating, from just past the
+    // rating to noise.ron's creak_full_over_depth (where creaks stop getting
+    // faster). Within the rating there are no creaks.
+    creak: (level_db: -14.0, full_db: -3.0, speed: 0.85, full_speed: 1.5),
+    impact_db: -4.0,
+    ping_tick_db: -14.0,
+    ping_sweep_db: -12.0,
+    ping_pulse_db: -9.0,
+    clatter_launch_db: -10.0,
+    // By leak severity 0..1. A hook: there is no leak model yet.
+    leak: (level_db: -22.0, full_db: -8.0, speed: 0.9, full_speed: 1.2),
+)

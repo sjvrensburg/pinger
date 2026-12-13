@@ -1,18 +1,26 @@
-//! Placeholder sounds (P5-09), synthesised in memory at startup: no audio
-//! files, so nothing to license beyond this source file (`assets/LICENSES.md`
-//! lists each sound as self-made, generated here, project-owned / CC0).
+//! Placeholder sounds (P5-09, P5-02, P5-05), synthesised in memory at
+//! startup: no audio files, so nothing to license beyond this source file
+//! (`assets/LICENSES.md` lists each sound as self-made, generated here,
+//! project-owned / CC0).
 //!
 //! Each [`Sound`] is a short mono buffer built from a few plain DSP
 //! blocks (sines, chirps, seeded noise, one-pole and biquad filters,
 //! envelopes). The numbers in each `fn` are **sound design**, not gameplay:
-//! they shape a placeholder until real recordings or Firewheel nodes replace
-//! it (P5-02 foley, P5-05 signature sheet), and they never reach the rules.
+//! they shape a placeholder until a generated or recorded file replaces it
+//! ([`super::wav`]: `assets/audio/<name>.wav` wins over the synth), and they
+//! never reach the rules.
+//!
+//! The creature signatures and the sub's own pings follow the **signature
+//! sheet** (`docs/design/signatures.md`, P5-05): each sound's spectral
+//! centroid lies in its [`Sound::sheet_band_hz`], and the Latcher's tick
+//! cadence is [`LATCHER_TICK_CYCLE_S`] / [`LATCHER_TICK_GAP_S`]. The sheet
+//! also holds a MOSS-SoundEffect prompt for every sound here.
 //!
 //! Everything here is pure (no Bevy) and deterministic: noise comes from
 //! [`Seed`] → `ChaCha8Rng`, so the same sample rate always gives the same
 //! samples.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use pinger_core::Seed;
 use rand_chacha::ChaCha8Rng;
@@ -25,6 +33,17 @@ const SYNTH_SEED: Seed = Seed(0x5EED_A0D1_0000_0509);
 /// players' and buses' business.
 pub const PEAK: f32 = 0.5;
 
+/// The Latcher's tick cycle (signature sheet): a double knock, "tk-tk",
+/// every this many seconds (75 per minute, a slow heartbeat).
+pub const LATCHER_TICK_CYCLE_S: f32 = 0.8;
+
+/// ... the second knock of each pair this long after the first.
+pub const LATCHER_TICK_GAP_S: f32 = 0.22;
+
+/// Length of the Latcher loop: whole tick cycles, so the cadence never
+/// stumbles at the seam.
+const LATCHER_LOOP_CYCLES: usize = 8;
+
 /// Which bus a sound belongs on (ADR 0007).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BusKind {
@@ -34,24 +53,42 @@ pub enum BusKind {
     Hydrophone,
 }
 
-/// The placeholder sound bank.
+/// The placeholder sound bank. [`Sound::name`] is also the file stem a
+/// generated replacement takes (`assets/audio/<name>.wav`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Sound {
     /// 440 Hz sine, 0.8 s: the `--audio-test` tone.
     TestTone,
-    /// Own sonar `Tick`: a short, bright blip.
+    /// Own sonar `Tick`: a short, bright 3 kHz blip.
     PingTick,
-    /// Own sonar `Sweep`: a falling chirp.
+    /// Own sonar `Sweep`: a chirp falling 2.4 → 1.0 kHz.
     PingSweep,
-    /// Own sonar `Pulse`: a long, deep ring.
+    /// Own sonar `Pulse`: a long, deep 420 Hz ring.
     PingPulse,
-    /// CO₂ scrubber hum (loop): mains-like hum plus fan hiss.
+    /// CO₂ scrubber hum (loop): mains-like hum plus fan rumble.
     ScrubberHum,
+    /// Cabin heater (loop): sparse dry ticks of the element and its relay.
+    HeaterTick,
+    /// Thrusters (loop): motor hum with a blade beat; pitch follows throttle.
+    ThrusterHum,
+    /// Cavitation (loop): a high crackle of collapsing bubbles.
+    Cavitation,
     /// Ballast pump (loop): a motor whine with a piston chug.
     PumpLoop,
+    /// Ballast blow: compressed air venting, a long hiss.
+    VentHiss,
+    /// Flood: water rushing into the tanks, with gurgles.
+    FloodRush,
+    /// Manipulator arm: a servo whine that rises and falls.
+    ManipulatorWhine,
     /// Hull creak: a stick-slip groan.
     HullCreak,
-    /// Latcher scrape: irregular wet scraping with a low tick cadence.
+    /// Hull impact: a heavy, dull thud.
+    ImpactThud,
+    /// Hull leak (loop): a narrow, hard jet hiss. No leak model yet: a hook.
+    LeakHiss,
+    /// Latcher scrape (loop): irregular wet scraping over a low double-knock
+    /// cadence.
     LatcherScrape,
     /// Listener presence (loop): a beating sub-bass drone.
     ListenerPresence,
@@ -61,23 +98,42 @@ pub enum Sound {
     ClatterLaunch,
 }
 
+/// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
+/// signature sheet: a sound of that band has its spectral centroid in it.
+pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
+    match band {
+        pinger_core::Band::Low => (20.0, 500.0),
+        pinger_core::Band::Mid => (500.0, 2500.0),
+        pinger_core::Band::High => (2500.0, 12_000.0),
+    }
+}
+
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 11] = [
+    pub const ALL: [Sound; 19] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
         Sound::PingPulse,
         Sound::ScrubberHum,
+        Sound::HeaterTick,
+        Sound::ThrusterHum,
+        Sound::Cavitation,
         Sound::PumpLoop,
+        Sound::VentHiss,
+        Sound::FloodRush,
+        Sound::ManipulatorWhine,
         Sound::HullCreak,
+        Sound::ImpactThud,
+        Sound::LeakHiss,
         Sound::LatcherScrape,
         Sound::ListenerPresence,
         Sound::ClatterClick,
         Sound::ClatterLaunch,
     ];
 
-    /// Stable name (logs, `assets/LICENSES.md`).
+    /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
+    /// replacement: `assets/audio/<name>.wav`).
     pub fn name(self) -> &'static str {
         match self {
             Sound::TestTone => "test_tone",
@@ -85,8 +141,16 @@ impl Sound {
             Sound::PingSweep => "ping_sweep",
             Sound::PingPulse => "ping_pulse",
             Sound::ScrubberHum => "scrubber_hum",
+            Sound::HeaterTick => "heater_tick",
+            Sound::ThrusterHum => "thruster_hum",
+            Sound::Cavitation => "cavitation",
             Sound::PumpLoop => "pump_loop",
+            Sound::VentHiss => "vent_hiss",
+            Sound::FloodRush => "flood_rush",
+            Sound::ManipulatorWhine => "manipulator_whine",
             Sound::HullCreak => "hull_creak",
+            Sound::ImpactThud => "impact_thud",
+            Sound::LeakHiss => "leak_hiss",
             Sound::LatcherScrape => "latcher_scrape",
             Sound::ListenerPresence => "listener_presence",
             Sound::ClatterClick => "clatter_click",
@@ -94,42 +158,80 @@ impl Sound {
         }
     }
 
-    /// The bus it normally plays on: the sub's own machinery inside, the
-    /// world outside. (Own pings are heard both ways; P5-02/P5-03 decide.)
+    /// The bus it plays on: the sub's own sounds (its machinery, its
+    /// outgoing pings, the charge launcher: `self` cues) dry inside the hull,
+    /// the world outside through the hydrophone (open question Q118).
     pub fn bus(self) -> BusKind {
         match self {
-            Sound::TestTone
-            | Sound::PingTick
-            | Sound::PingSweep
-            | Sound::PingPulse
-            | Sound::ScrubberHum
-            | Sound::PumpLoop
-            | Sound::HullCreak => BusKind::Hull,
-            Sound::LatcherScrape
-            | Sound::ListenerPresence
-            | Sound::ClatterClick
-            | Sound::ClatterLaunch => BusKind::Hydrophone,
+            Sound::LatcherScrape | Sound::ListenerPresence | Sound::ClatterClick => {
+                BusKind::Hydrophone
+            }
+            _ => BusKind::Hull,
         }
     }
 
-    /// Whether the buffer is made to loop seamlessly.
+    /// Whether the buffer is made to loop seamlessly (and plays as a loop
+    /// for as long as its source runs).
     pub fn loops(self) -> bool {
         matches!(
             self,
-            Sound::ScrubberHum | Sound::PumpLoop | Sound::ListenerPresence
+            Sound::ScrubberHum
+                | Sound::HeaterTick
+                | Sound::ThrusterHum
+                | Sound::Cavitation
+                | Sound::PumpLoop
+                | Sound::LeakHiss
+                | Sound::LatcherScrape
+                | Sound::ListenerPresence
         )
     }
 
-    /// The placeholder for a [`HeardCue`](crate::perception::HeardCue)
-    /// `signature_id`, if there is one yet. P5-03 renders cues through this.
+    /// Where the sound's spectral centroid lies, Hz: the "band" column of
+    /// the signature sheet (`docs/design/signatures.md`). Inside the Hz
+    /// range of its simulation band ([`band_range_hz`]).
+    pub fn sheet_band_hz(self) -> (f32, f32) {
+        match self {
+            Sound::TestTone => (400.0, 480.0),
+            Sound::PingTick => (2600.0, 4500.0),
+            Sound::PingSweep => (1000.0, 2400.0),
+            Sound::PingPulse => (250.0, 500.0),
+            Sound::ScrubberHum => (50.0, 400.0),
+            Sound::HeaterTick => (2600.0, 8000.0),
+            Sound::ThrusterHum => (50.0, 400.0),
+            Sound::Cavitation => (2600.0, 9000.0),
+            Sound::PumpLoop => (120.0, 500.0),
+            Sound::VentHiss => (2600.0, 9000.0),
+            Sound::FloodRush => (500.0, 2000.0),
+            Sound::ManipulatorWhine => (700.0, 2400.0),
+            Sound::HullCreak => (120.0, 500.0),
+            Sound::ImpactThud => (40.0, 400.0),
+            Sound::LeakHiss => (3000.0, 10_000.0),
+            Sound::LatcherScrape => (700.0, 2000.0),
+            Sound::ListenerPresence => (20.0, 80.0),
+            Sound::ClatterClick => (3500.0, 9000.0),
+            Sound::ClatterLaunch => (40.0, 300.0),
+        }
+    }
+
+    /// The sound of a [`HeardCue`](crate::perception::HeardCue)
+    /// `signature_id`, if the bank has one. Self cues are played by the hull
+    /// foley ([`super::foley`]), the others by the hydrophone emitters
+    /// (P5-03); see open question Q118.
     pub fn for_signature(signature_id: &str) -> Option<Sound> {
         Some(match signature_id {
             "ping.tick" => Sound::PingTick,
             "ping.sweep" => Sound::PingSweep,
             "ping.pulse" => Sound::PingPulse,
             "scrubber" => Sound::ScrubberHum,
+            "heater" => Sound::HeaterTick,
+            "thrusters" => Sound::ThrusterHum,
+            "cavitation" => Sound::Cavitation,
             "pump" => Sound::PumpLoop,
+            "vent_hiss" => Sound::VentHiss,
+            "flood" => Sound::FloodRush,
+            "manipulator" => Sound::ManipulatorWhine,
             "hull_creak" => Sound::HullCreak,
+            "impact" => Sound::ImpactThud,
             "latcher.scrape" => Sound::LatcherScrape,
             "listener.presence" => Sound::ListenerPresence,
             "clatter.click" => Sound::ClatterClick,
@@ -149,8 +251,16 @@ impl Sound {
             Sound::PingSweep => ping_sweep(sr),
             Sound::PingPulse => ping_pulse(sr),
             Sound::ScrubberHum => scrubber_hum(sr, &mut rng),
+            Sound::HeaterTick => heater_tick(sr, &mut rng),
+            Sound::ThrusterHum => thruster_hum(sr, &mut rng),
+            Sound::Cavitation => cavitation(sr, &mut rng),
             Sound::PumpLoop => pump_loop(sr, &mut rng),
+            Sound::VentHiss => vent_hiss(sr, &mut rng),
+            Sound::FloodRush => flood_rush(sr, &mut rng),
+            Sound::ManipulatorWhine => manipulator_whine(sr, &mut rng),
             Sound::HullCreak => hull_creak(sr, &mut rng),
+            Sound::ImpactThud => impact_thud(sr, &mut rng),
+            Sound::LeakHiss => leak_hiss(sr, &mut rng),
             Sound::LatcherScrape => latcher_scrape(sr, &mut rng),
             Sound::ListenerPresence => listener_presence(sr),
             Sound::ClatterClick => clatter_click(sr, &mut rng),
@@ -176,20 +286,22 @@ fn test_tone(sr: f32) -> Vec<f32> {
 }
 
 fn ping_tick(sr: f32) -> Vec<f32> {
+    // Sheet: High, one bright blip.
     let n = frames(sr, 0.12);
     (0..n)
         .map(|i| {
             let t = i as f32 / sr;
             let env = attack(t, 0.002) * (-t / 0.025).exp();
-            ((TAU * 2200.0 * t).sin() + 0.3 * (TAU * 4400.0 * t).sin()) * env
+            ((TAU * 3000.0 * t).sin() + 0.3 * (TAU * 6000.0 * t).sin()) * env
         })
         .collect()
 }
 
 fn ping_sweep(sr: f32) -> Vec<f32> {
+    // Sheet: Mid, a falling chirp ("pew").
     let dur = 0.6;
     let n = frames(sr, dur);
-    let (f0, f1) = (3500.0_f32, 1500.0_f32);
+    let (f0, f1) = (2400.0_f32, 1000.0_f32);
     let mut phase = 0.0_f32;
     (0..n)
         .map(|i| {
@@ -202,53 +314,191 @@ fn ping_sweep(sr: f32) -> Vec<f32> {
 }
 
 fn ping_pulse(sr: f32) -> Vec<f32> {
+    // Sheet: Low, a long deep ring; slightly inharmonic partials ring like a
+    // transducer.
     let n = frames(sr, 1.6);
     (0..n)
         .map(|i| {
             let t = i as f32 / sr;
             let env = attack(t, 0.015) * (-t / 0.45).exp();
-            // Slightly inharmonic partials ring like a transducer.
-            ((TAU * 900.0 * t).sin()
-                + 0.45 * (TAU * 1817.0 * t).sin() * (-t / 0.2).exp()
-                + 0.25 * (TAU * 452.0 * t).sin())
+            ((TAU * 420.0 * t).sin()
+                + 0.3 * (TAU * 853.0 * t).sin() * (-t / 0.2).exp()
+                + 0.4 * (TAU * 211.0 * t).sin())
                 * env
         })
         .collect()
 }
 
 fn scrubber_hum(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
-    // 60 Hz hum and harmonics: 2 s holds whole cycles of every partial.
+    // 60 Hz hum and harmonics under a fan rumble: 2 s holds whole cycles of
+    // every partial.
     let n = frames(sr, 2.0);
-    let mut lp = OnePole::lowpass(900.0, sr);
+    let mut fan = Biquad::lowpass(260.0, 0.7, sr).then(Biquad::lowpass(260.0, 0.7, sr));
     let mut body: Vec<f32> = (0..n)
         .map(|i| {
             let t = i as f32 / sr;
             let hum = (TAU * 60.0 * t).sin()
                 + 0.5 * (TAU * 120.0 * t).sin()
                 + 0.2 * (TAU * 180.0 * t).sin();
-            let hiss = lp.process(noise(rng));
-            0.6 * hum + 0.8 * hiss
+            0.6 * hum + 3.0 * fan.process(noise(rng))
         })
         .collect();
     make_loop(&mut body, frames(sr, 0.05));
     body
 }
 
+fn heater_tick(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Dry ticks of a hot element and its relay, unevenly spaced (but fixed,
+    // so the 2 s loop is seamless by construction), over a faint sizzle.
+    let dur = 2.0;
+    let n = frames(sr, dur);
+    let ticks = [0.11_f32, 0.47, 0.69, 1.12, 1.58, 1.83];
+    let mut ring = Biquad::bandpass(4300.0, 3.0, sr).then(Biquad::bandpass(4300.0, 3.0, sr));
+    let mut sizzle = Biquad::bandpass(6500.0, 0.8, sr).then(Biquad::bandpass(6500.0, 0.8, sr));
+    let at: Vec<usize> = ticks.iter().map(|&s| frames(sr, s)).collect();
+    let mut body: Vec<f32> = (0..n)
+        .map(|i| {
+            let k = if at.contains(&i) {
+                0.6 + 0.4 * unit(rng)
+            } else {
+                0.0
+            };
+            8.0 * ring.process(k) + 0.08 * sizzle.process(noise(rng))
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.02));
+    body
+}
+
+fn thruster_hum(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // A 90 Hz motor and harmonics, beating at the 15 Hz blade rate, over a
+    // low water rush. 2 s holds whole cycles of each.
+    let n = frames(sr, 2.0);
+    let mut rush = Biquad::lowpass(220.0, 0.7, sr).then(Biquad::lowpass(220.0, 0.7, sr));
+    let mut body: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let blade = 0.75 + 0.25 * (TAU * 15.0 * t).sin();
+            let motor = (TAU * 90.0 * t).sin()
+                + 0.5 * (TAU * 180.0 * t).sin()
+                + 0.25 * (TAU * 270.0 * t).sin();
+            0.7 * motor * blade + 2.0 * rush.process(noise(rng))
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.05));
+    body
+}
+
+fn cavitation(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Bubble collapses: random sharp impulses (~150 per second) rung through
+    // a high band, over a steady fizz.
+    let n = frames(sr, 2.0);
+    let rate = 150.0 / sr;
+    let mut crackle = Biquad::bandpass(5200.0, 1.2, sr).then(Biquad::bandpass(5200.0, 1.2, sr));
+    let mut fizz = Biquad::bandpass(7000.0, 0.9, sr).then(Biquad::bandpass(7000.0, 0.9, sr));
+    let mut body: Vec<f32> = (0..n)
+        .map(|_| {
+            let pop = if unit(rng) < rate {
+                noise(rng) * 6.0
+            } else {
+                0.0
+            };
+            crackle.process(pop) + 0.15 * fizz.process(noise(rng))
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.03));
+    body
+}
+
 fn pump_loop(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
     // A 180 Hz motor whine under a 4 Hz piston chug; 1 s = 4 strokes.
     let n = frames(sr, 1.0);
-    let mut bp = Biquad::bandpass(350.0, 1.5, sr);
+    let mut bp = Biquad::bandpass(330.0, 1.5, sr).then(Biquad::bandpass(330.0, 1.5, sr));
     let mut body: Vec<f32> = (0..n)
         .map(|i| {
             let t = i as f32 / sr;
             let whine = (TAU * 180.0 * t).sin() + 0.3 * (TAU * 360.0 * t).sin();
             let stroke = (t * 4.0).fract();
             let chug = (-stroke / 0.06).exp() * bp.process(noise(rng));
-            0.35 * whine + 1.5 * chug
+            0.35 * whine + 3.0 * chug
         })
         .collect();
     make_loop(&mut body, frames(sr, 0.03));
     body
+}
+
+fn vent_hiss(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Compressed air venting: a hard attack, a long hiss that thins out.
+    let dur = 2.0;
+    let n = frames(sr, dur);
+    let mut hiss = Biquad::bandpass(4500.0, 0.8, sr).then(Biquad::bandpass(4500.0, 0.8, sr));
+    let mut wobble = OnePole::lowpass(5.0, sr);
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let flutter = 0.85 + 0.6 * wobble.process(noise(rng));
+            let env = attack(t, 0.03) * (1.0 - t / dur).max(0.0).powf(1.5);
+            hiss.process(noise(rng)) * env * flutter * fade(i, n, frames(sr, 0.02))
+        })
+        .collect()
+}
+
+fn flood_rush(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Water rushing into the tanks, swelling and ebbing, with gurgling
+    // bubbles (short falling blips) on top.
+    let dur = 2.0;
+    let n = frames(sr, dur);
+    let mut rush = Biquad::bandpass(950.0, 0.9, sr).then(Biquad::bandpass(950.0, 0.9, sr));
+    let mut swell = OnePole::lowpass(4.0, sr);
+    let bubble_rate = 22.0 / sr;
+    let mut bubble: Option<(f32, f32)> = None; // (start s, base Hz)
+    let mut bphase = 0.0_f32;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            if unit(rng) < bubble_rate {
+                bubble = Some((t, 600.0 + 700.0 * unit(rng)));
+            }
+            let gurgle = match bubble {
+                Some((t0, f)) => {
+                    let age = t - t0;
+                    let fr = f * (1.0 + 2.0 * age);
+                    bphase = (bphase + TAU * fr / sr) % TAU;
+                    bphase.sin() * (-age / 0.025).exp()
+                }
+                None => 0.0,
+            };
+            let level = 0.7 + 0.8 * swell.process(noise(rng)).abs();
+            let env = attack(t, 0.12) * (1.0 - t / dur).max(0.0).powf(0.8);
+            (2.0 * rush.process(noise(rng)) * level + 0.25 * gurgle) * env
+        })
+        .collect()
+}
+
+fn manipulator_whine(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // A servo whine that rises and falls over the stroke, with gear buzz and
+    // a relay click at each end.
+    let dur = 1.5;
+    let n = frames(sr, dur);
+    let mut phase = 0.0_f32;
+    let mut click = Biquad::bandpass(2500.0, 4.0, sr);
+    let ends = [frames(sr, 0.02), frames(sr, dur - 0.12)];
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let f = 950.0 + 450.0 * (PI * t / dur).sin();
+            phase = (phase + TAU * f / sr) % TAU;
+            let gear = 0.75 + 0.25 * (TAU * 40.0 * t).sin();
+            let whine = (phase.sin() + 0.35 * (2.0 * phase).sin()) * gear;
+            let k = if ends.contains(&i) {
+                0.8 + 0.2 * unit(rng)
+            } else {
+                0.0
+            };
+            (whine * fade(i, n, frames(sr, 0.08)) + 6.0 * click.process(k))
+                * fade(i, n, frames(sr, 0.005))
+        })
+        .collect()
 }
 
 fn hull_creak(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
@@ -256,8 +506,8 @@ fn hull_creak(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
     // through two low resonances.
     let dur = 1.3;
     let n = frames(sr, dur);
-    let mut res_a = Biquad::bandpass(240.0, 8.0, sr);
-    let mut res_b = Biquad::bandpass(410.0, 6.0, sr);
+    let mut res_a = Biquad::bandpass(240.0, 8.0, sr).then(Biquad::bandpass(240.0, 4.0, sr));
+    let mut res_b = Biquad::bandpass(410.0, 6.0, sr).then(Biquad::bandpass(410.0, 3.0, sr));
     let mut phase = 0.0_f32;
     let mut rate = 30.0_f32;
     (0..n)
@@ -271,36 +521,93 @@ fn hull_creak(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             } else {
                 0.0
             };
-            let env = (std::f32::consts::PI * t / dur).sin().powf(0.6);
+            let env = (PI * t / dur).sin().powf(0.6);
             (res_a.process(kick) + 0.7 * res_b.process(kick)) * env
         })
         .collect()
 }
 
-fn latcher_scrape(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
-    // Wet scraping: band-passed noise in irregular strokes, plus a low
-    // tick every ~0.37 s (the cadence P5-05 will formalise).
-    let dur = 1.6;
-    let n = frames(sr, dur);
-    let mut bp = Biquad::bandpass(1400.0, 1.2, sr);
-    let mut slow = OnePole::lowpass(9.0, sr);
-    let mut tick_res = Biquad::bandpass(140.0, 10.0, sr);
-    let tick_every = frames(sr, 0.37);
+fn impact_thud(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // The hull hitting rock: a dropping 70 → 45 Hz body, a low thump of
+    // noise, a faint metallic ring.
+    let n = frames(sr, 0.7);
+    let mut thump = Biquad::lowpass(180.0, 0.7, sr).then(Biquad::lowpass(180.0, 0.7, sr));
+    let mut phase = 0.0_f32;
     (0..n)
         .map(|i| {
             let t = i as f32 / sr;
-            // Strokes: slow random amplitude, squared so it gaps.
-            let stroke = slow.process(unit(rng) * 2.0).powi(2) * 4.0;
-            let grit = bp.process(noise(rng)) * stroke;
-            let tick = tick_res.process(if i % tick_every == 0 { 6.0 } else { 0.0 });
-            (grit + tick) * fade(i, n, frames(sr, 0.05)) * (1.0 - 0.3 * t / dur)
+            let f = 45.0 + 25.0 * (-t / 0.08).exp();
+            phase = (phase + TAU * f / sr) % TAU;
+            let body = phase.sin() * attack(t, 0.004) * (-t / 0.16).exp();
+            let dirt = 6.0 * thump.process(noise(rng)) * (-t / 0.05).exp();
+            let ring = 0.08 * (TAU * 520.0 * t).sin() * (-t / 0.18).exp();
+            (body + dirt + ring) * fade(i, n, frames(sr, 0.01))
+        })
+        .collect()
+}
+
+fn leak_hiss(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // A pinhole jet: narrow, hard hiss with a fast flutter.
+    let n = frames(sr, 2.0);
+    let mut jet = Biquad::bandpass(6000.0, 1.4, sr).then(Biquad::bandpass(6000.0, 1.4, sr));
+    let mut flutter = OnePole::lowpass(12.0, sr);
+    let mut body: Vec<f32> = (0..n)
+        .map(|_| {
+            let f = 0.8 + 0.8 * flutter.process(noise(rng));
+            jet.process(noise(rng)) * f
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.05));
+    body
+}
+
+fn latcher_scrape(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Mid. Irregular wet scrape strokes (random lengths, gaps and
+    // strength; a sticky upper band drifting in and out) over a low
+    // double-knock "tk-tk" every LATCHER_TICK_CYCLE_S. Whole cycles, strokes
+    // inside the buffer: seamless by construction.
+    let cycles = LATCHER_LOOP_CYCLES;
+    let dur = LATCHER_TICK_CYCLE_S * cycles as f32;
+    let n = frames(sr, dur);
+    // The strokes: (start, length) in seconds, none crossing the seam.
+    let mut strokes = Vec::new();
+    let mut t = 0.05 + 0.2 * unit(rng);
+    loop {
+        let len = 0.25 + 0.45 * unit(rng);
+        if t + len > dur - 0.05 {
+            break;
+        }
+        strokes.push((t, len, 0.5 + 0.5 * unit(rng)));
+        t += len + 0.05 + 0.35 * unit(rng);
+    }
+    let mut grit = Biquad::bandpass(1300.0, 1.0, sr).then(Biquad::bandpass(1300.0, 1.0, sr));
+    let mut wet = Biquad::bandpass(2400.0, 2.5, sr).then(Biquad::bandpass(2400.0, 2.5, sr));
+    let mut mix = OnePole::lowpass(3.0, sr);
+    let mut knock = Biquad::bandpass(150.0, 6.0, sr).then(Biquad::bandpass(150.0, 6.0, sr));
+    let cycle = frames(sr, LATCHER_TICK_CYCLE_S);
+    let gap = frames(sr, LATCHER_TICK_GAP_S);
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let stroke: f32 = strokes
+                .iter()
+                .filter(|&&(s, l, _)| t >= s && t < s + l)
+                .map(|&(s, l, a)| a * (PI * (t - s) / l).sin().sqrt())
+                .sum();
+            let w = (0.5 + 2.0 * mix.process(noise(rng))).clamp(0.0, 1.0);
+            let scrape =
+                (grit.process(noise(rng)) * (1.0 - w) + wet.process(noise(rng)) * w) * stroke;
+            let phase = i % cycle;
+            let k = if phase == 0 || phase == gap { 1.0 } else { 0.0 };
+            2.5 * scrape + 25.0 * knock.process(k)
         })
         .collect()
 }
 
 fn listener_presence(sr: f32) -> Vec<f32> {
-    // 30 Hz and 31.5 Hz beat at 1.5 Hz; 4 s holds whole cycles of both
-    // (and of the 0.25 Hz swell), so the loop is seamless by construction.
+    // Sheet: Low. 30 Hz and 31.5 Hz beat at 1.5 Hz; 4 s holds whole cycles
+    // of both (and of the 0.25 Hz swell), so the loop is seamless by
+    // construction. No onsets at all: a pressure, not an event.
     let n = frames(sr, 4.0);
     (0..n)
         .map(|i| {
@@ -312,12 +619,15 @@ fn listener_presence(sr: f32) -> Vec<f32> {
 }
 
 fn clatter_click(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: High. One sharp metallic click; the sim spaces them (3–6 over
+    // ~10 s, irregular).
     let n = frames(sr, 0.08);
     let partials = [
         (4100.0, 1.0, 0.012),
         (6330.0, 0.6, 0.008),
         (7910.0, 0.4, 0.005),
     ];
+    let mut snap_band = Biquad::bandpass(5500.0, 0.9, sr);
     (0..n)
         .map(|i| {
             let t = i as f32 / sr;
@@ -325,15 +635,16 @@ fn clatter_click(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
                 .iter()
                 .map(|&(f, a, tau)| a * (TAU * f * t).sin() * (-t / tau).exp())
                 .sum();
-            let snap = noise(rng) * (-t / 0.002).exp();
-            ring + 0.5 * snap
+            let snap = snap_band.process(noise(rng)) * (-t / 0.002).exp();
+            ring + snap
         })
         .collect()
 }
 
 fn clatter_launch(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // The launcher: a muffled thunk, 125 → 55 Hz.
     let n = frames(sr, 0.4);
-    let mut lp = OnePole::lowpass(400.0, sr);
+    let mut lp = Biquad::lowpass(250.0, 0.7, sr).then(Biquad::lowpass(250.0, 0.7, sr));
     let mut phase = 0.0_f32;
     (0..n)
         .map(|i| {
@@ -342,7 +653,7 @@ fn clatter_launch(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             phase = (phase + TAU * f / sr) % TAU;
             let body = phase.sin() * attack(t, 0.003) * (-t / 0.12).exp();
             let thump = lp.process(noise(rng)) * (-t / 0.03).exp();
-            body + 2.0 * thump
+            (body + 4.0 * thump) * fade(i, n, frames(sr, 0.01))
         })
         .collect()
 }
@@ -396,7 +707,7 @@ fn make_loop(buf: &mut Vec<f32>, overlap: usize) {
 
 /// Scale so the largest magnitude is `peak` (silence stays silence) and
 /// remove any DC offset first.
-fn normalize(buf: &mut [f32], peak: f32) {
+pub(crate) fn normalize(buf: &mut [f32], peak: f32) {
     if buf.is_empty() {
         return;
     }
@@ -429,9 +740,11 @@ impl OnePole {
     }
 }
 
-/// RBJ biquad band-pass (constant 0 dB peak gain).
+/// RBJ biquad (band-pass with constant 0 dB peak gain, or low-pass).
+#[derive(Clone, Copy)]
 struct Biquad {
     b0: f32,
+    b1: f32,
     b2: f32,
     a1: f32,
     a2: f32,
@@ -442,15 +755,13 @@ struct Biquad {
 }
 
 impl Biquad {
-    fn bandpass(center_hz: f32, q: f32, sr: f32) -> Self {
-        let w0 = TAU * center_hz.min(sr * 0.45) / sr;
-        let alpha = w0.sin() / (2.0 * q);
-        let a0 = 1.0 + alpha;
+    fn new(b: [f32; 3], a: [f32; 3]) -> Self {
         Self {
-            b0: alpha / a0,
-            b2: -alpha / a0,
-            a1: -2.0 * w0.cos() / a0,
-            a2: (1.0 - alpha) / a0,
+            b0: b[0] / a[0],
+            b1: b[1] / a[0],
+            b2: b[2] / a[0],
+            a1: a[1] / a[0],
+            a2: a[2] / a[0],
             x1: 0.0,
             x2: 0.0,
             y1: 0.0,
@@ -458,8 +769,35 @@ impl Biquad {
         }
     }
 
+    fn bandpass(center_hz: f32, q: f32, sr: f32) -> Self {
+        let w0 = TAU * center_hz.min(sr * 0.45) / sr;
+        let alpha = w0.sin() / (2.0 * q);
+        Self::new(
+            [alpha, 0.0, -alpha],
+            [1.0 + alpha, -2.0 * w0.cos(), 1.0 - alpha],
+        )
+    }
+
+    fn lowpass(cutoff_hz: f32, q: f32, sr: f32) -> Self {
+        let w0 = TAU * cutoff_hz.min(sr * 0.45) / sr;
+        let (cos, alpha) = (w0.cos(), w0.sin() / (2.0 * q));
+        let b1 = 1.0 - cos;
+        Self::new(
+            [b1 / 2.0, b1, b1 / 2.0],
+            [1.0 + alpha, -2.0 * cos, 1.0 - alpha],
+        )
+    }
+
+    /// This filter followed by `next` (a 4th-order section: steeper skirts,
+    /// so a band's spectral centroid stays inside it).
+    fn then(self, next: Biquad) -> Cascade {
+        Cascade(self, next)
+    }
+
     fn process(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.b2 * self.x2 - self.a1 * self.y1 - self.a2 * self.y2;
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
         self.x2 = self.x1;
         self.x1 = x;
         self.y2 = self.y1;
@@ -468,94 +806,14 @@ impl Biquad {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Two biquads in series.
+struct Cascade(Biquad, Biquad);
 
-    const RATES: [u32; 3] = [44_100, 48_000, 96_000];
-
-    #[test]
-    fn every_sound_is_finite_audible_and_normalised() {
-        for sr in RATES {
-            for s in Sound::ALL {
-                let buf = s.synthesize(sr);
-                assert!(!buf.is_empty(), "{} empty", s.name());
-                assert!(buf.iter().all(|x| x.is_finite()), "{} not finite", s.name());
-                let peak = buf.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
-                assert!((peak - PEAK).abs() < 1e-4, "{} peak {peak}", s.name());
-                let rms = (buf.iter().map(|x| x * x).sum::<f32>() / buf.len() as f32).sqrt();
-                assert!(rms > 0.01, "{} rms {rms} at {sr}", s.name());
-            }
-        }
-    }
-
-    #[test]
-    fn durations_follow_the_sample_rate() {
-        for s in Sound::ALL {
-            let a = s.synthesize(48_000).len() as f32 / 48_000.0;
-            let b = s.synthesize(96_000).len() as f32 / 96_000.0;
-            assert!((a - b).abs() < 1e-3, "{}: {a} s vs {b} s", s.name());
-        }
-    }
-
-    #[test]
-    fn synthesis_is_deterministic() {
-        for s in Sound::ALL {
-            assert_eq!(s.synthesize(48_000), s.synthesize(48_000), "{}", s.name());
-        }
-    }
-
-    #[test]
-    fn loops_are_seamless() {
-        // The wrap-around step must look like any other step of the buffer.
-        for s in Sound::ALL.into_iter().filter(|s| s.loops()) {
-            let buf = s.synthesize(48_000);
-            let max_step = buf
-                .windows(2)
-                .map(|w| (w[1] - w[0]).abs())
-                .fold(0.0_f32, f32::max);
-            let wrap = (buf[0] - buf[buf.len() - 1]).abs();
-            assert!(
-                wrap <= max_step * 1.5 + 1e-4,
-                "{}: wrap step {wrap} vs largest step {max_step}",
-                s.name()
-            );
-        }
-    }
-
-    #[test]
-    fn one_shots_start_and_end_quietly() {
-        for s in Sound::ALL.into_iter().filter(|s| !s.loops()) {
-            let buf = s.synthesize(48_000);
-            let end = buf[buf.len() - 1].abs();
-            assert!(end < 0.05 * PEAK, "{} ends at {end}", s.name());
-        }
-    }
-
-    #[test]
-    fn signatures_map_to_their_placeholders() {
-        use crate::perception::hearing::signature_id;
-        use pinger_core::EmissionKind;
-        let mapped = [
-            (EmissionKind::LatcherScrape, Sound::LatcherScrape),
-            (EmissionKind::ListenerPresence, Sound::ListenerPresence),
-            (EmissionKind::ClatterClick, Sound::ClatterClick),
-            (EmissionKind::ClatterLaunch, Sound::ClatterLaunch),
-            (EmissionKind::Scrubber, Sound::ScrubberHum),
-            (EmissionKind::Pump, Sound::PumpLoop),
-            (EmissionKind::HullCreak, Sound::HullCreak),
-        ];
-        for (kind, sound) in mapped {
-            assert_eq!(Sound::for_signature(signature_id(kind)), Some(sound));
-        }
-        assert_eq!(Sound::for_signature("no.such.signature"), None);
-    }
-
-    #[test]
-    fn names_are_unique() {
-        let mut names: Vec<_> = Sound::ALL.iter().map(|s| s.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Sound::ALL.len());
+impl Cascade {
+    fn process(&mut self, x: f32) -> f32 {
+        self.1.process(self.0.process(x))
     }
 }
+
+#[cfg(test)]
+mod tests;

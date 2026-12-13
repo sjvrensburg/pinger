@@ -9,6 +9,10 @@
 //!   offline renderer for tests (Q88).
 //! * [`synth`] + [`bank`]: the placeholder sounds, synthesised in memory at
 //!   the stream's sample rate (P5-09, Q91).
+//! * [`wav`]: `assets/audio/<name>.wav` replaces the synthesised sound of
+//!   that name when present (Q119).
+//! * [`foley`]: the hull foley, every `self` cue voiced on the hull bus,
+//!   steered by the gauges (P5-02, Q118).
 //! * [`test_tone`]: `--audio-test`, a test tone on each bus and an audition
 //!   of every placeholder.
 //!
@@ -28,9 +32,11 @@
 pub mod backend;
 pub mod bank;
 pub mod buses;
+pub mod foley;
 pub mod settings;
 pub mod synth;
 pub mod test_tone;
+pub mod wav;
 
 use bevy::prelude::*;
 use bevy_seedling::SeedlingCorePlugin;
@@ -40,8 +46,10 @@ use bevy_seedling::prelude::{AudioGraphTemplate, SeedlingStartupSystems};
 pub use backend::{AudioBackend, AudioOutput, OfflineAudio};
 pub use bank::SoundBank;
 pub use buses::{HullBus, HullPool, HydrophoneBus, HydrophonePool, spawn_on_bus};
+pub use foley::{FoleyPlugin, FoleyTuning, FoleyVoice};
 pub use settings::AudioSettings;
 pub use synth::{BusKind, Sound};
+pub use wav::{SoundFiles, SoundSource};
 
 use crate::cli::LaunchOptions;
 use crate::runtime::RuntimeMode;
@@ -82,7 +90,7 @@ impl Plugin for PingerAudioPlugin {
             .settings
             .unwrap_or_else(|| AudioSettings::load(&AudioSettings::default_path()));
         let backend = self.backend;
-        app.add_plugins(SeedlingCorePlugin)
+        app.add_plugins((SeedlingCorePlugin, foley::FoleyPlugin))
             // The game builds its own graph (buses::spawn_graph).
             .insert_resource(AudioGraphTemplate::Empty)
             .insert_resource(settings)

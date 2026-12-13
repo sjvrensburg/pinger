@@ -1,7 +1,9 @@
-//! The sound bank: every [`Sound`] as an [`AudioSample`] asset, synthesised
-//! at the stream's sample rate when the stream starts (and again if a
-//! restart changes the rate). Firewheel's sampler does not resample
-//! in-memory buffers, so they must match the stream.
+//! The sound bank: every [`Sound`] as an [`AudioSample`] asset, built at the
+//! stream's sample rate when the stream starts (and again if a restart
+//! changes the rate). Firewheel's sampler does not resample in-memory
+//! buffers, so they must match the stream. Each sound comes from its
+//! replacement file `assets/audio/<name>.wav` if there is a usable one,
+//! else from the synth ([`super::wav`], Q119).
 
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -15,11 +17,13 @@ use bevy_seedling::firewheel::sample_resource::{
 use bevy_seedling::prelude::{AudioSample, SamplePlayer, Volume};
 
 use super::synth::Sound;
+use super::wav::{SoundFiles, SoundSource, load_or_synthesize};
 
 /// The placeholder sounds, ready to play. Absent until the stream starts.
 #[derive(Resource, Debug, Clone)]
 pub struct SoundBank {
     samples: BTreeMap<Sound, Handle<AudioSample>>,
+    sources: BTreeMap<Sound, SoundSource>,
     sample_rate: u32,
 }
 
@@ -27,6 +31,11 @@ impl SoundBank {
     /// The sample of `sound`.
     pub fn get(&self, sound: Sound) -> Option<Handle<AudioSample>> {
         self.samples.get(&sound).cloned()
+    }
+
+    /// Where `sound` came from (a replacement file or the synth).
+    pub fn source(&self, sound: Sound) -> Option<&SoundSource> {
+        self.sources.get(&sound)
     }
 
     /// The sample rate the bank was synthesised at.
@@ -45,37 +54,52 @@ impl SoundBank {
     }
 }
 
-/// Synthesise every sound at `sample_rate` into `assets`.
-pub fn build_bank(sample_rate: NonZeroU32, assets: &mut Assets<AudioSample>) -> SoundBank {
-    let samples = Sound::ALL
-        .into_iter()
-        .map(|sound| {
-            let data = sound.synthesize(sample_rate.get());
-            let resource = MonoSample { data, sample_rate };
-            (sound, assets.add(AudioSample::new(resource, sample_rate)))
-        })
-        .collect();
+/// Every sound at `sample_rate` into `assets`: from its replacement file in
+/// `files` if usable, else synthesised.
+pub fn build_bank(
+    sample_rate: NonZeroU32,
+    assets: &mut Assets<AudioSample>,
+    files: &SoundFiles,
+) -> SoundBank {
+    let mut samples = BTreeMap::new();
+    let mut sources = BTreeMap::new();
+    for sound in Sound::ALL {
+        let (data, source) = load_or_synthesize(sound, sample_rate.get(), files.dir.as_deref());
+        let resource = MonoSample { data, sample_rate };
+        samples.insert(sound, assets.add(AudioSample::new(resource, sample_rate)));
+        sources.insert(sound, source);
+    }
     SoundBank {
         samples,
+        sources,
         sample_rate: sample_rate.get(),
     }
+}
+
+/// The replacement directory in force (default: `assets/audio`).
+fn files_or_default(files: Option<Res<SoundFiles>>) -> SoundFiles {
+    files.map_or_else(SoundFiles::at_default, |f| f.clone())
 }
 
 pub(crate) fn on_stream_start(
     start: On<StreamStartEvent>,
     mut assets: ResMut<Assets<AudioSample>>,
+    files: Option<Res<SoundFiles>>,
     mut commands: Commands,
 ) {
-    commands.insert_resource(build_bank(start.sample_rate, &mut assets));
+    let files = files_or_default(files);
+    commands.insert_resource(build_bank(start.sample_rate, &mut assets, &files));
 }
 
 pub(crate) fn on_stream_restart(
     restart: On<StreamRestartEvent>,
     mut assets: ResMut<Assets<AudioSample>>,
+    files: Option<Res<SoundFiles>>,
     mut commands: Commands,
 ) {
     if restart.previous_rate != restart.current_rate {
-        commands.insert_resource(build_bank(restart.current_rate, &mut assets));
+        let files = files_or_default(files);
+        commands.insert_resource(build_bank(restart.current_rate, &mut assets, &files));
     }
 }
 

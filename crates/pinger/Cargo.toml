@@ -36,6 +36,8 @@ bevy_seedling = { workspace = true, features = ["cpal", "reflect", "hrtf"] }
 # The traits Firewheel's processor reads and writes audio through; only the
 # offline backend (tests, no-device fallback) calls the processor directly.
 audioadapter-buffers.workspace = true
+# Sound files replacing synthesised placeholders (`audio/wav.rs`, Q119).
+hound.workspace = true
 thiserror.workspace = true
 ron.workspace = true
 serde.workspace = true

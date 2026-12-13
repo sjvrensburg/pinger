@@ -29,6 +29,9 @@ bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "
 bevy_seedling = { version = "0.9.0", default-features = false }
 # The buffer adapters bevy_seedling 0.9's Firewheel processor takes (offline audio backend, P5-01).
 audioadapter-buffers = "5.2"
+# Pure-Rust WAV reader (Apache-2.0, no dependencies): sound files that replace the synthesised
+# placeholders (open question Q119), instead of bevy_seedling's `wav` feature (MPL-2.0 symphonia).
+hound = "3.5"
 bevy_enhanced_input = "0.27.2"
 bevy_egui = "0.43.2"
 bevy-inspector-egui = "0.38.0"

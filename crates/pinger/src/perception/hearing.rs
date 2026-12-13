@@ -59,8 +59,8 @@
 //! An audible world sound becomes a [`HeardCue`]:
 //!
 //! * `signature_id`: a stable string per [`EmissionKind`] ([`signature_id`]),
-//!   the band in its own field. There is no signature sheet yet; P5-05
-//!   replaces this table:
+//!   the band in its own field. What each one sounds like (band, cadence,
+//!   rhythm) is on the signature sheet, `docs/design/signatures.md` (P5-05):
 //!
 //!   | Kind | `signature_id` | Kind | `signature_id` |
 //!   |---|---|---|---|
@@ -301,7 +301,8 @@ impl Elevation {
 }
 
 /// The stable signature string of a kind of sound (see the
-/// [module docs](self#cues); P5-05's signature sheet replaces it).
+/// [module docs](self#cues) and the signature sheet,
+/// `docs/design/signatures.md`).
 pub fn signature_id(kind: EmissionKind) -> &'static str {
     match kind {
         EmissionKind::Scrubber => "scrubber",
