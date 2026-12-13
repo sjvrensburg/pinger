@@ -45,7 +45,8 @@ thermoclines and samples its volume for occlusion.
 their own state; `BrainInputs` has no field for the sub's position.
 
 `pinger_procgen` also depends on `pinger_fauna` (P4-06): it converts its generated `SectorNav` into the creatures'
-`NavGraph` (open question Q86).
+`NavGraph` (open question Q86). It depends on `pinger_vessel` for the hull's depth rating (`ResourceTuning`), which the
+recorders stay above (P4-12, Q160).
 
 ## Game crate plugin layout (target)
 

@@ -24,6 +24,25 @@ bugs to file. With the generated creatures on (`trenchgen --seed 0 --batch 100 -
 (seeds 6, 37, 76, 93), 1 CO2 blackout (seed 69). Those are stealth and balance findings, not generator bugs: open question Q134 (which
 rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generated seeds was not measured.
 
+**P4-12 batch (placement vs the objectives), 2026-12-13.** Recorders now sit ≥ 6 m above the 3150 m depth rating
+and never down a shaft under their chamber; the Listener's patrol keeps out of the buoy's chamber and off at least one
+recorder chamber, preferably ≥ 100 m (nav path) from the buoy, with a level (chimney-free) patrol as the last fallback
+(open questions Q160, Q161). `trenchgen --seed 0 --batch 200` accepts **151 of 200 (75.5 %)** (was 198/200 after
+the silt fix): rejected 27 for the depth rating (`RecorderDepth`), 20 for the patrol against the objectives
+(`PatrolObjectives`: the only chimney is the thermocline chimney and the buoy sits in one of its two chambers), 2 for
+recorder spacing; 0 for readability. Creature-free (`--playability --no-creatures`): **70 of 70 (100 %)**, 2 min 22 s
+wall, gate **met**. With creatures on (`--playability`, 3 min 57 s wall): **15 of 70 (21.4 %)**, the same rate as
+before (21/98): 31 Listener strikes (17 before the first recorder), 9 stalls, 8 one-hour timeouts, 6 accidental
+docks with 1/3 recorders, 1 CO2 blackout. Every accepted recorder now lies at 3144 m or shallower (no recovery creaks),
+and 66 of 70 patrols keep ≥ 100 m from the buoy. **Why the rate did not move:** the Listener still sits on the sub's
+way to the objectives. In 66 of 70 accepted seeds the shortest route from the spawn to at least one recorder passes
+through a patrol chamber or patrol passage (the thermocline chimney is the patrol's chimney and the main way down to the
+recorder below the thermocline); the 4 seeds where no route does all complete, against 11 of the other 66. A quiet
+recorder chamber does not help when the way to it crosses the patrol (all 3 recorders off the patrol: 4 of 11
+complete), and two-chamber out-and-back patrols on that chimney fare worst (5 of 38 complete). Placement can only move
+the problem so far (Q162: keep the patrol off the sub's routes, a second chimney); the rest is the bot's stealth (it
+knows no rock and no Listener route, Q133) and creature balance, judged in P6-08 and by the fair bots (P6-10).
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |
@@ -37,7 +56,7 @@ rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generate
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
 | P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (736fff1) |
-| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | todo |
+| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | done (SHA) |
 
 ---
 

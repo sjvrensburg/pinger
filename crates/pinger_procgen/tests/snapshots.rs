@@ -5,10 +5,11 @@
 //! hash). Their hashes ([`GeneratedSector::content_hash`]: FNV-1a over the
 //! volume's cells, graph, carving, placements, nav graph, thermoclines and
 //! metrics, readability included) and a few numbers are pinned by an `insta`
-//! snapshot, together with the verdict on a seed the generator rejects (for
-//! recorder spacing). Seed 49 was rejected for readability until the
-//! ramp-water fix (open question Q98) and is pinned as accepted; no seed of
-//! 0–199 fails readability under the shipped thresholds any more.
+//! snapshot, together with the verdicts on seeds the generator rejects (for
+//! recorder spacing, for the depth rating and for the Listener's patrol
+//! against the objectives, P4-12). No seed of 0–199 fails readability under
+//! the shipped thresholds any more (seed 49, pinned here for that until
+//! P4-12, is now rejected for the depth rating).
 //!
 //! A deliberate change to the generator changes the snapshot: review the
 //! diff (`cargo insta review`, or accept `snapshots/*.snap.new` by hand)
@@ -19,11 +20,11 @@ use std::fmt::Write as _;
 use pinger_core::Seed;
 use pinger_procgen::{GenConfig, GenError, GeneratedSector, generate};
 
-/// Accepted under the shipped config (49: once rejected for readability,
-/// its silt-floor chamber went dark before Q98's fix).
-const SEEDS: [u64; 6] = [1, 2, 3, 4, 5, 49];
-/// Rejected: 19 for recorder spacing (P4-06).
-const REJECTED: [u64; 1] = [19];
+/// Accepted under the shipped config.
+const SEEDS: [u64; 6] = [2, 3, 5, 6, 7, 10];
+/// Rejected: 19 for recorder spacing (P4-06), 1 for the depth rating and 4
+/// for the patrol against the objectives (P4-12).
+const REJECTED: [u64; 3] = [1, 4, 19];
 
 fn on_pool(
     threads: Option<usize>,
@@ -104,7 +105,7 @@ fn snapshots_are_stable_across_runs_and_thread_counts() {
 #[test]
 fn the_hash_sees_the_cells() {
     let cfg = GenConfig::default();
-    let s = generate(Seed(1), 0, &cfg).expect("seed 1");
+    let s = generate(Seed(2), 0, &cfg).expect("seed 2");
     let mut t = s.clone();
     assert_eq!(s.content_hash(), t.content_hash());
     let (x, y) = (t.volume.width() as i32 / 2, t.volume.height() as i32 / 2);

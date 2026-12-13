@@ -29,12 +29,16 @@ fn every_chamber_is_measured_and_failures_reject() {
     measure_only.readability.reject = false;
     let n = sweep_seeds();
     let mut accepted = 0u64;
+    let mut placed = 0u64;
     for seed in 0..n {
         let s = match generate(Seed(seed), 0, &measure_only) {
             Ok(s) => s,
-            Err(GenError::RecorderPlacement) => continue,
+            Err(
+                GenError::RecorderPlacement | GenError::RecorderDepth | GenError::PatrolObjectives,
+            ) => continue,
             Err(e) => panic!("seed {seed}: {e}"),
         };
+        placed += 1;
         let r = &s.metrics.readability;
         assert_eq!(r.chambers.len(), s.graph.chambers.len(), "seed {seed}");
         for (i, c) in r.chambers.iter().enumerate() {
@@ -68,8 +72,12 @@ fn every_chamber_is_measured_and_failures_reject() {
             Err(e) => assert_eq!(Err(e), verdict, "seed {seed}"),
         }
     }
-    println!("{accepted} of {n} seeds accepted");
-    assert!(accepted * 100 >= n * 70, "only {accepted} of {n} accepted");
+    // Of the seeds placement accepts (P4-12 rejects more before this stage).
+    println!("{accepted} of {n} seeds accepted ({placed} placed)");
+    assert!(
+        accepted * 100 >= placed * 70,
+        "only {accepted} of {placed} accepted"
+    );
 }
 
 /// The P4-07 budget: the check takes at most 6 s per band in `--release`.

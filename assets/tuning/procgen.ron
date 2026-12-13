@@ -169,6 +169,17 @@
         recorders_below_thermocline: 1,
         recorder_offset: 0.4,
         recorder_above_floor_m: 3.0,
+        // ... and at least recorder_rating_margin_m above the vessel's depth
+        // rating (resources.ron depth_rating_m; the arm's reach, so a sub
+        // working it from below stays inside the rating, Q160). Chambers with
+        // no such site hold none. A drawn site too deep moves to the nearest
+        // usable one within recorder_shallow_offset radii.
+        recorder_rating_margin_m: 6.0,
+        recorder_shallow_offset: 0.7,
+        // A site more than recorder_max_drop half heights below the chamber's
+        // centre fell down a shaft under it: the nearest one that did not is
+        // used instead (same search).
+        recorder_max_drop: 1.25,
         // The extraction buoy: this far above the shallowest thermocline,
         // buoy_clearance_m from a chamber's floor and ceiling.
         buoy_above_thermocline_m: (min: 4.0, max: 30.0),
@@ -187,6 +198,18 @@
         patrol_avoid_entry: true,
         patrol_spawn_distance_m: 120.0,
         patrol_pair_fallback: true,
+        // ... and the objectives (Q161): the patrol never enters the buoy's
+        // chamber (or shaft), leaves at least patrol_quiet_recorders recorder
+        // chambers off its route, and preferably keeps every node at least
+        // patrol_buoy_distance_m (nav path) from the buoy. Recorder sets and
+        // buoy chambers are picked among those that admit such a patrol. When
+        // no patrol through a chimney can (the only chimney is often the
+        // buoy's), patrol_level_fallback allows 2+ chambers joined by
+        // tunnels on one side of the thermocline instead of rejecting.
+        patrol_level_fallback: true,
+        patrol_avoid_buoy: true,
+        patrol_quiet_recorders: 1,
+        patrol_buoy_distance_m: 100.0,
     ),
     // Headless readability check (P4-07, Q97-Q99): the game's Pulse and four
     // Sweeps (N, E, S, W) fired from each chamber's centre on the CPU wave

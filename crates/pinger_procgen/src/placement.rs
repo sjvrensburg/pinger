@@ -5,34 +5,55 @@
 //! (if any) and the [`SectorNav`] node it maps to. Points are found by
 //! marching straight down from inside a chamber's protected core (P4-03), so
 //! the water between them and the core is open and the carving's reachability
-//! guarantee covers them.
+//! guarantee covers them. (A recorder moved above the depth rating may start
+//! outside the core, still in the chamber's open water at its centre's
+//! depth; the placement tests flood-fill every site.)
 //!
 //! * **Spawn**: the entry chamber's centre.
 //! * **Recorders** (open question Q84): one site per non-entry chamber, a
 //!   random point within `recorder_offset` radii of its centre,
-//!   `recorder_above_floor_m` above the floor beneath. Then a random choice
-//!   among every set of `recorders` chambers whose nav-graph paths (chamber
-//!   centre to chamber centre) are all at least `recorder_min_path_m` long
-//!   and with at least `recorders_below_thermocline` sites below the deepest
-//!   thermocline. None: [`GenError::RecorderPlacement`].
+//!   `recorder_above_floor_m` above the floor beneath. A site must lie at
+//!   least `recorder_rating_margin_m` above the vessel's depth rating (P4-12,
+//!   Q160), and at most `recorder_max_drop` half heights below the
+//!   chamber's centre (deeper, the column fell down a shaft under the
+//!   chamber): a drawn site that breaks either rule is replaced by the
+//!   nearest usable one within `recorder_shallow_offset` radii (columns
+//!   every 2 m); a chamber with none holds no recorder. The recorder sets: every set of
+//!   `recorders` chambers whose nav-graph paths (chamber centre to chamber
+//!   centre) are all at least `recorder_min_path_m` long and with at least
+//!   `recorders_below_thermocline` sites below the deepest thermocline.
+//!   None: [`GenError::RecorderDepth`] if the depth rule removed them all,
+//!   else [`GenError::RecorderPlacement`].
 //! * **Wreckage** (P4-04): beside each recorder, `wreck_pieces` debris pieces
 //!   on the floor within `wreck_spread_m`, the first right under it; the
 //!   material pass paints them metal.
 //! * **Extraction buoy** (Q85): above the shallowest thermocline by
 //!   `buoy_above_thermocline_m`, at the centre column of a non-entry chamber
 //!   whose open water reaches that depth range with `buoy_clearance_m` to
-//!   spare (as close to the thermocline as allowed; a random chamber among
-//!   those). If none does, in the thermocline chimney's shaft.
+//!   spare (as close to the thermocline as allowed). If none does, in the
+//!   thermocline chimney's shaft.
 //! * **Listener** (Q81, Q87): a patrol over `patrol_chambers` chambers that
 //!   all pass [`listener_ok`] (review B8), joined by passages of the
 //!   Listener's graph (no tunnel across a thermocline), at least one a
-//!   chimney, never the entry chamber (`patrol_avoid_entry`). Preferred:
-//!   walks whose chambers all lie at least `patrol_spawn_distance_m` (nav
-//!   path) from the spawn, then loops; otherwise a path walked out and back. The patrol starts at the
-//!   chamber farthest from the spawn, which is its home. If no such walk
-//!   exists and `patrol_pair_fallback` is on, two qualifying chambers joined
-//!   by a chimney, walked out and back (the `test_sector` Listener's shape:
-//!   chamber, chimney, chamber). None: [`GenError::ListenerPatrol`].
+//!   chimney, never the entry chamber (`patrol_avoid_entry`). If none fits
+//!   (below) and `patrol_pair_fallback` is on: two qualifying chambers
+//!   joined by a chimney, walked out and back (the `test_sector` Listener's
+//!   shape: chamber, chimney, chamber); then, with `patrol_level_fallback`,
+//!   walks of 2 to `patrol_chambers.max` qualifying chambers without a
+//!   chimney. Paths are walked out and back; the patrol starts at the
+//!   chamber farthest from the spawn, which is its home.
+//! * **The objectives against the patrol** (P4-12, Q161): a walk *fits* a
+//!   recorder set and a buoy when it keeps out of the buoy's chamber or shaft
+//!   passage (`patrol_avoid_buoy`) and leaves at least
+//!   `patrol_quiet_recorders` recorder chambers off its chambers. The
+//!   recorder set and the buoy are drawn among the pairs that admit a
+//!   fitting walk (first tier that has one), preferring pairs with a walk
+//!   whose every node (chamber centres, passage joints) lies at least
+//!   `patrol_buoy_distance_m` (nav path) from the buoy; the patrol is drawn
+//!   among the fitting walks, preferring, in order: that distance from the
+//!   buoy, every chamber at least `patrol_spawn_distance_m` from the spawn,
+//!   loops. No pair at all: [`GenError::ListenerPatrol`] if no walk exists,
+//!   else [`GenError::PatrolObjectives`].
 //! * **Latcher** (Q87): the floor under each chamber's middle (within
 //!   `latcher_basin_radius` radii) is sampled every 2 m; a chamber whose
 //!   floor is at least `latcher_min_silt` silt is a **silt basin**. The
@@ -44,8 +65,8 @@
 //! # Determinism
 //! One `ChaCha8Rng` from the stage seed, drawn in this order: the recorder
 //! site of every non-entry chamber (chamber order), the recorder set, the
-//! buoy chamber, the patrol, the Latcher's column, then each recorder's
-//! wreck pieces. Candidate lists are built in index order.
+//! buoy, the patrol, the Latcher's column, then each recorder's wreck
+//! pieces. Candidate lists are built in index order.
 
 use glam::Vec3;
 use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M};
@@ -54,7 +75,7 @@ use pinger_trench::{Thermocline, TrenchSectorVolume, lerp_cell};
 use serde::{Deserialize, Serialize};
 
 use crate::config::GenConfig;
-use crate::graph::{Draw, MacroGraph, PassageKind};
+use crate::graph::{Chamber, Draw, MacroGraph, PassageKind};
 use crate::materials::{Wreck, WreckPiece};
 use crate::nav::{SectorNav, open_band};
 use crate::output::GenError;
@@ -62,6 +83,10 @@ use crate::thermal::listener_ok;
 
 /// Spacing of the floor samples for silt basins, metres.
 const BASIN_STEP_M: f32 = 2.0;
+
+/// Spacing of the columns searched for a recorder site above the depth
+/// rating, metres.
+const RECORDER_STEP_M: f32 = 2.0;
 
 /// A placed point.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -180,6 +205,15 @@ pub struct PlacementMetrics {
     pub patrol_far_from_spawn: bool,
     /// How many patrols satisfied the rules (of the preferred shape).
     pub patrol_choices: u32,
+    /// How far the deepest recorder lies above the depth rating, metres.
+    pub recorder_rating_margin_m: f32,
+    /// Recorder chambers off the Listener's patrol.
+    pub quiet_recorders: u32,
+    /// Whether the patrol goes through a chimney (else the level fallback).
+    pub patrol_has_chimney: bool,
+    /// Shortest nav path from the buoy to the patrol (a chamber centre or a
+    /// passage joint on it), metres.
+    pub patrol_buoy_path_m: f32,
 }
 
 impl PlacementMetrics {
@@ -194,7 +228,11 @@ impl PlacementMetrics {
             .write_u64(u64::from(self.patrol_chambers))
             .write_u64(u64::from(self.patrol_is_loop))
             .write_u64(u64::from(self.patrol_far_from_spawn))
-            .write_u64(u64::from(self.patrol_choices));
+            .write_u64(u64::from(self.patrol_choices))
+            .write_f32(self.recorder_rating_margin_m)
+            .write_u64(u64::from(self.quiet_recorders))
+            .write_u64(u64::from(self.patrol_has_chimney))
+            .write_f32(self.patrol_buoy_path_m);
     }
 }
 
@@ -208,10 +246,23 @@ struct Walk {
     closed: bool,
 }
 
-/// Place everything. See the [module docs](self).
+/// Where the extraction buoy may go: its site, the chamber the Listener
+/// must keep out of (its own, or in the shaft its node's) and, in the
+/// thermocline chimney's shaft, that passage.
+#[derive(Debug, Clone, Copy)]
+struct BuoySpot {
+    site: Site,
+    chamber: Option<usize>,
+    shaft: Option<usize>,
+}
+
+/// Place everything. See the [module docs](self). `rated_depth_m` is the
+/// vessel's depth rating (`resources.ron` `depth_rating_m`): recorders stay
+/// `recorder_rating_margin_m` above it.
 pub fn place(
     seed: Seed,
     cfg: &GenConfig,
+    rated_depth_m: f32,
     graph: &MacroGraph,
     nav: &SectorNav,
     volume: &TrenchSectorVolume,
@@ -242,63 +293,83 @@ pub fn place(
         })
         .collect();
 
-    // Recorders.
+    // Recorders: the drawn site of each chamber, or (when that is too deep
+    // or down a shaft) the usable site nearest to it; `free` ignores the
+    // rating, to tell a depth rejection from the others.
+    let max_z = rated_depth_m - pc.recorder_rating_margin_m;
+    let site_below = |start: TrenchPos| {
+        let floor = open_band(volume, start).1;
+        let z = (floor - pc.recorder_above_floor_m).max(start.z);
+        (TrenchPos::new(start.x, start.y, z), floor)
+    };
     let mut sites: Vec<Option<(Site, f32)>> = vec![None; n];
+    let mut free: Vec<Option<(Site, f32)>> = vec![None; n];
     for (i, c) in graph.chambers.iter().enumerate() {
         if i == entry {
             continue;
         }
         let off = draw.direction() * (pc.recorder_offset * c.radius_m * draw.unit());
-        let mut start = TrenchPos::new(c.centre.x + off.x, c.centre.y + off.y, c.centre.z);
-        if volume.is_solid(start) {
-            start = c.centre;
-        }
-        let floor = open_band(volume, start).1;
-        let z = (floor - pc.recorder_above_floor_m).max(start.z);
-        let at = TrenchPos::new(start.x, start.y, z);
-        sites[i] = Some((chamber_site(i, at), floor));
+        let drawn = TrenchPos::new(c.centre.x + off.x, c.centre.y + off.y, c.centre.z);
+        let start = if volume.is_solid(drawn) {
+            c.centre
+        } else {
+            drawn
+        };
+        let drawn_site = site_below(start);
+        // Usable: in the chamber (not down a shaft under it), and, for
+        // `sites`, above the rating.
+        let in_chamber =
+            |at: TrenchPos| at.z - c.centre.z <= pc.recorder_max_drop * c.half_height_m;
+        let shallow = |at: TrenchPos| in_chamber(at) && at.z <= max_z;
+        let radius = pc.recorder_shallow_offset.max(pc.recorder_offset);
+        let pick = |usable: &dyn Fn(TrenchPos) -> bool| {
+            if usable(drawn_site.0) {
+                Some(drawn_site)
+            } else {
+                nearest_site(volume, c, radius, drawn, usable, &site_below)
+            }
+            .map(|(at, floor)| (chamber_site(i, at), floor))
+        };
+        free[i] = pick(&in_chamber);
+        sites[i] = pick(&shallow);
     }
     let deepest = thermoclines
         .iter()
         .map(|t| t.depth_m)
         .fold(f32::NEG_INFINITY, f32::max);
-    let below = |i: usize| sites[i].is_some_and(|(s, _)| s.at.z > deepest);
-    let candidates: Vec<usize> = (0..n).filter(|&i| i != entry).collect();
-    let mut sets = Vec::new();
-    combinations(
-        &candidates,
-        pc.recorders as usize,
-        &mut Vec::new(),
-        &mut |set| {
-            let spaced = set.iter().enumerate().all(|(k, &a)| {
-                set[k + 1..]
-                    .iter()
-                    .all(|&b| dist[a][b] >= pc.recorder_min_path_m)
-            });
-            let deep = set.iter().filter(|&&i| below(i)).count() as u32;
-            if spaced && deep >= pc.recorders_below_thermocline {
-                sets.push(set.to_vec());
-            }
-        },
-    );
+    let recorder_sets = |sites: &[Option<(Site, f32)>]| {
+        let below = |i: usize| sites[i].is_some_and(|(s, _)| s.at.z > deepest);
+        let candidates: Vec<usize> = (0..n).filter(|&i| sites[i].is_some()).collect();
+        let mut sets = Vec::new();
+        combinations(
+            &candidates,
+            pc.recorders as usize,
+            &mut Vec::new(),
+            &mut |set| {
+                let spaced = set.iter().enumerate().all(|(k, &a)| {
+                    set[k + 1..]
+                        .iter()
+                        .all(|&b| dist[a][b] >= pc.recorder_min_path_m)
+                });
+                let deep = set.iter().filter(|&&i| below(i)).count() as u32;
+                if spaced && deep >= pc.recorders_below_thermocline {
+                    sets.push(set.to_vec());
+                }
+            },
+        );
+        sets
+    };
+    let sets = recorder_sets(&sites);
     metrics.recorder_choices = sets.len() as u32;
     if sets.is_empty() {
-        return Err(GenError::RecorderPlacement);
+        return Err(if recorder_sets(&free).is_empty() {
+            GenError::RecorderPlacement
+        } else {
+            GenError::RecorderDepth
+        });
     }
-    let chosen = sets[draw.index(sets.len())].clone();
-    let recorders: Vec<(Site, f32)> = chosen
-        .iter()
-        .map(|&i| sites[i].expect("every non-entry chamber has a site"))
-        .collect();
-    metrics.recorder_min_path_m = chosen
-        .iter()
-        .enumerate()
-        .flat_map(|(k, &a)| chosen[k + 1..].iter().map(move |&b| (a, b)))
-        .map(|(a, b)| dist[a][b])
-        .fold(f32::INFINITY, f32::min);
-    metrics.recorders_below_thermocline = chosen.iter().filter(|&&i| below(i)).count() as u32;
 
-    // Extraction buoy.
+    // Extraction buoy candidates.
     let upper = thermoclines
         .iter()
         .map(|t| t.depth_m)
@@ -313,69 +384,178 @@ pub fn place(
         let lo = (top + pc.buoy_clearance_m).max(upper - above.max);
         let hi = (bottom - pc.buoy_clearance_m).min(upper - above.min);
         if lo <= hi {
-            buoys.push(chamber_site(i, TrenchPos::new(c.centre.x, c.centre.y, hi)));
+            buoys.push(BuoySpot {
+                site: chamber_site(i, TrenchPos::new(c.centre.x, c.centre.y, hi)),
+                chamber: Some(i),
+                shaft: None,
+            });
         }
     }
-    let extraction = if buoys.is_empty() {
+    if buoys.is_empty() {
         metrics.buoy_in_shaft = true;
-        let at = shaft_point(graph, upper - above.min).ok_or(GenError::ExtractionPlacement)?;
-        Site {
-            at,
-            chamber: None,
-            node: nav.nearest(at),
-        }
-    } else {
-        buoys[draw.index(buoys.len())]
-    };
-    metrics.buoy_above_thermocline_m = upper - extraction.at.z;
+        let (k, at) = shaft_point(graph, upper - above.min).ok_or(GenError::ExtractionPlacement)?;
+        let node = nav.nearest(at);
+        buoys.push(BuoySpot {
+            site: Site {
+                at,
+                chamber: None,
+                node,
+            },
+            chamber: nav.nodes[node as usize].chamber,
+            shaft: Some(k),
+        });
+    }
 
-    // Listener patrol.
+    // Listener patrol candidates (review B8, Q87).
     let reach = cfg.thermal.listener_reach_m;
     let qualifies: Vec<bool> = (0..n)
         .map(|i| {
             listener_ok(graph, thermoclines, reach, i) && !(pc.patrol_avoid_entry && i == entry)
         })
         .collect();
-    let mut walks = patrol_walks(
+    // Tiers, each used only where the ones before admit no patrol: walks
+    // of the configured size through a chimney, chimney pairs, then (Q161)
+    // level walks of 2 or more chambers without one.
+    let mut tiers = vec![patrol_walks(
         graph,
         nav,
         &qualifies,
         pc.patrol_chambers.min,
         pc.patrol_chambers.max,
-    );
-    if walks.is_empty() && pc.patrol_pair_fallback {
-        walks = patrol_walks(graph, nav, &qualifies, 2, 2);
+        true,
+    )];
+    if pc.patrol_pair_fallback {
+        tiers.push(patrol_walks(graph, nav, &qualifies, 2, 2, true));
     }
-    // Preferences, in order: every chamber far from the spawn, then loops.
-    let far: Vec<&Walk> = walks
-        .iter()
-        .filter(|w| {
-            w.chambers
-                .iter()
-                .all(|&c| dist[entry][c] >= pc.patrol_spawn_distance_m)
-        })
-        .collect();
-    let pool: Vec<&Walk> = if far.is_empty() {
-        walks.iter().collect()
-    } else {
-        far
-    };
-    let loops: Vec<&Walk> = pool.iter().copied().filter(|w| w.closed).collect();
-    metrics.patrol_far_from_spawn = pool.iter().all(|w| {
-        w.chambers
-            .iter()
-            .all(|&c| dist[entry][c] >= pc.patrol_spawn_distance_m)
-    });
-    let pool = if loops.is_empty() { pool } else { loops };
-    metrics.patrol_choices = pool.len() as u32;
-    if pool.is_empty() {
+    if pc.patrol_level_fallback {
+        tiers.push(patrol_walks(
+            graph,
+            nav,
+            &qualifies,
+            2,
+            pc.patrol_chambers.max,
+            false,
+        ));
+    }
+    if tiers.iter().all(Vec::is_empty) {
         return Err(GenError::ListenerPatrol {
             qualifying: qualifies.iter().filter(|&&q| q).count() as u32,
         });
     }
+
+    // The objectives against the patrol (Q161): the walks a recorder set and
+    // a buoy admit (from the first tier that has any), and how close each
+    // comes to the buoy (nav path to its nearest chamber or passage joint).
+    let joints: Vec<Vec<u32>> = (0..graph.passages.len())
+        .map(|k| {
+            (0..nav.nodes.len() as u32)
+                .filter(|&i| nav.nodes[i as usize].passage == Some(k))
+                .collect()
+        })
+        .collect();
+    let from_buoy: Vec<Vec<f32>> = buoys
+        .iter()
+        .map(|b| {
+            (0..nav.nodes.len() as u32)
+                .map(|i| {
+                    nav.path_length_m(&full, b.site.node, i)
+                        .unwrap_or(f32::INFINITY)
+                })
+                .collect()
+        })
+        .collect();
+    let buoy_path_m = |w: &Walk, b: usize| {
+        let chambers = w.chambers.iter().map(|&c| nav.chamber_node(c));
+        let passages = w.passages.iter().flat_map(|&k| joints[k].iter().copied());
+        chambers
+            .chain(passages)
+            .map(|i| from_buoy[b][i as usize])
+            .fold(f32::INFINITY, f32::min)
+    };
+    let fits = |w: &Walk, set: &[usize], b: &BuoySpot| {
+        let clear = !pc.patrol_avoid_buoy
+            || (b.chamber.is_none_or(|c| !w.chambers.contains(&c))
+                && b.shaft.is_none_or(|k| !w.passages.contains(&k)));
+        let quiet = set.iter().filter(|c| !w.chambers.contains(c)).count() as u32;
+        clear && quiet >= pc.patrol_quiet_recorders
+    };
+    let admitted = |set: &[usize], b: usize| -> Vec<&Walk> {
+        tiers
+            .iter()
+            .map(|tier| -> Vec<&Walk> { tier.iter().filter(|w| fits(w, set, &buoys[b])).collect() })
+            .find(|ws| !ws.is_empty())
+            .unwrap_or_default()
+    };
+    // Every (set, buoy) that admits a patrol; preferably one that keeps
+    // `patrol_buoy_distance_m` from the buoy.
+    let mut combos: Vec<(usize, usize, bool)> = Vec::new();
+    for (si, set) in sets.iter().enumerate() {
+        for b in 0..buoys.len() {
+            let ws = admitted(set, b);
+            if !ws.is_empty() {
+                let distant = ws
+                    .iter()
+                    .any(|w| buoy_path_m(w, b) >= pc.patrol_buoy_distance_m);
+                combos.push((si, b, distant));
+            }
+        }
+    }
+    if combos.iter().any(|c| c.2) {
+        combos.retain(|c| c.2);
+    }
+    if combos.is_empty() {
+        return Err(GenError::PatrolObjectives);
+    }
+    let mut set_choices: Vec<usize> = combos.iter().map(|c| c.0).collect();
+    set_choices.dedup();
+    let chosen_index = set_choices[draw.index(set_choices.len())];
+    let chosen = sets[chosen_index].clone();
+    let recorders: Vec<(Site, f32)> = chosen
+        .iter()
+        .map(|&i| sites[i].expect("every chamber of a recorder set has a site"))
+        .collect();
+    metrics.recorder_min_path_m = chosen
+        .iter()
+        .enumerate()
+        .flat_map(|(k, &a)| chosen[k + 1..].iter().map(move |&b| (a, b)))
+        .map(|(a, b)| dist[a][b])
+        .fold(f32::INFINITY, f32::min);
+    metrics.recorders_below_thermocline =
+        recorders.iter().filter(|(s, _)| s.at.z > deepest).count() as u32;
+    metrics.recorder_rating_margin_m = recorders
+        .iter()
+        .map(|(s, _)| rated_depth_m - s.at.z)
+        .fold(f32::INFINITY, f32::min);
+    let buoy_choices: Vec<usize> = combos
+        .iter()
+        .filter(|c| c.0 == chosen_index)
+        .map(|c| c.1)
+        .collect();
+    let b = buoy_choices[draw.index(buoy_choices.len())];
+    let extraction = buoys[b].site;
+    metrics.buoy_above_thermocline_m = upper - extraction.at.z;
+
+    // Listener patrol. Preferences, in order: far from the buoy, every
+    // chamber far from the spawn, then loops.
+    let admitted = admitted(&chosen, b);
+    let (pool, _) = prefer(admitted, |w| buoy_path_m(w, b) >= pc.patrol_buoy_distance_m);
+    let (pool, far) = prefer(pool, |w| {
+        w.chambers
+            .iter()
+            .all(|&c| dist[entry][c] >= pc.patrol_spawn_distance_m)
+    });
+    metrics.patrol_far_from_spawn = far;
+    let (pool, _) = prefer(pool, |w| w.closed);
+    metrics.patrol_choices = pool.len() as u32;
     let walk = orient(pool[draw.index(pool.len())].clone(), &dist, entry);
     metrics.patrol_chambers = walk.chambers.len() as u32;
     metrics.patrol_is_loop = walk.closed;
+    metrics.patrol_has_chimney = walk
+        .passages
+        .iter()
+        .any(|&k| graph.passages[k].kind == PassageKind::Chimney);
+    metrics.patrol_buoy_path_m = buoy_path_m(&walk, b);
+    metrics.quiet_recorders = chosen.iter().filter(|c| !walk.chambers.contains(c)).count() as u32;
     let home_chamber = walk.chambers[0];
     let listener = CreaturePlacement {
         kind: CreatureKind::Listener,
@@ -481,6 +661,17 @@ pub fn place(
     ))
 }
 
+/// The walks of `pool` that `keep`, and `true`; none: all of `pool`, and
+/// `false` (a preference, not a rule).
+fn prefer(pool: Vec<&Walk>, keep: impl Fn(&Walk) -> bool) -> (Vec<&Walk>, bool) {
+    let kept: Vec<&Walk> = pool.iter().copied().filter(|w| keep(w)).collect();
+    if kept.is_empty() {
+        (pool, false)
+    } else {
+        (kept, true)
+    }
+}
+
 /// Every `k`-subset of `items` (in order), lexicographically.
 fn combinations(
     items: &[usize],
@@ -507,28 +698,68 @@ fn combinations(
 }
 
 /// A point on the carved centreline of a chimney that crosses depth `z`, at
-/// depth `z`.
-fn shaft_point(graph: &MacroGraph, z: f32) -> Option<TrenchPos> {
-    let p = graph
+/// depth `z`, and that chimney's passage index.
+fn shaft_point(graph: &MacroGraph, z: f32) -> Option<(usize, TrenchPos)> {
+    let (k, p) = graph
         .passages
         .iter()
-        .find(|p| p.kind == PassageKind::Chimney && p.crosses(z))?;
+        .enumerate()
+        .find(|(_, p)| p.kind == PassageKind::Chimney && p.crosses(z))?;
     let (a, b) = (to_vec(p.a), to_vec(p.b));
     let q = a.lerp(b, ((z - a.z) / (b.z - a.z)).clamp(0.0, 1.0));
-    Some(TrenchPos::new(q.x, q.y, z))
+    Some((k, TrenchPos::new(q.x, q.y, z)))
+}
+
+/// The `usable` recorder site of chamber `c` nearest to `drawn`: of the
+/// open columns within `offset` radii of its centre (sampled every
+/// [`RECORDER_STEP_M`]), the first in scan order on a tie. `site_below`
+/// turns a start point into the site under it and its floor.
+fn nearest_site(
+    volume: &TrenchSectorVolume,
+    c: &Chamber,
+    offset: f32,
+    drawn: TrenchPos,
+    usable: &dyn Fn(TrenchPos) -> bool,
+    site_below: &impl Fn(TrenchPos) -> (TrenchPos, f32),
+) -> Option<(TrenchPos, f32)> {
+    let r = offset * c.radius_m;
+    let steps = (r / RECORDER_STEP_M).floor() as i32;
+    let mut best: Option<(f32, (TrenchPos, f32))> = None;
+    for dy in -steps..=steps {
+        for dx in -steps..=steps {
+            let (ox, oy) = (dx as f32 * RECORDER_STEP_M, dy as f32 * RECORDER_STEP_M);
+            if ox * ox + oy * oy > r * r {
+                continue;
+            }
+            let start = TrenchPos::new(c.centre.x + ox, c.centre.y + oy, c.centre.z);
+            if volume.is_solid(start) {
+                continue;
+            }
+            let (at, floor) = site_below(start);
+            if !usable(at) {
+                continue;
+            }
+            let d = (at.x - drawn.x).powi(2) + (at.y - drawn.y).powi(2);
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, (at, floor)));
+            }
+        }
+    }
+    best.map(|(_, site)| site)
 }
 
 /// Every patrol candidate: simple paths and loops through chambers that
 /// qualify, along passages of the Listener's graph, with `min..=max`
-/// chambers and at least one chimney. Each walk appears once (paths with
-/// the lower end first, loops from their lowest chamber, second chamber
-/// below the last).
+/// chambers and (if `through_chimney`) at least one chimney. Each walk
+/// appears once (paths with the lower end first, loops from their lowest
+/// chamber, second chamber below the last).
 fn patrol_walks(
     graph: &MacroGraph,
     nav: &SectorNav,
     qualifies: &[bool],
     min: u32,
     max: u32,
+    through_chimney: bool,
 ) -> Vec<Walk> {
     let n = graph.chambers.len();
     let mut adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
@@ -543,8 +774,10 @@ fn patrol_walks(
     }
     let (min, max) = (min as usize, max as usize);
     let chimney = |ps: &[usize]| {
-        ps.iter()
-            .any(|&k| graph.passages[k].kind == PassageKind::Chimney)
+        !through_chimney
+            || ps
+                .iter()
+                .any(|&k| graph.passages[k].kind == PassageKind::Chimney)
     };
     let mut out = Vec::new();
     for s in (0..n).filter(|&s| qualifies[s]) {
@@ -723,7 +956,7 @@ fn to_vec(p: TrenchPos) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::{Chamber, Passage};
+    use crate::graph::Passage;
     use crate::nav::{NavPoint, SectorNav};
 
     fn chamber(x: f32) -> Chamber {
@@ -798,7 +1031,7 @@ mod tests {
         let g = square();
         let nav = nav_of(&g, vec![]);
         let all = [false, true, true, true, true];
-        let walks = patrol_walks(&g, &nav, &all, 3, 4);
+        let walks = patrol_walks(&g, &nav, &all, 3, 4, true);
         // One loop 1-2-3-4, counted once.
         let loops: Vec<&Walk> = walks.iter().filter(|w| w.closed).collect();
         assert_eq!(loops.len(), 1);
@@ -814,16 +1047,36 @@ mod tests {
         assert!(walks.iter().all(|w| !w.chambers.contains(&0)));
         // Chamber 3 not qualifying: no walk can use the chimney.
         let no3 = [false, true, true, false, true];
-        assert!(patrol_walks(&g, &nav, &no3, 3, 4).is_empty());
+        assert!(patrol_walks(&g, &nav, &no3, 3, 4, true).is_empty());
         // Excluding tunnel 1-2 from the Listener's graph breaks the loop.
         let nav = nav_of(&g, vec![1]);
-        let walks = patrol_walks(&g, &nav, &all, 3, 4);
+        let walks = patrol_walks(&g, &nav, &all, 3, 4, true);
         assert!(walks.iter().all(|w| !w.closed && !w.passages.contains(&1)));
         assert!(walks.iter().any(|w| w.chambers == vec![1, 4, 3, 2]));
         // The pair fallback: two chambers joined by the chimney.
-        let pairs = patrol_walks(&g, &nav, &all, 2, 2);
+        let pairs = patrol_walks(&g, &nav, &all, 2, 2, true);
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].chambers, vec![2, 3]);
+    }
+
+    #[test]
+    fn level_walks_need_no_chimney_and_preferences_fall_back() {
+        let g = square();
+        let nav = nav_of(&g, vec![]);
+        // Chamber 3 not qualifying: no walk can use the chimney 2-3, but the
+        // level fallback walks 1, 2 and 4 by tunnels.
+        let no3 = [false, true, true, false, true];
+        let level = patrol_walks(&g, &nav, &no3, 2, 4, false);
+        assert!(level.iter().all(|w| !w.passages.contains(&2)));
+        assert!(level.iter().any(|w| w.chambers == vec![2, 1, 4]));
+        assert!(level.iter().any(|w| w.chambers == vec![1, 2]));
+        // A preference keeps what matches, or everything when nothing does.
+        let pool: Vec<&Walk> = level.iter().collect();
+        let (kept, met) = prefer(pool.clone(), |w| w.chambers.len() == 3);
+        assert!(met && kept.iter().all(|w| w.chambers.len() == 3));
+        let (all, met) = prefer(pool.clone(), |w| w.closed);
+        assert!(!met);
+        assert_eq!(all, pool);
     }
 
     #[test]

@@ -5321,6 +5321,7 @@ dependencies = [
  "pinger_core",
  "pinger_fauna",
  "pinger_trench",
+ "pinger_vessel",
  "proptest",
  "rand_chacha",
  "rayon",

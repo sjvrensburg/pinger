@@ -684,6 +684,21 @@ pub struct PlacementConfig {
     pub recorder_offset: f32,
     /// ... and this far above the floor beneath it, metres.
     pub recorder_above_floor_m: f32,
+    /// A recorder lies at least this far above (shallower than) the
+    /// vessel's depth rating (`resources.ron` `depth_rating_m`), metres, so
+    /// a recovery does not take the hull over its rating (Q160). A chamber
+    /// with no such site within `recorder_shallow_offset` radii holds no
+    /// recorder.
+    pub recorder_rating_margin_m: f32,
+    /// When the drawn site is deeper than that (or down a shaft, below), the
+    /// usable site nearest to it within this fraction of the chamber's
+    /// radius (at least `recorder_offset`) is used instead (Q160).
+    pub recorder_shallow_offset: f32,
+    /// A recorder lies at most this many half heights below its chamber's
+    /// centre: deeper, the column fell down a shaft under the chamber (a
+    /// chimney), too narrow to work the arm in; the nearest site within
+    /// `recorder_shallow_offset` radii that is not is used instead (Q160).
+    pub recorder_max_drop: f32,
     /// The extraction buoy floats this far above the shallowest thermocline, metres.
     pub buoy_above_thermocline_m: Span<f32>,
     /// ... and at least this far from a chamber's floor and ceiling, metres.
@@ -706,6 +721,20 @@ pub struct PlacementConfig {
     /// When no patrol over `patrol_chambers` exists, patrol two qualifying
     /// chambers joined by a chimney instead (else the seed is rejected).
     pub patrol_pair_fallback: bool,
+    /// When no patrol through a chimney keeps clear of the objectives
+    /// (below), patrol 2 or more qualifying chambers joined without one: a
+    /// level patrol on one side of the thermocline (Q161; else the seed is
+    /// rejected).
+    pub patrol_level_fallback: bool,
+    /// Keep the Listener's patrol (chambers and passages) out of the
+    /// extraction buoy's chamber or shaft (Q161).
+    pub patrol_avoid_buoy: bool,
+    /// At least this many recorder chambers lie off the Listener's patrol
+    /// ("quiet objectives", Q161).
+    pub patrol_quiet_recorders: u32,
+    /// Prefer patrols whose every node (chambers and passage joints) lies at
+    /// least this far (nav path) from the extraction buoy, metres (Q161).
+    pub patrol_buoy_distance_m: f32,
 }
 
 impl Default for PlacementConfig {
@@ -716,6 +745,9 @@ impl Default for PlacementConfig {
             recorders_below_thermocline: 1,
             recorder_offset: 0.4,
             recorder_above_floor_m: 3.0,
+            recorder_rating_margin_m: 6.0,
+            recorder_shallow_offset: 0.7,
+            recorder_max_drop: 1.25,
             buoy_above_thermocline_m: Span::new(4.0, 30.0),
             buoy_clearance_m: 3.0,
             latcher_min_silt: 0.3,
@@ -725,6 +757,10 @@ impl Default for PlacementConfig {
             patrol_avoid_entry: true,
             patrol_spawn_distance_m: 120.0,
             patrol_pair_fallback: true,
+            patrol_level_fallback: true,
+            patrol_avoid_buoy: true,
+            patrol_quiet_recorders: 1,
+            patrol_buoy_distance_m: 100.0,
         }
     }
 }
@@ -736,6 +772,9 @@ impl PlacementConfig {
         }
         if self.recorders_below_thermocline > self.recorders {
             return Err("placement.recorders_below_thermocline must be <= recorders".into());
+        }
+        if self.patrol_quiet_recorders > self.recorders {
+            return Err("placement.patrol_quiet_recorders must be <= recorders".into());
         }
         for (what, v) in [
             ("placement.recorder_min_path_m", self.recorder_min_path_m),
@@ -749,6 +788,15 @@ impl PlacementConfig {
                 "placement.patrol_spawn_distance_m",
                 self.patrol_spawn_distance_m,
             ),
+            (
+                "placement.recorder_rating_margin_m",
+                self.recorder_rating_margin_m,
+            ),
+            (
+                "placement.patrol_buoy_distance_m",
+                self.patrol_buoy_distance_m,
+            ),
+            ("placement.recorder_max_drop", self.recorder_max_drop),
         ] {
             if !v.is_finite() || v < 0.0 {
                 return Err(format!("{what} must be finite and >= 0, got {v}"));
@@ -756,6 +804,10 @@ impl PlacementConfig {
         }
         for (what, v) in [
             ("placement.recorder_offset", self.recorder_offset),
+            (
+                "placement.recorder_shallow_offset",
+                self.recorder_shallow_offset,
+            ),
             ("placement.latcher_min_silt", self.latcher_min_silt),
         ] {
             if !(0.0..=1.0).contains(&v) {

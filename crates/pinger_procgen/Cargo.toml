@@ -11,6 +11,8 @@ pinger_core.workspace = true
 pinger_acoustics.workspace = true
 pinger_trench.workspace = true
 pinger_fauna.workspace = true
+# The depth rating recorders must stay above (P4-12): `ResourceTuning`.
+pinger_vessel.workspace = true
 glam.workspace = true
 petgraph.workspace = true
 rand_chacha.workspace = true

@@ -11,7 +11,7 @@ use std::time::Instant;
 use pinger_core::Seed;
 use pinger_core::units::{SLICE_SPACING_M, SOLID_DENSITY_THRESHOLD};
 use pinger_procgen::{
-    GenConfig, GeneratedSector, build_graph, carve, generate, path_clearance, stage_seed,
+    GenConfig, GenError, GeneratedSector, build_graph, carve, generate, path_clearance, stage_seed,
 };
 use pinger_trench::TrenchSectorVolume;
 
@@ -109,8 +109,17 @@ fn check_clearance(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
 fn entry_reaches_every_chamber_and_passages_keep_their_clearance() {
     let cfg = GenConfig::default();
     let mut worst = (f32::INFINITY, f32::INFINITY);
+    let mut placed = 0;
     for seed in 0..sweep_seeds() {
-        let s = generate(Seed(seed), 0, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        // A seed placement rejects (a later stage, P4-12) carved fine.
+        let s = match generate(Seed(seed), 0, &cfg) {
+            Ok(s) => s,
+            Err(
+                GenError::RecorderPlacement | GenError::RecorderDepth | GenError::PatrolObjectives,
+            ) => continue,
+            Err(e) => panic!("seed {seed}: {e}"),
+        };
+        placed += 1;
         check_reachability(&s).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
         check_clearance(&s, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
         let m = &s.metrics.carve;
@@ -122,17 +131,18 @@ fn entry_reaches_every_chamber_and_passages_keep_their_clearance() {
         );
     }
     println!(
-        "{} seeds: narrowest passage {:.1} m vertical, {:.1} m across",
+        "{placed} of {} seeds placed: narrowest passage {:.1} m vertical, {:.1} m across",
         sweep_seeds(),
         worst.0,
         worst.1
     );
+    assert!(placed * 2 >= sweep_seeds(), "only {placed} seeds placed");
 }
 
 #[test]
 fn paths_join_the_chambers_of_their_passages() {
     let cfg = GenConfig::default();
-    let s = generate(Seed(11), 0, &cfg).expect("generate");
+    let s = generate(Seed(2), 0, &cfg).expect("generate");
     assert_eq!(s.carving.paths.len(), s.graph.passages.len());
     assert_eq!(
         s.carving.core_radius_m,

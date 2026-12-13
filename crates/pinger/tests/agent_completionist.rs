@@ -30,7 +30,8 @@ use pinger_procgen::GenConfig;
 const SECTOR: u32 = 0;
 
 /// Seeds the completionist finishes with the creatures on (from the P4-11
-/// batch, `docs/plan/phase-4-procgen.md`).
+/// batch, and again from the P4-12 batch after the placement rules changed
+/// their sectors, `docs/plan/phase-4-procgen.md`).
 const SNEAK_SEEDS: [u64; 2] = [5, 7];
 
 fn out_dir() -> PathBuf {

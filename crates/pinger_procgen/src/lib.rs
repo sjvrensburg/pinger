@@ -45,6 +45,7 @@ pub mod readability;
 pub mod thermal;
 
 use pinger_core::Seed;
+use pinger_vessel::ResourceTuning;
 
 pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
 pub use config::{
@@ -75,6 +76,15 @@ pub const STAGES: [&str; 6] = [
     "placement",
     "readability",
 ];
+
+/// The vessel's depth rating the recorders stay above (P4-12): the shipped
+/// `resources.ron` `depth_rating_m` ([`ResourceTuning::default`], which the
+/// game crate's tests pin to that file), like the acoustic tunables of
+/// [`generate`]. A rating changed for a playtest does not reach the
+/// generator (open question Q160).
+pub fn rated_depth_m() -> f32 {
+    ResourceTuning::default().depth_rating_m
+}
 
 /// The labelled seed sub-stream for one stage of one sector.
 pub fn stage_seed(campaign: Seed, sector: u32, stage: &str) -> Seed {
@@ -113,6 +123,7 @@ pub fn generate_with(
     let (placements, placement_metrics) = place(
         seed("placement"),
         cfg,
+        rated_depth_m(),
         &graph,
         &nav,
         &volume,
@@ -169,7 +180,7 @@ mod tests {
     #[test]
     fn skeleton_returns_a_valid_sector() {
         let cfg = GenConfig::default();
-        let s = generate(Seed(1), 0, &cfg).expect("default config generates");
+        let s = generate(Seed(2), 0, &cfg).expect("default config generates");
         let b = &cfg.band;
         assert_eq!(s.volume.width(), b.width_cells);
         assert_eq!(s.volume.height(), b.height_cells);
@@ -192,7 +203,7 @@ mod tests {
         assert_eq!(s.carving.paths.len(), s.graph.passages.len());
         assert!(s.metrics.carve.open_cells > 0);
         assert_eq!(s.metrics.graph, GraphMetrics::of(&s.graph));
-        assert_eq!((s.campaign, s.sector), (Seed(1), 0));
+        assert_eq!((s.campaign, s.sector), (Seed(2), 0));
     }
 
     #[test]

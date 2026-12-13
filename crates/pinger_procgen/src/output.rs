@@ -63,6 +63,14 @@ pub enum GenError {
     /// of them below the thermocline (P4-06).
     #[error("no recorder chambers far enough apart, with enough below the thermocline")]
     RecorderPlacement,
+    /// Recorder sets would exist, but not with every site at least
+    /// `recorder_rating_margin_m` above the vessel's depth rating (P4-12).
+    #[error("no recorder chambers far enough apart with sites above the depth rating")]
+    RecorderDepth,
+    /// No recorder set and buoy admit a Listener patrol that keeps out of
+    /// the buoy's chamber and off enough recorder chambers (P4-12).
+    #[error("no Listener patrol clear of the buoy and of a quiet recorder chamber")]
+    PatrolObjectives,
     /// No open water near the upper thermocline for the extraction buoy (P4-06).
     #[error("no place for the extraction buoy near the upper thermocline")]
     ExtractionPlacement,
