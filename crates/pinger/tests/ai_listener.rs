@@ -471,6 +471,38 @@ fn one_hit_per_strike_and_two_end_the_dive() {
     assert_eq!(*s.app.world().resource::<DiveEnded>(), end, "it ends once");
 }
 
+/// Q224 + Q225: a sub that is struck once and then goes dark is not struck
+/// a second time. The Listener neither hears its own strike thud nor keeps
+/// its interest, so the struck sub gets a real window to go dark and slip
+/// away instead of being re-hunted within a tick.
+#[test]
+fn a_struck_sub_that_goes_dark_is_not_struck_again() {
+    let mut s = careless(8, &near_spawn());
+    s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
+        .expect("a careless, idling sub is hit");
+    assert_eq!(s.contacts().len(), 1, "one strike so far");
+    assert_eq!(s.sub().resources.hull_pct, 50.0, "one 50 % hit");
+    // The struck sub goes dark: machinery off, no more pings.
+    s.pilot(dark());
+    s.step(30 * HZ);
+    assert_eq!(
+        s.contacts().len(),
+        1,
+        "no second strike within 30 s of going dark: {:?}",
+        s.contacts()
+    );
+    assert_eq!(
+        s.sub().resources.hull_pct,
+        50.0,
+        "the hull took only the one hit"
+    );
+    assert!(
+        !s.creature(1).brain.state().engaged(),
+        "the Listener let the dark sub go: {:?}",
+        s.creature(1).brain.state()
+    );
+}
+
 #[test]
 fn an_agent_is_told_the_dive_ended() {
     let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 7);

@@ -315,6 +315,11 @@ pub struct BrainTuning {
     pub attack_hold_s: Option<f32>,
     /// What contact does.
     pub contact: ContactMode,
+    /// Strike mode: the interest the struck quarry (always the sub) is reset
+    /// to when the strike ends and the brain leaves Attack for LoseInterest
+    /// (Q225), so a struck sub gets a window to go dark before fresh noise
+    /// re-engages the hunter. `[0, 1]`, default 0.
+    pub post_strike_interest: f32,
     /// Seconds spent lingering after losing interest.
     pub linger_s: f32,
     /// Random spread of the linger, a fraction `[0, 1)`: `linger_s · (1 ± j)`.
@@ -356,6 +361,7 @@ impl Default for BrainTuning {
             release_after_s: 8.0,
             attack_hold_s: Some(2.0),
             contact: ContactMode::Strike,
+            post_strike_interest: 0.0,
             linger_s: 6.0,
             linger_jitter: 0.25,
             fuse_window_s: 5.0,
@@ -419,6 +425,12 @@ impl BrainTuning {
             return Err(format!(
                 "need investigate_interest ({}) <= hunt_interest ({}) <= 1",
                 self.investigate_interest, self.hunt_interest
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.post_strike_interest) {
+            return Err(format!(
+                "post_strike_interest {} must be in 0..=1",
+                self.post_strike_interest
             ));
         }
         if self.linger_jitter >= 1.0 {
@@ -609,8 +621,8 @@ impl CreatureBrain {
         rng: &mut ChaCha8Rng,
         actions: &mut Actions,
     ) {
-        let patrol = &self.memory.territory.patrol;
-        let mut next = transition(self.state, stimulus, patrol.len());
+        let patrol_len = self.memory.territory.patrol.len();
+        let mut next = transition(self.state, stimulus, patrol_len);
         if next.same_kind(&self.state) {
             self.state = next;
             return;
@@ -618,6 +630,18 @@ impl CreatureBrain {
         let t = inputs.tuning;
         if self.state == BrainState::Attack && t.contact == ContactMode::Attach {
             actions.release = true;
+        }
+        // The strike is over (Q225): reset the struck quarry's interest.
+        // A strike always hits the sub (a catch of prey is Feed, not
+        // Attack), so this targets the sub's channel whatever the brain was
+        // attending to, and leaves prey catches/feeding alone. Attach-mode
+        // creatures (the Latcher) keep their own release rule.
+        if self.state == BrainState::Attack
+            && next == BrainState::LoseInterest
+            && t.contact == ContactMode::Strike
+        {
+            self.memory
+                .set_interest(Quarry::Sub, t.post_strike_interest);
         }
         match next {
             BrainState::Attack => match t.contact {
@@ -638,7 +662,7 @@ impl CreatureBrain {
                 // Resume at the patrol node nearest it (lowest index on a tie).
                 let pos = inputs.own.pos;
                 let mut best: Option<(f32, u32)> = None;
-                for (i, id) in patrol.iter().enumerate() {
+                for (i, id) in self.memory.territory.patrol.iter().enumerate() {
                     if let Some(n) = inputs.nav.node(*id) {
                         let d = distance(pos, n.pos);
                         if best.is_none_or(|(bd, _)| d < bd) {

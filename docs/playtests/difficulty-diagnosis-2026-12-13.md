@@ -235,3 +235,48 @@ survival rate for a careful bot. The provisional tunable numbers and the accepta
 ## 10. Open questions
 
 Q220–Q229 (provisional defaults for the recommended changes) in `docs/design/open-questions.md`.
+
+## 11. After the re-engage fix
+
+Branch `p6/listener-reengage-fix` (commit `P6: Listener re-engage fix (Q224, Q225)`). Two code changes, **no
+shipped tunable changed**:
+
+1. **Q224** — the Listener's 160 dB contact thud is now added to the striking creature's `own_sounds`, so its own
+   ear skips it (`mark_own_sounds`) while the sub and other creatures still hear it. The `own_sounds` clear moved
+   earlier in the tick (into `AiSystems::Move`) so the thud is marked on the tick the ear hears it.
+2. **Q225** — a strike-mode brain (`ContactMode::Strike`) resets the struck sub's interest to a new tunable
+   `fauna.listener.brain.post_strike_interest` (default **0**) when it leaves Attack for LoseInterest, so a struck
+   sub gets a real window to go dark before fresh noise re-engages the hunter. Prey catches/feeding are untouched.
+
+Re-measured with the same matrix (§8), test sector, `--agents cautious,waypoint_pilot,completionist --seeds 1..=10
+--jobs 6`, four variants: `normal` (shipped, prey on), `noprey` (`creatures.chatterer.swarms=0`), `combined` (the
+Q220–Q223 set, prey on) and `combined-noprey`. 120 runs, 0 errors, 0 divergences. 95 % intervals: bootstrap for the
+median dive time, Wilson for rates (the report's method).
+
+| variant | goal met (cautious / waypoint / completionist) | died to Listener (cautious / waypoint / completionist) | median dive time, s (cautious / waypoint / completionist) |
+|---|---|---|---|
+| normal (prey) | 0/10 · 1/10 · 0/10 | 4/10 · 9/10 · 10/10 | 470 [415–470] · 231 [213–240] · 566 [371–784] |
+| noprey | 0/10 · 0/10 · 0/10 | 10/10 · 10/10 · 10/10 | 240 [238–249] · 138 [138–166] · 397 [396–399] |
+| **combined (prey)** | 0/10 · **7/10** · 0/10 | 6/10 · **3/10** · 10/10 | 513 [470–549] · 516 [386–527] · 722 [448–955] |
+| combined-noprey | 0/10 · 0/10 · 0/10 | 10/10 · 10/10 · 10/10 | 474 [466–492] · 191 [190–192] · 458 [455–460] |
+
+Reading:
+
+* **The instant re-hunt loop is gone.** The headless test drives a strike, the sub goes dark, and it is not struck
+  again within 30 s; the brain unit test shows interest reset to 0 on Attack → LoseInterest. This was the two-strike
+  guarantee in §4, and it is fixed.
+* **But in bot play the fix only pays off together with prey — and prey is the shipped default.** With prey off, the
+  after numbers are indistinguishable from the before numbers (`noprey` 240 / 138 / 397 s vs §8 normal 238 / 145 / 394 s;
+  `combined-noprey` 474 / 191 / 458 s vs §8 combined 456 / 187 / 452 s): **0 % goal met, 100 % dead**. The bots do not
+  reliably go dark after a strike, so their own ongoing pings, impacts and hum re-summon the Listener and it kills
+  them anyway. The reset only helps a sub that actually goes dark and slips away.
+* **With prey, the fix turns survival time into survival.** `normal` roughly doubles the cautious bot's survival
+  (240 → 470 s) and leaves 6/10 cautious dives stalled alive (only 4/10 dead); the `combined` set then converts that
+  into real goals: **waypoint_pilot meets its goal in 7/10** (was 0/20 before, §8 + P6-12), only 3/10 die to the
+  Listener, and the cautious bot survives a median 513 s with 4/10 stalled alive.
+* **The oracle stays threatened.** `completionist` dies to the Listener in 10/10 dives in every variant (median 722 s
+  under `combined`), so the fix does not trivialise the Listener against a bot that never pings.
+
+Net: Q224/Q225 close the post-contact kill loop the diagnosis flagged; the survival they buy shows up once the
+Listener is also distracted by prey (the default). Without prey the sector remains lethal, which is the tuning half
+(Q220–Q223) the lead still decides. The two new open questions (Q230, Q231) record the reset's chosen scope.

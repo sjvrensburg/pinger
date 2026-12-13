@@ -35,26 +35,28 @@
 //! C–D tunnel, C and the chimney up to just under the thermocline; Q53).
 //!
 //! # Per tick (`FixedUpdate`, in a dive, every creature in [`CreatureId`] order)
-//! 1. [`AiSystems::Move`] (after `VesselSystems::Step`): every body moves
-//!    on the intent its brain gave last tick. Attached, it rides the hull
-//!    at its attach point; free, [`creature::steer`] toward the intent's
-//!    waypoint and depth at the intent's speed, or straight at the brain's
-//!    goal (its target, or home; moved a body's radius off rock when it lies
-//!    on a floor or wall, [`creature::clear_goal`]) when there is open water
-//!    all the way to it ([`creature::local_shortcut`]): the nav graph is for
-//!    getting round rock, not for crossing a chamber. Then
+//! 1. [`AiSystems::Move`] (after `VesselSystems::Step`): [`clear_own_sounds`]
+//!    empties every creature's `own_sounds` for the tick, then every body
+//!    moves on the intent its brain gave last tick. Attached, it rides the
+//!    hull at its attach point; free, [`creature::steer`] toward the
+//!    intent's waypoint and depth at the intent's speed, or straight at the
+//!    brain's goal (its target, or home; moved a body's radius off rock when
+//!    it lies on a floor or wall, [`creature::clear_goal`]) when there is
+//!    open water all the way to it ([`creature::local_shortcut`]): the nav
+//!    graph is for getting round rock, not for crossing a chamber. Then
 //!    [`sync_listener_bodies`]: a Listener's [`ListenerBody`] (on the same
 //!    entity) takes its creature's position and heading, before
 //!    [`ListenerBodySystems::Contact`] and [`ListenerBodySystems::Overlay`],
 //!    so the void, the ghost outline, the sounder echo and the contact all
 //!    use this tick's position (open question Q50).
 //! 2. [`ListenerBodySystems::Contact`]: a Listener's footprint over the
-//!    hull is a hit ([`ListenerContact`]). Then [`AiSystems::Emit`] (before
-//!    the passive sweep and `AcousticsSystems::Record`, so both see this
-//!    tick's sounds whatever the executor does): creatures write their
-//!    sounds (`SoundEmitted`): the Latcher's scrape, a moving Listener's
-//!    presence ([`PresenceTuning`], Q60). Each remembers what it wrote
-//!    (`Creature::own_sounds`).
+//!    hull is a hit ([`ListenerContact`]), and its impact thud is the
+//!    Listener's own sound (Q224: it goes into `Creature::own_sounds`). Then
+//!    [`AiSystems::Emit`] (before the passive sweep and
+//!    `AcousticsSystems::Record`, so both see this tick's sounds whatever
+//!    the executor does): creatures write their sounds (`SoundEmitted`): the
+//!    Latcher's scrape, a moving Listener's presence ([`PresenceTuning`],
+//!    Q60). Each adds what it wrote to `Creature::own_sounds`.
 //! 3. `AcousticsSystems::Record`: the store records the tick's sounds.
 //! 4. [`AiSystems::Think`] (after it):
 //!    1. **Hear** ([`perception::hear`]): own sounds skipped, arrivals through the ledger,
@@ -473,6 +475,7 @@ impl Plugin for AiPlugin {
                 FixedUpdate,
                 (
                     (
+                        clear_own_sounds,
                         move_creatures,
                         prey::move_prey,
                         sync_listener_bodies,
@@ -620,9 +623,20 @@ pub fn sync_listener_bodies(
     }
 }
 
+/// `FixedUpdate` ([`AiSystems::Move`], before contact and emit): a
+/// creature's `own_sounds` starts empty for the tick; [`listener_contact`]
+/// (a strike's thud, Q224) and [`emit_creature_sounds`] (its scrape /
+/// presence) then add what it itself made, so its ear skips those
+/// ([`perception::mark_own_sounds`]).
+pub fn clear_own_sounds(mut creatures: Query<&mut Creature>) {
+    for mut c in &mut creatures {
+        c.own_sounds.clear();
+    }
+}
+
 /// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures scrape the hull,
-/// a moving Listener makes its presence ([`PresenceTuning`]); every
-/// creature's `own_sounds` becomes this tick's.
+/// a moving Listener makes its presence ([`PresenceTuning`]); each adds its
+/// sound to `own_sounds`, which [`clear_own_sounds`] emptied this tick.
 pub fn emit_creature_sounds(
     tick: Res<SimTick>,
     tuning: Res<Tuned<CreatureTuning>>,
@@ -630,7 +644,6 @@ pub fn emit_creature_sounds(
     mut out: MessageWriter<SoundEmitted>,
 ) {
     for mut c in in_id_order(creatures.iter_mut()) {
-        c.own_sounds.clear();
         let sound = match (c.species, c.attached.is_some()) {
             (Species::Latcher, true) => Some(latcher::scrape(c.body.pos, tick.0, &tuning.latcher)),
             (Species::Latcher, false) => None,

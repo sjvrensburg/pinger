@@ -48,6 +48,9 @@
             // Strike mode only: seconds in Attack before the strike is over.
             attack_hold_s: None,
             contact: Attach,
+            // Strike mode only (unused: Attach): the struck sub's interest
+            // is reset to this when the strike ends (Q225).
+            post_strike_interest: 0.0,
             // After losing interest: hold this long (x (1 +- jitter)), then patrol / go home.
             linger_s: 6.0,
             linger_jitter: 0.25,
@@ -114,6 +117,10 @@
             // One heavy hit, then recoil.
             attack_hold_s: Some(3.0),
             contact: Strike,
+            // After the strike (Attack -> LoseInterest): reset the struck
+            // sub's interest to this, so a sub that goes dark gets a window
+            // to slip away before fresh noise re-engages it (Q225).
+            post_strike_interest: 0.0,
             linger_s: 6.0,
             linger_jitter: 0.25,
             // Q54: a wide gate and a long window, so one noisy estimate of a

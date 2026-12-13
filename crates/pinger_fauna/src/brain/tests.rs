@@ -161,6 +161,14 @@ fn tuning_validates() {
             stall_speed_mps: ok.investigate_speed_mps,
             ..ok.clone()
         },
+        BrainTuning {
+            post_strike_interest: 1.5,
+            ..ok.clone()
+        },
+        BrainTuning {
+            post_strike_interest: -0.1,
+            ..ok.clone()
+        },
     ] {
         assert!(bad.validate().is_err(), "{bad:?}");
     }
@@ -478,6 +486,86 @@ fn strike_hits_once_then_recoils() {
         sim.time(),
     ));
     assert!(sim.brain.state().engaged());
+}
+
+/// Step a striking sim until its attack hold is over and it recoils into
+/// LoseInterest (the f32 tick accumulation makes `run(hold)` one tick short).
+fn release_after_strike(sim: &mut Sim) {
+    for _ in 0..300 {
+        if sim.brain.state() == BrainState::LoseInterest {
+            return;
+        }
+        sim.step(&[], Touch::None);
+    }
+    panic!("the strike did not end: {:?}", sim.brain.state());
+}
+
+/// Q225: interest is reset when a strike ends (Attack -> LoseInterest), so a
+/// struck sub gets a window to go dark instead of being re-hunted within a
+/// tick.
+#[test]
+fn a_strike_resets_the_subs_interest_on_release() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.hear(ping_from(
+        TrenchPos::new(5.0, 0.0, 3050.0),
+        40.0,
+        sim.time(),
+    ));
+    assert!(sim.brain.memory().interest > 0.3, "interest built up");
+    let intent = sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+    assert!(intent.actions.strike);
+    // Still engaged interest until the hold is over.
+    assert!(sim.brain.memory().interest > 0.0);
+    release_after_strike(&mut sim);
+    assert_eq!(
+        sim.brain.memory().interest,
+        0.0,
+        "interest reset on release"
+    );
+    // With nothing new to hear it stays disengaged (no re-hunt).
+    assert_eq!(sim.step(&[], Touch::None), Intent::HOLD);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+}
+
+/// Q225: the post-strike interest is a tunable, not a hard-coded 0.
+#[test]
+fn the_post_strike_interest_is_tunable() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning.post_strike_interest = 0.3;
+    sim.hear(ping_from(
+        TrenchPos::new(5.0, 0.0, 3050.0),
+        40.0,
+        sim.time(),
+    ));
+    sim.step(&[], Touch::Contact);
+    release_after_strike(&mut sim);
+    assert_eq!(sim.brain.memory().interest, 0.3);
+}
+
+/// Q225 + P6-12: a strike resets only the struck quarry (the sub), never the
+/// prey channel, so prey catches/feeding behave as before.
+#[test]
+fn a_strike_resets_the_subs_interest_not_the_preys() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = hunter();
+    let prey = TrenchPos::new(40.0, 0.0, 3050.0);
+    let sub = TrenchPos::new(-40.0, 10.0, 3050.0);
+    for _ in 0..3 {
+        second(&mut sim, Some(prey), Some(sub));
+    }
+    assert_eq!(sim.brain.quarry(), Quarry::Prey);
+    assert!(sim.brain.memory().channel(Quarry::Sub).interest > 0.0);
+    assert!(sim.brain.memory().channel(Quarry::Prey).interest > 0.0);
+    // The sub contacts it (a hull hit while it was hunting prey).
+    sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+    release_after_strike(&mut sim);
+    assert_eq!(sim.brain.memory().channel(Quarry::Sub).interest, 0.0);
+    assert!(
+        sim.brain.memory().channel(Quarry::Prey).interest > 0.0,
+        "the prey quarry keeps its interest (only decayed), a strike does not zero it"
+    );
 }
 
 #[test]

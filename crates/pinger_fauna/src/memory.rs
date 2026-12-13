@@ -403,6 +403,12 @@ impl Memory {
         *self.channel_mut(quarry) = Channel::new(quarry);
     }
 
+    /// Set `quarry`'s interest (clamped to `[0, INTEREST_MAX]`). A strike
+    /// ends by resetting the struck quarry's interest (Q225).
+    pub fn set_interest(&mut self, quarry: Quarry, interest: f32) {
+        self.channel_mut(quarry).interest = interest.clamp(0.0, INTEREST_MAX);
+    }
+
     /// Feed everything into a checksum (floats by bit pattern).
     pub fn hash_into(&self, h: &mut StableHasher) {
         self.current.hash_into(h);

@@ -875,7 +875,7 @@ fn listener_contact(
     motion: Res<Tuned<MotionTuning>>,
     noise: Res<Tuned<NoiseTuning>>,
     mut subs: Query<&mut Vessel>,
-    mut bodies: Query<(&mut ListenerBody, Option<&Creature>)>,
+    mut bodies: Query<(&mut ListenerBody, Option<&mut Creature>)>,
     mut impacts: MessageWriter<HullImpact>,
     mut sounds: MessageWriter<SoundEmitted>,
     mut contacts: MessageWriter<ListenerContact>,
@@ -883,9 +883,9 @@ fn listener_contact(
     let Ok(mut sub) = subs.single_mut() else {
         return;
     };
-    let mut all: Vec<(Mut<ListenerBody>, Option<&Creature>)> = bodies.iter_mut().collect();
+    let mut all: Vec<(Mut<ListenerBody>, Option<Mut<Creature>>)> = bodies.iter_mut().collect();
     all.sort_by_key(|(b, _)| b.id);
-    for (mut body, creature) in all {
+    for (mut body, mut creature) in all {
         if tick.0 < body.contact_ready_tick {
             continue;
         }
@@ -893,7 +893,10 @@ fn listener_contact(
         // (investigating or hunting): resting, patrolling, striking or
         // recoiling, a hull that drifts into it is not struck (open
         // question Q51; the Latcher's rule, Q40).
-        if creature.is_some_and(|c| !c.brain.state().engaged()) {
+        if creature
+            .as_ref()
+            .is_some_and(|c| !c.brain.state().engaged())
+        {
             continue;
         }
         let Some((point, normal)) = hull_contact(&body, &sub.state, &motion, &tuning) else {
@@ -911,7 +914,7 @@ fn listener_contact(
             normal: normal.extend(0.0),
         });
         let thud = &noise.impact;
-        sounds.write(SoundEmitted(Emission {
+        let emission = Emission {
             kind: EmissionKind::Impact,
             pos: point,
             t: tick.0.saturating_sub(1) as f64 / FIXED_TICK_HZ,
@@ -919,7 +922,15 @@ fn listener_contact(
             band: thud.band,
             duration_s: thud.duration_s,
             directivity: None,
-        }));
+        };
+        sounds.write(SoundEmitted(emission));
+        // The thud still reaches the sub and other creatures, but the
+        // striking Listener must not count it (Q224): it is its own sound,
+        // so its ear skips it (`perception::mark_own_sounds`). A scripted
+        // body without a creature has no ears and no own-sounds to mark.
+        if let Some(c) = &mut creature {
+            c.own_sounds.push(emission);
+        }
         contacts.write(ListenerContact {
             tick: tick.0,
             body: body.id,
