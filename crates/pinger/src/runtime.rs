@@ -169,6 +169,7 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if crate::audio::audio_enabled(opts) {
         app.add_plugins(crate::audio::PingerAudioPlugin {
             audio_test: opts.audio_test,
+            bearing_test: opts.audio_bearing_test,
             ..default()
         });
     }

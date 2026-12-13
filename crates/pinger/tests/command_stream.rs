@@ -129,8 +129,17 @@ const RAW_INPUT: &[&str] = &[
 
 /// Files allowed to read raw input: the command layer itself, the human input
 /// mapping (P2-08), dev/sandbox tooling that never affects gameplay, and the
-/// replay viewer's playback keys (P2-19: pause, speed, seek; never a command).
-const ALLOWED: &[&str] = &["command.rs", "input.rs", "dev.rs", "sandbox", "viewer"];
+/// replay viewer's playback keys (P2-19: pause, speed, seek; never a command),
+/// and the `--audio-bearing-test` aid (P5-03: turn and answer on the title
+/// screen, audio only; never a command).
+const ALLOWED: &[&str] = &[
+    "command.rs",
+    "input.rs",
+    "dev.rs",
+    "sandbox",
+    "viewer",
+    "bearing_test.rs",
+];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("read src dir") {

@@ -491,6 +491,11 @@ pub struct HeardCue {
     pub bearing_deg: Option<u16>,
     /// Above, level or below.
     pub elevation: CueElevation,
+    /// How muffled it sounds, whole dB (`>= 0`; 0 in open water and for
+    /// `is_self` cues): the part of its loss on the way spent in rock and
+    /// across thermoclines. A human hears it as a duller, darker sound (the
+    /// audio lowers its cutoff by it); it never says which, or where.
+    pub muffle_db: i16,
     /// The tick it was first heard (after its travel time).
     pub onset_tick: u64,
     /// Ticks it has lasted (so far, if ongoing); at least 1.

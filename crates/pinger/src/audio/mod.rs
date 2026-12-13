@@ -15,12 +15,19 @@
 //!   steered by the gauges (P5-02, Q118).
 //! * [`test_tone`]: `--audio-test`, a test tone on each bus and an audition
 //!   of every placeholder.
+//! * [`cue_voice`] + [`hydrophone`]: every `HeardCue` as a voice: contacts
+//!   spatialised on the hydrophone bus (HRTF, gain from the received level,
+//!   low-pass from the muffling, started on the arrival tick), the sub's own
+//!   pings and thunks dry on the hull bus (P5-03).
+//! * [`bearing_test`]: `--audio-bearing-test`, the blindfold bearing test
+//!   (P5-03 acceptance, `docs/playtests/p5-bearing-test.md`).
 //!
 //! # Agent parity and determinism (ADR 0008)
 //! Audio only **presents**: nothing in the simulation reads anything here,
 //! no audio state enters the `StateHash`, and volume settings are not
-//! tunables (so not in replays or checksums). Later tasks render the
-//! perception data only (`HeardCue`s on the hydrophone bus, P5-03/P5-10).
+//! tunables (so not in replays or checksums). The emitters render the
+//! perception data only: `HeardCue`s (P5-03), checked 1:1 by
+//! `tests/audio_parity.rs` (P5-10).
 //!
 //! # When it runs
 //! Only in the windowed game ([`audio_enabled`]): headless runs (CPU and
@@ -31,8 +38,11 @@
 
 pub mod backend;
 pub mod bank;
+pub mod bearing_test;
 pub mod buses;
 pub mod foley;
+pub mod cue_voice;
+pub mod hydrophone;
 pub mod settings;
 pub mod synth;
 pub mod test_tone;
@@ -47,6 +57,8 @@ pub use backend::{AudioBackend, AudioOutput, OfflineAudio};
 pub use bank::SoundBank;
 pub use buses::{HullBus, HullPool, HydrophoneBus, HydrophonePool, spawn_on_bus};
 pub use foley::{FoleyPlugin, FoleyTuning, FoleyVoice};
+pub use cue_voice::{CueAudioTuning, CueVoice};
+pub use hydrophone::{CueVoices, VoiceLog, VoiceOf, VoiceStart};
 pub use settings::AudioSettings;
 pub use synth::{BusKind, Sound};
 pub use wav::{SoundFiles, SoundSource};
@@ -68,6 +80,8 @@ pub struct PingerAudioPlugin {
     pub backend: AudioBackend,
     /// `--audio-test`: play the test sequence once at startup.
     pub audio_test: bool,
+    /// `--audio-bearing-test`: run the blindfold bearing test.
+    pub bearing_test: bool,
     /// Settings to start from; `None` reads [`AudioSettings::default_path`].
     pub settings: Option<AudioSettings>,
 }
@@ -79,6 +93,7 @@ impl PingerAudioPlugin {
         Self {
             backend: AudioBackend::Offline,
             audio_test: false,
+            bearing_test: false,
             settings: Some(AudioSettings::default()),
         }
     }
@@ -106,6 +121,8 @@ impl Plugin for PingerAudioPlugin {
                 buses::apply_volumes.run_if(resource_changed::<AudioSettings>),
             )
             .add_systems(FixedUpdate, settings::apply_setting_commands)
+            .init_resource::<CueVoices>()
+            .add_systems(FixedPostUpdate, hydrophone::render_cues)
             .add_systems(
                 Last,
                 (
@@ -121,6 +138,9 @@ impl Plugin for PingerAudioPlugin {
         if self.audio_test {
             app.init_resource::<test_tone::AudioTestRun>()
                 .add_systems(Update, test_tone::run_audio_test);
+        }
+        if self.bearing_test {
+            bearing_test::add(app);
         }
     }
 }

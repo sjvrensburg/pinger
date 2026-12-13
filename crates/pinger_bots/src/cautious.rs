@@ -865,6 +865,7 @@ mod tests {
             snr_db: 10,
             bearing_deg: (!is_self).then_some(bearing),
             elevation: CueElevation::Level,
+            muffle_db: 0,
             onset_tick: 1,
             duration_ticks: 1,
             is_self,

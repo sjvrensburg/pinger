@@ -508,6 +508,7 @@ mod tests {
             snr_db: 10,
             bearing_deg: bearing,
             elevation: Elevation::Level,
+            muffle_db: 0,
             onset_tick: 1,
             duration_ticks: 1,
             is_self,

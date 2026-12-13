@@ -468,6 +468,8 @@ fn a_fair_observation_carries_heard_and_never_an_origin_or_range() {
                     "snr_db",
                     "bearing_deg",
                     "elevation",
+                    // What an ear hears as dullness (P5-03, open question Q113).
+                    "muffle_db",
                     "onset_tick",
                     "duration_ticks",
                     "is_self"

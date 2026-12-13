@@ -427,6 +427,7 @@ pub fn heard_cue(c: &HeardCue) -> pinger_agent_protocol::HeardCue {
         snr_db: c.snr_db,
         bearing_deg: c.bearing_deg,
         elevation: cue_elevation(c.elevation),
+        muffle_db: c.muffle_db,
         onset_tick: c.onset_tick,
         duration_ticks: c.duration_ticks,
         is_self: c.is_self,

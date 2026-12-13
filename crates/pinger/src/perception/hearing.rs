@@ -76,6 +76,9 @@
 //!
 //! * `level_db`, `snr_db`: received level and its margin over the noise,
 //!   whole dB.
+//! * `muffle_db`: how much of the loss was rock and thermoclines (the
+//!   ledger's occlusion plus thermocline terms), whole dB: how dull the
+//!   sound is, which an ear hears (P5-03's low-pass, open question Q113).
 //! * `bearing_deg`: compass bearing from the sub to the true origin, plus a
 //!   uniform jitter of `± bearing_jitter_deg`, rounded to `bearing_step_deg`
 //!   and then to whole degrees, `0..=359` (defaults ± 7.5°, 5° steps: about
@@ -325,6 +328,36 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
     }
 }
 
+/// Every kind of sound, in [`signature_id`]'s table order.
+pub const SIGNATURE_KINDS: [EmissionKind; 17] = [
+    EmissionKind::Scrubber,
+    EmissionKind::HeaterTick,
+    EmissionKind::Thrusters,
+    EmissionKind::Cavitation,
+    EmissionKind::Pump,
+    EmissionKind::VentHiss,
+    EmissionKind::Flood,
+    EmissionKind::Manipulator,
+    EmissionKind::HullCreak,
+    EmissionKind::Impact,
+    EmissionKind::Ping(PingKind::Tick),
+    EmissionKind::Ping(PingKind::Sweep),
+    EmissionKind::Ping(PingKind::Pulse),
+    EmissionKind::LatcherScrape,
+    EmissionKind::ListenerPresence,
+    EmissionKind::ClatterClick,
+    EmissionKind::ClatterLaunch,
+];
+
+/// The kind of sound a signature names ([`signature_id`] backwards), if
+/// any: what a listener knows from the sound itself (e.g. whether it goes
+/// on, [`EmissionKind::is_continuous`]).
+pub fn signature_kind(signature_id: &str) -> Option<EmissionKind> {
+    SIGNATURE_KINDS
+        .into_iter()
+        .find(|k| self::signature_id(*k) == signature_id)
+}
+
 /// One thing the hydrophone hears. See the [module docs](self#cues).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeardCue {
@@ -343,6 +376,12 @@ pub struct HeardCue {
     pub bearing_deg: Option<u16>,
     /// Above, level or below.
     pub elevation: Elevation,
+    /// How muffled it sounds: the part of its transmission loss spent in
+    /// rock and thermoclines (the ledger's `occlusion + thermocline`), whole
+    /// dB, `>= 0`; 0 for a self cue and in open water. What an ear hears as
+    /// a duller, darker sound (P5-03 lowers the cutoff of its low-pass by
+    /// it, open question Q113); never which of the two it was, or where.
+    pub muffle_db: i16,
     /// The tick it was first heard.
     pub onset_tick: u64,
     /// Ticks it has lasted so far (ongoing) or lasted (ended); at least 1.
@@ -367,6 +406,7 @@ impl HeardCue {
             ])
             .write_i64(i64::from(self.level_db))
             .write_i64(i64::from(self.snr_db))
+            .write_i64(i64::from(self.muffle_db))
             .write_u64(self.bearing_deg.map_or(u64::MAX, u64::from))
             .write_u64(self.onset_tick)
             .write_u64(u64::from(self.duration_ticks));
@@ -537,6 +577,7 @@ impl HearingState {
                 band: e.band,
                 level_db: level,
                 snr_db: level - noise_without(e.band, Some(s.id)),
+                muffle_db: 0.0,
                 origin: None,
                 duration_s: e.duration_s,
             };
@@ -577,6 +618,7 @@ impl HearingState {
                 band: a.sound.emission.band,
                 level_db: a.reception.received_level_db,
                 snr_db: a.reception.snr_db,
+                muffle_db: a.reception.loss.occlusion_db + a.reception.loss.thermocline_db,
                 origin: Some(a.sound.emission.pos),
                 duration_s: a.sound.emission.duration_s,
             })
@@ -640,6 +682,7 @@ impl HearingState {
             band: h.band,
             level_db: whole_db(h.level_db),
             snr_db: whole_db(h.snr_db),
+            muffle_db: whole_db(h.muffle_db.max(0.0)),
             bearing_deg,
             elevation,
             onset_tick,
@@ -749,6 +792,8 @@ struct Heard {
     band: Band,
     level_db: f32,
     snr_db: f32,
+    /// Occlusion plus thermocline loss, dB (0 for own sounds).
+    muffle_db: f32,
     /// The true origin (world sounds; quantised away before it is stored).
     origin: Option<TrenchPos>,
     duration_s: f32,

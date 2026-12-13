@@ -30,3 +30,7 @@ has an `hrtf` feature backed by `firewheel-ircam-hrtf`, and Firewheel ships filt
 - **Licence flag (P5-01):** `bevy_seedling` always depends on `triple_buffer`, which is MPL-2.0, a file-level
   copyleft licence. With seedling's `wav` and `ogg` features on, it would also bring in `symphonia`, which is
   MPL-2.0 too. This is awaiting the user's approval (Q92).
+- **P5-03 (2026-12-13):** the per-emitter low-pass is the hydrophone sampler's own `HrtfNode`
+  muffle filter (`muffle_cutoff_hz`, a one-pole low-pass applied with the HRTF), not a separate
+  Firewheel filter node: one node per voice, and no `effects` feature (open question Q113). Distance
+  gain comes from the cue's received level, so the HRTF node's distance attenuation is off (Q114).

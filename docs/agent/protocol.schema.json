@@ -652,6 +652,14 @@
           "maximum": 32767,
           "minimum": -32768
         },
+        "muffle_db": {
+          "description": "How muffled it sounds, whole dB (`>= 0`; 0 in open water and for\n`is_self` cues): the part of its loss on the way spent in rock and\nacross thermoclines. A human hears it as a duller, darker sound (the\naudio lowers its cutoff by it); it never says which, or where.",
+          "type": "integer",
+          "format": "int16",
+          "default": 0,
+          "maximum": 32767,
+          "minimum": -32768
+        },
         "onset_tick": {
           "description": "The tick it was first heard (after its travel time).",
           "type": "integer",

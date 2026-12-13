@@ -54,6 +54,9 @@ usage: pinger [options]
   --no-audio              windowed: no sound (headless runs never have any)
   --audio-test            windowed: play a test tone on the hull and hydrophone buses, then
                           each placeholder sound once (logged), at a moderate level
+  --audio-bearing-test    windowed: the blindfold bearing test on the title screen (a contact
+                          loops from a hidden bearing; turn with Left/Right, answer with
+                          Space; docs/playtests/p5-bearing-test.md)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
@@ -159,6 +162,8 @@ pub struct LaunchOptions {
     pub no_audio: bool,
     /// `--audio-test`: play the audio test sequence (P5-01).
     pub audio_test: bool,
+    /// `--audio-bearing-test`: the blindfold bearing test (P5-03).
+    pub audio_bearing_test: bool,
     /// `--help` was given.
     pub help: bool,
 }
@@ -301,6 +306,7 @@ impl LaunchOptions {
                 }
                 "--no-audio" => opts.no_audio = true,
                 "--audio-test" => opts.audio_test = true,
+                "--audio-bearing-test" => opts.audio_bearing_test = true,
                 "--wave-backend" => {
                     let v = value("--wave-backend")?;
                     opts.wave_backend = Some(
@@ -367,14 +373,20 @@ impl LaunchOptions {
                 "--screen-size needs a renderer (windowed or --headless gpu)",
             ));
         }
-        if (self.no_audio || self.audio_test) && self.mode.is_headless() {
+        if (self.no_audio || self.audio_test || self.audio_bearing_test) && self.mode.is_headless()
+        {
             return Err(CliError::Conflict(
-                "--no-audio and --audio-test are for the windowed game (headless runs have no audio)",
+                "--no-audio, --audio-test and --audio-bearing-test are for the windowed game (headless runs have no audio)",
             ));
         }
-        if self.no_audio && self.audio_test {
+        if self.no_audio && (self.audio_test || self.audio_bearing_test) {
             return Err(CliError::Conflict(
-                "--no-audio and --audio-test are exclusive",
+                "--no-audio excludes --audio-test and --audio-bearing-test",
+            ));
+        }
+        if self.audio_bearing_test && (self.dive || self.sandbox || self.replay.is_some()) {
+            return Err(CliError::Conflict(
+                "--audio-bearing-test runs on the title screen (no --dive, --sandbox or --replay)",
             ));
         }
         if self.sandbox && self.dive {

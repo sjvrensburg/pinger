@@ -74,6 +74,9 @@ fn audio_flags_are_windowed_only() {
         &["--headless", "cpu", "--ticks", "1", "--no-audio"][..],
         &["--headless", "cpu", "--ticks", "1", "--audio-test"][..],
         &["--no-audio", "--audio-test"][..],
+        &["--headless", "cpu", "--ticks", "1", "--audio-bearing-test"][..],
+        &["--no-audio", "--audio-bearing-test"][..],
+        &["--dive", "--audio-bearing-test"][..],
     ] {
         assert!(
             LaunchOptions::parse(args.iter().copied()).is_err(),
@@ -82,6 +85,8 @@ fn audio_flags_are_windowed_only() {
     }
     let o = LaunchOptions::parse(["--audio-test"]).expect("parses");
     assert!(o.audio_test && audio_enabled(&o));
+    let o = LaunchOptions::parse(["--audio-bearing-test"]).expect("parses");
+    assert!(o.audio_bearing_test && audio_enabled(&o));
     let o = LaunchOptions::parse(["--no-audio"]).expect("parses");
     assert!(!audio_enabled(&o));
 }
@@ -339,5 +344,74 @@ fn set_setting_commands_change_the_volumes() {
     assert!(
         peak(&out[out.len() / 2..]) < 1e-4,
         "SetSetting did not mute the hull bus"
+    );
+}
+
+/// `--audio-bearing-test` on the offline backend: on the title screen a
+/// contact loops on the hydrophone bus after the opening gap, ← / → turn
+/// the listener, Space answers (logged, scored) and silences it.
+#[test]
+fn the_bearing_test_plays_a_contact_and_takes_answers() {
+    use pinger::AppState;
+    use pinger::audio::CueAudioTuning;
+    use pinger::audio::bearing_test::{BearingTest, TRIALS};
+    use pinger::tuning::Tuned;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
+        .add_plugins(PingerAudioPlugin {
+            bearing_test: true,
+            ..PingerAudioPlugin::offline()
+        })
+        .insert_resource(DiffRate(std::time::Duration::ZERO))
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(20),
+        ))
+        .insert_resource(Tuned(CueAudioTuning::default()))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_state(AppState::Title);
+    app.finish();
+    app.cleanup();
+    for _ in 0..3 {
+        app.update();
+    }
+    // The opening gap (1.5 s; each update is 20 ms): silence.
+    let quiet = run_for(&mut app, 0.6);
+    assert!(peak(&quiet) < 1e-6, "the contact started before the gap");
+    let test = app.world().resource::<BearingTest>();
+    assert!(test.answers.is_empty());
+    // Then a contact loops.
+    run_for(&mut app, 1.0);
+    let contact = run_for(&mut app, 0.5);
+    assert!(peak(&contact) > 1e-3, "no contact");
+    // Turn right for a while, then answer.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ArrowRight);
+    for _ in 0..10 {
+        app.update();
+    }
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.release(KeyCode::ArrowRight);
+    keys.clear();
+    keys.press(KeyCode::Space);
+    app.update();
+    let test = app.world().resource::<BearingTest>();
+    assert_eq!(test.answers.len(), 1);
+    // 10 updates of 20 ms at 60°/s.
+    assert!(
+        (test.answers[0].facing_deg - 12.0).abs() < 1e-3,
+        "{:?}",
+        test.answers
+    );
+    assert!(!test.done() && TRIALS > 1);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+    // The contact stops.
+    run_for(&mut app, 0.3);
+    let after = run_for(&mut app, 0.5);
+    assert!(
+        peak(&after) < 1e-4,
+        "the contact kept playing after the answer"
     );
 }

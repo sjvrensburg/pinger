@@ -354,6 +354,35 @@ fn a_contact_across_the_thermocline_is_quieter_by_its_loss() {
     let want = layer.transmission_loss_db();
     assert!((want - 13.0).abs() < 0.1);
     assert!((f32::from(drop) - want).abs() <= 1.0, "{drop} dB vs {want}");
+    // P5-03: the crossing is heard as muffling, the open path is not.
+    let muffle = |sig: &str| {
+        cues.iter()
+            .find(|c| c.signature_id == sig)
+            .map(|c| c.muffle_db)
+    };
+    assert_eq!(muffle("impact"), Some(0));
+    assert_eq!(muffle("flood"), Some(13));
+}
+
+#[test]
+fn self_cues_are_never_muffled() {
+    let mut rig = Rig::new();
+    rig.thermoclines = vec![Thermocline {
+        depth_m: Z + 1.0,
+        energy_loss: 0.98,
+    }];
+    rig.step_own(&own_sources(false, 1.0), &[]);
+    let own: Vec<HeardCue> = rig.state.active().filter(|c| c.is_self).copied().collect();
+    assert!(!own.is_empty());
+    assert!(own.iter().all(|c| c.muffle_db == 0), "{own:?}");
+}
+
+#[test]
+fn every_signature_names_its_kind() {
+    for k in SIGNATURE_KINDS {
+        assert_eq!(signature_kind(signature_id(k)), Some(k));
+    }
+    assert_eq!(signature_kind("whale.song"), None);
 }
 
 #[test]

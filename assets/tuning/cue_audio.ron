@@ -1,0 +1,31 @@
+// How heard sounds play (pinger::audio::cue_voice::CueAudioTuning, P5-03; open questions
+// Q113-Q117). The audio renders what the hydrophone hears (HeardCues, hearing.ron) and
+// nothing else: contacts on the hydrophone bus through the HRTF, the sub's own pings and
+// thunks dry on the hull bus (its machinery is P5-02's hull foley). Each voice starts on
+// its cue's arrival tick. Presentation only: the rules never read this file.
+// Hot-reloads under `cargo dev`.
+(
+    // ---- gain: from the cue's received level (it already carries the ledger's loss) ----
+    // gain = clamp((level - reference) * level_slope, min_gain_db, max_gain_db), dB.
+    // A contact received at reference_level_db plays at 0 dB (before the bus volumes).
+    reference_level_db: 120.0,
+    // The sub's own pings and thunks, at the hydrophone (source level - 40 dB isolation).
+    self_reference_level_db: 150.0,
+    // 1.0 follows the ledger dB for dB; 0.75 squeezes the 55-130 dB of audible levels into
+    // about 56 dB of gain so the faintest contacts are still there.
+    level_slope: 0.75,
+    min_gain_db: -48.0,
+    // Never louder than this (on -6 dBFS placeholders: peaks near -12 dBFS).
+    max_gain_db: -6.0,
+
+    // ---- low-pass: rock and thermoclines on the way (the cue's muffle_db) ----
+    // cutoff = open_cutoff_hz * 2^(-muffle_db / muffle_db_per_octave), at least min_cutoff_hz.
+    // 20480 Hz is no filter. One 13 dB thermocline: ~3.4 kHz; 30 dB of rock: ~320 Hz.
+    open_cutoff_hz: 20480.0,
+    muffle_db_per_octave: 5.0,
+    min_cutoff_hz: 150.0,
+
+    // ---- direction ----
+    // `above` / `below` cues are placed this far off the horizontal, degrees.
+    elevation_deg: 35.0,
+)

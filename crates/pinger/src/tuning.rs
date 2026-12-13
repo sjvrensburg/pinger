@@ -295,6 +295,14 @@ impl Tunable for BearingRingTuning {
     }
 }
 
+impl Tunable for crate::audio::CueAudioTuning {
+    const NAME: &'static str = "cue_audio";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::audio::CueAudioTuning::validate(self)
+    }
+}
+
 impl Tunable for HudTuning {
     const NAME: &'static str = "hud";
 
@@ -601,6 +609,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<DiveTuning>::default(),
             TunablesPlugin::<ClatterTuning>::default(),
             TunablesPlugin::<BearingRingTuning>::default(),
+            TunablesPlugin::<crate::audio::CueAudioTuning>::default(),
         ))
         .add_plugins(TunablesPlugin::<crate::flow::FlowTuning>::default());
     }
