@@ -8,9 +8,10 @@
 //! humans press `Enter` / gamepad `Start` there ([`crate::input`]). So the
 //! entry is in the command log and a `.pingrec` of a dive replays without a
 //! flag. On entry the sector is inserted as [`CurrentSector`] (the P2-04
-//! `test_sector()` until procgen) and the sub is spawned at its `spawn`
-//! point, facing north, with a [`Vessel`] and a [`WaveFocus`]. On exit both
-//! are removed.
+//! `test_sector()`, or a generated one: [`crate::trench::sector`], P4-10)
+//! and the sub is spawned at its `spawn` point, facing its spawn heading
+//! (north in the test sector), with a [`Vessel`] and a [`WaveFocus`]. On
+//! exit both are removed.
 //!
 //! # Per tick (`FixedUpdate`, [`VesselSystems::Step`])
 //! After the command latch and before [`WaveSystems::Commands`] (so before
@@ -254,7 +255,10 @@ impl Plugin for VesselPlugin {
             .add_systems(OnEnter(AppState::Title), dive::push_launch_select)
             .add_systems(
                 OnEnter(AppState::Dive),
-                (dive::enter_dive, dive_end::clear_dive_end),
+                (
+                    dive::enter_dive.after(crate::trench::SectorSystems::Setup),
+                    dive_end::clear_dive_end,
+                ),
             )
             .add_systems(
                 OnExit(AppState::Dive),

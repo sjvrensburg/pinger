@@ -15,6 +15,7 @@ impl Plugin for PingerPresentationPlugin {
             crate::crt::CrtPlugin,
             crate::fathometer::FathometerRenderPlugin,
             crate::hud::HudPlugin,
+            crate::hud::LoadingScreenPlugin,
         ))
         .add_systems(Startup, spawn_camera)
         .add_systems(OnEnter(AppState::Title), spawn_title);

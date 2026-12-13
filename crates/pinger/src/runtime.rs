@@ -29,7 +29,9 @@ use pinger_agent_protocol::PingRec;
 use crate::cli::LaunchOptions;
 use crate::determinism::{WorldChecksum, install_replay, recording};
 use crate::sim::SimTick;
-use crate::tuning::TuningDir;
+use crate::trench::{SectorChoice, SectorLoadMode};
+use crate::tuning::{Tunable, Tuned, TuningDir, pin_tunable_text};
+use crate::vessel::DiveTuning;
 use crate::wave::backend::{run_label, wave_backend_of_label};
 use crate::wave::{CpuWaveSettings, WaveBackend};
 use crate::{PingerCorePlugin, PingerPresentationPlugin};
@@ -140,6 +142,7 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if opts.replay.is_some() {
         app.insert_resource(ReplayRun);
     }
+    app.insert_resource(sector_load_mode(opts));
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
         .insert_resource(backend)
@@ -154,6 +157,11 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if opts.dive {
         app.insert_resource(crate::vessel::EnterDiveOnTitle);
     }
+    if let Some(sector) = opts.sector
+        && let Err(err) = pin_sector(app.world_mut(), sector)
+    {
+        error!("--sector: {err}");
+    }
     if mode.renders() {
         app.add_plugins(PingerPresentationPlugin);
     }
@@ -162,6 +170,32 @@ pub fn build_app(opts: &LaunchOptions) -> App {
         app.add_plugins(crate::dev::DevPlugin);
     }
     app
+}
+
+/// How a generated sector is made in a run of `opts`: off the main thread
+/// (the fixed clock held) only in the windowed game; everywhere else (headless,
+/// agents, replays and the replay viewer) between ticks
+/// ([`crate::trench::sector`]).
+pub fn sector_load_mode(opts: &LaunchOptions) -> SectorLoadMode {
+    if opts.mode == RuntimeMode::Windowed && opts.replay.is_none() {
+        SectorLoadMode::Async
+    } else {
+        SectorLoadMode::Sync
+    }
+}
+
+/// Pin `dive.ron`'s `sector` to `sector` for this run (`--sector`): the
+/// tunable's text in force (recorded and hashed) says it, so a recording
+/// replays the same sector.
+pub fn pin_sector(world: &mut World, sector: SectorChoice) -> Result<(), String> {
+    let mut dive = world
+        .get_resource::<Tuned<DiveTuning>>()
+        .map(|d| d.0)
+        .unwrap_or_default();
+    dive.sector = sector;
+    let text = ron::ser::to_string_pretty(&dive, ron::ser::PrettyConfig::default())
+        .map_err(|e| e.to_string())?;
+    pin_tunable_text(world, DiveTuning::NAME, &text)
 }
 
 /// `screen_size` (`--screen-size`) asks for exactly that many physical

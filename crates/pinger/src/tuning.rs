@@ -33,6 +33,7 @@ use pinger_acoustics::timing::{
 use pinger_acoustics::waveform::PingTuning;
 use pinger_core::MaterialPalette;
 use pinger_fauna::FaunaTuning;
+use pinger_procgen::GenConfig;
 use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning, SonarTuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -294,6 +295,14 @@ impl Tunable for HudTuning {
     }
 }
 
+impl Tunable for GenConfig {
+    const NAME: &'static str = "procgen";
+
+    fn validate(&self) -> Result<(), String> {
+        GenConfig::validate(self).map_err(|e| e.to_string())
+    }
+}
+
 /// The values of tunable `T` in force. Read it every frame.
 #[derive(Resource, Debug, Clone, Default, Deref, DerefMut)]
 pub struct Tuned<T: Tunable>(pub T);
@@ -324,6 +333,11 @@ impl Default for TuningDir {
 /// RON text in force per tunable file (name → text). Recorded in replays.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct TunablesInForce(pub BTreeMap<String, String>);
+
+/// Tunables the command line set (`--sector`): hot reload leaves them alone,
+/// so the values a run started with stay in force.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct PinnedTunables(pub std::collections::BTreeSet<String>);
 
 type Applier = fn(&mut World, &str) -> Result<(), String>;
 
@@ -357,6 +371,17 @@ pub fn apply_tunable_text(world: &mut World, name: &str, text: &str) -> Result<(
         .and_then(|r| r.0.get(name).copied())
         .ok_or_else(|| format!("unknown tunable {name:?}"))?;
     applier(world, text)
+}
+
+/// [`apply_tunable_text`], then keep it from hot reloading
+/// ([`PinnedTunables`]). For values the command line sets.
+pub fn pin_tunable_text(world: &mut World, name: &str, text: &str) -> Result<(), String> {
+    apply_tunable_text(world, name, text)?;
+    world
+        .get_resource_or_init::<PinnedTunables>()
+        .0
+        .insert(name.to_string());
+    Ok(())
 }
 
 /// Makes `T` tunable from `<TuningDir>/<T::NAME>.ron`.
@@ -490,9 +515,14 @@ fn reload<T: Tunable>(
     watched: Option<Res<Watched<T>>>,
     texts: Res<Assets<TuningText>>,
     force: Res<TunablesInForce>,
+    pinned: Option<Res<PinnedTunables>>,
     mut commands: Commands,
 ) {
     let Some(watched) = watched else { return };
+    if pinned.is_some_and(|p| p.0.contains(T::NAME)) {
+        events.clear();
+        return;
+    }
     for event in events.read() {
         let id = match event {
             AssetEvent::Added { id } | AssetEvent::Modified { id } => *id,
@@ -554,6 +584,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<LedgerTuning>::default(),
             TunablesPlugin::<FaunaTuning>::default(),
             TunablesPlugin::<crate::ai::CreatureTuning>::default(),
+            TunablesPlugin::<GenConfig>::default(),
         ))
         .add_plugins((
             TunablesPlugin::<InFlightTuning>::default(),

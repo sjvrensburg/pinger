@@ -27,6 +27,7 @@ pinger_fauna.workspace = true
 pinger_trench.workspace = true
 pinger_vessel.workspace = true
 pinger_agent_protocol.workspace = true
+pinger_procgen.workspace = true
 bevy.workspace = true
 bevy_enhanced_input.workspace = true
 thiserror.workspace = true

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use bevy::math::UVec2;
 
 use crate::runtime::{MAX_SCREEN_SIDE, RuntimeMode};
+use crate::trench::SectorChoice;
 use crate::viewer::{MapMode, Speed};
 use crate::wave::WaveBackend;
 
@@ -46,7 +47,10 @@ usage: pinger [options]
   --export-from-s S       first exported game second (default 0)
   --export-to-s S         last exported game second (default: the end of the replay)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
-  --dive                  start a dive in the test sector (also Enter on the title)
+  --dive                  start a dive (also Enter on the title)
+  --sector test|generated[:N]  the dive's sector (dive.ron `sector`, pinned for the run):
+                          the hand-built test sector (default), or sector N (default 0) of
+                          the campaign derived from --seed, generated from procgen.ron
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
@@ -135,6 +139,9 @@ pub struct LaunchOptions {
     pub sandbox: bool,
     /// Start a dive (P2-08).
     pub dive: bool,
+    /// `--sector`: the dive's sector, pinned into `dive.ron` for the run
+    /// (`None`: `dive.ron` decides).
+    pub sector: Option<SectorChoice>,
     /// Wave backend override (`None`: the mode's default, [`WaveBackend::default_for`]).
     pub wave_backend: Option<WaveBackend>,
     /// CPU wave solver threads ([`CpuWaveSettings::threads`](crate::wave::CpuWaveSettings::threads);
@@ -279,6 +286,12 @@ impl LaunchOptions {
                 }
                 "--sandbox" => opts.sandbox = true,
                 "--dive" => opts.dive = true,
+                "--sector" => {
+                    let v = value("--sector")?;
+                    opts.sector = Some(parse_sector(&v).ok_or_else(|| {
+                        bad("--sector", v, "expected test, generated or generated:N")
+                    })?);
+                }
                 "--wave-backend" => {
                     let v = value("--wave-backend")?;
                     opts.wave_backend = Some(
@@ -405,6 +418,12 @@ impl LaunchOptions {
                 ));
             }
         }
+        if self.sector.is_some() && (self.agent.is_some() || self.replay.is_some()) {
+            return Err(CliError::Conflict(
+                "--sector is for new runs: a replay dives where it recorded, and agents pick \
+                 the sector per reset (tunables: {\"dive\": \"(sector: Generated())\"})",
+            ));
+        }
         if !self.mode.is_headless() && self.record.is_some() {
             return Err(CliError::Conflict(
                 "--record needs --headless (a windowed game is not recorded yet)",
@@ -444,6 +463,18 @@ fn parse_size(text: &str) -> Option<UVec2> {
     let size = UVec2::new(w.parse().ok()?, h.parse().ok()?);
     let ok = |side: u32| (1..=MAX_SCREEN_SIDE).contains(&side);
     (ok(size.x) && ok(size.y)).then_some(size)
+}
+
+/// `test`, `generated` or `generated:N`.
+fn parse_sector(text: &str) -> Option<SectorChoice> {
+    match text {
+        "test" => Some(SectorChoice::Test),
+        "generated" => Some(SectorChoice::generated(0)),
+        _ => text
+            .strip_prefix("generated:")
+            .and_then(|n| n.parse().ok())
+            .map(SectorChoice::generated),
+    }
 }
 
 fn bad(flag: &'static str, value: String, reason: &'static str) -> CliError {
@@ -487,6 +518,30 @@ mod tests {
         assert!(parse("--dive").expect("valid").dive);
         assert!(matches!(
             parse("--dive --sandbox"),
+            Err(CliError::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn sector_flag() {
+        assert_eq!(parse("--dive").expect("valid").sector, None);
+        let o = parse("--headless cpu --ticks 60 --dive --sector generated").expect("valid");
+        assert_eq!(o.sector, Some(SectorChoice::generated(0)));
+        let o = parse("--sector generated:3").expect("valid");
+        assert_eq!(o.sector, Some(SectorChoice::generated(3)));
+        assert_eq!(
+            parse("--sector test").expect("valid").sector,
+            Some(SectorChoice::Test)
+        );
+        for bad in ["--sector procgen", "--sector generated:x", "--sector"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert!(matches!(
+            parse("--headless cpu --agent stdio --sector generated"),
+            Err(CliError::Conflict(_))
+        ));
+        assert!(matches!(
+            parse("--headless cpu --replay r.pingrec --sector generated"),
             Err(CliError::Conflict(_))
         ));
     }

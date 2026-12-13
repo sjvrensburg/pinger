@@ -21,8 +21,9 @@
 //!
 //! # Life cycle
 //! On entering a dive ([`spawn_creatures`]) the sector's nav graph
-//! ([`CreatureNav`], `test_sector_nav` until procgen) is inserted and, if
-//! `spawn` is on, one entity per [`SpawnPoint`] in `spawns` order, with
+//! ([`CreatureNav`]: `test_sector_nav`, or a generated sector's Listener
+//! graph, P4-10) is inserted and, if `spawn` is on, one entity per
+//! [`SpawnPoint`] (a generated sector's placements, else `spawns`) in order, with
 //! [`CreatureId`] 1, 2, … in that order, at rest at its point (its home)
 //! with a fresh brain and ear (a Listener also gets its [`ListenerBody`]).
 //! They despawn on leaving the dive. The default `test_sector` list: the
@@ -138,7 +139,7 @@ use crate::perception::PerceptionSystems;
 use crate::runtime::RunSeed;
 use crate::sim::SimTick;
 use crate::state::AppState;
-use crate::trench::CurrentSector;
+use crate::trench::{CurrentSector, SectorLayout};
 use crate::tuning::{Tunable, Tuned, apply_tunable_text};
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 
@@ -438,7 +439,10 @@ impl Plugin for AiPlugin {
                         .after(ListenerBodySystems::Contact),
                 ),
             )
-            .add_systems(OnEnter(AppState::Dive), spawn_creatures)
+            .add_systems(
+                OnEnter(AppState::Dive),
+                spawn_creatures.after(crate::trench::SectorSystems::Setup),
+            )
             .add_systems(OnExit(AppState::Dive), forget_nav)
             .add_systems(
                 FixedUpdate,
@@ -460,15 +464,24 @@ impl Plugin for AiPlugin {
     }
 }
 
-/// `OnEnter(Dive)`: the nav graph, and the spawn list if `spawn` is on.
+/// `OnEnter(Dive)`, after the sector is set up: its nav graph, and if
+/// `spawn` is on its spawn list (a generated sector's placements, else
+/// `creatures.ron` `spawns`).
 pub fn spawn_creatures(
     mut commands: Commands,
     tuning: Res<Tuned<CreatureTuning>>,
     body_t: Res<Tuned<ListenerBodyTuning>>,
+    layout: Option<Res<SectorLayout>>,
 ) {
-    let nav = test_sector_nav(shared_test_sector());
+    let (nav, spawns) = match layout.as_deref() {
+        Some(l) => (
+            l.nav.clone(),
+            l.creatures.as_deref().unwrap_or(&tuning.spawns),
+        ),
+        None => (test_sector_nav(shared_test_sector()), &tuning.spawns[..]),
+    };
     if tuning.spawn {
-        for (i, s) in tuning.spawns.iter().enumerate() {
+        for (i, s) in spawns.iter().enumerate() {
             let id = CreatureId(i as u32 + 1);
             let names: Vec<&str> = s.patrol.iter().map(String::as_str).collect();
             let territory = Territory {

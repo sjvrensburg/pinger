@@ -1,0 +1,765 @@
+//! Which sector a dive is in (P4-10): the hand-built `test_sector` or a
+//! generated one (`pinger_procgen`), and what the dive sets up from it.
+//!
+//! # Choosing
+//! `dive.ron` ([`DiveTuning::sector`](crate::vessel::DiveTuning::sector),
+//! a tunable) holds a [`SectorChoice`]: `Test` (the default, open question
+//! Q101) or `Generated(campaign, index, retries)`. `--sector generated[:N]`
+//! pins that tunable from the command line; agents pass a `dive` tunables
+//! override in `reset`. With [`SectorChoice::Generated`] the **campaign
+//! seed** is `campaign` when given, else the run seed's `"campaign"` stream
+//! (`--seed`), and the sector is `generate(campaign, index, procgen.ron)`.
+//! Both the choice and `procgen.ron` ([`GenConfig`], a tunable too) are in
+//! the `.pingrec` header and the checksum, so a generated dive replays.
+//!
+//! # Rejection
+//! A rejected seed (a [`GenError`] other than a bad config) is retried with
+//! `campaign.derive("retry/<n>")`, `n = 1..=retries` (default 8), same
+//! sector index; after that, or at once on a bad config, the dive falls back
+//! to `test_sector` ([`SectorSource::Fallback`]). See [`resolve`].
+//!
+//! # When it is generated ([`SectorLoadMode`])
+//! The sector must exist on the dive's first tick, and the ticks must never
+//! depend on how long generation took in wall time.
+//! * **Sync** (headless, agents, replays, the replay viewer): generated
+//!   inside `OnEnter(Dive)` ([`SectorSystems::Setup`]), between ticks, so a
+//!   headless run never sees it take time.
+//! * **Async** (the windowed game): the title's `Select { id: "dive" }` at
+//!   tick N starts a task on the [`AsyncComputeTaskPool`] instead of
+//!   entering the dive, **holds the fixed clock** (pauses `Time<Virtual>`
+//!   and discards the rest of the frame's overstep, so no tick runs), and
+//!   the loading screen shows. When the task is done ([`poll_sector_task`],
+//!   `Update`) the result becomes a [`PreparedSector`], the dive is entered
+//!   and the clock runs again: the dive starts on tick N + 1, as in a
+//!   headless run of the same commands. The longest frame while it ran is
+//!   logged (`procgen: ... longest frame`) and kept in [`SectorLoadReport`].
+//!
+//! # What the dive gets ([`SectorLayout`])
+//! The volume (streamed as [`CurrentSector`], with its thermoclines), the
+//! spawn and its heading (a generated sector faces the first tunnel out of
+//! the entry chamber, Q102), the creatures' nav graph and spawn list (a
+//! generated sector: its Latcher and Listener placements with the Listener's
+//! graph, `listener_nav_graph()`, Q103), and the recorder and buoy points as
+//! data only (P6-02 makes them objects). It is hashed into the checksum
+//! (`trench.layout`).
+
+use std::sync::Arc;
+use std::thread::ThreadId;
+use std::time::Duration;
+
+use bevy::prelude::*;
+use bevy::tasks::futures::check_ready;
+use bevy::tasks::{AsyncComputeTaskPool, Task};
+use pinger_core::{Seed, StableHasher, TrenchPos};
+use pinger_fauna::{NavGraph, test_sector_nav};
+use pinger_procgen::{CreatureKind, GenConfig, GenError, GeneratedSector, LinkKind, generate};
+use pinger_trench::{TrenchSectorVolume, shared_test_sector};
+use serde::{Deserialize, Serialize};
+
+use super::CurrentSector;
+use crate::ai::{SpawnPoint, Species};
+use crate::determinism::{DeterminismSystems, StateHash};
+use crate::runtime::RunSeed;
+use crate::state::AppState;
+use crate::tuning::Tuned;
+use crate::vessel::{DiveTuning, SPAWN_HEADING_RAD};
+
+/// Default retries of a rejected generated sector before the fallback.
+pub const DEFAULT_RETRIES: u32 = 8;
+
+/// The seed stream of the run seed that is the campaign seed when
+/// [`SectorChoice::Generated`] names none.
+pub const CAMPAIGN_STREAM: &str = "campaign";
+
+/// Which sector a dive uses (`dive.ron` `sector`). See the [module docs](self).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SectorChoice {
+    /// The hand-built `test_sector` (P2-04). The default (open question Q101).
+    #[default]
+    Test,
+    /// A generated sector (P4-10).
+    Generated {
+        /// Campaign seed; `None`: the run seed's `"campaign"` stream, so
+        /// `--seed` picks the sector.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        campaign: Option<u64>,
+        /// Sector index within the campaign.
+        #[serde(default)]
+        index: u32,
+        /// Rejected seeds retried (`retry/1` … `retry/<retries>`) before the
+        /// fallback to `test_sector`.
+        #[serde(default = "default_retries")]
+        retries: u32,
+    },
+}
+
+fn default_retries() -> u32 {
+    DEFAULT_RETRIES
+}
+
+impl SectorChoice {
+    /// A generated sector: the run's campaign, sector `index`, default retries.
+    pub fn generated(index: u32) -> Self {
+        Self::Generated {
+            campaign: None,
+            index,
+            retries: DEFAULT_RETRIES,
+        }
+    }
+}
+
+/// Everything that decides a dive's sector: the choice resolved against the
+/// run seed and `procgen.ron`. Two equal requests give the same sector.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SectorRequest {
+    /// `test_sector`.
+    Test,
+    /// `generate(campaign, index, config)`, with retries.
+    Generated {
+        /// The campaign seed.
+        campaign: Seed,
+        /// The sector index.
+        index: u32,
+        /// Retries of a rejected seed.
+        retries: u32,
+        /// `procgen.ron` in force.
+        config: Box<GenConfig>,
+    },
+}
+
+impl SectorRequest {
+    /// Resolve `choice` for run seed `run` with `config` (`procgen.ron`).
+    pub fn new(choice: SectorChoice, run: Seed, config: &GenConfig) -> Self {
+        match choice {
+            SectorChoice::Test => Self::Test,
+            SectorChoice::Generated {
+                campaign,
+                index,
+                retries,
+            } => Self::Generated {
+                campaign: campaign.map_or_else(|| run.derive(CAMPAIGN_STREAM), Seed),
+                index,
+                retries,
+                config: Box::new(config.clone()),
+            },
+        }
+    }
+
+    /// Whether this needs the generator.
+    pub fn is_generated(&self) -> bool {
+        matches!(self, Self::Generated { .. })
+    }
+}
+
+/// The seed of generation attempt `attempt` (0: the campaign itself; `n`:
+/// `campaign.derive("retry/<n>")`).
+pub fn attempt_seed(campaign: Seed, attempt: u32) -> Seed {
+    if attempt == 0 {
+        campaign
+    } else {
+        campaign.derive(&format!("retry/{attempt}"))
+    }
+}
+
+/// Where a dive's sector came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectorSource {
+    /// The hand-built `test_sector`.
+    Test,
+    /// Generated; `attempt` 0 is the campaign seed, `n` its `retry/<n>`.
+    Generated {
+        /// The campaign seed.
+        campaign: Seed,
+        /// The sector index.
+        index: u32,
+        /// Which attempt was accepted.
+        attempt: u32,
+    },
+    /// Every attempt was rejected (or the config is bad): `test_sector`.
+    Fallback {
+        /// The campaign seed.
+        campaign: Seed,
+        /// The sector index.
+        index: u32,
+        /// Attempts made.
+        attempts: u32,
+    },
+}
+
+impl SectorSource {
+    /// Short description for logs and the loading screen.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Test => "the test sector".into(),
+            Self::Generated {
+                campaign,
+                index,
+                attempt,
+            } => format!(
+                "generated sector {index} of campaign {:#018x} (attempt {attempt})",
+                campaign.0
+            ),
+            Self::Fallback {
+                campaign,
+                index,
+                attempts,
+            } => format!(
+                "the test sector (fallback: sector {index} of campaign {:#018x} rejected {attempts} times)",
+                campaign.0
+            ),
+        }
+    }
+}
+
+/// What a dive sets up from its sector. Present during a dive (inserted in
+/// `OnEnter(Dive)`, [`SectorSystems::Setup`]); shared and immutable.
+#[derive(Resource, Debug, Clone)]
+pub struct SectorLayout {
+    /// Where it came from.
+    pub source: SectorSource,
+    /// The stored sector (also the dive's [`CurrentSector`]).
+    pub volume: Arc<TrenchSectorVolume>,
+    /// Where the sub starts (open water).
+    pub spawn: TrenchPos,
+    /// The sub's heading there, compass radians.
+    pub spawn_heading: f32,
+    /// The creatures' nav graph.
+    pub nav: NavGraph,
+    /// Who spawns where; `None`: `creatures.ron` `spawns` (the test sector's).
+    pub creatures: Option<Vec<SpawnPoint>>,
+    /// The acoustic recorders (data only until P6-02).
+    pub recorders: Vec<TrenchPos>,
+    /// The extraction buoy (data only until P6-02).
+    pub extraction: Option<TrenchPos>,
+    /// `GeneratedSector::content_hash` (0 for the test sector).
+    pub content_hash: u64,
+}
+
+impl SectorLayout {
+    /// The hand-built `test_sector`: spawn at chamber A's centre facing
+    /// north, `test_sector_nav`, the `creatures.ron` spawn list.
+    pub fn test() -> Self {
+        let s = shared_test_sector();
+        Self {
+            source: SectorSource::Test,
+            volume: Arc::new(s.volume.clone()),
+            spawn: s.spawn,
+            spawn_heading: SPAWN_HEADING_RAD,
+            nav: test_sector_nav(s),
+            creatures: None,
+            recorders: Vec::new(),
+            extraction: None,
+            content_hash: 0,
+        }
+    }
+
+    /// A generated sector of campaign `campaign`, accepted on attempt
+    /// `attempt` (so made from [`attempt_seed`]`(campaign, attempt)`).
+    pub fn generated(sector: GeneratedSector, campaign: Seed, attempt: u32) -> Self {
+        let content_hash = sector.content_hash();
+        let p = &sector.placements;
+        let creatures = p
+            .creatures
+            .iter()
+            .map(|c| SpawnPoint {
+                species: match c.kind {
+                    CreatureKind::Latcher => Species::Latcher,
+                    CreatureKind::Listener => Species::Listener,
+                },
+                at: c.home.at,
+                patrol: c.patrol.clone(),
+            })
+            .collect();
+        Self {
+            source: SectorSource::Generated {
+                campaign,
+                index: sector.sector,
+                attempt,
+            },
+            spawn: p.spawn.at,
+            spawn_heading: spawn_heading(&sector),
+            nav: sector.nav.listener_nav_graph(),
+            creatures: Some(creatures),
+            recorders: p.recorders.iter().map(|r| r.at).collect(),
+            extraction: Some(p.extraction.at),
+            content_hash,
+            volume: Arc::new(sector.volume),
+        }
+    }
+
+    /// Feed the layout into a determinism checksum.
+    pub fn hash_into(&self, h: &mut StableHasher) {
+        let pos = |h: &mut StableHasher, p: TrenchPos| {
+            h.write_f32(p.x).write_f32(p.y).write_f32(p.z);
+        };
+        match self.source {
+            SectorSource::Test => {
+                h.write_u64(0);
+            }
+            SectorSource::Generated {
+                campaign,
+                index,
+                attempt,
+            } => {
+                h.write_u64(1)
+                    .write_u64(campaign.0)
+                    .write_u64(u64::from(index))
+                    .write_u64(u64::from(attempt));
+            }
+            SectorSource::Fallback {
+                campaign,
+                index,
+                attempts,
+            } => {
+                h.write_u64(2)
+                    .write_u64(campaign.0)
+                    .write_u64(u64::from(index))
+                    .write_u64(u64::from(attempts));
+            }
+        }
+        h.write_u64(self.content_hash);
+        pos(h, self.spawn);
+        h.write_f32(self.spawn_heading)
+            .write_u64(self.nav.nodes().len() as u64)
+            .write_u64(self.nav.edges().len() as u64)
+            .write_u64(self.recorders.len() as u64);
+        for &r in &self.recorders {
+            pos(h, r);
+        }
+        if let Some(e) = self.extraction {
+            pos(h, e);
+        }
+        if let Some(cs) = &self.creatures {
+            h.write_u64(cs.len() as u64);
+            for c in cs {
+                h.write_u64(u64::from(c.species == Species::Listener));
+                pos(h, c.at);
+                for name in &c.patrol {
+                    h.write_str(name);
+                }
+            }
+        }
+    }
+}
+
+/// The sub's heading at a generated spawn: toward the first tunnel (lowest
+/// passage index) leaving the spawn's node, else the first passage of any
+/// kind, else north (open question Q102). Compass radians.
+pub fn spawn_heading(sector: &GeneratedSector) -> f32 {
+    let nav = &sector.nav;
+    let at = sector.placements.spawn.node;
+    let spawn = sector.placements.spawn.at;
+    let mut best: Option<(bool, usize, TrenchPos)> = None;
+    for l in nav.links.iter().filter(|l| l.kind == LinkKind::Chamber) {
+        let other = if l.a == at {
+            l.b
+        } else if l.b == at {
+            l.a
+        } else {
+            continue;
+        };
+        let Some(node) = nav.nodes.get(other as usize) else {
+            continue;
+        };
+        let (dx, dy) = (node.pos.x - spawn.x, node.pos.y - spawn.y);
+        if dx.hypot(dy) < 1.0 {
+            continue;
+        }
+        let chimney = sector
+            .graph
+            .passages
+            .get(l.passage)
+            .is_some_and(|p| p.kind == pinger_procgen::PassageKind::Chimney);
+        let key = (chimney, l.passage);
+        if best.is_none_or(|(c, p, _)| key < (c, p)) {
+            best = Some((chimney, l.passage, node.pos));
+        }
+    }
+    best.map_or(SPAWN_HEADING_RAD, |(_, _, p)| {
+        (p.x - spawn.x)
+            .atan2(p.y - spawn.y)
+            .rem_euclid(std::f32::consts::TAU)
+    })
+}
+
+/// Generate `request`'s sector, retrying rejected seeds, falling back to
+/// `test_sector` (see the [module docs](self)). Pure: the same request
+/// always gives the same layout.
+pub fn resolve(request: &SectorRequest) -> SectorLayout {
+    let SectorRequest::Generated {
+        campaign,
+        index,
+        retries,
+        config,
+    } = request
+    else {
+        return SectorLayout::test();
+    };
+    let mut attempts = 0;
+    for attempt in 0..=*retries {
+        attempts += 1;
+        let seed = attempt_seed(*campaign, attempt);
+        match generate(seed, *index, config) {
+            Ok(sector) => {
+                let layout = SectorLayout::generated(sector, *campaign, attempt);
+                info!("procgen: {}", layout.source.describe());
+                return layout;
+            }
+            Err(GenError::Config(err)) => {
+                warn!("procgen: bad procgen.ron ({err}); diving in the test sector");
+                break;
+            }
+            Err(err) => info!(
+                "procgen: campaign {:#018x} sector {index} attempt {attempt} (seed {:#018x}) rejected: {err}",
+                campaign.0, seed.0
+            ),
+        }
+    }
+    let mut layout = SectorLayout::test();
+    layout.source = SectorSource::Fallback {
+        campaign: *campaign,
+        index: *index,
+        attempts,
+    };
+    warn!("procgen: diving in {}", layout.source.describe());
+    layout
+}
+
+/// When a generated sector is made. See the [module docs](self).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SectorLoadMode {
+    /// In `OnEnter(Dive)`, between ticks (headless, agents, replays).
+    #[default]
+    Sync,
+    /// On the `AsyncComputeTaskPool` while the fixed clock is held (windowed).
+    Async,
+}
+
+/// A sector generated ahead of the dive (async mode), for `request`.
+#[derive(Resource, Debug, Clone)]
+pub struct PreparedSector {
+    /// What it was generated for; used only if the dive asks for the same.
+    pub request: SectorRequest,
+    /// The result.
+    pub layout: SectorLayout,
+}
+
+/// What the last async generation measured (diagnostics and tests).
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct SectorLoadReport {
+    /// The thread that ran the generator.
+    pub thread: ThreadId,
+    /// Frames the main thread ran while it worked.
+    pub frames: u32,
+    /// The longest of them, seconds (`Time<Real>`).
+    pub longest_frame_s: f32,
+    /// Wall time from start to result, seconds (`Time<Real>`).
+    pub seconds: f32,
+}
+
+/// A generation in flight (async mode). While it exists the fixed clock is
+/// held and the loading screen shows.
+#[derive(Resource)]
+pub struct SectorTask {
+    request: SectorRequest,
+    task: Task<(SectorLayout, ThreadId)>,
+    frames: u32,
+    longest_frame_s: f32,
+    seconds: f32,
+    clock_was_paused: bool,
+}
+
+impl SectorTask {
+    /// What is being generated.
+    pub fn request(&self) -> &SectorRequest {
+        &self.request
+    }
+
+    /// Wall seconds since it started (`Time<Real>`).
+    pub fn seconds(&self) -> f32 {
+        self.seconds
+    }
+}
+
+/// `OnEnter(Dive)` systems of the sector, before the sub and the creatures.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SectorSystems {
+    /// Insert the [`SectorLayout`] and the [`CurrentSector`].
+    Setup,
+}
+
+pub(super) fn build(app: &mut App) {
+    app.init_resource::<SectorLoadMode>()
+        .add_systems(
+            OnEnter(AppState::Dive),
+            setup_sector.in_set(SectorSystems::Setup),
+        )
+        .add_systems(OnExit(AppState::Dive), forget_layout)
+        .add_systems(
+            Update,
+            poll_sector_task.run_if(resource_exists::<SectorTask>),
+        )
+        .add_systems(
+            FixedLast,
+            hash_layout
+                .run_if(resource_exists::<SectorLayout>)
+                .in_set(DeterminismSystems::Contribute),
+        );
+}
+
+/// The request a dive started now would make.
+pub fn current_request(world: &World) -> SectorRequest {
+    let choice = world
+        .get_resource::<Tuned<DiveTuning>>()
+        .map_or_else(SectorChoice::default, |d| d.sector);
+    let run = world.get_resource::<RunSeed>().map_or(Seed(0), |s| s.0);
+    match world.get_resource::<Tuned<GenConfig>>() {
+        Some(cfg) => SectorRequest::new(choice, run, cfg),
+        None => SectorRequest::new(choice, run, &GenConfig::default()),
+    }
+}
+
+/// Called when the title selects a dive (fixed tick N). In async mode with a
+/// generated sector not yet prepared, start generating, hold the fixed
+/// clock and return `true`: the dive is entered when the task is done. Else
+/// `false`: enter the dive now.
+pub fn hold_dive_for_generation(world: &mut World) -> bool {
+    if world.get_resource::<SectorLoadMode>() != Some(&SectorLoadMode::Async) {
+        return false;
+    }
+    if world.contains_resource::<SectorTask>() {
+        return true;
+    }
+    let request = current_request(world);
+    if !request.is_generated()
+        || world
+            .get_resource::<PreparedSector>()
+            .is_some_and(|p| p.request == request)
+    {
+        return false;
+    }
+    let job = request.clone();
+    let task = AsyncComputeTaskPool::get().spawn(async move {
+        let layout = resolve(&job);
+        (layout, std::thread::current().id())
+    });
+    // Hold the clock: no further tick this frame, none until it is done.
+    world
+        .resource_mut::<Time<Fixed>>()
+        .discard_overstep(Duration::MAX);
+    let mut virt = world.resource_mut::<Time<Virtual>>();
+    let clock_was_paused = virt.is_paused();
+    virt.pause();
+    info!("procgen: generating the dive's sector off the main thread");
+    world.insert_resource(SectorTask {
+        request,
+        task,
+        frames: 0,
+        longest_frame_s: 0.0,
+        seconds: 0.0,
+        clock_was_paused,
+    });
+    true
+}
+
+/// `Update` (async mode): poll the task; when it is done, keep the result
+/// as the [`PreparedSector`], enter the dive and let the clock run.
+pub fn poll_sector_task(
+    mut commands: Commands,
+    mut task: ResMut<SectorTask>,
+    real: Res<Time<Real>>,
+    mut virt: ResMut<Time<Virtual>>,
+    state: Res<State<AppState>>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    let dt = real.delta_secs();
+    task.frames += 1;
+    task.seconds += dt;
+    // The first frame's delta is the one that started the task.
+    if task.frames > 1 {
+        task.longest_frame_s = task.longest_frame_s.max(dt);
+    }
+    let Some((layout, thread)) = check_ready(&mut task.task) else {
+        return;
+    };
+    let report = SectorLoadReport {
+        thread,
+        frames: task.frames,
+        longest_frame_s: task.longest_frame_s,
+        seconds: task.seconds,
+    };
+    info!(
+        "procgen: {} ready in {:.2} s; {} frames, longest frame {:.1} ms",
+        layout.source.describe(),
+        report.seconds,
+        report.frames,
+        1e3 * report.longest_frame_s
+    );
+    commands.insert_resource(report);
+    commands.insert_resource(PreparedSector {
+        request: task.request.clone(),
+        layout,
+    });
+    commands.remove_resource::<SectorTask>();
+    if !task.clock_was_paused {
+        virt.unpause();
+    }
+    if *state.get() == AppState::Title {
+        next.set(AppState::Dive);
+    }
+}
+
+/// `OnEnter(Dive)` ([`SectorSystems::Setup`]): the prepared sector if it
+/// matches the dive's request, else resolve it now (sync mode); insert it
+/// as the [`SectorLayout`] and the [`CurrentSector`].
+pub fn setup_sector(world: &mut World) {
+    let request = current_request(world);
+    let prepared = world.remove_resource::<PreparedSector>();
+    let layout = match prepared {
+        Some(p) if p.request == request => p.layout,
+        _ => resolve(&request),
+    };
+    world.insert_resource(CurrentSector {
+        volume: layout.volume.clone(),
+    });
+    world.insert_resource(layout);
+}
+
+fn forget_layout(mut commands: Commands) {
+    commands.remove_resource::<SectorLayout>();
+}
+
+/// Checksum contribution of the dive's layout.
+fn hash_layout(layout: Res<SectorLayout>, mut hash: ResMut<StateHash>) {
+    hash.add("trench.layout", |h| layout.hash_into(h));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choice_ron_round_trips_with_defaults() {
+        let c: SectorChoice = ron::from_str("Generated(index: 2)").expect("ron");
+        assert_eq!(
+            c,
+            SectorChoice::Generated {
+                campaign: None,
+                index: 2,
+                retries: DEFAULT_RETRIES
+            }
+        );
+        let c: SectorChoice = ron::from_str("Generated()").expect("ron");
+        assert_eq!(c, SectorChoice::generated(0));
+        let c: SectorChoice =
+            ron::from_str("Generated(campaign: Some(19), retries: 0)").expect("ron");
+        assert_eq!(
+            c,
+            SectorChoice::Generated {
+                campaign: Some(19),
+                index: 0,
+                retries: 0
+            }
+        );
+        let text = ron::to_string(&c).expect("ser");
+        assert_eq!(ron::from_str::<SectorChoice>(&text).expect("de"), c);
+        assert_eq!(
+            ron::from_str::<SectorChoice>("Test").expect("ron"),
+            SectorChoice::Test
+        );
+    }
+
+    #[test]
+    fn the_campaign_is_the_run_seeds_stream_unless_named() {
+        let cfg = GenConfig::default();
+        let r = SectorRequest::new(SectorChoice::generated(0), Seed(5), &cfg);
+        let SectorRequest::Generated { campaign, .. } = r else {
+            panic!("generated");
+        };
+        assert_eq!(campaign, Seed(5).derive(CAMPAIGN_STREAM));
+        let named = SectorChoice::Generated {
+            campaign: Some(19),
+            index: 0,
+            retries: 8,
+        };
+        let SectorRequest::Generated { campaign, .. } = SectorRequest::new(named, Seed(5), &cfg)
+        else {
+            panic!("generated");
+        };
+        assert_eq!(campaign, Seed(19));
+        assert_eq!(
+            SectorRequest::new(SectorChoice::Test, Seed(5), &cfg),
+            SectorRequest::Test
+        );
+    }
+
+    #[test]
+    fn retry_seeds_are_derived() {
+        let c = Seed(7);
+        assert_eq!(attempt_seed(c, 0), c);
+        assert_eq!(attempt_seed(c, 3), c.derive("retry/3"));
+        assert_ne!(attempt_seed(c, 1), attempt_seed(c, 2));
+    }
+
+    /// Campaign seed 19 is rejected on attempt 0 (no recorder chambers far
+    /// enough apart, Q84); a retry is accepted.
+    #[test]
+    fn a_rejected_seed_is_retried() {
+        let req = SectorRequest::new(
+            SectorChoice::Generated {
+                campaign: Some(19),
+                index: 0,
+                retries: 8,
+            },
+            Seed(0),
+            &GenConfig::default(),
+        );
+        let layout = resolve(&req);
+        match layout.source {
+            SectorSource::Generated {
+                campaign, attempt, ..
+            } => {
+                assert_eq!(campaign, Seed(19));
+                assert!(attempt >= 1, "attempt {attempt}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // No retries: the fallback.
+        let req = SectorRequest::new(
+            SectorChoice::Generated {
+                campaign: Some(19),
+                index: 0,
+                retries: 0,
+            },
+            Seed(0),
+            &GenConfig::default(),
+        );
+        assert!(matches!(
+            resolve(&req).source,
+            SectorSource::Fallback { attempts: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn the_spawn_faces_a_passage_mouth() {
+        let s = generate(Seed(3), 0, &GenConfig::default()).expect("seed 3 generates");
+        let h = spawn_heading(&s);
+        assert!((0.0..std::f32::consts::TAU).contains(&h), "{h}");
+        // Some chamber link leaves the spawn in that direction.
+        let spawn = s.placements.spawn.at;
+        let dir = Vec2::new(h.sin(), h.cos());
+        let hit = s.nav.links.iter().any(|l| {
+            let other = if l.a == s.placements.spawn.node {
+                l.b
+            } else if l.b == s.placements.spawn.node {
+                l.a
+            } else {
+                return false;
+            };
+            let p = s.nav.nodes[other as usize].pos;
+            let v = Vec2::new(p.x - spawn.x, p.y - spawn.y).normalize();
+            v.dot(dir) > 0.999
+        });
+        assert!(hit, "heading {h} points at no passage mouth");
+    }
+}

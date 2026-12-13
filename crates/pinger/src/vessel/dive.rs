@@ -1,11 +1,8 @@
 //! Entering and leaving [`AppState::Dive`]. See the [`vessel`](super) module docs.
 
-use std::sync::Arc;
-
 use bevy::prelude::*;
 use pinger_agent_protocol::UiCommand;
 use pinger_core::TrenchPos;
-use pinger_trench::shared_test_sector;
 use pinger_vessel::{MotionTuning, ResourceTuning, SonarState, SonarTuning};
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +10,8 @@ use super::Vessel;
 use crate::command::{CurrentCommands, PendingCommands};
 use crate::runtime::RunSeed;
 use crate::state::AppState;
-use crate::trench::CurrentSector;
+use crate::trench::sector::hold_dive_for_generation;
+use crate::trench::{SectorChoice, SectorLayout};
 use crate::tuning::Tuned;
 
 /// The title-screen item id that starts a dive.
@@ -23,17 +21,24 @@ pub const DIVE_SELECT_ID: &str = "dive";
 pub const SPAWN_HEADING_RAD: f32 = 0.0;
 
 /// Where and how a dive starts (`assets/tuning/dive.ron`; P3-12, open
-/// question Q61). Recorded with the other tunables, so a scripted encounter
-/// (the sub placed somewhere other than the spawn) replays from its
-/// `.pingrec`.
+/// question Q61; P4-10). Recorded with the other tunables, so a scripted
+/// encounter (the sub placed somewhere other than the spawn) and a generated
+/// sector replay from their `.pingrec`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiveTuning {
     /// Where the sub starts; `None`: the sector's spawn (chamber A's centre
-    /// in `test_sector`), facing north.
+    /// in `test_sector`, facing north; a generated sector's entry chamber,
+    /// facing its first tunnel).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<DiveStart>,
+    /// Which sector: `Test` (default) or `Generated(..)`
+    /// ([`crate::trench::sector`], P4-10).
+    pub sector: SectorChoice,
 }
+
+/// Most retries of a rejected generated sector `dive.ron` may ask for.
+pub const MAX_RETRIES: u32 = 64;
 
 /// A start pose for the sub.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -48,6 +53,11 @@ pub struct DiveStart {
 impl DiveTuning {
     /// Reject values the game cannot start a dive with.
     pub fn validate(&self) -> Result<(), String> {
+        if let SectorChoice::Generated { retries, .. } = self.sector
+            && retries > MAX_RETRIES
+        {
+            return Err(format!("sector retries {retries} > {MAX_RETRIES}"));
+        }
         match self.start {
             Some(s)
                 if ![s.at.x, s.at.y, s.at.z, s.heading_deg]
@@ -60,14 +70,15 @@ impl DiveTuning {
         }
     }
 
-    /// The start position and compass heading (radians) in `sector`'s dive.
-    pub fn pose(&self, spawn: TrenchPos) -> (TrenchPos, f32) {
+    /// The start position and compass heading (radians) in a sector whose
+    /// spawn is `spawn`, facing `spawn_heading` (compass radians).
+    pub fn pose(&self, spawn: TrenchPos, spawn_heading: f32) -> (TrenchPos, f32) {
         match self.start {
             Some(s) => (
                 s.at,
                 s.heading_deg.to_radians().rem_euclid(std::f32::consts::TAU),
             ),
-            None => (spawn, SPAWN_HEADING_RAD),
+            None => (spawn, spawn_heading),
         }
     }
 }
@@ -91,38 +102,43 @@ pub(super) fn push_launch_select(
     }
 }
 
-/// `FixedUpdate` (title): `Select { id: "dive" }` starts a dive.
-pub(super) fn select_from_title(cmds: Res<CurrentCommands>, mut next: ResMut<NextState<AppState>>) {
-    if cmds
+/// `FixedUpdate` (title): `Select { id: "dive" }` starts a dive: on the
+/// next tick, or (windowed, generated sector) once the sector is generated,
+/// with the fixed clock held meanwhile ([`crate::trench::sector`]).
+pub(super) fn select_from_title(world: &mut World) {
+    let selected = world
+        .resource::<CurrentCommands>()
         .ui
         .iter()
-        .any(|c| matches!(c, UiCommand::Select { id } if id == DIVE_SELECT_ID))
-    {
-        next.set(AppState::Dive);
+        .any(|c| matches!(c, UiCommand::Select { id } if id == DIVE_SELECT_ID));
+    if selected && !hold_dive_for_generation(world) {
+        world
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Dive);
     }
 }
 
-/// `OnEnter(Dive)`: insert the sector and spawn the sub at its start
-/// ([`DiveTuning`]: the sector's spawn by default), its sonar capacitor full
-/// and seeded from the run seed.
+/// `OnEnter(Dive)`, after [`SectorSystems::Setup`](crate::trench::SectorSystems::Setup)
+/// inserted the sector: spawn the sub at its start ([`DiveTuning`]: the
+/// sector's spawn by default), its sonar capacitor full and seeded from the
+/// run seed.
 pub(super) fn enter_dive(
     mut commands: Commands,
     dive: Res<Tuned<DiveTuning>>,
+    layout: Res<SectorLayout>,
     motion: Res<Tuned<MotionTuning>>,
     resources: Res<Tuned<ResourceTuning>>,
     sonar: Res<Tuned<SonarTuning>>,
     seed: Option<Res<RunSeed>>,
 ) {
-    // The P2-04 fixture until procgen (phase 4) picks the sector.
-    let sector = shared_test_sector();
-    commands.insert_resource(CurrentSector {
-        volume: Arc::new(sector.volume.clone()),
-    });
     let run = seed.map_or(pinger_core::Seed(0), |s| s.0);
-    let (at, heading) = dive.pose(sector.spawn);
+    let (at, heading) = dive.pose(layout.spawn, layout.spawn_heading);
     let vessel =
         Vessel::new(at, heading, &motion, &resources).with_sonar(SonarState::new(run, &sonar));
-    info!("dive: entered the test sector at {at:?}, heading {heading:.2} rad");
+    info!(
+        "dive: entered {} at {at:?}, heading {heading:.2} rad",
+        layout.source.describe()
+    );
     commands.spawn((
         Name::new("sub"),
         vessel.focus(),
@@ -133,5 +149,5 @@ pub(super) fn enter_dive(
 
 /// `OnExit(Dive)`: the sector goes with the sub (the sub despawns itself).
 pub(super) fn leave_dive(mut commands: Commands) {
-    commands.remove_resource::<CurrentSector>();
+    commands.remove_resource::<crate::trench::CurrentSector>();
 }

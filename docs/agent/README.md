@@ -136,6 +136,29 @@ observation whose `macro_result` says how many ticks ran and why it stopped:
 `salient` set fired first, default: all kinds; `trigger` is the event) or
 `exited`.
 
+## Generated sectors
+
+A dive is in the hand-built test sector unless `dive.ron` says otherwise
+(P4-10, open questions Q101–Q105). To dive in a **generated sector**, pass a
+`dive` override in `reset`:
+
+```json
+{"type":"reset","seed":7,"tunables":{"dive":"(sector: Generated())"}}
+```
+
+`Generated(campaign: Some(N), index: I, retries: R)`, every field optional:
+the campaign seed (default: derived from the reset's `seed`, so the seed picks
+the sector), the sector index (default 0) and how many rejected seeds are
+retried before the dive falls back to the test sector (default 8). The
+generator reads `procgen.ron`, which a `procgen` override changes too. The
+sector is generated synchronously when the dive is entered (`ui` `select`
+`dive`), between ticks, so it never costs game time. Both tunables are in the
+replay, which re-generates the same sector. A generated sector has no route
+briefing for the bots yet (P4-11), and its recorders and extraction buoy are
+not in observations yet (P6-02). `--sector` is for humans and plain headless
+runs (`pinger --headless cpu --dive --sector generated:2 --ticks N`); the
+agent server refuses it.
+
 ## Replays
 
 `save_replay` writes the run so far (seed, backend, tunables in force,

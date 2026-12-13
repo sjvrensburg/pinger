@@ -151,6 +151,7 @@ impl Encounter {
                 at: self.sub,
                 heading_deg: self.heading_deg,
             }),
+            ..Default::default()
         };
         [
             (

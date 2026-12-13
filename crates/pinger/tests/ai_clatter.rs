@@ -86,7 +86,11 @@ fn dive(
         ..Default::default()
     });
     Scenario::prepare(&mut app, creatures);
-    let text = ron::to_string(&DiveTuning { start }).expect("dive RON");
+    let text = ron::to_string(&DiveTuning {
+        start,
+        ..Default::default()
+    })
+    .expect("dive RON");
     apply_tunable_text(app.world_mut(), DiveTuning::NAME, &text).expect("dive.ron");
     app.init_resource::<SoundLog>()
         .add_systems(FixedUpdate, log_sounds.after(AcousticsSystems::Record));
