@@ -26,7 +26,7 @@ games at once. Encounter and survival definition: open question Q62.
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
 | P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
 | P3-11 | Oracle observation channel | P2-14, P3-06 | G | done (bdaab0a) |
-| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done |
+| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done (d542aaa) |
 
 ---
 
