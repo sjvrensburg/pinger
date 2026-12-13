@@ -236,7 +236,6 @@ fn foley_starts_and_stops_with_each_system() {
     for (action, sound) in [
         (PilotAction::Blow, Sound::VentHiss),
         (PilotAction::Flood, Sound::FloodRush),
-        (PilotAction::Manipulator, Sound::ManipulatorWhine),
         (
             PilotAction::Ping {
                 kind: PingKind::Tick,
@@ -295,7 +294,9 @@ fn every_self_cue_is_voiced_once_and_world_cues_never() {
         (
             300,
             PilotCommand {
-                actions: vec![PilotAction::Manipulator],
+                // The arm (P6-02) only works with a recorder in reach, so
+                // flood instead: another one-shot self cue.
+                actions: vec![PilotAction::Flood],
                 ..command(false, false, false)
             },
         ),
