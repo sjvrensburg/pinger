@@ -27,6 +27,8 @@ pinger_fauna = { path = "crates/pinger_fauna" }
 bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "png"] }
 # Pinned for later phases; versions checked against bevy 0.20.1 on 2026-12-12.
 bevy_seedling = { version = "0.9.0", default-features = false }
+# The buffer adapters bevy_seedling 0.9's Firewheel processor takes (offline audio backend, P5-01).
+audioadapter-buffers = "5.2"
 bevy_enhanced_input = "0.27.2"
 bevy_egui = "0.43.2"
 bevy-inspector-egui = "0.38.0"

@@ -18,3 +18,15 @@ has an `hrtf` feature backed by `firewheel-ircam-hrtf`, and Firewheel ships filt
 - `firewheel-ircam-hrtf` 0.6 is MIT OR Apache-2.0 as code. The **embedded IRCAM Listen HRIR data** may carry its own
   terms: verify them in P5-09 against the asset policy (permissive only, see `assets/LICENSES.md`). If they are not
   compatible, swap in an HRIR set with a compatible licence behind the same node.
+
+## Notes
+- **P5-01 (2026-12-13):** enabled `cpal`, `reflect` and `hrtf`. `wav` and `ogg` are deferred until the first
+  recorded file lands, because the placeholder sounds are synthesised in memory (open question Q91).
+  The game drives the `cpal` stream itself, with a null-sink fallback when there is no device, and audio runs in
+  the windowed game only (Q88).
+- **P5-09 (2026-12-13):** the IRCAM LISTEN HRIR terms permit any use, including commercial use. Two conditions
+  apply: the copyright notice must be kept, and IRCAM asks for a written acknowledgment for commercial products.
+  `hrtf` stays on, and the HRIR set is recorded in `assets/LICENSES.md` (Q90).
+- **Licence flag (P5-01):** `bevy_seedling` always depends on `triple_buffer`, which is MPL-2.0, a file-level
+  copyleft licence. With seedling's `wav` and `ogg` features on, it would also bring in `symphonia`, which is
+  MPL-2.0 too. This is awaiting the user's approval (Q92).

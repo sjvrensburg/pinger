@@ -1,0 +1,144 @@
+//! The bus graph (P5-01, ADR 0007):
+//!
+//! ```text
+//!  HullPool samplers ─► [Volume] ─► HullBus ───────┐
+//!  (dry)                                           ├─► MainBus (master) ─► Limiter ─► output
+//!  HydrophonePool samplers ─► [Volume, Hrtf] ─► HydrophoneBus ─┘
+//! ```
+//!
+//! * [`HullBus`]: the sub's own machinery heard inside the hull, dry and
+//!   unspatialised (P5-02 foley plays in [`HullPool`]).
+//! * [`HydrophoneBus`]: the world outside through the hydrophone. Each
+//!   [`HydrophonePool`] sampler has its own `VolumeNode` and `HrtfNode`;
+//!   P5-03 sets the HRTF offset from a `HeardCue`'s bearing and elevation
+//!   relative to the heading, and adds the per-emitter low-pass in front of it.
+//! * `MainBus` is the master; each bus volume comes from
+//!   [`AudioSettings`](super::AudioSettings).
+
+use bevy::prelude::*;
+use bevy_seedling::prelude::{
+    AudioGraphOutput, Connect, HrtfNode, LimiterNode, MainBus, NodeLabel, PoolLabel, SamplerPool,
+    Volume, VolumeNode, sample_effects,
+};
+
+use super::settings::{AudioSettings, bus_volume};
+use super::synth::BusKind;
+
+/// The dry bus: sounds inside the hull.
+#[derive(NodeLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HullBus;
+
+/// The external bus: sounds heard through the hydrophone.
+#[derive(NodeLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HydrophoneBus;
+
+/// Sampler pool feeding [`HullBus`].
+#[derive(PoolLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HullPool;
+
+/// Sampler pool feeding [`HydrophoneBus`] (per-sampler HRTF).
+#[derive(PoolLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HydrophonePool;
+
+/// Limiter on the master bus: attack and release, seconds (seedling's
+/// game template uses the same).
+const LIMITER_ATTACK_S: f32 = 0.003;
+const LIMITER_RELEASE_S: f32 = 0.15;
+
+/// `Startup`: spawn the buses and pools. Connections resolve in seedling's
+/// `Last` sets once the stream has started.
+pub(crate) fn spawn_graph(mut commands: Commands, settings: Res<AudioSettings>) {
+    commands
+        .spawn((
+            MainBus,
+            VolumeNode {
+                volume: bus_volume(settings.master_db),
+                ..default()
+            },
+            Name::new("Master bus"),
+        ))
+        .chain_node(LimiterNode::new(LIMITER_ATTACK_S, LIMITER_RELEASE_S))
+        .connect(AudioGraphOutput);
+    commands
+        .spawn((
+            HullBus,
+            VolumeNode {
+                volume: bus_volume(settings.hull_db),
+                ..default()
+            },
+            Name::new("Hull bus"),
+        ))
+        .connect(MainBus);
+    commands
+        .spawn((
+            HydrophoneBus,
+            VolumeNode {
+                volume: bus_volume(settings.hydrophone_db),
+                ..default()
+            },
+            Name::new("Hydrophone bus"),
+        ))
+        .connect(MainBus);
+    commands
+        .spawn((
+            SamplerPool(HullPool),
+            Name::new("Hull pool"),
+            sample_effects![VolumeNode::default()],
+        ))
+        .connect(HullBus);
+    commands
+        .spawn((
+            SamplerPool(HydrophonePool),
+            Name::new("Hydrophone pool"),
+            sample_effects![VolumeNode::default(), default_hrtf()],
+        ))
+        .connect(HydrophoneBus);
+}
+
+/// The hydrophone pool's HRTF baseline: straight ahead at 1 m (a zero
+/// offset has no direction).
+pub fn default_hrtf() -> HrtfNode {
+    HrtfNode {
+        offset: Vec3::NEG_Z,
+        ..default()
+    }
+}
+
+/// `Update`, when [`AudioSettings`] changed: push the volumes to the buses.
+pub(crate) fn apply_volumes(
+    settings: Res<AudioSettings>,
+    mut master: Query<&mut VolumeNode, (With<MainBus>, Without<HullBus>, Without<HydrophoneBus>)>,
+    mut hull: Query<&mut VolumeNode, (With<HullBus>, Without<MainBus>, Without<HydrophoneBus>)>,
+    mut hydro: Query<&mut VolumeNode, (With<HydrophoneBus>, Without<MainBus>, Without<HullBus>)>,
+) {
+    for mut v in &mut master {
+        v.volume = bus_volume(settings.master_db);
+    }
+    for mut v in &mut hull {
+        v.volume = bus_volume(settings.hull_db);
+    }
+    for mut v in &mut hydro {
+        v.volume = bus_volume(settings.hydrophone_db);
+    }
+}
+
+/// A per-sample level, as the pools' `VolumeNode` effect (it can change
+/// while the sample plays, unlike `SamplePlayer::volume`).
+pub fn sample_volume(db: f32) -> VolumeNode {
+    VolumeNode {
+        volume: Volume::Decibels(db),
+        ..default()
+    }
+}
+
+/// Spawn `bundle` (a `SamplePlayer` and friends) into the pool of `bus`.
+pub fn spawn_on_bus<'a>(
+    commands: &'a mut Commands,
+    bus: BusKind,
+    bundle: impl Bundle,
+) -> EntityCommands<'a> {
+    match bus {
+        BusKind::Hull => commands.spawn((HullPool, bundle)),
+        BusKind::Hydrophone => commands.spawn((HydrophonePool, bundle)),
+    }
+}

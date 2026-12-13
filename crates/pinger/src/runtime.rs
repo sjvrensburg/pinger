@@ -3,7 +3,7 @@
 //!
 //! | Mode | Plugins |
 //! |---|---|
-//! | [`RuntimeMode::Windowed`] | `DefaultPlugins` (winit) + core + presentation (+ dev) |
+//! | [`RuntimeMode::Windowed`] | `DefaultPlugins` (winit) + core + presentation + audio (+ dev) |
 //! | [`RuntimeMode::HeadlessCpu`] | `MinimalPlugins` + `StatesPlugin` + core. No render, window or audio code runs. |
 //! | [`RuntimeMode::HeadlessGpu`] | `DefaultPlugins` without winit, rendering offscreen into [`OffscreenTarget`], pumped by the caller |
 //!
@@ -164,6 +164,13 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     }
     if mode.renders() {
         app.add_plugins(PingerPresentationPlugin);
+    }
+    // Audio presents only and never runs headless (P5-01, ADR 0008).
+    if crate::audio::audio_enabled(opts) {
+        app.add_plugins(crate::audio::PingerAudioPlugin {
+            audio_test: opts.audio_test,
+            ..default()
+        });
     }
     #[cfg(feature = "dev")]
     if mode == RuntimeMode::Windowed {

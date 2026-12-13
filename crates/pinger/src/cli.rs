@@ -51,6 +51,9 @@ usage: pinger [options]
   --sector test|generated[:N]  the dive's sector (dive.ron `sector`, pinned for the run):
                           the hand-built test sector (default), or sector N (default 0) of
                           the campaign derived from --seed, generated from procgen.ron
+  --no-audio              windowed: no sound (headless runs never have any)
+  --audio-test            windowed: play a test tone on the hull and hydrophone buses, then
+                          each placeholder sound once (logged), at a moderate level
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
@@ -152,6 +155,10 @@ pub struct LaunchOptions {
     /// or the window size at scale factor 1. Fixed for the process (the
     /// target is created at startup); presentation only, so not in replays.
     pub screen_size: Option<UVec2>,
+    /// `--no-audio`: the windowed game opens no audio device.
+    pub no_audio: bool,
+    /// `--audio-test`: play the audio test sequence (P5-01).
+    pub audio_test: bool,
     /// `--help` was given.
     pub help: bool,
 }
@@ -292,6 +299,8 @@ impl LaunchOptions {
                         bad("--sector", v, "expected test, generated or generated:N")
                     })?);
                 }
+                "--no-audio" => opts.no_audio = true,
+                "--audio-test" => opts.audio_test = true,
                 "--wave-backend" => {
                     let v = value("--wave-backend")?;
                     opts.wave_backend = Some(
@@ -356,6 +365,16 @@ impl LaunchOptions {
         if self.screen_size.is_some() && !self.mode.renders() {
             return Err(CliError::Conflict(
                 "--screen-size needs a renderer (windowed or --headless gpu)",
+            ));
+        }
+        if (self.no_audio || self.audio_test) && self.mode.is_headless() {
+            return Err(CliError::Conflict(
+                "--no-audio and --audio-test are for the windowed game (headless runs have no audio)",
+            ));
+        }
+        if self.no_audio && self.audio_test {
+            return Err(CliError::Conflict(
+                "--no-audio and --audio-test are exclusive",
             ));
         }
         if self.sandbox && self.dive {

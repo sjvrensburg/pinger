@@ -30,6 +30,12 @@ pinger_agent_protocol.workspace = true
 pinger_procgen.workspace = true
 bevy.workspace = true
 bevy_enhanced_input.workspace = true
+# Audio (P5-01, ADR 0007). `wav`/`ogg` are deferred until the first recorded
+# asset lands: the placeholder sounds are synthesised in memory (P5-09).
+bevy_seedling = { workspace = true, features = ["cpal", "reflect", "hrtf"] }
+# The traits Firewheel's processor reads and writes audio through; only the
+# offline backend (tests, no-device fallback) calls the processor directly.
+audioadapter-buffers.workspace = true
 thiserror.workspace = true
 ron.workspace = true
 serde.workspace = true

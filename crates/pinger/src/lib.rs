@@ -50,12 +50,17 @@
 //!   hearing through the sounds in flight, `pinger_fauna` brains, kinematic
 //!   bodies, and the Latcher (P3-05).
 //!
-//! Planned plugin modules (see `docs/architecture.md`):
-//! `audio` (phase 5), `dive` (phase 6).
+//!
+//! * [`audio::PingerAudioPlugin`] (windowed only, not `--no-audio`): the
+//!   `bevy_seedling` hull and hydrophone buses into a master, and the
+//!   placeholder sound bank (P5-01, P5-09). Presentation only.
+//!
+//! Planned plugin modules (see `docs/architecture.md`): `dive` (phase 6).
 
 pub mod acoustics;
 pub mod agent;
 pub mod ai;
+pub mod audio;
 pub mod cli;
 pub mod command;
 pub mod crt;

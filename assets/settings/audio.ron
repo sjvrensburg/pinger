@@ -1,0 +1,12 @@
+// Audio bus volumes in dB (P5-01, open question Q89): 0 = unity, -60 or
+// less = muted, at most +6. These are player settings, not tunables: they
+// are not recorded in replays and never affect the simulation or its
+// checksum. `UiCommand::SetSetting` changes them at run time with the keys
+// `audio.master`, `audio.hull` and `audio.hydrophone`.
+(
+    master_db: 0.0,
+    // The sub's own machinery, heard dry inside the hull.
+    hull_db: 0.0,
+    // The world outside, through the hydrophone (spatialised).
+    hydrophone_db: 0.0,
+)
