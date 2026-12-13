@@ -26,7 +26,7 @@ default pool, pinned by snapshots (P4-09). Thresholds and distributions: open qu
 | P4-07 | Headless readability check (CPU FDTD pings) | P4-04, P1-03 | B/C | done (148907e) |
 | P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | done (148907e) |
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
-| P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done |
+| P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
 | P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | todo |
 
 ---
