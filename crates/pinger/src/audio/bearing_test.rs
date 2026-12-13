@@ -167,7 +167,7 @@ fn run_bearing_test(
             Elevation::Level,
             tuning.elevation_deg,
         );
-        let level = sample_volume(tuning.gain_db(CONTACT_LEVEL_DB, false));
+        let level = sample_volume(tuning.gain_db(CONTACT_LEVEL_DB));
         let entity = spawn_on_bus(
             &mut commands,
             BusKind::Hydrophone,

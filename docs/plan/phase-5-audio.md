@@ -41,12 +41,11 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 - **Acceptance:** a blindfold test: a tester identifies the bearing of a looping contact within ±30° in ≥ 80 % of trials.
 - **Built:** `crates/pinger/src/audio/cue_voice.rs` (the pure cue → voice mapping, `CueAudioTuning`,
   `assets/tuning/cue_audio.ron`) and `crates/pinger/src/audio/hydrophone.rs` (`render_cues`, `FixedPostUpdate`, once per
-  tick). Each cue gets one sampler, started on its `onset_tick` (already the arrival tick, so `r / c` late). Contacts go in
-  the `HydrophonePool`: gain from the received level against a reference (`(level − 120) · 0.75`, clamped −48…−6 dB, so
+  tick). Each world (non-self) cue gets one sampler in the `HydrophonePool`, started on its `onset_tick` (already the
+  arrival tick, so `r / c` late): gain from the received level against a reference (`(level − 120) · 0.75`, clamped −48…−6 dB, so
   the ledger's TL shows without recomputing distance), the HRTF's own low-pass at
   `20480 Hz · 2^(−muffle_db / 5)`, and a unit offset from the bearing relative to the HUD compass, re-aimed every tick.
-  Self cues play dry in the `HullPool` (own pings, the decoy thunk, impacts); the sub's machinery is left to P5-02's foley
-  (no double play). Continuous signatures loop, follow their cue and stop on the tick it ends; one-shots play once; leaving
+  Self cues are never voiced here: every one is P5-02's hull foley (Q118, Q116), so nothing plays twice. Continuous signatures loop, follow their cue and stop on the tick it ends; one-shots play once; leaving
   the dive stops everything. New `HeardCue::muffle_db` (occlusion + thermocline loss, whole dB; also in the agent protocol,
   schema regenerated) and `perception::hearing::signature_kind`. **No echo cues exist** (the hydrophone hears no wall
   returns), so none are voiced (Q117). Decisions: Q113–Q117. **The blindfold acceptance needs a human:**
@@ -88,8 +87,8 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
   `HearingState` (the game's own code, no app, no device), and the cues through `CueVoice::of`. Checked: a voice starts on
   the first tick ending at or after `t + r / c` (twice the range or half the speed, twice the delay); the gain follows the
   received level (dB for dB at slope 1, clamped, monotonic); the cutoff falls with rock and with each thermocline crossing,
-  open water leaves it open; the HRTF direction turns with the heading; own pings are dry on the hull bus, machinery is
-  foley, the Listener's presence loops.
+  open water leaves it open; the HRTF direction turns with the heading; self cues (pings, machinery, the launch thunk) get
+  no voice (hull foley's), the Listener's presence loops, a clatter click is a one-shot.
 
 ### P5-09 · Licences & placeholder sounds
 - **Paths:** `assets/LICENSES.md`, `assets/audio/`
@@ -107,13 +106,15 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
   (P5-02) is compared with the `self` cues.
 - **Acceptance:** a 1:1 match (allowing for arrival-delay alignment of ±1 tick).
 - **Built:** `crates/pinger/tests/audio_parity.rs`. The headless sim plus the real `PingerAudioPlugin` on the offline
-  backend, rendered a tick of audio per tick; `VoiceLog` records every voice started (cue id, tick, bus, sampler entity).
-  The dive (`test_sector`, chamber B, seed 1, 20 s): the sub idles with a Listener 46 m away and a Latcher below it, pings
-  a Pulse with a decoy throw, a Tick and a Sweep; the run hears the three pings, the launch thunk, a Latcher scrape, the
-  Listener's presence, clatter clicks and impacts (asserted). Result: **1:1** both ways, hydrophone voices ↔ world cues
-  and hull voices ↔ the voiced self cues, every voice on its cue's onset tick (within the ±1 allowed), every voice
-  assigned a sampler that tick, the hydrophone bus audible after its voices, no loop outliving its cue; and the
-  checksums with audio equal those without (audio never feeds back). **TODO when P5-02 lands:** compare the hull foley
-  with the machinery self cues (`scrubber`, `heater`, `thrusters`, `cavitation`, `pump`, `vent_hiss`, `flood`,
-  `manipulator`, `hull_creak`): the test now asserts those cues get **no** cue voice; extend it so each starts and stops
-  its foley loop within ±1 tick.
+  backend, rendered a tick of audio per tick; an observer records every tagged sampler as it spawns (cue id, tick, pool,
+  entity), generic over the tag (`CueTagged`, now `VoiceOf`). The dive (`test_sector`, chamber B, seed 1, 20 s): the sub
+  idles with a Listener 46 m away and a Latcher below it, pings a Pulse with a decoy throw, a Tick and a Sweep; the run
+  hears the three pings, the launch thunk, a Latcher scrape, the Listener's presence, clatter clicks and impacts
+  (asserted). Result: **1:1** both ways, hydrophone samplers ↔ world cues, each started within ±1 tick of its cue's onset
+  (all on it), all in the `HydrophonePool`, no self cue among them and none on the hull bus; every voice assigned a
+  sampler that tick, the hydrophone bus audible after its voices, no loop outliving its cue; and the checksums with audio
+  equal those without (audio never feeds back). **TODO when P5-02 lands (hull side):** `impl CueTagged for FoleyVoice`
+  (its `cue_id`), register `Starts<FoleyVoice>` and `on_start::<FoleyVoice>`, and call
+  `assert_one_to_one("hull", .., cues.filter(is_self), Pool::Hull)`: every self cue one foley sampler on the hull bus
+  within ±1 tick, and back. Continuous self cues (machinery) may need the foley's own start/stop rule instead of one
+  sampler per cue id; adjust the helper if P5-02 keeps one loop per signature.

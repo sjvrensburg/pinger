@@ -9,14 +9,14 @@
 //!   dB (times `level_slope`), clamped; never louder than `max_gain_db`;
 //! * **cutoff**: rock and thermocline crossings on the way lower it,
 //!   monotonically; open water leaves it open;
-//! * **direction, bus, looping**: contacts on the hydrophone bus around the
-//!   listener's heading, the sub's own pings dry on the hull bus, its
-//!   machinery left to the hull foley, continuous cues looping.
+//! * **direction, looping**: contacts around the listener's heading,
+//!   continuous cues looping; self cues get no hydrophone voice (P5-02's
+//!   hull foley plays them).
 
 use bevy::math::Vec3;
 use pinger::acoustics::{InFlightTuning, SoundsInFlight, tick_at_or_after};
+use pinger::audio::Sound;
 use pinger::audio::cue_voice::{CueAudioTuning, CueVoice, MAX_CUTOFF_HZ, hrtf_direction};
-use pinger::audio::{BusKind, Sound};
 use pinger::perception::hearing::HydrophoneInput;
 use pinger::perception::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 use pinger_acoustics::ledger::{AcousticEnv, Ledger, LedgerTuning, OcclusionField, OpenWater};
@@ -233,17 +233,17 @@ fn gain_follows_the_received_level() {
         reference_level_db: 140.0,
         ..tuning.clone()
     };
-    let g = |c: &HeardCue| unity.gain_db(c.level_db, false);
+    let g = |c: &HeardCue| unity.gain_db(c.level_db);
     assert!(((g(&near) - g(&far)) - tl).abs() < 1e-4);
     // Clamped at both ends, monotonic between.
     let mut last = f32::NEG_INFINITY;
     for level in 0..=200 {
-        let gain = tuning.gain_db(level, false);
+        let gain = tuning.gain_db(level);
         assert!(gain >= last && (tuning.min_gain_db..=tuning.max_gain_db).contains(&gain));
         last = gain;
     }
-    assert_eq!(tuning.gain_db(200, false), tuning.max_gain_db);
-    assert_eq!(tuning.gain_db(0, false), tuning.min_gain_db);
+    assert_eq!(tuning.gain_db(200), tuning.max_gain_db);
+    assert_eq!(tuning.gain_db(0), tuning.min_gain_db);
 }
 
 #[test]
@@ -313,57 +313,30 @@ fn direction_turns_with_the_heading() {
     let mut rig = Rig::new();
     rig.step(&[]);
     let cue = one(&rig.hear(click(&rig, 50.0, 0.0), 60));
-    let v = voice(&cue, 0.0);
-    assert_eq!(v.bus, BusKind::Hydrophone);
-    let dir = v.direction.expect("a contact has a direction");
+    let dir = voice(&cue, 0.0).direction;
     assert!(dir.x > 0.95, "east is to the right: {dir}");
-    let v = voice(&cue, 90.0);
     assert!(
-        v.direction.expect("direction").z < -0.95,
+        voice(&cue, 90.0).direction.z < -0.95,
         "ahead when facing east"
     );
 }
 
 #[test]
-fn own_pings_are_dry_machinery_is_foley_and_presence_loops() {
+fn self_cues_are_the_hull_foleys_and_presence_loops() {
     let tuning = CueAudioTuning::default();
     let mut rig = Rig::new();
     rig.step(&[]);
-    let ping = one(&rig.hear(
-        impulse(
-            EmissionKind::Ping(PingKind::Sweep),
-            190.0,
-            Band::Mid,
-            at(0.0, 0.0, Z),
-            rig.t(),
-        ),
-        5,
-    ));
-    assert!(ping.is_self);
-    let v = CueVoice::of(&ping, 0.0, &tuning).expect("own pings are voiced");
-    assert_eq!(
-        (v.bus, v.sound, v.direction),
-        (BusKind::Hull, Sound::PingSweep, None)
-    );
-    assert!(!v.looping);
-    assert_eq!(v.start_tick, ping.onset_tick, "heard at once, no delay");
-
-    let scrubber = one(&rig.hear(
-        impulse(
-            EmissionKind::Scrubber,
-            95.0,
-            Band::Low,
-            at(0.0, 0.0, Z),
-            rig.t(),
-        ),
-        0,
-    ));
-    assert!(scrubber.is_self);
-    assert_eq!(
-        CueVoice::of(&scrubber, 0.0, &tuning),
-        None,
-        "P5-02 plays it"
-    );
+    // The sub's own sounds (a ping, its machinery, the decoy thunk) are
+    // P5-02's hull foley: no hydrophone voice.
+    for (kind, level, band) in [
+        (EmissionKind::Ping(PingKind::Sweep), 190.0, Band::Mid),
+        (EmissionKind::Scrubber, 95.0, Band::Low),
+        (EmissionKind::ClatterLaunch, 100.0, Band::Low),
+    ] {
+        let own = one(&rig.hear(impulse(kind, level, band, at(0.0, 0.0, Z), rig.t()), 5));
+        assert!(own.is_self, "{own:?}");
+        assert_eq!(CueVoice::of(&own, 0.0, &tuning), None, "{own:?}");
+    }
 
     let presence = one(&rig.hear(
         impulse(
@@ -376,8 +349,10 @@ fn own_pings_are_dry_machinery_is_foley_and_presence_loops() {
         30,
     ));
     let v = voice(&presence, 0.0);
-    assert!(v.looping && v.bus == BusKind::Hydrophone);
+    assert!(v.looping);
     assert_eq!(v.sound, Sound::ListenerPresence);
     let click = one(&rig.hear(click(&rig, 30.0, 0.0), 30));
-    assert!(!voice(&click, 0.0).looping);
+    let v = voice(&click, 0.0);
+    assert!(!v.looping);
+    assert_eq!(v.sound, Sound::ClatterClick);
 }

@@ -1,17 +1,19 @@
 //! P5-10: audio/perception parity (ADR 0008). A scripted dive runs with the
 //! real audio plugin on the offline backend (the headless sim plus the
 //! windowed game's audio, rendered tick by tick: windowed-equivalent, no
-//! device), and every voice started (cue id, tick, bus) is compared with
-//! the `HeardCue` stream of the same run:
+//! device), every sampler started is recorded (cue id, tick, pool), and the
+//! starts are compared with the `HeardCue` stream of the same run:
 //!
 //! * **hydrophone bus ↔ world cues, 1:1**: every non-self cue gets exactly
-//!   one hydrophone voice and every hydrophone voice is a non-self cue,
+//!   one hydrophone sampler and every hydrophone sampler is a non-self cue,
 //!   started within ±1 tick of the cue's arrival (onset) tick;
-//! * **hull bus ↔ self cues, 1:1**, for the self cues the emitters voice
-//!   (own pings, the decoy launch thunk, impacts). The sub's machinery is
-//!   P5-02's hull foley, compared with its self cues when that lands (see
-//!   the P5-10 note in `docs/plan/phase-5-audio.md`); here those cues get no
-//!   cue voice (no double play);
+//! * **no self cue reaches the hydrophone bus**, and the emitters start
+//!   nothing on the hull bus: self cues are P5-02's hull foley (one
+//!   `FoleyVoice { sound, cue_id }` sampler per self cue, open question
+//!   Q116). The pairing is generic over the tag a sampler carries
+//!   ([`CueTagged`], recorded by [`on_start`]), so the hull side is the same
+//!   check, [`assert_one_to_one`] of the foley starts against the self cues
+//!   (the P5-10 note in `docs/plan/phase-5-audio.md`);
 //! * every voice got a sampler in its pool on its start tick, and the
 //!   hydrophone bus is audible while contacts play;
 //! * continuous cues loop until their cue ends, and then stop;
@@ -19,15 +21,16 @@
 //!   without the audio plugin.
 //!
 //! The dive (`test_sector`, the P3-07 decoy encounter plus a Latcher): the
-//! sub idles in chamber B with a Listener resting 40–52 m away and a
-//! Latcher just below; it pings a Pulse and throws a clatter charge, then
-//! pings a Sweep and a Tick. The Latcher attaches (scrape), the Listener
-//! comes (presence), the charge clicks.
+//! sub idles in chamber B with a Listener resting 46 m away and a Latcher
+//! just below; it pings a Pulse and throws a clatter charge, then pings a
+//! Tick and a Sweep. The Latcher attaches (scrape), the Listener comes
+//! (presence), the charge clicks.
 
 #[path = "support/ai_scenario.rs"]
 mod ai_scenario;
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::time::Duration;
 
 use ai_scenario::*;
@@ -36,9 +39,7 @@ use bevy_seedling::node::DiffRate;
 use bevy_seedling::pool::Sampler;
 use pinger::AppState;
 use pinger::LaunchOptions;
-use pinger::audio::{
-    BusKind, OfflineAudio, PingerAudioPlugin, VoiceLog, VoiceOf, cue_voice::is_hull_foley,
-};
+use pinger::audio::{HullPool, HydrophonePool, OfflineAudio, PingerAudioPlugin, VoiceLog, VoiceOf};
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
 use pinger::perception::{HeardCue, HearingState};
@@ -87,6 +88,97 @@ struct Assigned(Vec<(Entity, u64)>);
 
 fn on_assigned(add: On<Add<Sampler>>, tick: Res<SimTick>, mut log: ResMut<Assigned>) {
     log.0.push((add.entity, tick.0));
+}
+
+/// A sampler entity's tag naming the cue it plays: the emitters' [`VoiceOf`]
+/// now, P5-02's `FoleyVoice` on the hull bus.
+trait CueTagged: Component {
+    fn cue_id(&self) -> u64;
+}
+
+impl CueTagged for VoiceOf {
+    fn cue_id(&self) -> u64 {
+        self.cue.id
+    }
+}
+
+/// Which pool a sampler was started in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pool {
+    Hull,
+    Hydrophone,
+    Other,
+}
+
+/// One sampler started.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Start {
+    entity: Entity,
+    cue_id: u64,
+    tick: u64,
+    pool: Pool,
+}
+
+/// Every sampler tagged `T` started so far.
+#[derive(Resource, Debug, Clone)]
+struct Starts<T>(Vec<Start>, PhantomData<T>);
+
+impl<T> Default for Starts<T> {
+    fn default() -> Self {
+        Self(Vec::new(), PhantomData)
+    }
+}
+
+/// Record every sampler tagged `T` as it is spawned.
+fn on_start<T: CueTagged>(
+    add: On<Add<T>>,
+    tags: Query<(&T, Has<HullPool>, Has<HydrophonePool>)>,
+    tick: Res<SimTick>,
+    mut log: ResMut<Starts<T>>,
+) {
+    let Ok((tag, hull, hydro)) = tags.get(add.entity) else {
+        return;
+    };
+    let pool = match (hull, hydro) {
+        (true, false) => Pool::Hull,
+        (false, true) => Pool::Hydrophone,
+        _ => Pool::Other,
+    };
+    log.0.push(Start {
+        entity: add.entity,
+        cue_id: tag.cue_id(),
+        tick: tick.0,
+        pool,
+    });
+}
+
+/// `starts` and `cues` pair 1:1 by cue id, each start in `pool` within ±1
+/// tick of its cue's onset (arrival) tick.
+fn assert_one_to_one<'a>(
+    label: &str,
+    starts: &[Start],
+    cues: impl IntoIterator<Item = &'a HeardCue>,
+    pool: Pool,
+) {
+    let cues: BTreeMap<u64, &HeardCue> = cues.into_iter().map(|c| (c.id, c)).collect();
+    let mut started: BTreeMap<u64, usize> = BTreeMap::new();
+    for s in starts {
+        let cue = cues
+            .get(&s.cue_id)
+            .unwrap_or_else(|| panic!("{label}: sampler {s:?} plays no such cue"));
+        *started.entry(s.cue_id).or_default() += 1;
+        assert_eq!(s.pool, pool, "{label}: {s:?} for {cue:?}");
+        assert!(
+            s.tick.abs_diff(cue.onset_tick) <= 1,
+            "{label}: started at {} for a cue heard at {}: {cue:?}",
+            s.tick,
+            cue.onset_tick
+        );
+    }
+    for c in cues.values() {
+        let n = started.get(&c.id).copied().unwrap_or(0);
+        assert_eq!(n, 1, "{label}: {c:?} has {n} samplers");
+    }
 }
 
 /// Peak of the rendered output while each tick ran.
@@ -158,7 +250,9 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
             .init_resource::<VoiceLog>()
             .init_resource::<Assigned>()
             .init_resource::<Peaks>()
-            .add_observer(on_assigned);
+            .init_resource::<Starts<VoiceOf>>()
+            .add_observer(on_assigned)
+            .add_observer(on_start::<VoiceOf>);
     }
     prepare_manual(&mut app);
     Scenario::prepare(&mut app, &creatures(&st));
@@ -265,46 +359,29 @@ fn every_voice_is_a_heard_cue_and_every_cue_is_heard() {
     ids.dedup();
     assert_eq!(ids.len(), cues.len(), "a cue started twice");
 
-    // 1:1, both ways, per bus, within ±1 tick of the arrival.
-    let by_cue: BTreeMap<u64, &HeardCue> = cues.iter().map(|c| (c.id, c)).collect();
-    let mut voiced: BTreeMap<u64, usize> = BTreeMap::new();
-    for v in voices {
-        let cue = by_cue
-            .get(&v.cue_id)
-            .unwrap_or_else(|| panic!("voice {v:?} has no heard cue"));
-        *voiced.entry(v.cue_id).or_default() += 1;
-        let want = if cue.is_self {
-            BusKind::Hull
-        } else {
-            BusKind::Hydrophone
-        };
-        assert_eq!(v.bus, want, "{cue:?}");
-        assert!(
-            v.tick.abs_diff(cue.onset_tick) <= 1,
-            "voice at {} for a cue heard at {}: {cue:?}",
-            v.tick,
-            cue.onset_tick
-        );
-    }
-    for c in cues {
-        let n = voiced.get(&c.id).copied().unwrap_or(0);
-        let want = usize::from(!(c.is_self && is_hull_foley(c.signature_id)));
-        assert_eq!(n, want, "{c:?} has {n} voices");
-    }
-    let world = cues.iter().filter(|c| !c.is_self).count();
-    let hydro = voices
-        .iter()
-        .filter(|v| v.bus == BusKind::Hydrophone)
-        .count();
-    assert_eq!(hydro, world, "hydrophone voices vs world cues");
+    // The hydrophone bus: world cues, 1:1, within ±1 tick of the arrival.
+    let starts = &w.resource::<Starts<VoiceOf>>().0;
+    assert_one_to_one(
+        "hydrophone",
+        starts,
+        cues.iter().filter(|c| !c.is_self),
+        Pool::Hydrophone,
+    );
+    assert_eq!(starts.len(), voices.len());
+    // No self cue reaches it, and the emitters start nothing on the hull bus
+    // (self cues are the hull foley's).
+    let self_ids: Vec<u64> = cues.iter().filter(|c| c.is_self).map(|c| c.id).collect();
+    assert!(!self_ids.is_empty());
+    assert!(starts.iter().all(|s| !self_ids.contains(&s.cue_id)));
+    assert!(starts.iter().all(|s| s.pool != Pool::Hull));
 
     // Every voice got its sampler on its start tick.
     let assigned: BTreeMap<Entity, u64> = w.resource::<Assigned>().0.iter().copied().collect();
-    for v in voices {
+    for s in starts {
         assert_eq!(
-            assigned.get(&v.entity),
-            Some(&v.tick),
-            "voice {v:?} got no sampler that tick"
+            assigned.get(&s.entity),
+            Some(&s.tick),
+            "voice {s:?} got no sampler that tick"
         );
     }
 
@@ -336,11 +413,7 @@ fn every_voice_is_a_heard_cue_and_every_cue_is_heard() {
             .filter(|(t, _)| (from..=to).contains(t))
             .fold(0.0_f32, |m, (_, p)| m.max(*p))
     };
-    for v in voices
-        .iter()
-        .filter(|v| v.bus == BusKind::Hydrophone)
-        .take(20)
-    {
+    for v in voices.iter().take(20) {
         assert!(loud(v.tick, v.tick + 10) > 1e-4, "silent after voice {v:?}");
     }
 }

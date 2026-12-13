@@ -1,14 +1,15 @@
-//! External emitters (P5-03): every [`HeardCue`] the hydrophone hears,
-//! played as a [`CueVoice`] (ADR 0008 R3: the audio renders cues and
-//! nothing else, never emissions or true positions).
+//! External emitters (P5-03): every world [`HeardCue`] (not `self`) the
+//! hydrophone hears, played as a [`CueVoice`] on the hydrophone bus (ADR
+//! 0008 R3: the audio renders cues and nothing else, never emissions or
+//! true positions). Self cues are P5-02's hull foley (open question Q116).
 //!
 //! [`render_cues`] runs once per fixed tick, in `FixedPostUpdate` (after
 //! the hearing step of that tick), so a cue starts on the very tick it is
 //! heard even when a frame runs several ticks:
 //!
-//! * a **new cue** (its id not voiced yet) gets a sampler: world cues in
-//!   the [`HydrophonePool`] (gain, then the HRTF with its low-pass), self
-//!   cues dry in the [`HullPool`]; hull foley gets none ([`CueVoice::of`]);
+//! * a **new world cue** (its id not voiced yet) gets a sampler in the
+//!   [`HydrophonePool`](super::HydrophonePool) (gain, then the HRTF with its
+//!   low-pass); a self cue gets none ([`CueVoice::of`]);
 //! * a **continuous** cue loops, follows the cue (level, muffling, bearing)
 //!   tick by tick, and stops on the tick the cue ends;
 //! * a **one-shot** plays its sound once (seedling despawns it at the end);
@@ -54,8 +55,6 @@ pub struct VoiceStart {
     pub cue_id: u64,
     /// The fixed tick it started on.
     pub tick: u64,
-    /// Its bus.
-    pub bus: BusKind,
     /// What plays.
     pub sound: Sound,
     /// It loops until its cue ends.
@@ -102,34 +101,16 @@ fn spawn_voice(
     }
     let level = sample_volume(voice.gain_db);
     let tag = VoiceOf { cue: *cue };
-    let entity = match (voice.bus, voice.direction) {
-        (BusKind::Hydrophone, Some(dir)) => spawn_on_bus(
-            commands,
-            BusKind::Hydrophone,
-            (
-                player,
-                tag,
-                sample_effects![level, voice_hrtf(dir, voice.cutoff_hz)],
-            ),
-        )
-        .id(),
-        (BusKind::Hydrophone, None) => spawn_on_bus(
-            commands,
-            BusKind::Hydrophone,
-            (
-                player,
-                tag,
-                sample_effects![level, voice_hrtf(Vec3::NEG_Z, voice.cutoff_hz)],
-            ),
-        )
-        .id(),
-        (BusKind::Hull, _) => spawn_on_bus(
-            commands,
-            BusKind::Hull,
-            (player, tag, sample_effects![level]),
-        )
-        .id(),
-    };
+    let entity = spawn_on_bus(
+        commands,
+        BusKind::Hydrophone,
+        (
+            player,
+            tag,
+            sample_effects![level, voice_hrtf(voice.direction, voice.cutoff_hz)],
+        ),
+    )
+    .id();
     Some(entity)
 }
 
@@ -202,7 +183,6 @@ pub(crate) fn render_cues(
                 log.0.push(VoiceStart {
                     cue_id: cue.id,
                     tick: tick.0,
-                    bus: voice.bus,
                     sound: voice.sound,
                     looping: voice.looping,
                     entity,
@@ -227,8 +207,8 @@ pub(crate) fn render_cues(
                 v.volume = target;
             }
         }
-        if let (Some(dir), Ok(mut h)) = (voice.direction, hrtfs.get_effect_mut(effects)) {
-            let offset = dir * HRTF_OFFSET_M;
+        if let Ok(mut h) = hrtfs.get_effect_mut(effects) {
+            let offset = voice.direction * HRTF_OFFSET_M;
             if h.offset != offset || h.muffle_cutoff_hz != voice.cutoff_hz {
                 h.offset = offset;
                 h.muffle_cutoff_hz = voice.cutoff_hz;

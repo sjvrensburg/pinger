@@ -15,10 +15,10 @@
 //!   steered by the gauges (P5-02, Q118).
 //! * [`test_tone`]: `--audio-test`, a test tone on each bus and an audition
 //!   of every placeholder.
-//! * [`cue_voice`] + [`hydrophone`]: every `HeardCue` as a voice: contacts
+//! * [`cue_voice`] + [`hydrophone`]: every world `HeardCue` as a voice,
 //!   spatialised on the hydrophone bus (HRTF, gain from the received level,
-//!   low-pass from the muffling, started on the arrival tick), the sub's own
-//!   pings and thunks dry on the hull bus (P5-03).
+//!   low-pass from the muffling, started on the arrival tick; P5-03). Self
+//!   cues are the hull foley's (P5-02).
 //! * [`bearing_test`]: `--audio-bearing-test`, the blindfold bearing test
 //!   (P5-03 acceptance, `docs/playtests/p5-bearing-test.md`).
 //!
