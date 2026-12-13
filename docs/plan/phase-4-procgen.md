@@ -14,9 +14,9 @@ of accepted seeds (P4-11), so no accepted seed is unwinnable. `waypoint_pilot` (
 | P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |
 | P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | done (678523d) |
 | P4-03 | Carving: SDF + noise + cellular automata into slices | P4-02 | C | done (76e5cb4) |
-| P4-04 | Acoustic material pass | P4-03 | C | done (7c6c373) |
+| P4-04 | Acoustic material pass | P4-03 | C | done (509dff9) |
 | P4-05 | Thermocline / SOFAR placement | P4-02 | C | done (76e5cb4) |
-| P4-06 | Placement: spawn, recorders, extraction buoy, creature territories, nav graph | P4-03, P4-05 | C | done (7c6c373) |
+| P4-06 | Placement: spawn, recorders, extraction buoy, creature territories, nav graph | P4-03, P4-05 | C | done (509dff9) |
 | P4-07 | Headless readability check (CPU FDTD pings) | P4-04, P1-03 | B/C | todo |
 | P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | todo |
 | P4-09 | Determinism & snapshot tests | P4-06 | C | todo |
