@@ -11,8 +11,8 @@ of accepted seeds (P4-11), so no accepted seed is unwinnable. `waypoint_pilot` (
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done |
-| P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | done |
+| P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |
+| P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | done (678523d) |
 | P4-03 | Carving: SDF + noise + cellular automata into slices | P4-02 | C | todo |
 | P4-04 | Acoustic material pass | P4-03 | C | todo |
 | P4-05 | Thermocline / SOFAR placement | P4-02 | C | todo |
