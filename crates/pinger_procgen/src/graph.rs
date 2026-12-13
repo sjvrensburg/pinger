@@ -291,7 +291,7 @@ fn to_vec(p: TrenchPos) -> Vec3 {
 /// Build the macro graph for one sector from its `"graph"` stage seed.
 pub fn build_graph(seed: Seed, cfg: &GenConfig) -> Result<MacroGraph, GenError> {
     cfg.validate()?;
-    let mut draw = Draw(ChaCha8Rng::seed_from_u64(seed.0));
+    let mut draw = Draw::new(seed);
     let (chambers, shafts) = place_chambers(&mut draw, cfg)?;
     let mut graph = MacroGraph {
         entry: 0,
@@ -384,30 +384,41 @@ pub fn build_graph(seed: Seed, cfg: &GenConfig) -> Result<MacroGraph, GenError> 
     Ok(graph)
 }
 
-/// The deterministic random draws of the graph stage.
-struct Draw(ChaCha8Rng);
+/// The deterministic random draws of a stage: one [`ChaCha8Rng`] drawn in a
+/// fixed order.
+pub(crate) struct Draw(pub(crate) ChaCha8Rng);
 
 impl Draw {
+    /// A stream for a stage seed.
+    pub(crate) fn new(seed: Seed) -> Self {
+        Self(ChaCha8Rng::seed_from_u64(seed.0))
+    }
+
     /// Uniform in `[0, 1)`, 24 bits.
-    fn unit(&mut self) -> f32 {
+    pub(crate) fn unit(&mut self) -> f32 {
         (self.0.next_u32() >> 8) as f32 / (1u32 << 24) as f32
     }
 
-    fn span(&mut self, s: Span<f32>) -> f32 {
+    /// Uniform in `[-1, 1)`.
+    pub(crate) fn signed(&mut self) -> f32 {
+        2.0 * self.unit() - 1.0
+    }
+
+    pub(crate) fn span(&mut self, s: Span<f32>) -> f32 {
         s.min + (s.max - s.min) * self.unit()
     }
 
-    fn count(&mut self, s: Span<u32>) -> u32 {
+    pub(crate) fn count(&mut self, s: Span<u32>) -> u32 {
         let width = u64::from(s.max - s.min) + 1;
         s.min + (self.0.next_u64() % width) as u32
     }
 
-    fn index(&mut self, n: usize) -> usize {
+    pub(crate) fn index(&mut self, n: usize) -> usize {
         (self.0.next_u64() % n as u64) as usize
     }
 
     /// A random horizontal unit vector (rejection sampled, no trigonometry).
-    fn direction(&mut self) -> Vec2 {
+    pub(crate) fn direction(&mut self) -> Vec2 {
         loop {
             let v = Vec2::new(2.0 * self.unit() - 1.0, 2.0 * self.unit() - 1.0);
             let l2 = v.length_squared();

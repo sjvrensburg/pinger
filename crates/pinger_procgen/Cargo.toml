@@ -16,7 +16,9 @@ rand_chacha.workspace = true
 ron.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-# Added as later phase-4 tasks need them: noise, rayon (P4-03), image (P4-08).
+rayon.workspace = true
+# PNG encoding for the `trenchgen` binary only (the library hands it raw RGB).
+image.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

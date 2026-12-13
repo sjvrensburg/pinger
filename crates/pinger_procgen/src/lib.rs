@@ -5,32 +5,41 @@
 //!
 //! 1. [`graph`] *(P4-02)*: 3D macro graph of chambers, tunnels and chimneys
 //!    with guaranteed loops ([`build_graph`]).
-//! 2. `carve` *(P4-03)*: SDF + noise + cellular automata carving into slices.
-//!    Until then the volume is solid rock.
+//! 2. [`carve`](mod@carve) *(P4-03)*: SDF + noise + cellular automata carving
+//!    into slices, rayon over slices ([`carve()`]).
 //! 3. `materials` *(P4-04)*: silt basins, vent faults, wreckage near waypoints.
 //!    A no-op until then.
-//! 4. `thermal` *(P4-05)*: thermocline and SOFAR channel placement. Until
-//!    then each configured slot gets a thermocline at its middle.
+//! 4. [`thermal`] *(P4-05)*: thermocline and SOFAR channel placement, and the
+//!    Listener constraint ([`place_thermoclines`], [`listener_ok`]).
 //! 5. `placement` *(P4-06)*: spawn, recorders, extraction buoy, creature
 //!    territories, nav graph. Empty until then.
 //! 6. `readability` *(P4-07)*: headless CPU FDTD pings; reject unreadable
 //!    seeds. Until then the metrics hold only the graph's shape.
 //!
 //! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`.
-//! Output: [`GeneratedSector`]. Nothing here uses threads yet, so the output
-//! cannot depend on the thread count; P4-03 adds rayon over slices.
+//! Output: [`GeneratedSector`]. Only carving uses threads (rayon over
+//! slices), and each slice is a pure function of its index, so the output
+//! does not depend on the thread count.
 
+pub mod carve;
 pub mod config;
 pub mod dump;
 pub mod graph;
+mod noise;
 pub mod output;
+pub mod thermal;
 
 use pinger_core::Seed;
 use pinger_trench::{Thermocline, TrenchSectorVolume};
 
-pub use config::{BandConfig, ChamberConfig, GenConfig, PassageConfig, Span, ThermoclineSlot};
+pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
+pub use config::{
+    BandConfig, CarveConfig, ChamberConfig, GenConfig, NoiseOctave, PassageConfig, SofarConfig,
+    Span, ThermalConfig, ThermoclineSlot,
+};
 pub use graph::{Chamber, MacroGraph, Passage, PassageKind, build_graph};
 pub use output::{GenError, GeneratedSector, GraphMetrics, Placements, SectorMetrics};
+pub use thermal::{Thermal, ThermalMetrics, listener_chambers, listener_ok, place_thermoclines};
 
 /// Stage labels, in pipeline order. Each gets its own [`stage_seed`].
 pub const STAGES: [&str; 6] = [
@@ -56,29 +65,27 @@ pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<Generate
     cfg.validate()?;
     let seed = |stage: &str| stage_seed(campaign, sector, stage);
     let graph = build_graph(seed("graph"), cfg)?;
-    let mut volume = carve(seed("carve"), cfg, &graph);
+    let (mut volume, carving, carve_metrics) = carve(seed("carve"), cfg, &graph)?;
     paint_materials(seed("materials"), cfg, &graph, &mut volume);
-    let thermoclines = place_thermoclines(seed("thermal"), cfg, &graph);
-    for t in &thermoclines {
+    let thermal = place_thermoclines(seed("thermal"), cfg, &graph)?;
+    for t in &thermal.thermoclines {
         volume.add_thermocline(*t);
     }
-    let placements = place(seed("placement"), cfg, &graph, &thermoclines);
-    let metrics = measure(seed("readability"), cfg, &graph, &volume);
+    let placements = place(seed("placement"), cfg, &graph, &thermal.thermoclines);
+    let mut metrics = measure(seed("readability"), cfg, &graph, &volume);
+    metrics.carve = carve_metrics;
+    metrics.thermal = thermal.metrics;
     Ok(GeneratedSector {
         campaign,
         sector,
         volume,
         graph,
+        carving,
         placements,
-        thermoclines,
+        thermoclines: thermal.thermoclines,
+        sofar: thermal.sofar,
         metrics,
     })
-}
-
-/// P4-03 stand-in: the band as solid rock, the right size and depth.
-fn carve(_seed: Seed, cfg: &GenConfig, _graph: &MacroGraph) -> TrenchSectorVolume {
-    let b = &cfg.band;
-    TrenchSectorVolume::solid(b.width_cells, b.height_cells, b.slice_count, b.top_m)
 }
 
 /// P4-04 stand-in: everything stays rock.
@@ -88,19 +95,6 @@ fn paint_materials(
     _graph: &MacroGraph,
     _volume: &mut TrenchSectorVolume,
 ) {
-}
-
-/// P4-05 stand-in: one thermocline in the middle of each slot, at the
-/// slot's smallest energy loss. The graph already put a chimney across
-/// each whole slot.
-fn place_thermoclines(_seed: Seed, cfg: &GenConfig, _graph: &MacroGraph) -> Vec<Thermocline> {
-    cfg.thermoclines
-        .iter()
-        .map(|slot| Thermocline {
-            depth_m: slot.depth_m.mid(),
-            energy_loss: slot.energy_loss.min,
-        })
-        .collect()
 }
 
 /// P4-06 stand-in: nothing placed yet.
@@ -122,6 +116,7 @@ fn measure(
 ) -> SectorMetrics {
     SectorMetrics {
         graph: GraphMetrics::of(graph),
+        ..SectorMetrics::default()
     }
 }
 
@@ -158,6 +153,9 @@ mod tests {
             assert!(slot.energy_loss.contains(t.energy_loss));
         }
         assert_eq!(s.placements, Placements::default());
+        assert!(s.sofar.is_empty(), "SOFAR is off by default");
+        assert_eq!(s.carving.paths.len(), s.graph.passages.len());
+        assert!(s.metrics.carve.open_cells > 0);
         assert_eq!(s.metrics.graph, GraphMetrics::of(&s.graph));
         assert_eq!((s.campaign, s.sector), (Seed(1), 0));
     }

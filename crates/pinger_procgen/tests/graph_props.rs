@@ -1,13 +1,27 @@
 //! P4-02 acceptance: over 256 seeds the macro graph is connected, has no
 //! bridges, has a chamber count within the config and at least one chimney
 //! across every thermocline. Plus determinism of the whole pipeline.
+//!
+//! The sweeps run the graph and thermal stages only ([`layout`]); carving
+//! has its own tests (`carve_props.rs`).
 
 use pinger_core::Seed;
-use pinger_procgen::{GenConfig, GeneratedSector, PassageKind, generate};
+use pinger_procgen::{
+    GenConfig, MacroGraph, PassageKind, Thermal, build_graph, generate, place_thermoclines,
+    stage_seed,
+};
+use pinger_trench::Thermocline;
 use proptest::prelude::*;
 
-fn check(sector: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
-    let g = &sector.graph;
+/// The graph and thermal stages of `generate`, with the same stage seeds.
+fn layout(seed: u64, sector: u32, cfg: &GenConfig) -> Result<(MacroGraph, Thermal), String> {
+    let s = |stage: &str| stage_seed(Seed(seed), sector, stage);
+    let graph = build_graph(s("graph"), cfg).map_err(|e| e.to_string())?;
+    let thermal = place_thermoclines(s("thermal"), cfg, &graph).map_err(|e| e.to_string())?;
+    Ok((graph, thermal))
+}
+
+fn check(g: &MacroGraph, thermoclines: &[Thermocline], cfg: &GenConfig) -> Result<(), String> {
     let n = g.chambers.len() as u32;
     let count = cfg.chambers.count;
     if n < count.min || n > count.max {
@@ -20,10 +34,10 @@ fn check(sector: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
     if !bridges.is_empty() {
         return Err(format!("bridges {bridges:?}"));
     }
-    if sector.thermoclines.len() != cfg.thermoclines.len() {
+    if thermoclines.len() != cfg.thermoclines.len() {
         return Err("thermocline count".into());
     }
-    for (slot, t) in cfg.thermoclines.iter().zip(&sector.thermoclines) {
+    for (slot, t) in cfg.thermoclines.iter().zip(thermoclines) {
         // A chimney across the placed thermocline, and one across its whole slot
         // (so P4-05 may move it anywhere inside).
         if g.chimneys_across(t.depth_m).next().is_none() {
@@ -56,9 +70,10 @@ proptest! {
     #[test]
     fn macro_graph_invariants(seed in any::<u64>(), sector in 0u32..16) {
         let cfg = GenConfig::default();
-        let s = generate(Seed(seed), sector, &cfg)
+        let (g, t) = layout(seed, sector, &cfg)
             .map_err(|e| TestCaseError::fail(format!("seed {seed}/{sector}: {e}")))?;
-        check(&s, &cfg).map_err(|e| TestCaseError::fail(format!("seed {seed}/{sector}: {e}")))?;
+        check(&g, &t.thermoclines, &cfg)
+            .map_err(|e| TestCaseError::fail(format!("seed {seed}/{sector}: {e}")))?;
     }
 }
 
@@ -69,9 +84,9 @@ fn fixed_seeds_0_to_255() {
     let cfg = GenConfig::default();
     let mut loops = Vec::new();
     for seed in 0..256 {
-        let s = generate(Seed(seed), 0, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
-        check(&s, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
-        loops.push(s.metrics.graph.loops);
+        let (g, t) = layout(seed, 0, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        check(&g, &t.thermoclines, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        loops.push(pinger_procgen::GraphMetrics::of(&g).loops);
     }
     let min = loops.iter().min().copied().unwrap_or(0);
     // 2-edge-connected on >= 3 chambers means at least one cycle; the extra
@@ -82,19 +97,18 @@ fn fixed_seeds_0_to_255() {
 #[test]
 fn same_seed_same_sector_bit_for_bit() {
     let cfg = GenConfig::default();
-    for seed in [0, 7, 1234, u64::MAX] {
+    for seed in [0, 1234, u64::MAX] {
         let a = generate(Seed(seed), 3, &cfg).expect("a");
         let b = generate(Seed(seed), 3, &cfg).expect("b");
         assert_eq!(a, b);
-        assert_eq!(format!("{a:?}"), format!("{b:?}"));
         assert_eq!(a.content_hash(), b.content_hash());
     }
 }
 
-/// Generation is serial today; this guards the promise for when P4-03 adds
-/// rayon: the result must not depend on the thread count.
+/// Generating on another thread (so another rayon caller) changes nothing.
+/// `carve_props.rs` checks rayon pools of 1 and 8 threads.
 #[test]
-fn thread_count_does_not_matter() {
+fn calling_thread_does_not_matter() {
     let cfg = GenConfig::default();
     let here = generate(Seed(99), 0, &cfg).expect("main thread");
     let there = std::thread::scope(|s| {

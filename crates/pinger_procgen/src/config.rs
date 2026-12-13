@@ -6,8 +6,9 @@
 //! The defaults are the vertical slice (GDD section 12): one 200 m band,
 //! 6–8 chambers, loops, chimneys and one thermocline (open questions Q73–Q77).
 //!
-//! Later phase-4 stages add their own sections (carving noise in P4-03,
-//! materials in P4-04, readability thresholds in P4-07).
+//! Each stage reads its own section: `carve` (P4-03, open questions Q78–Q80)
+//! and `thermal` (P4-05, Q81–Q82). Later phase-4 stages add theirs
+//! (materials in P4-04, readability thresholds in P4-07).
 
 use std::path::Path;
 
@@ -85,6 +86,10 @@ pub struct GenConfig {
     /// (P4-02) guarantees a chimney through each; P4-05 picks the exact depth
     /// inside each slot.
     pub thermoclines: Vec<ThermoclineSlot>,
+    /// Turning the graph into rock and water (P4-03).
+    pub carve: CarveConfig,
+    /// Thermocline depths, SOFAR channels and the Listener constraint (P4-05).
+    pub thermal: ThermalConfig,
 }
 
 impl Default for GenConfig {
@@ -94,6 +99,8 @@ impl Default for GenConfig {
             chambers: ChamberConfig::default(),
             passages: PassageConfig::default(),
             thermoclines: vec![ThermoclineSlot::default()],
+            carve: CarveConfig::default(),
+            thermal: ThermalConfig::default(),
         }
     }
 }
@@ -258,6 +265,280 @@ impl Default for ThermoclineSlot {
     }
 }
 
+/// One octave of the gradient noise added to the carved signed distance.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoiseOctave {
+    /// Horizontal feature size, metres (vertical: times
+    /// [`CarveConfig::noise_vertical_stretch`]).
+    pub wavelength_m: f32,
+    /// Largest amount it moves a wall, metres (positive noise adds rock).
+    pub amplitude_m: f32,
+}
+
+impl Default for NoiseOctave {
+    fn default() -> Self {
+        Self {
+            wavelength_m: 32.0,
+            amplitude_m: 0.0,
+        }
+    }
+}
+
+/// Carving (P4-03): how the macro graph becomes rock and water (Q78–Q80).
+///
+/// The water is a smooth union of the chamber ellipsoids and the passages
+/// (tapered capsules along a wandering centreline), plus gradient noise.
+/// Every passage and chamber also has a protected **core** that noise and
+/// smoothing never close.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CarveConfig {
+    /// Noise octaves, summed (fractal noise).
+    pub noise: Vec<NoiseOctave>,
+    /// Vertical wavelengths are this many times the horizontal ones (flatter,
+    /// strata-like features that 5 m slices can resolve).
+    pub noise_vertical_stretch: f32,
+    /// Domain warp: the shapes (not their protected cores) are sampled at a
+    /// point moved sideways by up to this much, metres, so outlines meander.
+    pub warp_m: f32,
+    /// Feature size of the warp, metres.
+    pub warp_wavelength_m: f32,
+    /// Smooth-union radius where passages meet chambers and each other, metres.
+    pub blend_m: f32,
+    /// Each end of a passage flares up to this fraction wider than its radius.
+    pub mouth_flare: f32,
+    /// Passage centrelines are split into segments about this long, metres;
+    /// the joints between them wander.
+    pub wander_segment_m: f32,
+    /// Largest sideways wander of a tunnel joint, metres.
+    pub wander_m: f32,
+    /// Largest vertical wander of a tunnel joint, metres.
+    pub wander_vertical_m: f32,
+    /// Largest sideways wander of a chimney joint, metres.
+    pub chimney_wander_m: f32,
+    /// Extra lobes per chamber: smaller ellipsoids inside its depth range,
+    /// off-centre, so footprints are irregular and walls have alcoves.
+    pub lobes: Span<u32>,
+    /// A lobe's horizontal radius, as a fraction of its chamber's.
+    pub lobe_radius: Span<f32>,
+    /// A lobe's half height, as a fraction of its chamber's.
+    pub lobe_half_height: Span<f32>,
+    /// A lobe reaches at most this many chamber radii from the centre.
+    pub lobe_reach: f32,
+    /// Inner joints of a passage are up to this fraction wider than its radius.
+    pub bulge: f32,
+    /// Overhangs: a chamber's centre shifts sideways by up to this much
+    /// between its middle and its ceiling or floor (shear), metres.
+    pub lean_m: f32,
+    /// Overhangs: and by up to this much more at both ceiling and floor
+    /// (bend), metres.
+    pub bend_m: f32,
+    /// The protected core of a passage has radius
+    /// `passages.min_clearance_m / 2 + core_margin_m`, metres.
+    pub core_margin_m: f32,
+    /// The protected core of a chamber: its ellipsoid scaled by this.
+    pub chamber_core: f32,
+    /// Smallest open width across a passage the clearance check accepts
+    /// (perpendicular to it, horizontally), metres. The vertical minimum is
+    /// `passages.min_clearance_m`.
+    pub min_horizontal_clearance_m: f32,
+    /// Cellular-automata smoothing passes per slice.
+    pub ca_passes: u32,
+    /// A water cell turns to rock with at least this many rock neighbours (of 8).
+    pub ca_fill_at: u32,
+    /// A rock cell turns to water with at most this many rock neighbours (of 8).
+    pub ca_clear_at: u32,
+    /// Cells this close to a protected core (metres outside it) never turn to rock.
+    pub ca_protect_m: f32,
+    /// Fill water the entry cannot reach (sealed pockets) with rock.
+    pub seal_pockets: bool,
+}
+
+impl Default for CarveConfig {
+    fn default() -> Self {
+        // Q79: a 40 m swell, 14 m lumps and 5 m roughness; 2 CA passes.
+        Self {
+            noise: vec![
+                NoiseOctave {
+                    wavelength_m: 64.0,
+                    amplitude_m: 12.0,
+                },
+                NoiseOctave {
+                    wavelength_m: 20.0,
+                    amplitude_m: 4.5,
+                },
+                NoiseOctave {
+                    wavelength_m: 6.0,
+                    amplitude_m: 1.2,
+                },
+            ],
+            noise_vertical_stretch: 1.5,
+            warp_m: 14.0,
+            warp_wavelength_m: 100.0,
+            blend_m: 10.0,
+            mouth_flare: 0.4,
+            lobes: Span::new(1, 3),
+            lobe_radius: Span::new(0.35, 0.6),
+            lobe_half_height: Span::new(0.4, 0.8),
+            lobe_reach: 1.25,
+            bulge: 0.8,
+            wander_segment_m: 30.0,
+            wander_m: 10.0,
+            wander_vertical_m: 3.0,
+            chimney_wander_m: 3.0,
+            lean_m: 10.0,
+            bend_m: 8.0,
+            core_margin_m: 1.0,
+            chamber_core: 0.5,
+            min_horizontal_clearance_m: 8.0,
+            ca_passes: 2,
+            ca_fill_at: 5,
+            ca_clear_at: 3,
+            ca_protect_m: 2.0,
+            seal_pockets: true,
+        }
+    }
+}
+
+impl CarveConfig {
+    /// Largest amount the noise can move a wall, metres (gradient noise stays
+    /// within ±1 per octave; 10 % headroom).
+    pub fn noise_bound_m(&self) -> f32 {
+        1.1 * self.noise.iter().map(|o| o.amplitude_m).sum::<f32>()
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.noise.len() > 8 {
+            return Err("carve.noise: at most 8 octaves".into());
+        }
+        for (i, o) in self.noise.iter().enumerate() {
+            if !(o.wavelength_m.is_finite() && o.wavelength_m > 0.0) {
+                return Err(format!("carve.noise[{i}].wavelength_m must be > 0"));
+            }
+            if !(o.amplitude_m.is_finite() && o.amplitude_m >= 0.0) {
+                return Err(format!("carve.noise[{i}].amplitude_m must be >= 0"));
+            }
+        }
+        for (what, v) in [
+            ("carve.blend_m", self.blend_m),
+            ("carve.mouth_flare", self.mouth_flare),
+            ("carve.bulge", self.bulge),
+            ("carve.warp_m", self.warp_m),
+            ("carve.wander_m", self.wander_m),
+            ("carve.wander_vertical_m", self.wander_vertical_m),
+            ("carve.chimney_wander_m", self.chimney_wander_m),
+            ("carve.lean_m", self.lean_m),
+            ("carve.bend_m", self.bend_m),
+            ("carve.core_margin_m", self.core_margin_m),
+            ("carve.ca_protect_m", self.ca_protect_m),
+            (
+                "carve.min_horizontal_clearance_m",
+                self.min_horizontal_clearance_m,
+            ),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("carve.noise_vertical_stretch", self.noise_vertical_stretch),
+            ("carve.wander_segment_m", self.wander_segment_m),
+            ("carve.warp_wavelength_m", self.warp_wavelength_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
+        self.lobes.check("carve.lobes")?;
+        if self.lobes.max > 8 {
+            return Err("carve.lobes: at most 8".into());
+        }
+        for (what, s) in [
+            ("carve.lobe_radius", self.lobe_radius),
+            ("carve.lobe_half_height", self.lobe_half_height),
+        ] {
+            s.check_positive(what)?;
+            if s.max > 1.0 {
+                return Err(format!("{what} must lie in (0, 1]"));
+            }
+        }
+        if !(self.lobe_reach.is_finite() && self.lobe_reach >= self.lobe_radius.max) {
+            return Err("carve.lobe_reach must be >= lobe_radius.max".into());
+        }
+        if !(self.chamber_core > 0.0 && self.chamber_core <= 1.0) {
+            return Err("carve.chamber_core must lie in (0, 1]".into());
+        }
+        if self.ca_passes > 8 || self.ca_fill_at > 8 || self.ca_clear_at > 8 {
+            return Err("carve: ca_passes and the CA thresholds must be <= 8".into());
+        }
+        if self.ca_clear_at >= self.ca_fill_at {
+            return Err("carve.ca_clear_at must be < ca_fill_at".into());
+        }
+        Ok(())
+    }
+}
+
+/// Thermoclines and SOFAR channels (P4-05, Q81–Q82).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThermalConfig {
+    /// Candidate depths drawn per slot; the one giving the most chambers that
+    /// pass the Listener constraint wins (ties: the first drawn).
+    pub depth_candidates: u32,
+    /// Review B8: a Listener patrol chamber needs a thermocline at most this
+    /// far below its floor, metres (or a chimney through one).
+    pub listener_reach_m: f32,
+    /// SOFAR channels (GDD 6). Off for the vertical slice.
+    pub sofar: SofarConfig,
+}
+
+impl Default for ThermalConfig {
+    fn default() -> Self {
+        Self {
+            depth_candidates: 8,
+            listener_reach_m: 40.0,
+            sofar: SofarConfig::default(),
+        }
+    }
+}
+
+/// SOFAR channels: thin bands trapped between two thermoclines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SofarConfig {
+    /// Whether the generator makes SOFAR channels at all.
+    pub enabled: bool,
+    /// Two neighbouring thermoclines at most this far apart bound a channel, metres.
+    pub max_thickness_m: f32,
+}
+
+impl Default for SofarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_thickness_m: 40.0,
+        }
+    }
+}
+
+impl ThermalConfig {
+    fn check(&self) -> Result<(), String> {
+        if self.depth_candidates == 0 {
+            return Err("thermal.depth_candidates must be >= 1".into());
+        }
+        for (what, v) in [
+            ("thermal.listener_reach_m", self.listener_reach_m),
+            ("thermal.sofar.max_thickness_m", self.sofar.max_thickness_m),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl GenConfig {
     /// Parse a config from RON text and [`validate`](Self::validate) it.
     pub fn from_ron(text: &str) -> Result<Self, GenError> {
@@ -375,7 +656,8 @@ impl GenConfig {
             }
             previous = t.depth_m.max;
         }
-        Ok(())
+        self.carve.check()?;
+        self.thermal.check()
     }
 }
 

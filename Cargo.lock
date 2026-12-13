@@ -4949,12 +4949,14 @@ name = "pinger_procgen"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "image",
  "petgraph",
  "pinger_acoustics",
  "pinger_core",
  "pinger_trench",
  "proptest",
  "rand_chacha",
+ "rayon",
  "ron",
  "serde",
  "thiserror 2.0.21",

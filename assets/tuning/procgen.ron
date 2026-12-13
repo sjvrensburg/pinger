@@ -1,8 +1,8 @@
-// Procedural sector generator (pinger_procgen::GenConfig, P4-01/P4-02).
+// Procedural sector generator (pinger_procgen::GenConfig, P4-01..P4-05).
 // Loaded by `cargo trenchgen` (--config overrides); the game reads it from P4-10.
 // Metres everywhere, depth positive down. A field left out takes the struct
 // default, which equals this file: keep sections complete.
-// Defaults and their reasons: open questions Q73-Q77.
+// Defaults and their reasons: open questions Q73-Q82.
 (
     band: (
         // The vertical slice: one 200 m band (slices 3000-3195 m, 5 m apart)
@@ -58,4 +58,73 @@
             energy_loss: (min: 0.95, max: 0.98),
         ),
     ],
+    // Carving (P4-03, Q78-Q80): chamber ellipsoids + lobes and tapered capsules
+    // along wandering centrelines, smooth union, domain warp, fractal noise,
+    // per-slice cellular automata. Protected cores keep every passage open
+    // (radius passages.min_clearance_m / 2 + core_margin_m).
+    carve: (
+        // Fractal gradient noise added to the signed distance (+ adds rock).
+        noise: [
+            (wavelength_m: 64.0, amplitude_m: 12.0),
+            (wavelength_m: 20.0, amplitude_m: 4.5),
+            (wavelength_m: 6.0, amplitude_m: 1.2),
+        ],
+        // Vertical wavelengths are this many times the horizontal ones.
+        noise_vertical_stretch: 1.5,
+        // Shapes are sampled at a point moved sideways by up to warp_m.
+        warp_m: 14.0,
+        warp_wavelength_m: 100.0,
+        // Smooth-union radius where passages meet chambers and each other.
+        blend_m: 10.0,
+        // Passage mouths flare up to this fraction wider.
+        mouth_flare: 0.4,
+        // Extra off-centre lobes per chamber, inside its depth range: radius and
+        // half height as fractions of the chamber's, reach in chamber radii.
+        lobes: (min: 1, max: 3),
+        lobe_radius: (min: 0.35, max: 0.6),
+        lobe_half_height: (min: 0.4, max: 0.8),
+        lobe_reach: 1.25,
+        // Inner passage joints are up to this fraction wider.
+        bulge: 0.8,
+        // Passage centrelines: segment length, sideways / vertical wander of
+        // tunnel joints, sideways wander of chimney joints.
+        wander_segment_m: 30.0,
+        wander_m: 10.0,
+        wander_vertical_m: 3.0,
+        chimney_wander_m: 3.0,
+        // Overhangs: a chamber shifts sideways by lean*u + bend*u^2 (u = -1 at
+        // its ceiling, +1 at its floor).
+        lean_m: 10.0,
+        bend_m: 8.0,
+        // Protected cores: passage core radius = min_clearance_m / 2 + this;
+        // chamber core = its ellipsoid scaled by chamber_core.
+        core_margin_m: 1.0,
+        chamber_core: 0.5,
+        // The clearance check's horizontal minimum (vertical: min_clearance_m).
+        min_horizontal_clearance_m: 8.0,
+        // Cellular automata per slice: water fills with >= ca_fill_at rock
+        // neighbours (of 8), rock clears with <= ca_clear_at; never within
+        // ca_protect_m of a core.
+        ca_passes: 2,
+        ca_fill_at: 5,
+        ca_clear_at: 3,
+        ca_protect_m: 2.0,
+        // Fill water the entry cannot reach with rock.
+        seal_pockets: true,
+    ),
+    // Thermoclines and SOFAR (P4-05, Q81-Q82).
+    thermal: (
+        // Depths drawn per slot; the one most chambers can host a Listener
+        // under wins (review B8).
+        depth_candidates: 8,
+        // B8: a thermocline at most this far below a chamber's floor (or a
+        // chimney from it through one).
+        listener_reach_m: 40.0,
+        // SOFAR channels between two thermoclines at most max_thickness_m
+        // apart. Off for the vertical slice.
+        sofar: (
+            enabled: false,
+            max_thickness_m: 40.0,
+        ),
+    ),
 )
