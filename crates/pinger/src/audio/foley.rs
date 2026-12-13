@@ -550,6 +550,7 @@ mod tests {
             onset_tick: id,
             duration_ticks: 1,
             is_self,
+            muffle_db: 0,
         }
     }
 
