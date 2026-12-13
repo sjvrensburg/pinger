@@ -11,14 +11,14 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 |---|---|---|---|---|
 | P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | done (6a65335) |
 | P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | done (641d756) |
-| P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | done (SHA) |
+| P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | done (d0b04cf) |
 | P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | todo |
 | P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (641d756) |
 | P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (7bca61e) |
 | P5-07 | Haptics (gamepad rumble) | P2-13 | F | todo |
-| P5-08 | Audio scheduling tests | P5-03 | F | done (6c725d6) |
+| P5-08 | Audio scheduling tests | P5-03 | F | done (d0b04cf) |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (6a65335) |
-| P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (6c725d6) |
+| P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (d0b04cf) |
 
 ---
 
@@ -113,8 +113,6 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
   (asserted). Result: **1:1** both ways, hydrophone samplers ↔ world cues, each started within ±1 tick of its cue's onset
   (all on it), all in the `HydrophonePool`, no self cue among them and none on the hull bus; every voice assigned a
   sampler that tick, the hydrophone bus audible after its voices, no loop outliving its cue; and the checksums with audio
-  equal those without (audio never feeds back). **TODO when P5-02 lands (hull side):** `impl CueTagged for FoleyVoice`
-  (its `cue_id`), register `Starts<FoleyVoice>` and `on_start::<FoleyVoice>`, and call
-  `assert_one_to_one("hull", .., cues.filter(is_self), Pool::Hull)`: every self cue one foley sampler on the hull bus
-  within ±1 tick, and back. Continuous self cues (machinery) may need the foley's own start/stop rule instead of one
-  sampler per cue id; adjust the helper if P5-02 keeps one loop per signature.
+  equal those without (audio never feeds back). **Hull side (lead, after the P5-02 merge):** `FoleyVoice` is
+  `CueTagged` too, and `assert_one_to_one("hull", .., self cues, Pool::Hull)` passes: every self cue (pings, the launch
+  thunk, machinery) has exactly one foley sampler in the `HullPool` within ±1 tick, and back.
