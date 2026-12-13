@@ -15,7 +15,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 | P3-03 | Perception fusion â†’ `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (965e083) |
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
 | P3-05 | Latcher | P3-04, P2-08 | E | done (965e083) |
-| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b <sha>) |
+| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b df04039) |
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
