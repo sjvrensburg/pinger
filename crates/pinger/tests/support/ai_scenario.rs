@@ -13,6 +13,9 @@
 //! * [`Scenario::place_sub`] moves the sub (test setup only: it is not a
 //!   command, so a replay of that run does not reproduce it).
 //! * [`Scenario::events`]: every `CreatureEvent` so far.
+//! * [`Scenario::hear`]: put a made-up [`Heard`] straight into a creature's
+//!   brain (setup only, like `place_sub`: a sound at a chosen estimate, e.g.
+//!   one inside rock, without the ledger's noise).
 //!
 //! Include it with `#[path = "support/ai_scenario.rs"] mod ai_scenario;`.
 #![allow(dead_code)]
@@ -21,16 +24,18 @@ use bevy::prelude::*;
 use pinger::AppState;
 use pinger::LaunchOptions;
 use pinger::ai::{
-    AiSystems, Creature, CreatureEvent, CreatureId, CreatureTuning, ListenerBody, ListenerContact,
-    SpawnPoint, Species, set_creature_tuning,
+    AiSystems, Creature, CreatureEvent, CreatureId, CreatureNav, CreatureTuning, ListenerBody,
+    ListenerContact, SpawnPoint, Species, set_creature_tuning, species_tuning,
 };
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
 use pinger::runtime::RuntimeMode;
 use pinger::testing::{headless_app_with, run_until, sim_tick, step_fixed};
+use pinger::tuning::Tuned;
 use pinger::vessel::Vessel;
 use pinger_agent_protocol::{Checkpoint, PilotAction, PilotCommand, UiCommand};
-use pinger_core::TrenchPos;
+use pinger_core::{Seed, TrenchPos};
+use pinger_fauna::{Brain, BrainInputs, FaunaTuning, Heard, OwnState, Touch, creature_rng};
 use pinger_trench::shared_test_sector;
 
 /// Every creature event so far.
@@ -236,6 +241,37 @@ impl Scenario {
             v.state.vel = Vec3::ZERO;
         }
         self.act(PilotAction::Retrim);
+    }
+
+    /// Creature `id` hears `heard` now: one extra brain tick of zero
+    /// length with only that sound (setup only; not replayable). Its
+    /// `t_arrival_s` is set to now.
+    pub fn hear(&mut self, id: u32, mut heard: Heard) {
+        let now_s = self.tick().saturating_sub(1) as f64 / 60.0;
+        heard.t_arrival_s = now_s;
+        let w = self.app.world_mut();
+        let nav = w.resource::<CreatureNav>().0.clone();
+        let fauna = w.resource::<Tuned<FaunaTuning>>().0.clone();
+        let mut q = w.query::<&mut Creature>();
+        let mut c = q
+            .iter_mut(w)
+            .find(|c| c.id == CreatureId(id))
+            .expect("no such creature");
+        let pos = c.body.pos;
+        let tuning = &species_tuning(&fauna, c.species).brain;
+        let mut rng = creature_rng(Seed(0), "test/hear", u64::from(id), 0);
+        c.brain.tick(
+            &BrainInputs {
+                time_s: now_s,
+                own: OwnState { pos },
+                heard: &[heard],
+                touch: Touch::None,
+                nav: &nav,
+                tuning,
+            },
+            0.0,
+            &mut rng,
+        );
     }
 
     /// Every creature event so far.

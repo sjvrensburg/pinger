@@ -11,7 +11,8 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
 **Gate result (P3-12, `agent_threat_bots_gate`, 2026-12-13):** **met.** `cautious` survives the scripted
 Listener encounter by the thermocline drop in **49/50 (98 %)** seeded runs; `reckless` survives **0/50 (0 %)**
 (every reckless dive is breached before it reaches the shaft). 100 games, ~10 200 game s, ~60 s wall at 16
-games at once. Encounter and survival definition: open question Q62.
+games at once. Encounter and survival definition: open question Q62. Re-run after the Q64(b) fix (P3-09):
+`cautious` **50/50**, `reckless` 0/50.
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
@@ -23,7 +24,7 @@ games at once. Encounter and survival definition: open question Q62.
 | P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b df04039) |
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
-| P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
+| P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | done |
 | P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
 | P3-11 | Oracle observation channel | P2-14, P3-06 | G | done (bdaab0a) |
 | P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done (d542aaa) |
@@ -134,7 +135,7 @@ games at once. Encounter and survival definition: open question Q62.
   (`DiveEnded`, HUD line, observation `dive_end`, `dive_ended` event; Q52); a Listener in the default world (Q53);
   Listener ears and track tuning (Q54). Acceptance (`crates/pinger/tests/ai_listener.rs`,
   `ai_listener_drop_sweep`, 50 seeds each): the drop loses the Listener within 30 s in **48/50 (96 %)**, the
-  control is caught in **50/50 (100 %)**. The P2-16 waypoint gate runs without the Listener (Q53).
+  control is caught in **50/50 (100 %)** (unchanged after the Q64(b) fix, P3-09). The P2-16 waypoint gate runs without the Listener (Q53).
 
 ### P3-07 · Clatter charges (stretch)
 - **Spec:** A throwable that sinks (simple ballistic + drag) and, after impact, emits 3–6 ping-like clicks
@@ -165,6 +166,37 @@ games at once. Encounter and survival definition: open question Q62.
   per strike, the cooldown held, two hits end the dive (HUD, observation, commands ignored); an agent session gets
   `dive_end` and one `dive_ended` event; determinism, checksums and replay; fair observations carry nothing of
   the Listener.
+- **Done (P3-09):** one file per species kept (`ai_latcher.rs`, `ai_listener.rs`, `listener_body.rs`), and
+  `crates/pinger/tests/ai_scenarios.rs` as the suite's index (its module docs) plus the gap scenarios: P3-04 at game
+  level for both species, the Listener's patrol → investigate → lose interest → patrol, the Latcher's ears, and the
+  Q64(b) regression. The harness gained `Scenario::hear` (a made-up `Heard` straight into a brain; setup only).
+  **Q64(b) fixed** in `pinger_fauna::brain`: a brain stalled short of its goal (its body moved less than
+  `stall_speed_mps · dt`) counts as holding, so an investigation of a target in rock ends. Before → after: drop
+  sweep 48/50 → 48/50, control 50/50 → 50/50; phase gate cautious 49/50 → 50/50, reckless 0/50 → 0/50.
+  Timing: every scenario dive ≤ 1.6 s in release, measured on a loaded machine (the multi-dive tests,
+  `drop_and_control_go_opposite_ways` with 6 dives and the determinism tests with a replay, take ~3 s in all);
+  the default debug `cargo test` runs each in < 7 s, so nothing new is `#[ignore]`d.
+
+  | Acceptance criterion | Covered by |
+  |---|---|
+  | P3-04: FSM transition tables | `pinger_fauna` `brain::tests::transition_table` |
+  | P3-04: driven by `Heard` and time only; no creature reads the sub's position | `pinger_fauna/tests/brain.rs` `inputs_carry_no_ground_truth` (compile-time); `ai_scenarios` `a_silent_sub_beside_both_species_is_never_noticed`; `ai_latcher` `a_dark_still_sub_is_never_approached` |
+  | P3-04: investigates the origin, not the sub | `pinger_fauna/tests/brain.rs` `investigates_the_origin_not_the_sub`; `ai_latcher` `it_goes_where_it_heard_the_sub_not_where_the_sub_went`; `ai_scenarios` `a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol` |
+  | P3-04: nav graph; the Listener changes depth band only through the chimney | `pinger_fauna` `test_sector::tests::only_the_chimney_crosses_the_thermocline`; `ai_listener` `it_changes_depth_band_only_through_the_chimney_and_never_enters_rock` |
+  | P3-05: slow (≤ 1.5 m/s), lives in a silt bed, attaches | `ai_latcher` `a_sub_idling_near_the_silt_basin_draws_the_latcher_and_it_attaches` |
+  | P3-05: hears only hull vibration, within ~60 m | `ai_scenarios` `a_latcher_hears_only_hull_vibration_and_only_within_60_m` |
+  | P3-05: the scrape is heard (115 dB, not `self`) | `ai_latcher` `the_pilot_hears_the_scrape_as_a_contact_on_the_hull` |
+  | P3-05: each detach path in a scenario | `ai_latcher` `detach_a_dark_and_still_for_eight_seconds`, `detach_b_a_damaging_scrape_on_rock_knocks_it_off_but_a_ram_does_not`, `detach_c_the_debug_deterrent` |
+  | P3-05: an attached Latcher raises the Listener's interest | `ai_latcher` `an_attached_latcher_raises_a_listeners_interest` |
+  | P3-06: the drop loses it within 30 s in ≥ 80 %; the control is caught in ≥ 80 % | `ai_listener` `ai_listener_drop_sweep` (ignored, 50 seeds: 48/50, 50/50), `drop_and_control_go_opposite_ways` (3 seeds, always) |
+  | P3-06: acoustic absence (the void) | `listener_body` `a_body_in_the_slice_swallows_the_sweep`, `moving_the_body_away_restores_the_echo`; `ai_listener` `the_body_and_its_void_follow_the_creature` |
+  | P3-06: ghost presence (outline, sounder blip) | `listener_body` `a_body_below_shows_as_a_ghost_outline_and_a_sounder_blip` |
+  | P3-06: patrol → investigate on `Heard` → hunt; every `Heard` refreshes the target | `ai_scenarios` `a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol`; the drop and control (hunts on two pings); `pinger_fauna` `brain::tests::hunt_follows_every_new_sound` |
+  | P3-06: one heavy hit; low hull ends the dive | `ai_listener` `one_hit_per_strike_and_two_end_the_dive`, `an_agent_is_told_the_dive_ended`; `listener_body` `contact_hits_once_per_cooldown` |
+  | P3-06: loses interest after `T` s without a `Heard` | hunt: the drop sweep; investigation: `ai_scenarios` `a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol` (listens ≥ `T` at the spot); a target in rock (Q64b): `ai_scenarios` `q64_an_investigation_of_a_sound_in_rock_beside_the_chimney_ends`; `pinger_fauna` `brain::tests::loses_interest_after_t_seconds_of_silence`, `an_investigation_stalled_short_of_an_unreachable_target_ends` |
+  | P3-06: a thermocline costs 13–17 dB per crossing | `pinger_acoustics` `ledger::tests::thermocline_crossings_use_layer_strength` |
+  | P3-07: a Listener led away by a clatter charge | `ai_clatter.rs` (separate branch) |
+  | All: deterministic, hashed, replays; fair observations carry nothing of the creatures | `ai_latcher` `creatures_are_deterministic_hashed_and_replay`, `fair_observations_carry_nothing_of_the_creatures`; `ai_listener` `deterministic_hashed_and_replays`, `fair_observations_carry_nothing_of_the_listener` |
 
 ### P3-10 · `HeardCue` perception
 - **Depends:** P3-01, P2-14

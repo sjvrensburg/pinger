@@ -40,15 +40,24 @@
 //!    * Hunt: `T` seconds without a counted sound, wherever the creature is.
 //!      A hunt lives on fresh sounds; a sub that goes quiet is lost.
 //!    * Investigate: `T` seconds without a counted sound **and** `T` seconds
-//!      holding at the target (or holding because it is unreachable). An
-//!      investigation goes and looks, then listens; it is not abandoned on
-//!      the way, however far the sound came from.
+//!      holding at the target (or holding because it is unreachable, or
+//!      **stalled** short of it: see below). An investigation goes and looks,
+//!      then listens; it is not abandoned on the way, however far the sound
+//!      came from.
 //!    * Attack: `release_after_s` without a counted sound (the Latcher lets
 //!      go of a sub that has gone quiet).
 //! 5. **Settled**: the linger time in LoseInterest is over
 //!    (`linger_s · (1 ± linger_jitter)`, drawn from the RNG on entry).
 //! 6. **Arrived**: within `arrive_radius_m` of the current goal (a patrol
 //!    node, the home point, or the target).
+//!
+//! **Stalled** (open question Q64): a creature that wants to move but whose
+//! body moved less than `stall_speed_mps · dt` since its last tick is
+//! holding too. The brain knows only the nav graph, not the rock: a target
+//! estimated inside rock (a sound heard through a chimney wall) is one its
+//! body can only press against, short of the arrive radius, so without this
+//! the investigation never ended. The brain measures this itself, from its
+//! own position tick to tick; nothing about the world comes in.
 //!
 //! LoseInterest re-engages like Idle on `Noticed` / `Alarmed`, ignores
 //! `Contact` (the creature recoils after an attack; otherwise a striker
@@ -264,6 +273,10 @@ pub struct BrainTuning {
     pub investigate_speed_mps: f32,
     /// Speed when hunting and striking, m/s.
     pub hunt_speed_mps: f32,
+    /// Moving slower than this while it has somewhere to go counts as
+    /// holding (stalled short of an unreachable goal, Q64), m/s; below
+    /// `investigate_speed_mps`.
+    pub stall_speed_mps: f32,
 }
 
 impl Default for BrainTuning {
@@ -289,6 +302,7 @@ impl Default for BrainTuning {
             patrol_speed_mps: 1.0,
             investigate_speed_mps: 2.0,
             hunt_speed_mps: 3.0,
+            stall_speed_mps: 0.1,
         }
     }
 }
@@ -315,6 +329,7 @@ impl BrainTuning {
             ("patrol_speed_mps", self.patrol_speed_mps),
             ("investigate_speed_mps", self.investigate_speed_mps),
             ("hunt_speed_mps", self.hunt_speed_mps),
+            ("stall_speed_mps", self.stall_speed_mps),
         ];
         if let Some(hold) = self.attack_hold_s {
             values.push(("attack_hold_s", hold));
@@ -338,6 +353,12 @@ impl BrainTuning {
         }
         if self.arrive_radius_m <= 0.0 || self.lose_interest_after_s <= 0.0 {
             return Err("arrive_radius_m and lose_interest_after_s must be > 0".into());
+        }
+        if self.stall_speed_mps >= self.investigate_speed_mps {
+            return Err(format!(
+                "stall_speed_mps ({}) must be below investigate_speed_mps ({})",
+                self.stall_speed_mps, self.investigate_speed_mps
+            ));
         }
         if self.track_gate_sigmas <= 0.0 {
             return Err("track_gate_sigmas must be > 0".into());
@@ -463,9 +484,12 @@ pub struct CreatureBrain {
     state_time_s: f32,
     /// How long this LoseInterest lingers (drawn on entry).
     linger_for_s: f32,
-    /// Seconds holding position in the current state (at the goal, or
-    /// unable to reach it).
+    /// Seconds holding position in the current state (at the goal, unable
+    /// to reach it, or stalled short of it).
     at_goal_s: f32,
+    /// Where it was on its last tick (`None` before the first): how far it
+    /// moved tells a stall.
+    last_pos: Option<TrenchPos>,
 }
 
 impl CreatureBrain {
@@ -484,6 +508,7 @@ impl CreatureBrain {
             state_time_s: 0.0,
             linger_for_s: 0.0,
             at_goal_s: 0.0,
+            last_pos: None,
         }
     }
 
@@ -659,10 +684,16 @@ impl Brain for CreatureBrain {
                 break;
             }
         }
-        // 7. Intent.
+        // 7. Intent. Holding: no waypoint, or stalled (it moved less than
+        // `stall_speed_mps` would take it since the last tick).
         let waypoint = steer.and_then(|s| s.waypoint);
-        self.at_goal_s = if waypoint.is_none() {
-            self.at_goal_s + dt.max(0.0)
+        let dt_s = dt.max(0.0);
+        let stalled = self
+            .last_pos
+            .is_some_and(|p| distance(p, inputs.own.pos) < t.stall_speed_mps * dt_s);
+        self.last_pos = Some(inputs.own.pos);
+        self.at_goal_s = if waypoint.is_none() || stalled {
+            self.at_goal_s + dt_s
         } else {
             0.0
         };
@@ -689,6 +720,10 @@ impl Brain for CreatureBrain {
         self.memory.hash_into(h);
         self.nav.hash_into(h);
         h.write_f32s(&[self.state_time_s, self.linger_for_s, self.at_goal_s]);
+        match self.last_pos {
+            Some(p) => h.write_bool(true).write_f32s(&[p.x, p.y, p.z]),
+            None => h.write_bool(false),
+        };
     }
 }
 

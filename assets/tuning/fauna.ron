@@ -63,6 +63,9 @@
             patrol_speed_mps: 0.5,
             investigate_speed_mps: 1.0,
             hunt_speed_mps: 1.5,
+            // Moving slower than this while it has somewhere to go counts as
+            // holding at the goal (stalled short of a target in rock, Q64).
+            stall_speed_mps: 0.1,
         ),
     ),
     listener: (
@@ -112,6 +115,9 @@
             patrol_speed_mps: 1.5,
             investigate_speed_mps: 2.5,
             hunt_speed_mps: 3.5,
+            // Stalled short of a target its body cannot reach (a sound heard
+            // through the chimney wall, its estimate in rock): holding (Q64).
+            stall_speed_mps: 0.1,
         ),
     ),
 )

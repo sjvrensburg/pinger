@@ -139,6 +139,10 @@ fn tuning_validates() {
             hunt_speed_mps: f32::INFINITY,
             ..ok.clone()
         },
+        BrainTuning {
+            stall_speed_mps: ok.investigate_speed_mps,
+            ..ok.clone()
+        },
     ] {
         assert!(bad.validate().is_err(), "{bad:?}");
     }
@@ -186,10 +190,12 @@ fn ping_from(at: TrenchPos, snr_db: f32, t: f64) -> Heard {
     }
 }
 
-/// A creature and a world for it: it moves at the intent's speed.
+/// A creature and a world for it: it moves at the intent's speed, but
+/// never east of `wall_x` (rock beyond).
 struct Sim {
     brain: CreatureBrain,
     pos: TrenchPos,
+    wall_x: f32,
     nav: NavGraph,
     tuning: BrainTuning,
     tick: u64,
@@ -201,6 +207,7 @@ impl Sim {
         Self {
             brain: CreatureBrain::new(territory),
             pos,
+            wall_x: f32::INFINITY,
             nav: line_nav(),
             tuning: BrainTuning::default(),
             tick: 0,
@@ -228,7 +235,7 @@ impl Sim {
             let step = intent.speed_mps * DT;
             let k = if d <= step { 1.0 } else { step / d };
             self.pos = TrenchPos::new(
-                self.pos.x + (w.x - self.pos.x) * k,
+                (self.pos.x + (w.x - self.pos.x) * k).min(self.wall_x),
                 self.pos.y + (w.y - self.pos.y) * k,
                 self.pos.z + (w.z - self.pos.z) * k,
             );
@@ -351,6 +358,44 @@ fn an_investigation_listens_at_the_spot_but_a_hunt_dies_en_route() {
     sim.run(0.2);
     assert_eq!(sim.brain.state(), BrainState::LoseInterest);
     assert!(distance(sim.pos, far) > 20.0, "{:?}", sim.pos);
+}
+
+/// Q64: a target its body cannot reach (estimated inside rock, past a wall)
+/// leaves the body pressed against the wall, short of the arrive radius.
+/// Stalled counts as holding: it listens `T` seconds there, then gives up.
+#[test]
+fn an_investigation_stalled_short_of_an_unreachable_target_ends() {
+    let target = TrenchPos::new(20.0, 0.0, 3050.0);
+    let run = |stall_speed_mps: f32| {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        sim.wall_x = 12.0;
+        sim.tuning.stall_speed_mps = stall_speed_mps;
+        sim.hear(ping_from(target, 30.0, sim.time()));
+        assert_eq!(sim.brain.state(), BrainState::Investigate { target });
+        for tick in 1..(60 * 120) {
+            sim.step(&[], Touch::None);
+            if sim.brain.state() == BrainState::LoseInterest {
+                return (Some(tick as f32 / 60.0), sim);
+            }
+        }
+        (None, sim)
+    };
+    let t = BrainTuning::default();
+    let (gave_up, sim) = run(t.stall_speed_mps);
+    let secs = gave_up.expect("gives up");
+    assert_eq!(sim.pos.x, 12.0, "at the wall: {:?}", sim.pos);
+    assert!(distance(sim.pos, target) > t.arrive_radius_m);
+    // 12 m at 2 m/s is 6 s to the wall, then T seconds listening there.
+    let at_wall = 12.0 / t.investigate_speed_mps;
+    assert!(
+        (at_wall + t.lose_interest_after_s..at_wall + t.lose_interest_after_s + 0.5)
+            .contains(&secs),
+        "{secs}"
+    );
+    // Without the stall rule it would press on there for ever (Q64 before).
+    let (never, sim) = run(0.0);
+    assert_eq!(never, None);
+    assert_eq!(sim.brain.state(), BrainState::Investigate { target });
 }
 
 #[test]
