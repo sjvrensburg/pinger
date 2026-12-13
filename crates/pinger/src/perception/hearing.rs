@@ -350,7 +350,7 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
 }
 
 /// Every kind of sound, in [`signature_id`]'s table order.
-pub const SIGNATURE_KINDS: [EmissionKind; 17] = [
+pub const SIGNATURE_KINDS: [EmissionKind; 20] = [
     EmissionKind::Scrubber,
     EmissionKind::HeaterTick,
     EmissionKind::Thrusters,
@@ -368,6 +368,9 @@ pub const SIGNATURE_KINDS: [EmissionKind; 17] = [
     EmissionKind::ListenerPresence,
     EmissionKind::ClatterClick,
     EmissionKind::ClatterLaunch,
+    EmissionKind::RecorderBeacon,
+    EmissionKind::BuoyBeacon,
+    EmissionKind::ManipulatorWhine,
 ];
 
 /// The kind of sound a signature names ([`signature_id`] backwards), if

@@ -229,7 +229,7 @@ impl Sound {
             "pump" => Sound::PumpLoop,
             "vent_hiss" => Sound::VentHiss,
             "flood" => Sound::FloodRush,
-            "manipulator" => Sound::ManipulatorWhine,
+            "manipulator" | "manipulator.whine" => Sound::ManipulatorWhine,
             "hull_creak" => Sound::HullCreak,
             "impact" => Sound::ImpactThud,
             "latcher.scrape" => Sound::LatcherScrape,
