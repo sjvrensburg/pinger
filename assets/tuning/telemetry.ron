@@ -1,0 +1,20 @@
+// Playtest telemetry summaries (pinger_agent_protocol::telemetry::TelemetryConfig, P6-05):
+// how `pinger --headless cpu --replay FILE --summary OUT.json` samples a recording and
+// judges "lost rooms". Analysis settings, NOT a game tunable: never recorded in a
+// .pingrec, never hashed, so changing them changes no replay. Open questions Q171-Q173.
+(
+    // The true track (depth over time) is sampled this often, game seconds.
+    sample_every_s: 0.5,
+    // A chamber visit ends only once the sub is this far outside the chamber's shape,
+    // metres (hysteresis: hovering at a mouth is one visit, not many re-entries).
+    exit_margin_m: 4.0,
+    // A visited chamber is "lost" when re-entered `reentries` times in a row without
+    // progress (a new chamber, a recorder, the extraction), or when the time in it is
+    // more than `dwell_factor` times the median per visited chamber. A dive is lost in
+    // too many rooms above `room_share` of its visited chambers (plan P6-05: 20 %).
+    lost: (
+        reentries: 3,
+        dwell_factor: 3.0,
+        room_share: 0.2,
+    ),
+)

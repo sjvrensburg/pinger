@@ -1,6 +1,7 @@
 //! `cargo trenchgen --seed <u64> [--sector <n>] [--config <path>] [--out <dir>]
 //! [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]
 //! [--playability [--jobs <N>] [--game <pinger>] [--trace <S>] [--no-creatures]]`
+//! or `cargo trenchgen --heatmap <summary.json> [--out <dir>]`
 //!
 //! Development CLI for the generator (P4-08).
 //!
@@ -33,6 +34,16 @@
 //! `playability.json` (with each dive's log; `--trace S` adds every
 //! creature's state to it every S game seconds) and each dive's `.pingrec`. `--config` reaches the
 //! game as its `procgen` tunables override. Exits 1 when the gate is missed.
+//!
+//! **Heatmap** (`--heatmap SUMMARY.json`, P6-05): draws every dive of a
+//! playtest telemetry summary (`pinger --headless cpu --replay FILE
+//! --summary SUMMARY.json`) over its sector, rebuilt from the summary: an
+//! overview with the dwell heat, track, pings and chambers, and each slice
+//! the track passes through (`pinger_procgen::heatmap`). Into `--out DIR`
+//! (default: next to the summary, `<name>_heatmap/`).
+
+#[path = "trenchgen/heatmap.rs"]
+mod heatmap;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,7 +64,8 @@ use serde::Serialize;
 
 const USAGE: &str = "usage: trenchgen --seed <u64> [--sector <n>] [--config <procgen.ron>] \
 [--out <dir>] [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>] \
-[--playability [--jobs <N>] [--game <pinger>] [--trace <S>] [--no-creatures]]";
+[--playability [--jobs <N>] [--game <pinger>] [--trace <S>] [--no-creatures]]
+       trenchgen --heatmap <summary.json> [--out <dir>]";
 
 /// The phase-4 agent gate: the completionist finishes this share of the
 /// accepted seeds.
@@ -74,6 +86,7 @@ struct Args {
     game: Option<PathBuf>,
     trace: Option<f64>,
     no_creatures: bool,
+    heatmap: Option<PathBuf>,
 }
 
 fn main() {
@@ -92,6 +105,7 @@ fn main() {
         game: None,
         trace: None,
         no_creatures: false,
+        heatmap: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -116,6 +130,7 @@ fn main() {
             "--game" => a.game = Some(parse_next(&mut args, "--game")),
             "--trace" => a.trace = Some(parse_next(&mut args, "--trace")),
             "--no-creatures" => a.no_creatures = true,
+            "--heatmap" => a.heatmap = Some(parse_next(&mut args, "--heatmap")),
             "--" => {} // tolerate `cargo trenchgen -- --seed N`
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -126,6 +141,9 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    if let Some(summary) = &a.heatmap {
+        return heatmap::run(summary, a.out.as_deref());
     }
     let cfg = load_config(a.config.as_deref());
     match (a.playability, a.batch) {

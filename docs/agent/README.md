@@ -190,6 +190,13 @@ DIR`, as `<UTC time>-seed<N>-pid<P>-s<K>.pingrec`, and prints
 ran a tick is not written. `--no-record` turns this off. The wall-clock time is
 only in the file name, never in the game.
 
+**Telemetry** (P6-05): `pinger --headless cpu --replay FILE --summary OUT.json`
+derives a per-dive JSON summary from any recording, agent or human (pings,
+depth over time, chamber visits, creatures, death cause, the lost-rooms
+metric), and `cargo trenchgen --heatmap OUT.json` draws it over the sector;
+see [`docs/playtests/telemetry.md`](../playtests/telemetry.md). It is
+computed offline from world truth and never reaches an observation.
+
 **Watching a replay** (humans): `pinger --replay FILE` (no `--headless`) opens
 the replay viewer: the scope, HUD and fathometer exactly as the agent's sub saw
 them, beside a spectator map (`M`) of the sector at the sub's depth with its

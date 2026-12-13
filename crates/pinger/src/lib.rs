@@ -46,6 +46,11 @@
 //!   replay runs build it; its spectator map is oracle presentation for
 //!   humans and never reaches an agent.
 //!
+//! * [`telemetry`]: local playtest telemetry (P6-05): the windowed game's
+//!   opt-in `.pingrec` recording (`--record-dir`), and the JSON summary
+//!   derived offline from any recording (`--summary`). Oracle data, never
+//!   observed; nothing leaves the machine.
+//!
 //! * [`ai`]: creatures (phase 3). So far [`ai::ListenerBodyPlugin`] (part
 //!   of the core plugin): the Listener's body effects on the wave window,
 //!   the ghost slices, the fathometer and the hull (P3-06a).
@@ -85,6 +90,7 @@ pub mod sandbox;
 pub mod settings;
 pub mod sim;
 pub mod state;
+pub mod telemetry;
 pub mod testing;
 pub mod trench;
 pub mod tuning;

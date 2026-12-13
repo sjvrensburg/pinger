@@ -302,7 +302,7 @@ pub struct Raster {
 }
 
 impl Raster {
-    fn new(width: u32, height: u32, fill: [u8; 3]) -> Self {
+    pub(crate) fn new(width: u32, height: u32, fill: [u8; 3]) -> Self {
         Self {
             width,
             height,
@@ -310,7 +310,7 @@ impl Raster {
         }
     }
 
-    fn put(&mut self, x: u32, y: u32, c: [u8; 3]) {
+    pub(crate) fn put(&mut self, x: u32, y: u32, c: [u8; 3]) {
         if x < self.width && y < self.height {
             let i = 3 * (y * self.width + x) as usize;
             self.rgb[i..i + 3].copy_from_slice(&c);
@@ -363,7 +363,7 @@ fn cell_shade(c: Cell) -> [u8; 3] {
 
 impl Raster {
     /// A line from `a` to `b` (pixels), `width` pixels wide.
-    fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, c: [u8; 3]) {
+    pub(crate) fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, c: [u8; 3]) {
         let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
         let n = (len * 2.0).ceil().max(1.0) as u32;
         for k in 0..=n {
@@ -377,7 +377,7 @@ impl Raster {
     }
 
     /// A filled disc of radius `r` pixels at `p`.
-    fn disc(&mut self, p: (f32, f32), r: f32, c: [u8; 3]) {
+    pub(crate) fn disc(&mut self, p: (f32, f32), r: f32, c: [u8; 3]) {
         let r = r.max(0.5);
         for y in (p.1 - r).floor() as i64..=(p.1 + r).ceil() as i64 {
             for x in (p.0 - r).floor() as i64..=(p.0 + r).ceil() as i64 {
@@ -390,7 +390,7 @@ impl Raster {
     }
 
     /// A ring of radius `r` pixels at `p`.
-    fn ring(&mut self, p: (f32, f32), r: f32, width: f32, c: [u8; 3]) {
+    pub(crate) fn ring(&mut self, p: (f32, f32), r: f32, width: f32, c: [u8; 3]) {
         let n = (r * 8.0).ceil().max(8.0) as u32;
         for k in 0..n {
             let a = std::f32::consts::TAU * k as f32 / n as f32;

@@ -51,10 +51,11 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
+use pinger_agent_protocol::telemetry::{ChamberRegion, ChamberShape};
 use pinger_core::{Seed, StableHasher, TrenchPos};
 use pinger_fauna::{NavGraph, test_sector_nav};
 use pinger_procgen::{CreatureKind, GenConfig, GenError, GeneratedSector, LinkKind, generate};
-use pinger_trench::{TrenchSectorVolume, shared_test_sector};
+use pinger_trench::{TestSector, TrenchSectorVolume, shared_test_sector};
 use serde::{Deserialize, Serialize};
 
 use super::CurrentSector;
@@ -240,6 +241,10 @@ pub struct SectorLayout {
     pub extraction: Option<TrenchPos>,
     /// `GeneratedSector::content_hash` (0 for the test sector).
     pub content_hash: u64,
+    /// The sector's chambers as shapes, for playtest telemetry's chamber
+    /// attribution (P6-05, [`crate::telemetry`]). Derived from the sector,
+    /// so not hashed apart from it; read only by offline summaries.
+    pub chambers: Vec<ChamberRegion>,
 }
 
 impl SectorLayout {
@@ -259,6 +264,7 @@ impl SectorLayout {
             recorders: Vec::new(),
             extraction: None,
             content_hash: 0,
+            chambers: test_sector_chambers(s),
         }
     }
 
@@ -266,6 +272,7 @@ impl SectorLayout {
     /// `attempt` (so made from [`attempt_seed`]`(campaign, attempt)`).
     pub fn generated(sector: GeneratedSector, campaign: Seed, attempt: u32) -> Self {
         let content_hash = sector.content_hash();
+        let chambers = generated_chambers(&sector);
         let p = &sector.placements;
         let creatures = p
             .creatures
@@ -293,6 +300,7 @@ impl SectorLayout {
             recorders: p.recorders.iter().map(|r| r.at).collect(),
             extraction: Some(p.extraction.at),
             content_hash,
+            chambers,
             volume: Arc::new(sector.volume),
         }
     }
@@ -350,6 +358,46 @@ impl SectorLayout {
             }
         }
     }
+}
+
+/// The test sector's chambers (vertical cylinders, ceiling to floor).
+pub fn test_sector_chambers(s: &TestSector) -> Vec<ChamberRegion> {
+    s.chambers
+        .iter()
+        .enumerate()
+        .map(|(i, c)| ChamberRegion {
+            id: i as u32,
+            name: c.name.to_string(),
+            centre: [c.centre.x, c.centre.y, c.centre.z],
+            radius_m: c.radius_m,
+            top_m: c.ceiling_m,
+            bottom_m: c.floor_m,
+            shape: ChamberShape::Cylinder,
+        })
+        .collect()
+}
+
+/// A generated sector's chambers (vertical ellipsoids), in graph order.
+pub fn generated_chambers(sector: &GeneratedSector) -> Vec<ChamberRegion> {
+    sector
+        .graph
+        .chambers
+        .iter()
+        .enumerate()
+        .map(|(i, c)| ChamberRegion {
+            id: i as u32,
+            name: if i == sector.graph.entry {
+                format!("chamber {i} (entry)")
+            } else {
+                format!("chamber {i}")
+            },
+            centre: [c.centre.x, c.centre.y, c.centre.z],
+            radius_m: c.radius_m,
+            top_m: c.top_m(),
+            bottom_m: c.bottom_m(),
+            shape: ChamberShape::Ellipsoid,
+        })
+        .collect()
 }
 
 /// The sub's heading at a generated spawn: toward the first tunnel (lowest

@@ -21,6 +21,9 @@
 //!    player could not read are rejected ([`readability::measure`],
 //!    [`readability::check`]).
 //!
+//! [`heatmap`] *(P6-05)* draws a dive's playtest telemetry summary over the
+//! sector's slices (`trenchgen --heatmap`).
+//!
 //! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`.
 //! Output: [`GeneratedSector`]. Carving and the material pass use threads
 //! (rayon over slices, each slice a pure function of its index) and the
@@ -32,6 +35,7 @@ pub mod carve;
 pub mod config;
 pub mod dump;
 pub mod graph;
+pub mod heatmap;
 pub mod materials;
 pub mod nav;
 mod noise;

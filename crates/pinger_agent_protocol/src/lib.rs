@@ -18,7 +18,9 @@
 //! * [`client`]: a blocking JSON-lines client, over a child process's
 //!   stdin/stdout (`pinger --agent stdio`) or TCP (P2-15);
 //! * [`replay`]: the `.pingrec` format (ADR 0008 R7);
-//! * [`ui`]: the screen model and the debrief (P6-01).
+//! * [`ui`]: the screen model and the debrief (P6-01);
+//! * [`telemetry`]: the per-dive JSON summary derived from a `.pingrec` and
+//!   the lost-rooms metric (P6-05; offline oracle data, never observed).
 //!
 //! `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json`
 //! regenerates the JSON Schema for tools in other languages; examples of every
@@ -35,6 +37,7 @@ pub mod replay;
 pub mod scope;
 pub mod screenshot;
 pub mod session;
+pub mod telemetry;
 pub mod ui;
 
 /// Version of the wire format and the `.pingrec` format. Bump on any

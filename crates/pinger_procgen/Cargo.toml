@@ -25,6 +25,8 @@ serde_json.workspace = true
 # `trenchgen --playability` only (P4-11): the completionist bot drives the
 # game binary over the agent protocol (engine-free, like this crate).
 pinger_bots.workspace = true
+# `trenchgen --heatmap` (P6-05): the playtest telemetry summary it draws.
+pinger_agent_protocol.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

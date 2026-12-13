@@ -177,6 +177,13 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if mode == RuntimeMode::Windowed {
         app.add_plugins(crate::dev::DevPlugin);
     }
+    // Playtest telemetry (P6-05): the windowed game records the player's
+    // session only when asked (`--record-dir`, opt-in, local files only).
+    if let Some(dir) = crate::telemetry::record::human_recording_dir(opts) {
+        app.add_plugins(crate::telemetry::record::HumanRecordingPlugin {
+            dir: dir.to_path_buf(),
+        });
+    }
     // The player's settings file (P6-04): only the windowed game and
     // `--settings` read one.
     crate::settings::store::install(&mut app, opts);
@@ -393,6 +400,9 @@ pub fn run_headless(opts: &LaunchOptions) -> AppExit {
     }
     if opts.export.is_some() {
         return crate::viewer::export::run_export(opts);
+    }
+    if opts.summary.is_some() {
+        return crate::telemetry::summary::run_summary(opts);
     }
     let replay = match &opts.replay {
         None => None,

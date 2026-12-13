@@ -30,12 +30,17 @@ usage: pinger [options]
                           the defaults of every reset
   --agent-bind ADDR       IP address for --agent tcp (default 127.0.0.1)
   --record-dir DIR        where --agent sessions write their .pingrec when they end
-                          (default out/agent-sessions; one file per session)
+                          (default out/agent-sessions; one file per session). Windowed: opt in
+                          to recording your own dives into DIR (playtest telemetry; off by
+                          default, local files only, nothing is uploaded)
   --no-record             --agent sessions write no .pingrec unless asked (save_replay)
   --record FILE           write a .pingrec of this run when it ends (headless)
   --replay FILE           play back a .pingrec: headless, verify its checksums (exit 1 on
                           divergence); windowed, watch it (scope + spectator map, keys in
                           docs/controls.md, checksums verified as it plays)
+  --summary OUT.json      with --headless and --replay: re-run the recording and write its
+                          playtest telemetry summary (per dive: pings, depth over time, chamber
+                          visits, creatures, death cause, lost rooms; docs/playtests/telemetry.md)
   --start-s S             replay viewer: start S game seconds in (fast-forwards there)
   --speed X               replay viewer: 0.25, 0.5, 1 (default), 2, 4, 8, 16 or max
   --map off|overview|follow  replay viewer: the spectator map (default overview)
@@ -135,8 +140,13 @@ pub struct LaunchOptions {
     pub replay: Option<PathBuf>,
     /// Write a replay of this run here.
     pub record: Option<PathBuf>,
+    /// `--summary`: write the replay's telemetry summary here
+    /// ([`crate::telemetry::summary`], P6-05).
+    pub summary: Option<PathBuf>,
     /// `--record-dir`: where agent sessions auto-record (`None`: the default,
-    /// [`crate::agent::transport::DEFAULT_RECORD_DIR`]).
+    /// [`crate::agent::transport::DEFAULT_RECORD_DIR`]); in the windowed
+    /// game, the opt-in recording of the player's session
+    /// ([`crate::telemetry::record`], P6-05; `None`: no recording).
     pub record_dir: Option<PathBuf>,
     /// `--no-record`: agent sessions do not auto-record.
     pub no_record: bool,
@@ -245,6 +255,7 @@ impl LaunchOptions {
                 "--tunables" => opts.tunables = Some(value("--tunables")?.into()),
                 "--replay" => opts.replay = Some(value("--replay")?.into()),
                 "--record" => opts.record = Some(value("--record")?.into()),
+                "--summary" => opts.summary = Some(value("--summary")?.into()),
                 "--record-dir" => opts.record_dir = Some(value("--record-dir")?.into()),
                 "--no-record" => opts.no_record = true,
                 "--start-s" => {
@@ -407,10 +418,33 @@ impl LaunchOptions {
         if self.agent.is_some() && self.replay.is_some() {
             return Err(CliError::Conflict("--agent and --replay are exclusive"));
         }
-        if (self.record_dir.is_some() || self.no_record) && self.agent.is_none() {
+        if self.no_record && self.agent.is_none() {
+            return Err(CliError::Conflict("--no-record is for --agent sessions"));
+        }
+        if self.record_dir.is_some()
+            && self.agent.is_none()
+            && (self.mode.is_headless() || self.replay.is_some())
+        {
             return Err(CliError::Conflict(
-                "--record-dir and --no-record are for --agent sessions",
+                "--record-dir is for --agent sessions and the windowed game (not replays)",
             ));
+        }
+        if let Some(summary) = &self.summary {
+            if !self.mode.is_headless() || self.replay.is_none() {
+                return Err(CliError::Conflict(
+                    "--summary needs --headless cpu|gpu and --replay FILE",
+                ));
+            }
+            if self.record.is_some() || self.export.is_some() {
+                return Err(CliError::Conflict(
+                    "--summary excludes --record and --export-frames",
+                ));
+            }
+            if self.replay.as_ref() == Some(summary) {
+                return Err(CliError::Conflict(
+                    "--summary must not overwrite the --replay file",
+                ));
+            }
         }
         if self.record_dir.is_some() && self.no_record {
             return Err(CliError::Conflict(
@@ -621,6 +655,8 @@ mod tests {
             "--headless gpu --agent stdio --wave-backend cpu",
             "--headless cpu --ticks 5 --record-dir d",
             "--headless cpu --ticks 5 --no-record",
+            "--no-record",
+            "--replay r --record-dir d",
             "--headless cpu --agent stdio --no-record --record-dir d",
         ] {
             assert!(
@@ -822,5 +858,31 @@ mod tests {
         ));
         let o = parse("--headless cpu --replay r.pingrec --record s.pingrec").expect("valid");
         assert_eq!(o.record, Some(PathBuf::from("s.pingrec")));
+    }
+
+    /// P6-05: the telemetry summary of a replay, and the windowed game's
+    /// opt-in recording (off unless `--record-dir` is given).
+    #[test]
+    fn telemetry_flags() {
+        let o = parse("--headless cpu --replay r.pingrec --summary s.json").expect("valid");
+        assert_eq!(o.summary, Some(PathBuf::from("s.json")));
+        let o = parse("--headless gpu --replay r.pingrec --summary s.json").expect("valid");
+        assert_eq!(o.mode, RuntimeMode::HeadlessGpu);
+        for conflict in [
+            "--replay r.pingrec --summary s.json",
+            "--headless cpu --ticks 5 --summary s.json",
+            "--headless cpu --replay r.pingrec --summary s.json --record t.pingrec",
+            "--headless cpu --replay r.pingrec --summary r.pingrec",
+        ] {
+            assert!(
+                matches!(parse(conflict), Err(CliError::Conflict(_))),
+                "{conflict}"
+            );
+        }
+        assert_eq!(parse("").expect("windowed").record_dir, None);
+        let o = parse("--record-dir playtests").expect("windowed opt-in");
+        assert_eq!(o.mode, RuntimeMode::Windowed);
+        assert_eq!(o.record_dir, Some(PathBuf::from("playtests")));
+        assert!(parse("--dive --sector generated:1 --record-dir p").is_ok());
     }
 }
