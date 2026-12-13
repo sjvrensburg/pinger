@@ -20,6 +20,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | todo |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
+| P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | todo |
 
 ---
 
@@ -120,3 +121,20 @@ screen to the debrief using only the fair channel. The automated playtest report
   points ("I can't tell if that's a wall") and tag them against the success criteria. Run this **before** the human
   playtests, to catch blockers and unreadable moments cheaply.
 - **Acceptance:** the report is filed, and its blocker list is triaged into tasks before P6-08 human sessions.
+
+### P6-12 · Prey fauna
+- **Depends:** P3-06 (Listener), P6-10 (runner, to measure it). Requested by the user, 2026-12-13: the sub is the only
+  thing the Listener hunts, so it finds the sub every time (P6-10 report and lever sweeps: 0/600 and 0/360 goals in the
+  test sector; the Listener hears a moving sub from ~150 m, well before the sub hears it).
+- **Paths:** `pinger_fauna` (species, brain inputs), `crates/pinger/src/ai/`, `assets/tuning/fauna.ron`, sector
+  placement (`pinger_procgen` placement and the test sector's world), audio signatures (`docs/design/signatures.md`).
+- **Spec:** at least one prey species of a different size from the Listener and the Latcher (e.g. a shoal of small
+  clicking grazers drifting between chambers) that makes sounds, flees, and can be caught. The Listener (and maybe the
+  Latcher) chooses its target among everything it hears, not only the sub: freshest/loudest track wins, with a
+  tunable preference. A hunt on prey ends in a kill or a lost track; the pilot can hear it happen (a signature for
+  the prey and one for the kill), so prey also reveal where the Listener is. Deterministic, `StateHash`ed, fair
+  observations only (prey are heard like any contact; oracle lists them separately). Placement in both sectors.
+- **Acceptance:** the P6-10 matrix on the test sector shows the fair bots surviving measurably longer than without
+  prey (CI-separated), and the Listener spends a measurable share of its hunts on prey; headless tests drive a hunt on
+  prey and a hunt switching from prey to sub; new sounds get MOSS prompts in the signature sheet (synth placeholders
+  until the user approves takes).
