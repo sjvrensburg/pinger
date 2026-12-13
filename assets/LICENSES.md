@@ -81,9 +81,11 @@ Decided by the user on 2026-12-13 (open questions Q90, Q92):
 
 The user is setting up OpenMOSS **MOSS-SoundEffect v2** (MOSS-TTS family, <https://github.com/OpenMOSS/MOSS-TTS>)
 to generate sound effects. Its README states "Models in MOSS-TTS Family are licensed under the Apache License 2.0"
-(checked 2026-12-13; the sound-effect README itself names no licence and says nothing about outputs; re-check the
-Hugging Face model card of the exact checkpoint used). Each generated file gets a row here: **source = "generated
-with MOSS-SoundEffect <version/checkpoint>"**, the prompt and seed, licence = project-owned (model Apache-2.0),
+(checked 2026-12-13). The checkpoint is **`OpenMOSS-Team/MOSS-SoundEffect-v2.0`** on Hugging Face: licence
+`apache-2.0`, no terms restricting generated outputs or commercial use. It is a 1.3B DiT with a Qwen3 text encoder
+(base `Qwen/Qwen3-1.7B-Base`, Apache-2.0) and a DAC VAE (Descript Audio Codec, MIT); output is 48 kHz, up to 30 s per
+clip. Each generated file gets a row here: **source = "generated
+with MOSS-SoundEffect-v2.0"**, the prompt and seed, licence = project-owned (model Apache-2.0),
 author = the user / project, modifications (trims, loops, EQ). Keep the prompt and seed so a sound can be
 regenerated. Generated files go under `assets/audio/` (git-lfs) and replace the synthesised placeholders in
 `crates/pinger/src/audio/synth.rs` one signature at a time.
