@@ -735,6 +735,10 @@ pub struct PlacementConfig {
     /// Prefer patrols whose every node (chambers and passage joints) lies at
     /// least this far (nav path) from the extraction buoy, metres (Q161).
     pub patrol_buoy_distance_m: f32,
+    /// Chatterer swarms placed on the Listener's patrol, at most one per
+    /// patrol chamber (P6-12, Q215; the game spawns at most
+    /// `creatures.ron` `chatterer.swarms` of them).
+    pub prey_swarms: u32,
 }
 
 impl Default for PlacementConfig {
@@ -761,6 +765,7 @@ impl Default for PlacementConfig {
             patrol_avoid_buoy: true,
             patrol_quiet_recorders: 1,
             patrol_buoy_distance_m: 100.0,
+            prey_swarms: 3,
         }
     }
 }

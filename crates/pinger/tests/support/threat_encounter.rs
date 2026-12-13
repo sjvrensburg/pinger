@@ -144,7 +144,7 @@ impl Encounter {
                 at: self.listener,
                 patrol: Vec::new(),
             }],
-            ..CreatureTuning::default()
+            ..CreatureTuning::default().no_prey()
         };
         let dive = DiveTuning {
             start: Some(DiveStart {

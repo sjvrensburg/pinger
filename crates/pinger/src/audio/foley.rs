@@ -498,9 +498,12 @@ pub fn voice_params(
         // Each drop also varies around this ([`DripClock`]).
         Sound::CondensationDrip => VoiceParams::fixed(t.drip.level_db),
         // Not hull sounds: never voiced here.
-        Sound::TestTone | Sound::LatcherScrape | Sound::ListenerPresence | Sound::ClatterClick => {
-            VoiceParams::fixed(super::settings::MUTE_DB)
-        }
+        Sound::TestTone
+        | Sound::LatcherScrape
+        | Sound::ListenerPresence
+        | Sound::ClatterClick
+        | Sound::ChattererClick
+        | Sound::ListenerKill => VoiceParams::fixed(super::settings::MUTE_DB),
     }
 }
 

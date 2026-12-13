@@ -332,6 +332,46 @@ fn check_placements(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> 
     if listener.home.chamber != Some(patrol[0]) {
         return Err("the Listener's home is not its first patrol chamber".into());
     }
+    // Chatterer swarms (P6-12, Q215): one per distinct patrol chamber other
+    // than the entry, as many as asked for and fit, the Listener's home last,
+    // each at its chamber's centre with a patrol of named nav nodes.
+    let mut prey_chambers: Vec<usize> = patrol[1..]
+        .iter()
+        .chain(&patrol[..1])
+        .copied()
+        .filter(|&c| c != g.entry)
+        .collect();
+    let mut seen_c = Vec::new();
+    prey_chambers.retain(|c| {
+        let fresh = !seen_c.contains(c);
+        seen_c.push(*c);
+        fresh
+    });
+    prey_chambers.truncate(pc.prey_swarms as usize);
+    let swarm_chambers: Vec<usize> = pl.swarms.iter().filter_map(|w| w.home.chamber).collect();
+    if swarm_chambers != prey_chambers || swarm_chambers.len() != pl.swarms.len() {
+        return Err(format!(
+            "swarms in {swarm_chambers:?}, expected {prey_chambers:?}"
+        ));
+    }
+    for w in &pl.swarms {
+        let c = w.home.chamber.ok_or("a swarm outside a chamber")?;
+        if w.kind != CreatureKind::Chatterer || w.territory != vec![c] {
+            return Err(format!("swarm in {c}: {w:?}"));
+        }
+        if w.home.chamber == pl.spawn.chamber {
+            return Err(format!("a swarm in the spawn chamber {c}"));
+        }
+        let first = w.patrol.first().ok_or("a swarm without a patrol")?;
+        if *first != nav.nodes[nav.chamber_node(c) as usize].name {
+            return Err(format!("swarm in {c} grazes from {first}"));
+        }
+        for name in &w.patrol {
+            if !nav.nodes.iter().any(|n| &n.name == name) {
+                return Err(format!("swarm in {c}: no nav node {name}"));
+            }
+        }
+    }
     let ids: Vec<u32> = listener
         .patrol
         .iter()
@@ -385,6 +425,7 @@ fn check_placements(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> 
     let mut sites: Vec<(&str, Site)> = vec![("spawn", pl.spawn), ("extraction", pl.extraction)];
     sites.extend(rec.iter().map(|r| ("recorder", *r)));
     sites.extend(pl.creatures.iter().map(|c| ("creature", c.home)));
+    sites.extend(pl.swarms.iter().map(|c| ("swarm", c.home)));
     for (what, site) in sites {
         if !reached(v, &seen, site.at) {
             return Err(format!("{what} at {:?} is not reachable", site.at));
@@ -562,6 +603,17 @@ fn placements_follow_the_config() {
         }
     }
     assert!(met > 0, "no seed of 0..6 keeps every recorder quiet");
+    // Swarms (P6-12): none asked for, none placed; the rest is unchanged
+    // (they draw nothing).
+    let mut cfg = GenConfig::default();
+    cfg.placement.prey_swarms = 0;
+    let none = generate(Seed(2), 0, &cfg).expect("seed 2");
+    let some = generate(Seed(2), 0, &GenConfig::default()).expect("seed 2");
+    assert!(none.placements.swarms.is_empty());
+    assert!(!some.placements.swarms.is_empty());
+    assert_eq!(none.placements.creatures, some.placements.creatures);
+    assert_eq!(none.placements.recorders, some.placements.recorders);
+    check_placements(&none, &cfg).unwrap_or_else(|e| panic!("{e}"));
     // Without the pair and level fallbacks, a Listener needs three B8 chambers.
     let mut cfg = GenConfig::default();
     cfg.placement.patrol_chambers.min = 8;

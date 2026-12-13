@@ -84,4 +84,53 @@
         min_speed_mps: 0.25,
         band: Low,
     ),
+    // The Chatterer swarms (P6-12, open questions Q210, Q213, Q215): the
+    // Listener's prey. Their brain (ears, fleeing, grazing) is fauna.ron
+    // `chatterer`. One swarm is one body with a member count.
+    chatterer: (
+        // Most swarms that spawn: the first this many of the sector's list
+        // (a generated sector places its own on the Listener's patrol,
+        // procgen.ron `prey_swarms`). 0: no prey.
+        swarms: 3,
+        // The test sector's swarms: on the deep side, where the Listener
+        // patrols, off the B-C chimney the sub comes down. Each grazes the
+        // nav nodes of its route in a loop.
+        spawns: [
+            // Chamber D, east of the wreck: D and the D end of the C-D tunnel.
+            (at: (x: 410.0, y: 150.0, z: 3160.0), route: ["D wreck hall", "tunnel C-D b"]),
+            // Chamber C, east, away from the Latcher's bed: C and the C end
+            // of the C-D tunnel.
+            (at: (x: 345.0, y: 320.0, z: 3138.0), route: ["C silt basin", "tunnel C-D a"]),
+            // The middle of the C-D tunnel: it and D.
+            (at: (x: 355.0, y: 220.0, z: 3152.5), route: ["tunnel C-D mid", "D wreck hall"]),
+        ],
+        // A 2 m swarm (the Latcher is 0.6 m, the Listener 30 x 12 m); it never
+        // touches the sub.
+        body: (
+            radius_m: 2.0,
+            accel_mps2: 2.0,
+            contact_gap_m: 0.0,
+        ),
+        // A full swarm; a catch kills eaten_per_catch of them; eaten out,
+        // it regrows at home respawn_s later.
+        members: 24,
+        eaten_per_catch: 8,
+        respawn_s: 120.0,
+        // While it grazes (and in the first seconds of a flight), a burst of
+        // clicks every click_period_s x (1 +- click_jitter), at
+        // level_db + 10 log10(members / full). Mid band: the Listener hears a
+        // full swarm from ~85 m, a dark sub's hydrophone from ~100 m.
+        // Heard as `chatterer.click`.
+        click: (level_db: 105.0, band: Mid, duration_s: 0.25),
+        click_period_s: 1.5,
+        click_jitter: 0.4,
+        // The catch: a crunch and panicked clicks where the Listener struck,
+        // heard as `listener.kill` (a dark sub hears it from ~250 m in open
+        // water, less across rock or a thermocline).
+        kill: (level_db: 125.0, band: Mid, duration_s: 0.6),
+        // A Listener investigating or hunting prey catches a swarm when its
+        // movement sphere (listener.radius_m) comes within this of the
+        // swarm's body.
+        catch_reach_m: 2.0,
+    ),
 )

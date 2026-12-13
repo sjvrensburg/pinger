@@ -124,7 +124,8 @@ pub struct OracleCreature {
     /// Heading, compass radians.
     pub heading_rad: f32,
     /// Brain state: `idle`, `patrol`, `investigate`, `hunt`, `attack`,
-    /// `lose_interest`; `attached` while holding on to the hull. `body`: a
+    /// `lose_interest`, `feed` (eating prey it caught, P6-12); `attached`
+    /// while holding on to the hull. `body`: a
     /// Listener body with no brain (scripted, e.g. in tests).
     pub state: String,
     /// Seconds in the current brain state.
@@ -132,6 +133,10 @@ pub struct OracleCreature {
     /// Where an investigating or hunting brain is heading.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<OraclePoint>,
+    /// What it attends to (P6-12): `sub` (anything not prey: the sub, its
+    /// decoys) or `prey`. `interest`, `since_heard_s`, `last_heard`,
+    /// `track` and `target` are that quarry's.
+    pub quarry: String,
     /// Interest, `[0, 1]` (investigates and hunts above thresholds in
     /// `fauna.ron`).
     pub interest: f32,
@@ -150,6 +155,32 @@ pub struct OracleCreature {
     /// The body's footprint, for a creature with a Listener body.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub footprint: Option<OracleFootprint>,
+}
+
+/// One prey swarm as it truly is (oracle only, P6-12): listed apart from
+/// the creatures (`OracleObservation.prey`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OraclePrey {
+    /// Stable id in the dive (1, 2, … in spawn order; its own numbering).
+    pub id: u32,
+    /// Species: `chatterer`.
+    pub kind: String,
+    /// Swarm centre, metres east.
+    pub x_m: f32,
+    /// Swarm centre, metres north.
+    pub y_m: f32,
+    /// Swarm centre depth, metres (positive down).
+    pub z_m: f32,
+    /// Brain state: `graze` (clicking), `flee`, `hide`; `gone` while eaten
+    /// out (regrowing).
+    pub state: String,
+    /// Members alive.
+    pub members: u32,
+    /// Times a Listener caught it this dive.
+    pub caught: u32,
+    /// Home (where it regrows).
+    pub home: OraclePoint,
 }
 
 /// One clatter charge thrown this dive, as it truly is (oracle only,

@@ -811,8 +811,13 @@ fn draw_map(
     } else {
         format!("\n<> {}", log.creature_lines())
     };
+    let prey = if log.prey.is_empty() {
+        String::new()
+    } else {
+        format!("\no  {}", log.prey_lines())
+    };
     let key_text = format!(
-        "pings  o tick {}   - sweep {}   @ pulse {}     x impacts {}     o dry clicks {}\n{walls}{creatures}",
+        "pings  o tick {}   - sweep {}   @ pulse {}     x impacts {}     o dry clicks {}\n{walls}{creatures}{prey}",
         log.pings(pinger_core::PingKind::Tick),
         log.pings(pinger_core::PingKind::Sweep),
         log.pings(pinger_core::PingKind::Pulse),

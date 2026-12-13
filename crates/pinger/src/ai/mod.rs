@@ -14,6 +14,10 @@
 //!   absence in the wave window, its ghost presence above and below, the
 //!   fathometer echo it makes, and its contact with the hull. Its brain and
 //!   movement are the runtime's (P3-06, [below](#the-listener-p3-06)).
+//! * [`prey`]: the Chatterer swarms (P6-12), the Listener's prey: their
+//!   own entities ([`Prey`], ids apart from the creatures'), spawned,
+//!   moved, heard, caught ([`PreyCaught`]: the Listener feeds, the pilot
+//!   hears `listener.kill`) and hashed after the creatures each tick.
 //! * [`CreatureTuning`] (`assets/tuning/creatures.ron`): whether and where
 //!   creatures spawn, their bodies, the Latcher's rules, the debug deterrent
 //!   gate. Read every tick. The brains' tunables are `fauna.ron`
@@ -108,6 +112,7 @@ pub mod creature;
 pub mod latcher;
 pub mod listener_body;
 pub mod perception;
+pub mod prey;
 
 pub use listener_body::{
     BodyPresence, Footprint, ListenerBody, ListenerBodyPlugin, ListenerBodySystems,
@@ -130,6 +135,7 @@ use serde::{Deserialize, Serialize};
 
 pub use creature::{Attachment, Body, BodyTuning, Creature, CreatureId, Hull, Species};
 pub use latcher::LatcherTuning;
+pub use prey::{ChattererTuning, Prey, PreyCaught, PreyId, PreySound, SwarmSpawn};
 
 use crate::acoustics::{AcousticsSystems, SoundsInFlight, acoustic_env};
 use crate::command::CurrentCommands;
@@ -179,6 +185,8 @@ pub struct CreatureTuning {
     pub listener: BodyTuning,
     /// The sound of the Listener moving (P3-12, open question Q60).
     pub listener_presence: PresenceTuning,
+    /// The Chatterer swarms, the Listener's prey (P6-12, [`prey`]).
+    pub chatterer: ChattererTuning,
 }
 
 /// The Listener's presence (`creatures.ron` `listener_presence`; P3-12,
@@ -308,6 +316,7 @@ impl Default for CreatureTuning {
                 contact_gap_m: 1.0,
             },
             listener_presence: PresenceTuning::default(),
+            chatterer: ChattererTuning::default(),
         }
     }
 }
@@ -319,6 +328,13 @@ impl CreatureTuning {
             spawn: false,
             ..Self::default()
         }
+    }
+
+    /// The same without prey swarms (`chatterer.swarms` 0): for scenarios
+    /// that place their own creatures.
+    pub fn no_prey(mut self) -> Self {
+        self.chatterer.swarms = 0;
+        self
     }
 
     /// The body of `species`.
@@ -340,6 +356,9 @@ impl CreatureTuning {
         self.listener_presence
             .validate()
             .map_err(|e| format!("listener_{e}"))?;
+        self.chatterer
+            .validate()
+            .map_err(|e| format!("chatterer.{e}"))?;
         for (i, s) in self.spawns.iter().enumerate() {
             if !(s.at.x.is_finite() && s.at.y.is_finite() && s.at.z.is_finite()) {
                 return Err(format!("spawns[{i}].at {:?} must be finite", s.at));
@@ -393,6 +412,9 @@ pub enum CreatureEventKind {
     /// It struck the hull (the Listener): a notification. The hit itself is
     /// the [`ListenerContact`] that made the brain strike, the same tick.
     Struck,
+    /// It caught prey (the Listener, P6-12): a [`PreyCaught`] reached it
+    /// this tick, and it feeds.
+    Caught,
 }
 
 /// The creature systems in `FixedUpdate`. See the [module docs](self).
@@ -421,6 +443,7 @@ impl Plugin for AiPlugin {
             .add_message::<SoundEmitted>()
             .add_message::<HullImpact>()
             .add_message::<ListenerContact>()
+            .add_message::<PreyCaught>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -441,17 +464,26 @@ impl Plugin for AiPlugin {
             )
             .add_systems(
                 OnEnter(AppState::Dive),
-                spawn_creatures.after(crate::trench::SectorSystems::Setup),
+                (spawn_creatures, prey::spawn_prey)
+                    .chain()
+                    .after(crate::trench::SectorSystems::Setup),
             )
             .add_systems(OnExit(AppState::Dive), forget_nav)
             .add_systems(
                 FixedUpdate,
                 (
-                    (move_creatures, sync_listener_bodies)
+                    (
+                        move_creatures,
+                        prey::move_prey,
+                        sync_listener_bodies,
+                        prey::catch_prey,
+                    )
                         .chain()
                         .in_set(AiSystems::Move),
-                    emit_creature_sounds.in_set(AiSystems::Emit),
-                    think.in_set(AiSystems::Think),
+                    (emit_creature_sounds, prey::emit_prey_sounds)
+                        .chain()
+                        .in_set(AiSystems::Emit),
+                    (think, prey::think_prey).chain().in_set(AiSystems::Think),
                 )
                     .run_if(in_state(AppState::Dive))
                     .run_if(resource_exists::<CurrentSector>)
@@ -459,7 +491,7 @@ impl Plugin for AiPlugin {
             )
             .add_systems(
                 FixedLast,
-                hash_creatures.in_set(DeterminismSystems::Contribute),
+                (hash_creatures, prey::hash_prey).in_set(DeterminismSystems::Contribute),
             );
     }
 }
@@ -631,7 +663,11 @@ pub fn think(
     nav: Res<CreatureNav>,
     sounds: Res<SoundsInFlight>,
     subs: Query<&Vessel>,
-    (mut impacts, mut contacts): (MessageReader<HullImpact>, MessageReader<ListenerContact>),
+    (mut impacts, mut contacts, mut catches): (
+        MessageReader<HullImpact>,
+        MessageReader<ListenerContact>,
+        MessageReader<PreyCaught>,
+    ),
     mut creatures: Query<&mut Creature>,
     mut events: MessageWriter<CreatureEvent>,
     mut scratch: Local<(Vec<crate::acoustics::Arrival>, Vec<pinger_fauna::Heard>)>,
@@ -650,6 +686,12 @@ pub fn think(
         .read()
         .filter(|c| c.tick == tick.0)
         .map(|c| c.body)
+        .collect();
+    // The Listeners' catches this tick (`prey::catch_prey`, in Move).
+    let caught: Vec<CreatureId> = catches
+        .read()
+        .filter(|c| c.tick == tick.0)
+        .map(|c| c.hunter)
         .collect();
     let sub = subs.single().ok();
     let deterrent = tuning.debug_deterrent
@@ -706,6 +748,8 @@ pub fn think(
             _ if c.species == Species::Listener => {
                 if struck.contains(&c.id.0) {
                     Touch::Contact
+                } else if caught.contains(&c.id) {
+                    Touch::Caught
                 } else {
                     Touch::None
                 }
@@ -789,6 +833,9 @@ pub fn think(
                 c.id.0
             );
             event(CreatureEventKind::Attached);
+        }
+        if touch == Touch::Caught {
+            event(CreatureEventKind::Caught);
         }
         if intent.actions.strike {
             // A notification: the hit itself was the `ListenerContact` that

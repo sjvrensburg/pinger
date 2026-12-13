@@ -26,7 +26,9 @@
 
 use pinger_acoustics::ledger::{AcousticEnv, HearingSpec, Ledger, Listener};
 use pinger_core::Seed;
-use pinger_fauna::{Heard, PERCEPTION_STREAM, SpeciesTuning, creature_rng, perceive};
+use pinger_fauna::{
+    Heard, PERCEPTION_STREAM, PerceptionTuning, SpeciesTuning, creature_rng, perceive,
+};
 
 use super::creature::Creature;
 use crate::acoustics::{Arrival, Ear, SoundsInFlight};
@@ -78,34 +80,77 @@ pub fn hear(
     arrivals: &mut Vec<Arrival>,
     out: &mut Vec<Heard>,
 ) {
-    out.clear();
-    mark_own_sounds(&mut creature.ear, &creature.own_sounds, ctx);
-    let ears = listener(creature, species, ctx.default_listener);
-    ctx.sounds.hear(
-        &mut creature.ear,
-        &ears,
-        ctx.tick,
-        ctx.env,
-        ctx.ledger,
+    hear_at(
+        Ears {
+            ear: &mut creature.ear,
+            own: &creature.own_sounds,
+            pos: creature.body.pos,
+            id: u64::from(creature.id.0),
+            stream: PERCEPTION_STREAM,
+        },
+        species.hearing.as_ref(),
+        &species.perception,
+        ctx,
         arrivals,
+        out,
+    );
+}
+
+/// Whose ears: what [`hear_at`] needs of a listener (a creature, or a prey
+/// swarm, P6-12).
+pub struct Ears<'a> {
+    /// Its ear (which sounds it was given).
+    pub ear: &'a mut Ear,
+    /// The sounds it made this tick.
+    pub own: &'a [pinger_core::Emission],
+    /// Where it hears, metres.
+    pub pos: pinger_core::TrenchPos,
+    /// Its id, for its RNG stream.
+    pub id: u64,
+    /// The seed stream of its origin estimates.
+    pub stream: &'static str,
+}
+
+/// [`hear`] for any listener: its own sounds skipped, the arrivals of kinds
+/// its `perception` hears through the ledger (with `hearing`, or the
+/// default listener), what it perceives of them into `out` (cleared
+/// first), in store order, drawing from `creature_rng(seed, stream, id,
+/// tick)`. Kinds it never hears are delivered to its ear without a ledger
+/// call (they would perceive as nothing and draw nothing).
+pub fn hear_at(
+    ears: Ears,
+    hearing: Option<&HearingSpec>,
+    perception: &PerceptionTuning,
+    ctx: &HearingContext,
+    arrivals: &mut Vec<Arrival>,
+    out: &mut Vec<Heard>,
+) {
+    out.clear();
+    arrivals.clear();
+    mark_own_sounds(ears.ear, ears.own, ctx);
+    let listener = Listener::new(ears.pos, hearing.unwrap_or(ctx.default_listener));
+    let mut idx = Vec::new();
+    ctx.sounds
+        .arrivals(ears.ear, ears.pos, ctx.tick, &ctx.env.timing, &mut idx);
+    let all = ctx.sounds.sounds();
+    arrivals.extend(
+        idx.into_iter()
+            .map(|i| all[i])
+            .filter(|s| perception.hears_kind(s.emission.kind))
+            .map(|sound| Arrival {
+                sound,
+                reception: ctx.ledger.hear(&sound.emission, &listener, ctx.env),
+            }),
     );
     if arrivals.is_empty() {
         return;
     }
-    let mut rng = creature_rng(
-        ctx.seed,
-        PERCEPTION_STREAM,
-        u64::from(creature.id.0),
-        ctx.tick,
+    let mut rng = creature_rng(ctx.seed, ears.stream, ears.id, ctx.tick);
+    out.extend(
+        arrivals
+            .iter()
+            .filter_map(|a| perceive(&a.reception, &a.sound.emission, perception, &mut rng)),
     );
-    out.extend(arrivals.iter().filter_map(|a| {
-        perceive(
-            &a.reception,
-            &a.sound.emission,
-            &species.perception,
-            &mut rng,
-        )
-    }));
 }
 
 #[cfg(test)]

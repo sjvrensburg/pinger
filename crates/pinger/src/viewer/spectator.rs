@@ -15,7 +15,7 @@
 use bevy::prelude::*;
 use pinger_core::PingKind;
 
-use crate::ai::{Creature, Species};
+use crate::ai::{Creature, Prey, Species};
 use crate::recorders::{Arm, RecorderState};
 use crate::sim::SimTick;
 use crate::vessel::{ClatterState, DryClick, HullImpact};
@@ -87,6 +87,21 @@ pub struct CreatureMark {
     pub state: &'static str,
 }
 
+/// A prey swarm on the map now (oracle presentation, P6-12).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreyMark {
+    /// Its id.
+    pub id: u32,
+    /// World metres.
+    pub pos: Vec2,
+    /// Depth, metres.
+    pub depth: f32,
+    /// `graze`, `flee`, `hide` or `gone` (eaten, waiting to respawn).
+    pub state: &'static str,
+    /// Members left.
+    pub members: u32,
+}
+
 /// A clatter charge on the map now (oracle presentation, P3-07).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChargeMark {
@@ -124,6 +139,8 @@ pub struct SpectatorLog {
     pub now: Option<WaveFocus>,
     /// The creatures now, in id order.
     pub creatures: Vec<CreatureMark>,
+    /// The prey swarms now, in id order (P6-12).
+    pub prey: Vec<PreyMark>,
     /// The clatter charges thrown this dive, in launch order.
     pub charges: Vec<ChargeMark>,
     /// The dive's recorders, in index order.
@@ -176,6 +193,17 @@ impl SpectatorLog {
             .join("   ")
     }
 
+    /// One line for the prey swarms: `chatterers #1 graze 24 #2 gone 0`.
+    pub fn prey_lines(&self) -> String {
+        let swarms = self
+            .prey
+            .iter()
+            .map(|p| format!("#{} {} {}", p.id, p.state, p.members))
+            .collect::<Vec<_>>()
+            .join("   ");
+        format!("chatterers {swarms}")
+    }
+
     /// Smallest and largest depth on the track.
     pub fn depth_range(&self) -> Option<(f32, f32)> {
         self.track.iter().fold(None, |r, p| match r {
@@ -193,6 +221,7 @@ pub(super) fn record_spectator_log(
     mut impacts: MessageReader<HullImpact>,
     mut dry: MessageReader<DryClick>,
     creatures: Query<&Creature>,
+    prey: Query<&Prey>,
     rack: Option<Res<ClatterState>>,
     cargo: Option<Res<RecorderState>>,
     mut log: ResMut<SpectatorLog>,
@@ -261,6 +290,21 @@ pub(super) fn record_spectator_log(
     marks.sort_by_key(|m| m.id);
     if marks != log.creatures {
         log.creatures = marks;
+        changed = true;
+    }
+    let mut swarms: Vec<PreyMark> = prey
+        .iter()
+        .map(|p| PreyMark {
+            id: p.id.0,
+            pos: Vec2::new(p.body.pos.x, p.body.pos.y),
+            depth: p.body.pos.z,
+            state: p.state_label(),
+            members: p.members,
+        })
+        .collect();
+    swarms.sort_by_key(|m| m.id);
+    if swarms != log.prey {
+        log.prey = swarms;
         changed = true;
     }
     let charges: Vec<ChargeMark> = rack.map_or_else(Vec::new, |r| {

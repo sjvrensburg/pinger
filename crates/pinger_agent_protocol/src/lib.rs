@@ -58,7 +58,7 @@ pub use observation::{
 };
 pub use oracle::{
     OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,
-    OracleNavNode, OraclePoint, OracleRecorder, OracleResources, OracleSwitches,
+    OracleNavNode, OraclePoint, OraclePrey, OracleRecorder, OracleResources, OracleSwitches,
 };
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};

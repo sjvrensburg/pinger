@@ -215,6 +215,11 @@ impl SoundsInFlight {
         self.sounds.iter()
     }
 
+    /// Every sound in flight, oldest first (the order of [`iter`](Self::iter)).
+    pub fn sounds(&self) -> &[SoundInFlight] {
+        &self.sounds
+    }
+
     /// The sounds recorded on fixed tick `tick`, in order.
     pub fn emitted_on(&self, tick: u64) -> impl Iterator<Item = &SoundInFlight> {
         let from = self.sounds.partition_point(|s| s.tick < tick);

@@ -18,6 +18,10 @@
 //!   [`ListenerBody`] (on the same entity, or the body with the same id). A
 //!   `ListenerBody` that belongs to no creature (scripted, e.g. in tests)
 //!   is listed too, with state `body`.
+//! * `prey` (P6-12): every prey swarm ([`Prey`]) in [`PreyId`](crate::ai::PreyId)
+//!   order, apart from the creatures: position, state (`graze`, `flee`,
+//!   `hide`, `gone`), members alive, times caught, home. Creatures also say
+//!   which quarry they attend to (`quarry`: `sub` or `prey`).
 //! * `decoys`: every clatter charge thrown this dive (P3-07), in launch
 //!   order: position, velocity, `sinking` / `armed` / `spent`, landed, the
 //!   launch tick, the clicks to come and the next one's tick.
@@ -35,8 +39,8 @@
 use bevy::prelude::*;
 use pinger_agent_protocol::{
     ObsConfig, OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav,
-    OracleNavEdge, OracleNavNode, OracleObservation, OraclePoint, OracleRecorder, OracleResources,
-    OracleSector, OracleSonar, OracleSwitches, OracleVessel, TrimSetting,
+    OracleNavEdge, OracleNavNode, OracleObservation, OraclePoint, OraclePrey, OracleRecorder,
+    OracleResources, OracleSector, OracleSonar, OracleSwitches, OracleVessel, TrimSetting,
 };
 use pinger_core::DensityField;
 use pinger_core::TrenchPos;
@@ -46,7 +50,7 @@ use pinger_fauna::{Brain, BrainState, EdgeKind, NavGraph};
 use pinger_vessel::{ResourceTuning, SystemSwitches, TrimState};
 
 use super::observe::the_sub;
-use crate::ai::{Creature, CreatureNav, ListenerBody};
+use crate::ai::{Creature, CreatureNav, ListenerBody, Prey};
 use crate::recorders::{Arm, RecorderState};
 use crate::trench::{CurrentSector, SectorLayout};
 use crate::tuning::Tuned;
@@ -83,6 +87,7 @@ pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
         sector,
         sonar,
         creatures: creatures(world),
+        prey: prey(world),
         nav,
         sub_nav,
         decoys: world
@@ -249,6 +254,7 @@ pub fn oracle_creature(c: &Creature, body: Option<&ListenerBody>) -> OracleCreat
         state: c.state_label().into(),
         state_s: c.brain.state_time_s(),
         target,
+        quarry: memory.quarry.label().into(),
         interest: memory.interest,
         since_heard_s: memory.since_heard_s,
         last_heard: memory
@@ -263,6 +269,28 @@ pub fn oracle_creature(c: &Creature, body: Option<&ListenerBody>) -> OracleCreat
         home: point(memory.territory.home),
         footprint: body.map(footprint),
     }
+}
+
+/// Every prey swarm, by id (P6-12). Never in `Entity` order.
+pub fn prey(world: &World) -> Vec<OraclePrey> {
+    let mut list: Vec<&Prey> = world
+        .try_query::<&Prey>()
+        .map(|mut q| q.iter(world).collect())
+        .unwrap_or_default();
+    list.sort_by_key(|p| p.id);
+    list.into_iter()
+        .map(|p| OraclePrey {
+            id: p.id.0,
+            kind: "chatterer".into(),
+            x_m: p.body.pos.x,
+            y_m: p.body.pos.y,
+            z_m: p.body.pos.z,
+            state: p.state_label().into(),
+            members: p.members,
+            caught: p.caught,
+            home: point(p.home),
+        })
+        .collect()
 }
 
 /// A Listener body that belongs to no creature (scripted).

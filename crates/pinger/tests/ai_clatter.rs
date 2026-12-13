@@ -415,7 +415,7 @@ fn listener_only(at: TrenchPos) -> CreatureTuning {
             at,
             patrol: Vec::new(),
         }],
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     }
 }
 

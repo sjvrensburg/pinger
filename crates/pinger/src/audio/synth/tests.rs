@@ -82,6 +82,8 @@ fn every_signature_maps_to_a_sound() {
         (EmissionKind::ListenerPresence, Sound::ListenerPresence),
         (EmissionKind::ClatterClick, Sound::ClatterClick),
         (EmissionKind::ClatterLaunch, Sound::ClatterLaunch),
+        (EmissionKind::ChattererClick, Sound::ChattererClick),
+        (EmissionKind::ListenerKill, Sound::ListenerKill),
     ];
     for (kind, sound) in mapped {
         assert_eq!(Sound::for_signature(signature_id(kind)), Some(sound));
@@ -226,6 +228,7 @@ fn sheet_bands_agree_with_the_simulation_bands() {
     use pinger_core::{Band, EmissionKind, PingKind};
     use pinger_vessel::NoiseTuning;
     let n = NoiseTuning::default();
+    let chatterer = crate::ai::ChattererTuning::default();
     // Vessel sounds: their bands in the noise model; creatures and charges:
     // `creatures.ron` / `clatter.ron`.
     let kinds = [
@@ -246,6 +249,8 @@ fn sheet_bands_agree_with_the_simulation_bands() {
         (EmissionKind::ListenerPresence, Band::Low),
         (EmissionKind::ClatterClick, Band::High),
         (EmissionKind::ClatterLaunch, Band::Low),
+        (EmissionKind::ChattererClick, chatterer.click.band),
+        (EmissionKind::ListenerKill, chatterer.kill.band),
     ];
     for (kind, band) in kinds {
         let sound = Sound::for_signature(signature_id(kind)).expect("mapped");

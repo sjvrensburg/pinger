@@ -634,12 +634,16 @@ pub struct RecorderRecord {
 pub struct CreatureStateChange {
     /// Fixed tick.
     pub tick: u64,
-    /// The state label (`idle`, `hunt`, `attached`, ...).
+    /// The state label (`idle`, `hunt`, `attached`, `feed`, ...).
     pub state: String,
     /// Where it was `[x, y]`, metres.
     pub pos: [f32; 2],
     /// Its depth, metres.
     pub depth: f32,
+    /// While it investigates or hunts: what it is after, `sub` or `prey`
+    /// (P6-12). A new entry starts when this changes too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarry: Option<String>,
 }
 
 /// One creature through the dive.

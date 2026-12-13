@@ -146,3 +146,46 @@ screen to the debrief using only the fair channel. The automated playtest report
   prey (CI-separated), and the Listener spends a measurable share of its hunts on prey; headless tests drive a hunt on
   prey and a hunt switching from prey to sub; new sounds get MOSS prompts in the signature sheet (synth placeholders
   until the user approves takes).
+- **Done:** the **Chatterer swarm** (Q210): one entity per swarm of 24 small clicking grazers (2 m body), grazing two
+  nav nodes, clicking `chatterer.click` (Mid, 105 dB, every ~1.5 s), fleeing a Listener it hears (panic clicks for
+  4 s, then silent), hiding, and eaten 8 members a catch, regrowing 120 s after it is eaten out (Q213, Q214). Brain:
+  `pinger_fauna::prey` (`fauna.ron` `chatterer`); runtime: `crates/pinger/src/ai/prey.rs` (`creatures.ron`
+  `chatterer`, `swarms: 0` turns prey off). **Target choice** (Q211): the Listener's memory keeps a sub and a prey
+  quarry; score = interest + `prey_bias` (0.3, prey only) − `stale_per_s` (0.05) × seconds since heard; it switches
+  when the other quarry scores `switch_margin` (0.1) higher. A catch (a Listener hunting prey reaching a swarm) makes a
+  `listener.kill` (Mid, 125 dB) and a new **`feed`** state, deaf for 30 s (Q212). Sub hunting is unchanged; with no
+  prey kinds (the Latcher) the brain is the old one. Prey are `StateHash`ed, heard as cues with a bearing, listed
+  apart in `oracle.prey`, drawn on the spectator map; fair observations carry no position. Placement (Q215): 3
+  swarms on the test sector's deep side (D, C, the C–D tunnel), and in generated sectors one per patrol chamber
+  other than the entry (`procgen.ron` `prey_swarms`; no draws, so acceptance is unchanged; snapshot hashes
+  re-blessed). Telemetry records each creature state's `quarry`; the playtest report gained "The Listener's
+  quarry" and the dive length, and C3 drops now count a Listener on the sub only. Synth placeholders for the two
+  sounds (`Sound::SYNTH_ONLY`), MOSS prompts in `docs/design/signatures.md`. Tests: `pinger_fauna` brain and prey
+  unit tests, `crates/pinger/tests/ai_prey.rs` (catch, lost track, prey → sub → prey, fair cues, replay through
+  the binary), procgen placement properties.
+- **Measured** (2026-12-13, test sector, `--agents cautious,waypoint_pilot,completionist --seeds 1..=20 --variant
+  noprey=creatures.chatterer.swarms=0 --variant prey`, 120 runs, 17.5 min with 6 games at once; 95 % intervals,
+  bootstrap for means, Wilson for rates):
+
+  | agent | variant | dive length, s (mean) | died | goal met | Listener engaged time on prey | hunts on prey (pooled) | prey caught per dive |
+  |---|---|---|---|---|---|---|---|
+  | cautious | noprey | 235 [228–242] | 100 % [84–100] | 0/20 | – | 0/40 | – |
+  | cautious | prey | **459 [428–495]** | **60 % [39–78]** | 0/20 (8 stalls alive) | 90 % [84–95] | 92 % (219/239) [87–95] | 8.1 [7.2–9.0] |
+  | waypoint_pilot | noprey | 143 [137–150] | 100 % [84–100] | 0/20 | – | 0/40 | – |
+  | waypoint_pilot | prey | **247 [215–289]** | 90 % [70–97] | 2/20 [3–30 %] | 85 % [81–90] | 68 % (144/211) [62–74] | 5.2 [4.5–6.0] |
+  | completionist | noprey | 411 [394–442] | 100 % [84–100] | 0/20 | – | 0/40 | – |
+  | completionist | prey | **1073 [929–1230]** | 85 % [64–95] | 0/20 | 94 % [92–96] | 90 % (453/504) [87–92] | 16.6 [14.6–18.8] |
+
+  The acceptance holds: survival time is CI-separated for all three bots (1.7× to 2.6× longer), and 68–92 % of the
+  Listener's hunts are on prey. Completion barely moves (2/60 goals, both `waypoint_pilot`): the Listener still
+  catches every bot in the end, and prey only buy time. Side effects worth a look: the completionist's C2 (going quiet
+  on the first threat cue) falls from 20/20 to 12/20, and the cautious bot stalls alive in 8 dives. The completionist
+  rows were played before the bot learnt to read `quarry` (it hid from every Listener that had just heard anything,
+  prey included; it now ignores one after prey or feeding). `agent_completionist_sneaks_past_the_creatures` is
+  re-pinned from seeds 5, 7 to 7, 15: with prey, seed 5 stalls alive by a swarm the Listener lingers at.
+  `trenchgen --seed 0 --batch 24 --playability` with creatures and prey completes 5 of 15 accepted seeds (33 %;
+  P4-12's 70-seed batch without prey: 21 %). The C3 drop numbers in this run used the old
+  rule (any engaged Listener); the report now counts a Listener on the sub only. Sensitivity: prey are heard on the
+  same ledger as the sub (Listener ears, threshold 60 dB), so a full swarm is heard ~100 m off by both; a louder
+  sub or a lower threshold shifts the balance back to the sub through the score, not through any prey-specific
+  number. `prey_bias`, `stale_per_s`, `feed_s` and the swarm count are the levers (Q216).

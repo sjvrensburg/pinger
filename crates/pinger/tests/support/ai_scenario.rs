@@ -84,7 +84,7 @@ pub fn latcher_at(at: TrenchPos) -> CreatureTuning {
             patrol: Vec::new(),
         }],
         debug_deterrent: true,
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     }
 }
 
@@ -98,7 +98,7 @@ pub fn listener_at(at: TrenchPos, patrol: &[&str]) -> CreatureTuning {
             at,
             patrol: patrol.iter().map(|s| (*s).to_owned()).collect(),
         }],
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     }
 }
 

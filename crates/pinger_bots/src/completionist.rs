@@ -47,8 +47,8 @@
 use std::collections::VecDeque;
 
 use pinger_agent_protocol::{
-    DebriefReport, DiveEndCause, ObsConfig, ObservationMsg, OracleNav, OracleObservation,
-    OracleVessel, PilotAction, PilotCommand, Request, TrimSetting, UiCommand,
+    DebriefReport, DiveEndCause, ObsConfig, ObservationMsg, OracleCreature, OracleNav,
+    OracleObservation, OracleVessel, PilotAction, PilotCommand, Request, TrimSetting, UiCommand,
 };
 
 use crate::policy::{OraclePolicy, PolicyStatus, enter_dive};
@@ -465,6 +465,12 @@ pub struct Leg {
     pub to: P3,
     /// How it ends.
     pub arrive: Arrive,
+}
+
+/// A creature not busy with prey (P6-12): not after a `prey` quarry and
+/// not feeding.
+fn on_sub(c: &OracleCreature) -> bool {
+    c.quarry != "prey" && c.state != "feed"
 }
 
 /// The sub's pose, from the oracle.
@@ -917,13 +923,14 @@ impl Completionist {
     }
 
     /// A Listener that has just counted a sound (whatever it was: the sub
-    /// may have been heard).
+    /// may have been heard), unless it is after prey or feeding (P6-12: its
+    /// `last_heard` is then the prey's).
     fn alarm(&self, o: &OracleObservation, here: P3, t: f64) -> Option<String> {
         o.creatures.iter().find_map(|c| {
             let heard = c
                 .last_heard
                 .is_some_and(|e| t - e.t_s < self.cfg.heard_window_s);
-            (c.kind == "listener" && heard).then(|| {
+            (c.kind == "listener" && heard && on_sub(c)).then(|| {
                 let d = dist(here, [c.x_m, c.y_m, c.z_m]);
                 format!(
                     "listener {} heard something ({}, interest {:.2}, {d:.0} m)",
@@ -933,13 +940,14 @@ impl Completionist {
         })
     }
 
-    /// No Listener is after anything: none investigating, hunting or
-    /// attacking, every interest below
-    /// [`CompletionistConfig::all_clear_interest`].
+    /// No Listener is after the sub: none investigating, hunting or
+    /// attacking it, every interest below
+    /// [`CompletionistConfig::all_clear_interest`] (one after prey or
+    /// feeding does not count, P6-12).
     fn all_clear(&self, o: &OracleObservation) -> bool {
         o.creatures
             .iter()
-            .filter(|c| c.kind == "listener")
+            .filter(|c| c.kind == "listener" && on_sub(c))
             .all(|c| {
                 !matches!(c.state.as_str(), "investigate" | "hunt" | "attack")
                     && c.interest < self.cfg.all_clear_interest
@@ -1623,6 +1631,40 @@ mod tests {
         let mut g = nav(&pts, &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (0, 5)]);
         g.edges[5].length_m = 600.0;
         RouteGraph::from_oracle(&g)
+    }
+
+    #[test]
+    fn a_listener_busy_with_prey_is_no_alarm() {
+        let bot = Completionist::new(CompletionistConfig::default());
+        let listener = |state: &str, quarry: &str| OracleCreature {
+            kind: "listener".into(),
+            state: state.into(),
+            quarry: quarry.into(),
+            interest: 0.9,
+            last_heard: Some(pinger_agent_protocol::OracleEstimate {
+                t_s: 10.0,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let obs = |c: OracleCreature| OracleObservation {
+            creatures: vec![c],
+            ..Default::default()
+        };
+        for (state, quarry, alarmed) in [
+            ("hunt", "sub", true),
+            ("investigate", "", true),
+            ("hunt", "prey", false),
+            ("feed", "sub", false),
+        ] {
+            let o = obs(listener(state, quarry));
+            assert_eq!(
+                bot.alarm(&o, [0.0; 3], 10.5).is_some(),
+                alarmed,
+                "{state} {quarry}"
+            );
+            assert_eq!(bot.all_clear(&o), !alarmed, "{state} {quarry}");
+        }
     }
 
     #[test]

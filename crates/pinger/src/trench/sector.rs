@@ -59,7 +59,7 @@ use pinger_trench::{TestSector, TrenchSectorVolume, shared_test_sector};
 use serde::{Deserialize, Serialize};
 
 use super::CurrentSector;
-use crate::ai::{SpawnPoint, Species};
+use crate::ai::{SpawnPoint, Species, SwarmSpawn};
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::runtime::RunSeed;
 use crate::state::AppState;
@@ -235,6 +235,9 @@ pub struct SectorLayout {
     pub sub_nav: NavGraph,
     /// Who spawns where; `None`: `creatures.ron` `spawns` (the test sector's).
     pub creatures: Option<Vec<SpawnPoint>>,
+    /// The prey swarms (P6-12); `None`: `creatures.ron` `chatterer.spawns`
+    /// (the test sector's).
+    pub prey: Option<Vec<SwarmSpawn>>,
     /// The flight recorders (P6-02 places them, `recorders.rs`).
     pub recorders: Vec<TrenchPos>,
     /// The extraction buoy (P6-02 docks at it).
@@ -261,6 +264,7 @@ impl SectorLayout {
             sub_nav: nav.clone(),
             nav,
             creatures: None,
+            prey: None,
             recorders: Vec::new(),
             extraction: None,
             content_hash: 0,
@@ -277,13 +281,22 @@ impl SectorLayout {
         let creatures = p
             .creatures
             .iter()
+            .filter(|c| c.kind != CreatureKind::Chatterer)
             .map(|c| SpawnPoint {
                 species: match c.kind {
                     CreatureKind::Latcher => Species::Latcher,
-                    CreatureKind::Listener => Species::Listener,
+                    _ => Species::Listener,
                 },
                 at: c.home.at,
                 patrol: c.patrol.clone(),
+            })
+            .collect();
+        let prey = p
+            .swarms
+            .iter()
+            .map(|c| SwarmSpawn {
+                at: c.home.at,
+                route: c.patrol.clone(),
             })
             .collect();
         Self {
@@ -297,6 +310,7 @@ impl SectorLayout {
             nav: sector.nav.listener_nav_graph(),
             sub_nav: sector.nav.nav_graph(),
             creatures: Some(creatures),
+            prey: Some(prey),
             recorders: p.recorders.iter().map(|r| r.at).collect(),
             extraction: Some(p.extraction.at),
             content_hash,
@@ -353,6 +367,15 @@ impl SectorLayout {
                 h.write_u64(u64::from(c.species == Species::Listener));
                 pos(h, c.at);
                 for name in &c.patrol {
+                    h.write_str(name);
+                }
+            }
+        }
+        if let Some(ps) = &self.prey {
+            h.write_u64(ps.len() as u64);
+            for p in ps {
+                pos(h, p.at);
+                for name in &p.route {
                     h.write_str(name);
                 }
             }

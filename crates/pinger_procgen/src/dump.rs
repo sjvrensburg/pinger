@@ -107,7 +107,7 @@ pub fn summary(sector: &GeneratedSector) -> String {
             .map_or("in the chimney shaft".into(), |c| format!("chamber {c}")),
         pm.buoy_above_thermocline_m
     );
-    for c in &pl.creatures {
+    for c in pl.creatures.iter().chain(&pl.swarms) {
         let _ = writeln!(
             s,
             "  {:?} home {} territory {:?} patrol [{}]",

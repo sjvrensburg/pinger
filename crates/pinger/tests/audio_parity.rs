@@ -238,7 +238,7 @@ fn creatures(st: &Setup) -> pinger::ai::CreatureTuning {
                 patrol: Vec::new(),
             },
         ],
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     }
 }
 

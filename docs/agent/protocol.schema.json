@@ -1607,6 +1607,11 @@
             }
           ]
         },
+        "quarry": {
+          "description": "What it attends to (P6-12): `sub` (anything not prey: the sub, its\ndecoys) or `prey`. `interest`, `since_heard_s`, `last_heard`,\n`track` and `target` are that quarry's.",
+          "type": "string",
+          "default": ""
+        },
         "since_heard_s": {
           "description": "Seconds since the last sound that counted.",
           "type": "number",
@@ -1614,7 +1619,7 @@
           "default": 0.0
         },
         "state": {
-          "description": "Brain state: `idle`, `patrol`, `investigate`, `hunt`, `attack`,\n`lose_interest`; `attached` while holding on to the hull. `body`: a\nListener body with no brain (scripted, e.g. in tests).",
+          "description": "Brain state: `idle`, `patrol`, `investigate`, `hunt`, `attack`,\n`lose_interest`, `feed` (eating prey it caught, P6-12); `attached`\nwhile holding on to the hull. `body`: a\nListener body with no brain (scripted, e.g. in tests).",
           "type": "string",
           "default": ""
         },
@@ -2010,6 +2015,13 @@
             }
           ]
         },
+        "prey": {
+          "description": "Every prey swarm in the dive, by id (P6-12): apart from the\ncreatures, which hunt.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OraclePrey"
+          }
+        },
         "recorders": {
           "description": "The dive's acoustic recorders, in placement order (P6-02), recovered\nor not.",
           "type": "array",
@@ -2081,6 +2093,70 @@
         },
         "z_m": {
           "description": "Depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OraclePrey": {
+      "description": "One prey swarm as it truly is (oracle only, P6-12): listed apart from\nthe creatures (`OracleObservation.prey`).",
+      "type": "object",
+      "properties": {
+        "caught": {
+          "description": "Times a Listener caught it this dive.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "home": {
+          "description": "Home (where it regrows).",
+          "$ref": "#/$defs/OraclePoint",
+          "default": {
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "z_m": 0.0
+          }
+        },
+        "id": {
+          "description": "Stable id in the dive (1, 2, … in spawn order; its own numbering).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "kind": {
+          "description": "Species: `chatterer`.",
+          "type": "string",
+          "default": ""
+        },
+        "members": {
+          "description": "Members alive.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "state": {
+          "description": "Brain state: `graze` (clicking), `flee`, `hide`; `gone` while eaten\nout (regrowing).",
+          "type": "string",
+          "default": ""
+        },
+        "x_m": {
+          "description": "Swarm centre, metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Swarm centre, metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Swarm centre depth, metres (positive down).",
           "type": "number",
           "format": "float",
           "default": 0.0

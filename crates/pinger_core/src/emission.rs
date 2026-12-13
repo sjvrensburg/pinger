@@ -130,6 +130,16 @@ pub enum EmissionKind {
     /// The manipulator arm whining while it works (P6-02, open question
     /// Q123): continuous, one of the sub's own sounds.
     ManipulatorWhine,
+    /// A Chatterer swarm's clicking (P6-12, open question Q210): a burst of
+    /// small crustacean clicks repeated every second or so while the swarm
+    /// grazes, from wherever it is. A creature's sound and a periodic
+    /// impulse ([`EmissionKind::is_periodic`]): the hydrophone hears one
+    /// ongoing cue while it keeps clicking. The Listener's prey.
+    ChattererClick,
+    /// The Listener catching prey (P6-12, Q213): a crunch and a burst of
+    /// panicked clicks where it struck a swarm. A creature's sound (an
+    /// impulse): it tells the pilot where the Listener is feeding.
+    ListenerKill,
 }
 
 impl EmissionKind {
@@ -151,11 +161,15 @@ impl EmissionKind {
     }
 
     /// Whether this kind is a **periodic** impulse train: one impulse every
-    /// few seconds from a fixed place (the beacons, P6-02). Each pulse is an
+    /// few seconds (the beacons, P6-02, from a fixed place; a Chatterer
+    /// swarm's clicking, P6-12, from wherever it grazes). Each pulse is an
     /// ordinary impulse for the ledger and for creatures; the sub's
     /// hydrophone coalesces the pulses into one ongoing cue.
     pub fn is_periodic(self) -> bool {
-        matches!(self, Self::RecorderBeacon | Self::BuoyBeacon)
+        matches!(
+            self,
+            Self::RecorderBeacon | Self::BuoyBeacon | Self::ChattererClick
+        )
     }
 
     /// Whether a creature makes this sound (everything else is the sub's).
@@ -163,7 +177,13 @@ impl EmissionKind {
     /// is the sub's own unless its kind is a creature's (the hydrophone's
     /// `self` test, P3-10, and an attached Latcher's scrape, P3-05).
     pub fn is_creature(self) -> bool {
-        matches!(self, Self::LatcherScrape | Self::ListenerPresence)
+        matches!(
+            self,
+            Self::LatcherScrape
+                | Self::ListenerPresence
+                | Self::ChattererClick
+                | Self::ListenerKill
+        )
     }
 
     /// Whether this kind is never one of the sub's own sounds, wherever it
@@ -210,6 +230,8 @@ impl EmissionKind {
             Self::RecorderBeacon => 17,
             Self::BuoyBeacon => 18,
             Self::ManipulatorWhine => 19,
+            Self::ChattererClick => 20,
+            Self::ListenerKill => 21,
         }
     }
 }
@@ -349,6 +371,8 @@ mod tests {
             EmissionKind::RecorderBeacon,
             EmissionKind::BuoyBeacon,
             EmissionKind::ManipulatorWhine,
+            EmissionKind::ChattererClick,
+            EmissionKind::ListenerKill,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -393,6 +417,11 @@ mod tests {
         assert!(EmissionKind::ManipulatorWhine.is_continuous());
         assert!(!EmissionKind::ManipulatorWhine.is_foreign());
         assert!(!EmissionKind::ManipulatorWhine.is_periodic());
+        let click = EmissionKind::ChattererClick;
+        assert!(click.is_periodic() && click.is_creature() && click.is_foreign());
+        assert!(!click.is_continuous());
+        let kill = EmissionKind::ListenerKill;
+        assert!(kill.is_creature() && !kill.is_continuous() && !kill.is_periodic());
     }
 
     #[test]

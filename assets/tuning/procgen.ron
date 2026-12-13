@@ -210,6 +210,10 @@
         patrol_avoid_buoy: true,
         patrol_quiet_recorders: 1,
         patrol_buoy_distance_m: 100.0,
+        // Chatterer swarms (P6-12, Q215): up to this many, one per chamber of
+        // the Listener's patrol (its home chamber last), each grazing its
+        // chamber's centre and the middle of the patrol's next passage.
+        prey_swarms: 3,
     ),
     // Headless readability check (P4-07, Q97-Q99): the game's Pulse and four
     // Sweeps (N, E, S, W) fired from each chamber's centre on the CPU wave

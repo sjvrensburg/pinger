@@ -70,7 +70,7 @@ fn scrape_cues(s: &Scenario) -> Vec<HeardCue> {
 #[test]
 fn a_sub_idling_near_the_silt_basin_draws_the_latcher_and_it_attaches() {
     // The shipped spawn list: one Latcher in chamber C's silt bed.
-    let mut s = Scenario::new(5, &CreatureTuning::default());
+    let mut s = Scenario::new(5, &CreatureTuning::default().no_prey());
     let c = s.creature(1);
     assert_eq!(c.species, Species::Latcher);
     assert_eq!(c.body.pos, TEST_SECTOR_LATCHER_HOME);

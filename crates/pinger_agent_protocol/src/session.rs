@@ -29,7 +29,9 @@ use crate::observation::{
     HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar,
     OracleVessel, PassiveReadout, Severity, SonarReadout,
 };
-use crate::oracle::{OracleCreature, OracleDecoy, OracleNav, OraclePoint, OracleRecorder};
+use crate::oracle::{
+    OracleCreature, OracleDecoy, OracleNav, OraclePoint, OraclePrey, OracleRecorder,
+};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
 use crate::ui::{DebriefReport, UiScreen};
@@ -373,6 +375,10 @@ pub struct OracleObservation {
     /// Every creature in the dive, by id (P3-11).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creatures: Vec<OracleCreature>,
+    /// Every prey swarm in the dive, by id (P6-12): apart from the
+    /// creatures, which hunt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prey: Vec<OraclePrey>,
     /// The dive's navigation graph (P3-11), during a dive, unless
     /// `ObsConfig.oracle_nav` is off. The same in every observation of a
     /// dive; sent each time so any observation stands on its own.

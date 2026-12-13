@@ -316,6 +316,21 @@ fn spectator_log_of_a_scripted_dive() {
         assert!(m.pos.y > first.pos.y, "{m:?}");
     }
     assert!(log.now.is_some());
+    // The prey swarms (P6-12) as the world has them, in id order.
+    let world = runner.app_mut().world_mut();
+    let mut swarms: Vec<(u32, f32, f32, u32)> = world
+        .query::<&pinger::ai::Prey>()
+        .iter(world)
+        .map(|p| (p.id.0, p.body.pos.x, p.body.pos.y, p.members))
+        .collect();
+    swarms.sort_by_key(|s| s.0);
+    let marks: Vec<(u32, f32, f32, u32)> = log
+        .prey
+        .iter()
+        .map(|p| (p.id, p.pos.x, p.pos.y, p.members))
+        .collect();
+    assert_eq!(marks, swarms);
+    assert_eq!(log.creatures.is_empty(), log.prey.is_empty(), "{log:?}");
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

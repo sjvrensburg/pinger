@@ -27,18 +27,19 @@
 //!   track with a flood (a `Flood` action or the trim lever at negative) in
 //!   the [`MetricRules::flood_lookback_s`] (30 s) before it. It is **under
 //!   threat** (the protocol's drop) when a Listener was investigating or
-//!   hunting at the crossing, or a `listener.presence` cue began within
+//!   hunting the sub (not prey, P6-12) at the crossing, or a `listener.presence` cue began within
 //!   [`MetricRules::cue_lookback_s`] (30 s) before it. It **shook** the
 //!   Listener when, within [`MetricRules::shake_window_s`] (60 s) after the
 //!   crossing, the dive went on, no Listener attacked, and every Listener
-//!   engaged at the crossing left the investigate/hunt states. `silent`
+//!   engaged at the crossing left the investigate/hunt states or turned to
+//!   prey. `silent`
 //!   notes whether the thrusters were idle at the crossing (the GDD's
 //!   "drop silently"; not required). Crossings within
 //!   [`MetricRules::drop_gap_s`] of the last counted drop are the same drop.
 //!   The **drop success rate** is shook / under threat.
 
 use pinger_agent_protocol::telemetry::{
-    CreatureTrace, DiveTelemetry, DiveTelemetryOutcome, ResourceTrace,
+    CreatureStateChange, CreatureTrace, DiveTelemetry, DiveTelemetryOutcome, ResourceTrace,
 };
 use pinger_agent_protocol::{CommandLog, PilotAction, PilotCommand, PingKind, TrimSetting};
 use serde::{Deserialize, Serialize};
@@ -193,6 +194,71 @@ pub struct DiveMetrics {
     pub recorders_total: u32,
     /// The sub docked for the extraction.
     pub extracted: bool,
+    /// What the Listeners went after (P6-12; zero in summaries made before).
+    #[serde(default)]
+    pub hunts: HuntTrace,
+}
+
+/// What the Listeners went after over a dive (P6-12): time investigating or
+/// hunting, and hunts, per quarry (`sub`: anything not prey), and catches.
+/// From the creatures' state changes (a summary made before P6-12 has no
+/// quarry: all of it counts as the sub).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HuntTrace {
+    /// Game seconds investigating or hunting, all Listeners.
+    pub engaged_s: f64,
+    /// ... of which on prey.
+    pub engaged_prey_s: f64,
+    /// Hunts (entering `hunt`, or a hunt switching quarry).
+    pub hunts: u32,
+    /// ... of which on prey.
+    pub prey_hunts: u32,
+    /// Prey caught (entering `feed`).
+    pub catches: u32,
+}
+
+impl HuntTrace {
+    /// The share of engaged time spent on prey, if it was ever engaged.
+    pub fn prey_time_share(&self) -> Option<f64> {
+        (self.engaged_s > 0.0).then(|| self.engaged_prey_s / self.engaged_s)
+    }
+
+    /// The share of hunts on prey, if it ever hunted.
+    pub fn prey_hunt_share(&self) -> Option<f64> {
+        (self.hunts > 0).then(|| f64::from(self.prey_hunts) / f64::from(self.hunts))
+    }
+}
+
+/// [`HuntTrace`] of the Listeners among `creatures`, up to `end_tick`.
+pub fn hunt_trace(creatures: &[CreatureTrace], end_tick: u64) -> HuntTrace {
+    let mut h = HuntTrace::default();
+    for c in creatures.iter().filter(|c| c.species == "listener") {
+        for (i, s) in c.states.iter().enumerate() {
+            if s.tick > end_tick {
+                break;
+            }
+            let until = c
+                .states
+                .get(i + 1)
+                .map_or(end_tick, |n| n.tick)
+                .min(end_tick);
+            let secs = until.saturating_sub(s.tick) as f64 / TICK_HZ;
+            let prey = s.quarry.as_deref() == Some("prey");
+            if engaged(&s.state) {
+                h.engaged_s += secs;
+                if prey {
+                    h.engaged_prey_s += secs;
+                }
+            }
+            if s.state == "hunt" {
+                h.hunts += 1;
+                h.prey_hunts += u32::from(prey);
+            }
+            h.catches += u32::from(s.state == "feed");
+        }
+    }
+    h
 }
 
 impl DiveMetrics {
@@ -229,6 +295,12 @@ fn engaged(state: &str) -> bool {
     matches!(state, "investigate" | "hunt")
 }
 
+/// After the sub itself: engaged, and not on prey (P6-12; telemetry
+/// without a quarry is from before prey and means the sub).
+fn on_sub(s: &CreatureStateChange) -> bool {
+    engaged(&s.state) && s.quarry.as_deref() != Some("prey")
+}
+
 /// Systems-off: thrusters idle and the scrubber off.
 fn quiet(p: &PilotCommand) -> bool {
     thrusters_idle(p) && !p.scrubber
@@ -250,12 +322,8 @@ fn pings(p: &PilotCommand) -> u32 {
 }
 
 /// `c`'s state at `tick` (its last change at or before it).
-fn state_at(c: &CreatureTrace, tick: u64) -> Option<&str> {
-    c.states
-        .iter()
-        .take_while(|s| s.tick <= tick)
-        .last()
-        .map(|s| s.state.as_str())
+fn state_at(c: &CreatureTrace, tick: u64) -> Option<&CreatureStateChange> {
+    c.states.iter().take_while(|s| s.tick <= tick).last()
 }
 
 /// Thrusters idle: switched off or no throttle.
@@ -407,7 +475,7 @@ pub fn dive_metrics(dive: &DiveTelemetry, log: &CommandLog, rules: &MetricRules)
             let cue_before = presence.iter().any(|&c| c >= look && c <= cross);
             let hunters: Vec<&&CreatureTrace> = listeners
                 .iter()
-                .filter(|l| state_at(l, cross).is_some_and(engaged))
+                .filter(|l| state_at(l, cross).is_some_and(on_sub))
                 .collect();
             let end = cross + ticks(rules.shake_window_s);
             let survived = dead_at.is_none_or(|d| d > end);
@@ -419,7 +487,7 @@ pub fn dive_metrics(dive: &DiveTelemetry, log: &CommandLog, rules: &MetricRules)
             let gave_up = hunters.iter().all(|l| {
                 l.states
                     .iter()
-                    .any(|s| s.tick > cross && s.tick <= end && !engaged(&s.state))
+                    .any(|s| s.tick > cross && s.tick <= end && !on_sub(s))
             });
             drops.push(DropEvent {
                 at_s: secs(cross),
@@ -457,6 +525,7 @@ pub fn dive_metrics(dive: &DiveTelemetry, log: &CommandLog, rules: &MetricRules)
         recorders_recovered: recovered,
         recorders_total: dive.recorders.len() as u32,
         extracted: dive.extracted_tick.is_some(),
+        hunts: hunt_trace(&dive.creatures, dive.end_tick),
     }
 }
 
@@ -553,6 +622,7 @@ pub(crate) mod tests {
                     state: (*s).into(),
                     pos: [0.0, 0.0],
                     depth: 3090.0,
+                    quarry: None,
                 })
                 .collect(),
             state_ticks: BTreeMap::new(),
@@ -702,6 +772,58 @@ pub(crate) mod tests {
         let m = dive_metrics(&d, &l, &MetricRules::default());
         assert!(!m.drops[0].shook);
         assert_eq!(m.death_cause.as_deref(), Some("listener"));
+
+        // P6-12: a Listener hunting prey at the crossing is no threat (the
+        // presence cue still is), and one that turns from the sub to prey
+        // in the window was shaken off the sub.
+        d.death_cause = None;
+        d.end_tick = 20_000;
+        d.cues = Vec::new();
+        d.creatures = vec![with_quarry(
+            listener(&[(1400, "hunt"), (3000, "patrol")]),
+            &[None, None],
+        )];
+        d.creatures[0].states[0].quarry = Some("prey".into());
+        assert!(!dive_metrics(&d, &l, &MetricRules::default()).drops[0].under_threat);
+        d.creatures = vec![with_quarry(
+            listener(&[(1400, "hunt"), (2500, "hunt")]),
+            &[Some("sub"), Some("prey")],
+        )];
+        let drop = dive_metrics(&d, &l, &MetricRules::default()).drops[0];
+        assert!(drop.under_threat && drop.shook, "{drop:?}");
+    }
+
+    fn with_quarry(mut c: CreatureTrace, quarries: &[Option<&str>]) -> CreatureTrace {
+        for (s, q) in c.states.iter_mut().zip(quarries) {
+            s.quarry = q.map(String::from);
+        }
+        c
+    }
+
+    #[test]
+    fn hunt_trace_splits_the_listeners_time_by_quarry() {
+        // 60 ticks a second: 10 s investigating the sub, 20 s hunting prey,
+        // then a catch (feed), 5 s hunting the sub to the end at 3000.
+        let l = with_quarry(
+            listener(&[
+                (0, "patrol"),
+                (600, "investigate"),
+                (1200, "hunt"),
+                (2400, "feed"),
+                (2700, "hunt"),
+                (5000, "patrol"),
+            ]),
+            &[None, Some("sub"), Some("prey"), None, Some("sub"), None],
+        );
+        let mut latcher = l.clone();
+        latcher.species = "latcher".into();
+        let h = hunt_trace(&[l, latcher], 3000);
+        assert!((h.engaged_s - 35.0).abs() < 1e-9, "{h:?}");
+        assert!((h.engaged_prey_s - 20.0).abs() < 1e-9);
+        assert_eq!((h.hunts, h.prey_hunts, h.catches), (2, 1, 1));
+        assert_eq!(h.prey_hunt_share(), Some(0.5));
+        assert_eq!(h.prey_time_share(), Some(20.0 / 35.0));
+        assert_eq!(hunt_trace(&[], 3000).prey_time_share(), None);
     }
 
     #[test]

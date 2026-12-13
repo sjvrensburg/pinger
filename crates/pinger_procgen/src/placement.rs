@@ -62,6 +62,12 @@
 //!   recorders' wreckage, `latcher_above_silt_m` above the silt. None:
 //!   [`GenError::LatcherTerritory`].
 //!
+//! * **Chatterer swarms** (P6-12, Q215): up to `prey_swarms`, one per
+//!   distinct chamber of the Listener's patrol other than the entry (its
+//!   home chamber last), at the
+//!   chamber's centre, grazing it and the middle of the walk's passage to
+//!   the next chamber. No draws.
+//!
 //! # Determinism
 //! One `ChaCha8Rng` from the stage seed, drawn in this order: the recorder
 //! site of every non-entry chamber (chamber order), the recorder set, the
@@ -106,6 +112,9 @@ pub enum CreatureKind {
     Latcher,
     /// Patrols a loop of chambers.
     Listener,
+    /// A Chatterer swarm (P6-12): the Listener's prey, grazing between two
+    /// nodes of its patrol.
+    Chatterer,
 }
 
 /// Where a creature starts and what it patrols; P4-10 turns these into the
@@ -135,6 +144,9 @@ pub struct Placements {
     pub wrecks: Vec<Wreck>,
     /// The Latcher, then the Listener (the game's creature id order).
     pub creatures: Vec<CreaturePlacement>,
+    /// The Chatterer swarms (P6-12), in the game's prey id order.
+    #[serde(default)]
+    pub swarms: Vec<CreaturePlacement>,
 }
 
 impl Placements {
@@ -166,7 +178,7 @@ impl Placements {
                     .write_f32(p.radius_m);
             }
         }
-        for c in &self.creatures {
+        for c in self.creatures.iter().chain(&self.swarms) {
             h.write_u64(c.kind as u64);
             site(h, &c.home);
             for name in &c.patrol {
@@ -623,6 +635,41 @@ pub fn place(
         territory: vec![basin],
     };
 
+    // Chatterer swarms (P6-12, Q215): no draws. One per distinct chamber of
+    // the Listener's patrol other than the entry, its home chamber last (the
+    // Listener starts there), at the chamber's centre, grazing it and the
+    // middle of the passage to the next chamber of the walk.
+    let mut order: Vec<usize> = (1..walk.chambers.len()).collect();
+    order.push(0);
+    let mut used: Vec<usize> = Vec::new();
+    order.retain(|&i| {
+        let c = walk.chambers[i];
+        let fresh = c != entry && !used.contains(&c);
+        used.push(c);
+        fresh
+    });
+    let swarms: Vec<CreaturePlacement> = order
+        .into_iter()
+        .take(pc.prey_swarms as usize)
+        .map(|i| {
+            let c = walk.chambers[i];
+            let k = walk
+                .passages
+                .get(i)
+                .or(walk.passages.get(i.wrapping_sub(1)));
+            let mut patrol = vec![nav.nodes[nav.chamber_node(c) as usize].name.clone()];
+            if let Some(node) = k.and_then(|&k| nav.passage_mid(k)) {
+                patrol.push(nav.nodes[node as usize].name.clone());
+            }
+            CreaturePlacement {
+                kind: CreatureKind::Chatterer,
+                home: chamber_site(c, graph.chambers[c].centre),
+                patrol,
+                territory: vec![c],
+            }
+        })
+        .collect();
+
     // Wreckage beside each recorder.
     let m = &cfg.materials;
     let mut wrecks = Vec::new();
@@ -656,6 +703,7 @@ pub fn place(
             extraction,
             wrecks,
             creatures: vec![latcher, listener],
+            swarms,
         },
         metrics,
     ))

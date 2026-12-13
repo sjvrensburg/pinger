@@ -66,6 +66,14 @@
             // Moving slower than this while it has somewhere to go counts as
             // holding at the goal (stalled short of a target in rock, Q64).
             stall_speed_mps: 0.1,
+            // Hunts no prey (P6-12): every sound it hears is the sub's.
+            targets: (
+                prey_kinds: [],
+                prey_bias: 0.0,
+                stale_per_s: 0.05,
+                switch_margin: 0.1,
+                feed_s: 0.0,
+            ),
         ),
     ),
     listener: (
@@ -89,8 +97,8 @@
             kinds: None,
             // ... but the recorders' and the buoy's locator beacons (P6-02,
             // Q122): steady machine clicks it has learned are not prey. The
-            // manipulator's whine still draws it.
-            ignores: [RecorderBeacon, BuoyBeacon],
+            // manipulator's whine still draws it. Nor its own kills (P6-12).
+            ignores: [RecorderBeacon, BuoyBeacon, ListenerKill],
         ),
         brain: (
             min_snr_db: 6.0,
@@ -122,6 +130,67 @@
             // Stalled short of a target its body cannot reach (a sound heard
             // through the chimney wall, its estimate in rock): holding (Q64).
             stall_speed_mps: 0.1,
+            // P6-12 (Q211, Q212): it hunts Chatterer swarms too. A sound on
+            // prey_kinds goes to a prey channel (its own interest and track),
+            // everything else to the sub's; it attends to the channel with the
+            // higher score = interest + bias - stale_per_s x seconds since it
+            // was last heard (bias: prey_bias for prey, 0 for the sub), and
+            // switches when the other one beats it by switch_margin. A catch
+            // makes it feed: still, silent and deaf for feed_s.
+            targets: (
+                prey_kinds: [ChattererClick],
+                prey_bias: 0.3,
+                stale_per_s: 0.05,
+                switch_margin: 0.1,
+                feed_s: 30.0,
+            ),
+        ),
+    ),
+    // The Chatterer swarm (P6-12, Q210, Q214): the Listener's prey. Grazes its
+    // route clicking (creatures.ron `chatterer`), runs silent from the
+    // Listener it hears, hides, then grazes again (pinger_fauna::prey).
+    chatterer: (
+        // Low-frequency ears like the Listener's (but see brain.min_snr_db).
+        hearing: Some((
+            threshold_db: 60.0,
+            snr_min_db: 6.0,
+            ambient_db: (low: 60.0, mid: 56.0, high: 62.0),
+        )),
+        perception: (
+            sigma_k_m: 60.0,
+            sigma_min_m: 2.0,
+            sigma_max_m: 60.0,
+            depth_sigma_scale: 1.0,
+            continuous_integration_s: 1.0,
+            max_range_m: None,
+            // Its threats: the Listener moving and the Listener feeding.
+            kinds: Some([ListenerPresence, ListenerKill]),
+            ignores: [],
+        ),
+        brain: (
+            // A threat counts at this SNR, dB: small ears, it notices a
+            // hunting Listener (110 dB) within ~70 m, one investigating
+            // (104 dB) within ~38 m, one on patrol (95 dB) within ~13 m.
+            min_snr_db: 12.0,
+            // Drifting between its route's nodes, and running, m/s: slower
+            // than a hunting Listener (3.5).
+            graze_speed_mps: 0.6,
+            flee_speed_mps: 1.5,
+            // It clicks in panic for the first panic_s of a flight (the
+            // Listener can follow), then runs silent.
+            panic_s: 4.0,
+            // Runs until flee_s without a threat, then hides (still, silent)
+            // for hide_s, then grazes again.
+            flee_s: 8.0,
+            hide_s: 20.0,
+            // Grazes dwell_s x (1 +- dwell_jitter) at each route node.
+            dwell_s: 40.0,
+            dwell_jitter: 0.5,
+            arrive_radius_m: 4.0,
+            // The threat track (as the hunters' fuse_window_s etc.).
+            threat_diffusion_m2_per_s: 4.0,
+            threat_fuse_window_s: 10.0,
+            threat_gate_sigmas: 5.0,
         ),
     ),
 )

@@ -99,6 +99,12 @@ pub enum Sound {
     /// A condensation drop falling in the cold cabin: a small resonant
     /// plink. Hull feel, no cue (P5-11, Q140).
     CondensationDrip,
+    /// A Chatterer swarm (P6-12): a quick rattle of small clicks.
+    /// Synth placeholder until the user approves a take.
+    ChattererClick,
+    /// The Listener catching prey (P6-12): a heavy crunch under a burst of
+    /// panicked clicks. Synth placeholder until the user approves a take.
+    ListenerKill,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -113,7 +119,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 20] = [
+    pub const ALL: [Sound; 22] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -134,7 +140,14 @@ impl Sound {
         Sound::ClatterClick,
         Sound::ClatterLaunch,
         Sound::CondensationDrip,
+        Sound::ChattererClick,
+        Sound::ListenerKill,
     ];
+
+    /// The sounds that ship as their synth placeholder (no
+    /// `assets/audio/<name>.wav` yet: the user generates and approves takes
+    /// from the signature sheet's prompts, P6-12), besides the test tone.
+    pub const SYNTH_ONLY: [Sound; 2] = [Sound::ChattererClick, Sound::ListenerKill];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
     /// replacement: `assets/audio/<name>.wav`).
@@ -160,6 +173,8 @@ impl Sound {
             Sound::ClatterClick => "clatter_click",
             Sound::ClatterLaunch => "clatter_launch",
             Sound::CondensationDrip => "condensation_drip",
+            Sound::ChattererClick => "chatterer_click",
+            Sound::ListenerKill => "listener_kill",
         }
     }
 
@@ -168,9 +183,11 @@ impl Sound {
     /// the world outside through the hydrophone (open question Q118).
     pub fn bus(self) -> BusKind {
         match self {
-            Sound::LatcherScrape | Sound::ListenerPresence | Sound::ClatterClick => {
-                BusKind::Hydrophone
-            }
+            Sound::LatcherScrape
+            | Sound::ListenerPresence
+            | Sound::ClatterClick
+            | Sound::ChattererClick
+            | Sound::ListenerKill => BusKind::Hydrophone,
             _ => BusKind::Hull,
         }
     }
@@ -216,6 +233,8 @@ impl Sound {
             Sound::ClatterClick => (3500.0, 9000.0),
             Sound::ClatterLaunch => (40.0, 300.0),
             Sound::CondensationDrip => (800.0, 2500.0),
+            Sound::ChattererClick => (1200.0, 2400.0),
+            Sound::ListenerKill => (500.0, 1600.0),
         }
     }
 
@@ -242,6 +261,8 @@ impl Sound {
             "listener.presence" => Sound::ListenerPresence,
             "clatter.click" => Sound::ClatterClick,
             "clatter.launch" => Sound::ClatterLaunch,
+            "chatterer.click" => Sound::ChattererClick,
+            "listener.kill" => Sound::ListenerKill,
             _ => return None,
         })
     }
@@ -272,6 +293,8 @@ impl Sound {
             Sound::ClatterClick => clatter_click(sr, &mut rng),
             Sound::ClatterLaunch => clatter_launch(sr, &mut rng),
             Sound::CondensationDrip => condensation_drip(sr, &mut rng),
+            Sound::ChattererClick => chatterer_click(sr, &mut rng),
+            Sound::ListenerKill => listener_kill(sr, &mut rng),
         };
         normalize(&mut out, PEAK);
         out
@@ -644,6 +667,54 @@ fn clatter_click(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
                 .sum();
             let snap = snap_band.process(noise(rng)) * (-t / 0.002).exp();
             ring + snap
+        })
+        .collect()
+}
+
+fn chatterer_click(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Mid. A swarm's burst: 9 tiny dry clicks over 0.25 s at uneven
+    // gaps and strengths, each a ~1.7 kHz snap (the sim repeats the burst
+    // every ~1.5 s while the swarm grazes).
+    let n = frames(sr, 0.25);
+    let mut band = Biquad::bandpass(1700.0, 3.0, sr).then(Biquad::bandpass(1700.0, 3.0, sr));
+    let mut onsets: Vec<(f32, f32)> = (0..9)
+        .map(|k| {
+            let jitter = 0.012 * (unit(rng) - 0.5);
+            (0.004 + k as f32 * 0.026 + jitter, 0.4 + 0.6 * unit(rng))
+        })
+        .collect();
+    onsets.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let drive: f32 = onsets
+                .iter()
+                .filter(|(o, _)| t >= *o)
+                .map(|(o, a)| a * (-(t - o) / 0.0015).exp())
+                .sum();
+            band.process(noise(rng) * drive) * fade(i, n, frames(sr, 0.01))
+        })
+        .collect()
+}
+
+fn listener_kill(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Mid. A heavy wet crunch (band noise 0.6-1.4 kHz, a fast
+    // attack and a 0.15 s decay) over a low thump, then a scatter of
+    // panicked clicks thinning out over half a second.
+    let n = frames(sr, 0.6);
+    let mut crunch = Biquad::bandpass(850.0, 1.2, sr).then(Biquad::bandpass(850.0, 1.2, sr));
+    let mut clicks = Biquad::bandpass(1500.0, 3.0, sr);
+    let mut phase = 0.0_f32;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let body = 2.5 * crunch.process(noise(rng)) * attack(t, 0.003) * (-t / 0.15).exp();
+            phase = (phase + TAU * 70.0 / sr) % TAU;
+            let thump = 0.5 * phase.sin() * attack(t, 0.004) * (-t / 0.08).exp();
+            let rate = 0.004 * (-t / 0.25).exp();
+            let tick = if unit(rng) < rate { 1.0 } else { 0.0 };
+            let scatter = 1.5 * clicks.process(tick);
+            (body + thump + scatter) * fade(i, n, frames(sr, 0.02))
         })
         .collect()
 }

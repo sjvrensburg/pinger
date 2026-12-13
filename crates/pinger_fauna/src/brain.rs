@@ -59,6 +59,11 @@
 //! the investigation never ended. The brain measures this itself, from its
 //! own position tick to tick; nothing about the world comes in.
 //!
+//! **Feed** (P6-12): `Caught` (the game's touch: it caught the prey it
+//! was after) from any state but Attack enters Feed, which ignores every
+//! stimulus but `Settled` (after `targets.feed_s`) and then settles like
+//! LoseInterest. Catching forgets the prey channel (see below).
+//!
 //! LoseInterest re-engages like Idle on `Noticed` / `Alarmed`, ignores
 //! `Contact` (the creature recoils after an attack; otherwise a striker
 //! still touching the hull would strike every few seconds), and settles back
@@ -83,6 +88,19 @@
 //! | Hunt(o) | `o` (hold once there, listening) | hunt |
 //! | Attack | strike: the track; attach: hold (the game holds it on the hull) | hunt |
 //! | LoseInterest | hold | 0 |
+//! | Feed | hold | 0 |
+//!
+//! # Target choice (P6-12, open question Q211)
+//! [`Memory`] keeps one channel per [`Quarry`](crate::memory::Quarry):
+//! prey (`targets.prey_kinds`) and the sub (everything else), and attends to
+//! one. After each counted sound, and once more after all of a tick's
+//! sounds (a quarry falls silent without a sound), the brain asks
+//! [`Memory::choose`] whether the other quarry now scores higher; if it
+//! switched, or the sound was of the attended quarry, the hearing rule
+//! above runs on the attended channel's interest and track. So a hunt on a
+//! swarm turns into a hunt on the sub (and back) without passing through
+//! LoseInterest, and Silence is the attended quarry's silence. With an empty
+//! prey list nothing changes (the Latcher).
 //!
 //! Actions: entering Attack sets `strike` or `attach` (once); leaving Attack
 //! in attach mode sets `release`.
@@ -92,7 +110,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 use serde::{Deserialize, Serialize};
 
-use crate::memory::{Memory, Territory};
+use crate::memory::{Memory, Quarry, Territory};
 use crate::nav::{NavGraph, Navigator, NodeId, distance};
 use crate::perception::Heard;
 
@@ -120,6 +138,10 @@ pub enum BrainState {
     Attack,
     /// Giving up: lingers, then goes back to patrol or home.
     LoseInterest,
+    /// Feeding on prey it caught (P6-12, open question Q212): holds still
+    /// for `targets.feed_s`, deaf to everything (it remembers what it hears,
+    /// but nothing moves it), then goes back to patrol or home.
+    Feed,
 }
 
 impl BrainState {
@@ -132,6 +154,7 @@ impl BrainState {
             Self::Hunt { .. } => "hunt",
             Self::Attack => "attack",
             Self::LoseInterest => "lose_interest",
+            Self::Feed => "feed",
         }
     }
 
@@ -156,6 +179,7 @@ impl BrainState {
             Self::Hunt { target } => h.write(&[3]).write_f32s(&[target.x, target.y, target.z]),
             Self::Attack => h.write(&[4]),
             Self::LoseInterest => h.write(&[5]),
+            Self::Feed => h.write(&[6]),
         };
     }
 }
@@ -175,8 +199,10 @@ pub enum Stimulus {
     Contact,
     /// Knocked off, let go, or the strike is over.
     Released,
-    /// The linger after losing interest is over.
+    /// The linger after losing interest (or the feeding) is over.
     Settled,
+    /// Caught the prey it was after (P6-12).
+    Caught,
 }
 
 /// The transition table: the state after `stimulus` in `state`, for a
@@ -186,6 +212,12 @@ pub fn transition(state: BrainState, stimulus: Stimulus, patrol_len: usize) -> B
     use BrainState as S;
     use Stimulus as E;
     match (state, stimulus) {
+        // Feeding: nothing moves it until it is done.
+        (S::Feed, E::Settled) if patrol_len > 0 => S::Patrol { leg: 0 },
+        (S::Feed, E::Settled) => S::Idle,
+        (S::Feed, _) => S::Feed,
+        (S::Attack, E::Caught) => S::Attack,
+        (_, E::Caught) => S::Feed,
         // Hearing.
         (S::Idle | S::Patrol { .. } | S::Investigate { .. } | S::LoseInterest, E::Noticed(o)) => {
             S::Investigate { target: o }
@@ -214,6 +246,35 @@ pub fn transition(state: BrainState, stimulus: Stimulus, patrol_len: usize) -> B
         (S::LoseInterest, E::Settled) if patrol_len > 0 => S::Patrol { leg: 0 },
         (S::LoseInterest, E::Settled) => S::Idle,
         (s, E::Settled) => s,
+    }
+}
+
+/// Whom a hunter goes after among what it hears (P6-12, open question
+/// Q211), and what a catch does (Q212). The defaults hunt nothing as prey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TargetTuning {
+    /// Sounds heard as prey (their own channel); everything else is the sub.
+    pub prey_kinds: Vec<pinger_core::EmissionKind>,
+    /// Score bonus of prey over the sub (interest units, may be negative).
+    pub prey_bias: f32,
+    /// Score lost per second of silence (interest units per second, >= 0).
+    pub stale_per_s: f32,
+    /// The other quarry must outscore the attended one by this (>= 0).
+    pub switch_margin: f32,
+    /// Seconds it feeds after a catch (>= 0).
+    pub feed_s: f32,
+}
+
+impl Default for TargetTuning {
+    fn default() -> Self {
+        Self {
+            prey_kinds: Vec::new(),
+            prey_bias: 0.0,
+            stale_per_s: 0.05,
+            switch_margin: 0.1,
+            feed_s: 0.0,
+        }
     }
 }
 
@@ -277,6 +338,8 @@ pub struct BrainTuning {
     /// holding (stalled short of an unreachable goal, Q64), m/s; below
     /// `investigate_speed_mps`.
     pub stall_speed_mps: f32,
+    /// Prey and the choice between quarries (P6-12).
+    pub targets: TargetTuning,
 }
 
 impl Default for BrainTuning {
@@ -303,6 +366,7 @@ impl Default for BrainTuning {
             investigate_speed_mps: 2.0,
             hunt_speed_mps: 3.0,
             stall_speed_mps: 0.1,
+            targets: TargetTuning::default(),
         }
     }
 }
@@ -333,6 +397,15 @@ impl BrainTuning {
         ];
         if let Some(hold) = self.attack_hold_s {
             values.push(("attack_hold_s", hold));
+        }
+        values.push(("targets.stale_per_s", self.targets.stale_per_s));
+        values.push(("targets.switch_margin", self.targets.switch_margin));
+        values.push(("targets.feed_s", self.targets.feed_s));
+        if !self.targets.prey_bias.is_finite() {
+            return Err(format!(
+                "targets.prey_bias {} must be finite",
+                self.targets.prey_bias
+            ));
         }
         for (name, v) in &values {
             if !v.is_finite() {
@@ -377,6 +450,8 @@ pub enum Touch {
     Contact,
     /// Knocked off (hull scraped rock, deterrent fired, P3-05).
     Dislodged,
+    /// Caught the prey it was after (P6-12; the game decides the catch).
+    Caught,
 }
 
 /// The creature's own state.
@@ -553,6 +628,12 @@ impl CreatureBrain {
                 let u = (rng.next_u32() >> 8) as f32 / (1u32 << 24) as f32;
                 self.linger_for_s = t.linger_s * (1.0 + t.linger_jitter * (2.0 * u - 1.0));
             }
+            BrainState::Feed => {
+                // What it heard of the prey is over; the sub's channel stays.
+                self.memory.forget(Quarry::Prey);
+                self.memory.choose(t);
+                self.linger_for_s = t.targets.feed_s;
+            }
             BrainState::Patrol { .. } => {
                 // Resume at the patrol node nearest it (lowest index on a tie).
                 let pos = inputs.own.pos;
@@ -577,6 +658,32 @@ impl CreatureBrain {
         self.nav.reset();
     }
 
+    /// The hearing rule on the attended quarry: `Alarmed` at
+    /// `hunt_interest`, else `Noticed` at `investigate_interest` or while
+    /// engaged, else nothing.
+    fn react(&mut self, inputs: &BrainInputs, rng: &mut ChaCha8Rng, actions: &mut Actions) {
+        let t = inputs.tuning;
+        let Some(track) = self.memory.track else {
+            return;
+        };
+        let interest = self.memory.interest;
+        let stimulus = if interest >= t.hunt_interest {
+            Some(Stimulus::Alarmed(track.estimate))
+        } else if interest >= t.investigate_interest || self.state.engaged() {
+            Some(Stimulus::Noticed(track.estimate))
+        } else {
+            None
+        };
+        if let Some(s) = stimulus {
+            self.apply(s, inputs, rng, actions);
+        }
+    }
+
+    /// The quarry it attends to (P6-12): the sub, until prey outscores it.
+    pub fn quarry(&self) -> Quarry {
+        self.memory.quarry
+    }
+
     /// The point the current state heads for, if any.
     fn goal(&self, inputs: &BrainInputs) -> Option<TrenchPos> {
         match self.state {
@@ -593,7 +700,7 @@ impl CreatureBrain {
                 ContactMode::Strike => self.memory.track.map(|t| t.estimate),
                 ContactMode::Attach => None,
             },
-            BrainState::LoseInterest => None,
+            BrainState::LoseInterest | BrainState::Feed => None,
         }
     }
 
@@ -602,7 +709,7 @@ impl CreatureBrain {
             BrainState::Idle | BrainState::Patrol { .. } => t.patrol_speed_mps,
             BrainState::Investigate { .. } => t.investigate_speed_mps,
             BrainState::Hunt { .. } | BrainState::Attack => t.hunt_speed_mps,
-            BrainState::LoseInterest => 0.0,
+            BrainState::LoseInterest | BrainState::Feed => 0.0,
         }
     }
 }
@@ -614,30 +721,24 @@ impl Brain for CreatureBrain {
         self.state_time_s += dt.max(0.0);
         self.memory.pass(dt, t);
 
-        // 1. Hearing.
+        // 1. Hearing (and the choice of quarry, P6-12).
         for heard in inputs.heard {
             if !self.memory.hear(heard, t) {
                 continue;
             }
-            let Some(track) = self.memory.track else {
-                continue;
-            };
-            let interest = self.memory.interest;
-            let stimulus = if interest >= t.hunt_interest {
-                Some(Stimulus::Alarmed(track.estimate))
-            } else if interest >= t.investigate_interest || self.state.engaged() {
-                Some(Stimulus::Noticed(track.estimate))
-            } else {
-                None
-            };
-            if let Some(s) = stimulus {
-                self.apply(s, inputs, rng, &mut actions);
+            let attended = Quarry::of(heard, t) == self.memory.quarry;
+            if self.memory.choose(t) || attended {
+                self.react(inputs, rng, &mut actions);
             }
+        }
+        if self.memory.choose(t) {
+            self.react(inputs, rng, &mut actions);
         }
         // 2. Touch.
         match inputs.touch {
             Touch::Contact => self.apply(Stimulus::Contact, inputs, rng, &mut actions),
             Touch::Dislodged => self.apply(Stimulus::Released, inputs, rng, &mut actions),
+            Touch::Caught => self.apply(Stimulus::Caught, inputs, rng, &mut actions),
             Touch::None => {}
         }
         // 3. Attack hold (strike mode).
@@ -660,7 +761,9 @@ impl Brain for CreatureBrain {
             self.apply(Stimulus::Silence, inputs, rng, &mut actions);
         }
         // 5. Settled.
-        if self.state == BrainState::LoseInterest && self.state_time_s >= self.linger_for_s {
+        if matches!(self.state, BrainState::LoseInterest | BrainState::Feed)
+            && self.state_time_s >= self.linger_for_s
+        {
             self.apply(Stimulus::Settled, inputs, rng, &mut actions);
         }
         // 6. Navigate; Arrived. A patrol that reaches its node heads for the

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger::ai::creature::obstruction;
-use pinger::ai::{Creature, CreatureNav, CreatureTuning, Species};
+use pinger::ai::{Creature, CreatureNav, CreatureTuning, Prey, Species};
 use pinger::command::PendingCommands;
 use pinger::determinism::{WorldChecksum, install_replay, recording};
 use pinger::runtime::{RuntimeMode, sector_load_mode};
@@ -259,7 +259,32 @@ fn creatures_spawn_at_the_placements_and_the_listener_patrols_the_generated_grap
         );
     }
 
-    // The sub sits dark at the spawn; the Listener patrols for 90 s.
+    // The prey swarms (P6-12) at their placements, in order.
+    let swarms = l.prey.clone().expect("generated swarms");
+    assert!(!swarms.is_empty());
+    let mut prey: Vec<(u32, pinger_core::TrenchPos)> = app
+        .world_mut()
+        .query::<&Prey>()
+        .iter(app.world())
+        .map(|p| (p.id.0, p.body.pos))
+        .collect();
+    prey.sort_by_key(|p| p.0);
+    assert_eq!(
+        prey.iter().map(|p| p.1).collect::<Vec<_>>(),
+        swarms.iter().map(|s| s.at).collect::<Vec<_>>()
+    );
+
+    // The sub sits dark at the spawn; with the swarms gone (one grazes the
+    // Listener's home chamber: it would hunt and feed, not patrol), the
+    // Listener patrols for 90 s.
+    let gone: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<Prey>>()
+        .iter(app.world())
+        .collect();
+    for e in gone {
+        app.world_mut().despawn(e);
+    }
     let extent = app
         .world()
         .resource::<pinger::tuning::Tuned<CreatureTuning>>()

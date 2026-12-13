@@ -255,7 +255,7 @@ fn nearby_latcher() -> CreatureTuning {
             at: TrenchPos::new(s.x + 14.0, s.y + 4.0, s.z),
             patrol: Vec::new(),
         }],
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     }
 }
 

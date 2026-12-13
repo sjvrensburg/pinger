@@ -64,6 +64,7 @@ use crate::trench::{CurrentSector, SectorLayout, SectorSource};
 use crate::tuning::Tuned;
 use crate::vessel::{DiveEnded, DryClick, HullImpact, Vessel, wire_ping_kind};
 use crate::wave::{PingRequest, WaveFocus};
+use pinger_fauna::Brain;
 
 /// The telemetry settings of a summary run.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
@@ -426,18 +427,24 @@ fn log_tick(
                     closest_tick: None,
                 });
             let prev = trace.states.last().map(|s| s.state.clone());
+            let quarry = c.brain.state().engaged().then(|| c.brain.quarry().label());
+            let quarry_changed = trace
+                .states
+                .last()
+                .is_some_and(|s| s.quarry.as_deref() != quarry);
             if let Some(from) = prev.as_deref()
                 && from != state
                 && c.species == Species::Listener
             {
                 trigger = Some(listener_trigger(tick, from, state, c, p));
             }
-            if prev.as_deref().is_none_or(|s| s != state) {
+            if prev.as_deref().is_none_or(|s| s != state) || quarry_changed {
                 trace.states.push(CreatureStateChange {
                     tick,
                     state: state.to_string(),
                     pos: [pos.x, pos.y],
                     depth: pos.z,
+                    quarry: quarry.map(str::to_owned),
                 });
             }
             *trace.state_ticks.entry(state.to_string()).or_default() += 1;

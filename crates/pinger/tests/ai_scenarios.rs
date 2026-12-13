@@ -101,7 +101,7 @@ fn a_silent_sub_beside_both_species_is_never_noticed() {
                 patrol: Vec::new(),
             },
         ],
-        ..CreatureTuning::default()
+        ..CreatureTuning::default().no_prey()
     };
     let mut s = Scenario::new_with(9, &tuning, dark());
     for _ in 0..20 * HZ {

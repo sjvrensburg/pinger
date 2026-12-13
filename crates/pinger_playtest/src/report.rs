@@ -195,6 +195,26 @@ fn pings_per_min(r: &RunRecord) -> Option<f64> {
     r.metrics.as_ref().map(|m| m.pings_per_min())
 }
 
+fn dive_s(r: &RunRecord) -> Option<f64> {
+    r.metrics.as_ref().map(|m| m.dive_s)
+}
+
+fn prey_time_share(r: &RunRecord) -> Option<f64> {
+    r.metrics.as_ref().and_then(|m| m.hunts.prey_time_share())
+}
+
+/// Every hunt of the group's Listeners, and those on prey (P6-12).
+fn prey_hunts(g: &Group) -> Rate {
+    let (k, n) = g
+        .runs
+        .iter()
+        .filter_map(|r| r.metrics.as_ref())
+        .fold((0, 0), |(k, n), m| {
+            (k + m.hunts.prey_hunts as usize, n + m.hunts.hunts as usize)
+        });
+    Rate::new(k, n)
+}
+
 fn measures(g: &Group) -> Vec<(&'static str, Measure)> {
     let drops_n: usize = g
         .runs
@@ -231,6 +251,20 @@ fn measures(g: &Group) -> Vec<(&'static str, Measure)> {
         (
             "pings per minute (mean)",
             Measure::Est(g.est("pings_per_min", Stat::Mean, pings_per_min)),
+        ),
+        (
+            "dive length, s (mean)",
+            Measure::Est(g.est("dive_s", Stat::Mean, dive_s)),
+        ),
+        (
+            "Listener engaged time on prey, % (mean)",
+            Measure::Est(g.est("prey_time", Stat::Mean, |r| {
+                prey_time_share(r).map(|x| 100.0 * x)
+            })),
+        ),
+        (
+            "Listener hunts on prey (pooled)",
+            Measure::Rate(prey_hunts(g)),
         ),
         (
             "lowest battery, % (mean)",
@@ -539,9 +573,10 @@ pub fn render(records: &[RunRecord], meta: &ReportMeta) -> String {
         "## GDD 12, criterion 3: the thermocline drop\n\n\
          As in the human protocol (P6-06): a drop is a downward thermocline crossing with a \
          flood or negative trim in the 30 s before it, made while a Listener investigates or \
-         hunts the sub (or within 30 s of a `listener.presence` cue): \"under threat\". It shook \
-         the Listener when, within 60 s, the Listener gave up with no attack and the dive went \
-         on. \"Silent\": thrusters idle at the crossing (Q182).\n"
+         hunts the sub, not prey (or within 30 s of a `listener.presence` cue): \"under \
+         threat\". It shook the Listener when, within 60 s, the Listener gave up or turned to \
+         prey, with no attack, and the dive went on. \"Silent\": thrusters idle at the \
+         crossing (Q182).\n"
     );
     let _ = writeln!(
         o,
@@ -664,6 +699,44 @@ pub fn render(records: &[RunRecord], meta: &ReportMeta) -> String {
             per("pulse", |p| p.pulse),
             per("dry", |p| p.dry_clicks),
             est_cell(g.est("pings_per_min", Stat::Mean, pings_per_min), 2, "")
+        );
+    }
+    let _ = writeln!(o);
+
+    // The Listener's quarry (P6-12).
+    let _ = writeln!(
+        o,
+        "## The Listener's quarry\n\nWhat the Listeners went after (P6-12): time investigating or \
+         hunting per dive and the share of it on prey (means), hunts on prey (pooled over the \
+         group's dives), prey caught per dive (mean), and the dive length (mean, the survival \
+         time of the dives that died).\n"
+    );
+    let _ = writeln!(
+        o,
+        "| agent | variant | engaged, s | on prey, % | hunts on prey | prey caught | dive length, s |"
+    );
+    let _ = writeln!(o, "|---|---|---|---|---|---|---|");
+    for g in &groups {
+        let hunts = |what: &str, f: fn(&crate::metrics::HuntTrace) -> f64| {
+            g.est(what, Stat::Mean, |r| {
+                r.metrics.as_ref().map(|m| f(&m.hunts))
+            })
+        };
+        let _ = writeln!(
+            o,
+            "| {} | {} | {} | {} | {} | {} | {} |",
+            g.agent,
+            g.variant,
+            est_cell(hunts("engaged_s", |h| h.engaged_s), 0, ""),
+            est_cell(
+                g.est("prey_time", Stat::Mean, |r| prey_time_share(r)
+                    .map(|x| 100.0 * x)),
+                0,
+                ""
+            ),
+            rate_cell(&prey_hunts(g)),
+            est_cell(hunts("catches", |h| f64::from(h.catches)), 1, ""),
+            est_cell(g.est("dive_s", Stat::Mean, dive_s), 0, ""),
         );
     }
     let _ = writeln!(o);
@@ -941,6 +1014,7 @@ mod tests {
                 recorders_recovered: 0,
                 recorders_total: 3,
                 extracted: false,
+                hunts: Default::default(),
             }),
             errors: vec![],
         }
@@ -1005,6 +1079,7 @@ mod tests {
             "criterion 4",
             "## Completion and causes of death",
             "## Ping usage by kind",
+            "## The Listener's quarry",
             "## Resource margins",
             "## Variant comparisons",
             "## Worst replays to watch",

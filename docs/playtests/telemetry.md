@@ -54,7 +54,7 @@ Per dive (`dives[]`):
 | `pings`, `dry_clicks`, `impacts` | Pings by kind and position (and the chamber they were fired in), refused pings, hull hits |
 | `recorders`, `extracted_tick` | Where each recorder lay and when it was recovered; when the sub docked |
 | `visits`, `chamber_time`, `passage_ticks` | Chamber visits (enter/exit tick), time per chamber, time in passages |
-| `creatures` | Per creature: every state it entered (tick, position), ticks per state, closest approach to the sub |
+| `creatures` | Per creature: every state it entered (tick, position, and while it investigates or hunts its `quarry`, `sub` or `prey`, P6-12; a switch of quarry is a new entry), ticks per state, closest approach to the sub |
 | `progress`, `lost_rooms` | Progress events and the lost-rooms verdict (below) |
 | `thermoclines_m` | The sector's thermocline depths (P6-10) |
 | `cues` | Every world sound the hydrophone heard (never the sub's own), once at its onset: tick, `signature_id`, level, SNR, bearing; what the pilot could hear (P6-10) |
@@ -152,7 +152,8 @@ The metrics follow the human protocol (`protocol.md`, section 5.5), so bots and 
 |---|---|
 | % of rooms lost (C1) | `lost_rooms` above |
 | first threat cue → systems-off (C2) | The first cue `latcher.scrape` or `listener.presence`; systems-off is the first tick from then on whose command has the thrusters idle (off or throttle 0) and the scrubber off. **C2 met**: within 5 s no ping and a quieting change (thrusters off, throttle to 0, scrubber off, silent running on), within 15 s systems-off; already quiet: stays quiet with no ping for 10 s. Partly: some quieting within 15 s. Misses: none (Q181) |
-| thermocline-drop success rate (C3) | A drop is a downward thermocline crossing with a flood or negative trim in the 30 s before it, made while a Listener investigates or hunts (or within 30 s of a `listener.presence` cue). It shook the Listener when, within 60 s, the Listener gave up with no attack and the dive went on (Q182) |
+| thermocline-drop success rate (C3) | A drop is a downward thermocline crossing with a flood or negative trim in the 30 s before it, made while a Listener investigates or hunts the sub, not prey (or within 30 s of a `listener.presence` cue). It shook the Listener when, within 60 s, the Listener gave up or turned to prey, with no attack, and the dive went on (Q182) |
+| the Listener's quarry (P6-12) | Listener time investigating or hunting, the share of it on prey, hunts on prey (pooled), prey caught (`feed` entries), and the dive length (the survival time of the dives that died) |
 | completion, causes of death, ping use, resource margins | the summary's `outcome`, `death_cause`, `pings`, `dry_clicks`, `resources` |
 
 Intervals: Wilson for rates, a percentile bootstrap (2000 resamples, seeded per measure, so the

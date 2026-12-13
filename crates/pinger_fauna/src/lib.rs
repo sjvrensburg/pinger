@@ -20,6 +20,9 @@
 //! * [`memory`]: [`Memory`]: interest, silence timer, fused origin track, territory.
 //! * [`brain`]: the FSM ([`transition`]), the [`Brain`] trait and
 //!   [`CreatureBrain`], configured per species by [`BrainTuning`].
+//! * [`prey`]: [`PreyBrain`], the Chatterer swarm that grazes, clicks and
+//!   flees (P6-12); hunters choose between it and the sub
+//!   ([`Quarry`], [`Memory::choose`]).
 //! * [`nav`]: [`NavGraph`] (chambers, passage waypoints, depth bands,
 //!   A*) and [`Navigator`].
 //! * [`test_sector`]: the hand-built graph of `test_sector` (no D–A ramp).
@@ -35,18 +38,20 @@ pub mod brain;
 pub mod memory;
 pub mod nav;
 pub mod perception;
+pub mod prey;
 pub mod test_sector;
 pub mod tuning;
 
 pub use brain::{
     Actions, Brain, BrainInputs, BrainState, BrainTuning, ContactMode, CreatureBrain, Intent,
-    OwnState, Stimulus, Touch, transition,
+    OwnState, Stimulus, TargetTuning, Touch, transition,
 };
-pub use memory::{INTEREST_MAX, Memory, Territory, Track};
+pub use memory::{Channel, INTEREST_MAX, Memory, Quarry, Territory, Track};
 pub use nav::{DepthBand, EdgeKind, NavEdge, NavGraph, NavNode, NavPath, Navigator, NodeId, Steer};
 pub use perception::{Heard, PerceptionTuning, perceive, snr_linear};
+pub use prey::{PreyBrain, PreyBrainTuning, PreyInputs, PreyState};
 pub use test_sector::test_sector_nav;
-pub use tuning::{FaunaTuning, SpeciesTuning};
+pub use tuning::{FaunaTuning, PreySpeciesTuning, SpeciesTuning};
 
 use pinger_core::Seed;
 use rand_chacha::ChaCha8Rng;
@@ -57,6 +62,12 @@ pub const PERCEPTION_STREAM: &str = "fauna/perception";
 
 /// Seed stream for [`Brain::tick`].
 pub const BRAIN_STREAM: &str = "fauna/brain";
+
+/// Seed stream for a prey swarm's [`perceive`] (its own ids, P6-12).
+pub const PREY_PERCEPTION_STREAM: &str = "fauna/prey/perception";
+
+/// Seed stream for [`PreyBrain::tick`].
+pub const PREY_BRAIN_STREAM: &str = "fauna/prey/brain";
 
 /// The RNG for one creature's `stream` (e.g. [`PERCEPTION_STREAM`]) on one
 /// tick: `seed.derive(stream).derive_index(creature).derive_index(tick)`.

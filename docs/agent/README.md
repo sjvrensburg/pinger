@@ -103,10 +103,16 @@ replay and bot report, so oracle runs never pass as fair ones.
 - `sonar`: the capacitor's exact charge and cycle factor;
 - `creatures`, by id: `kind` (`latcher`, `listener`), position, velocity,
   heading, brain `state` (`idle`, `patrol`, `investigate`, `hunt`, `attack`,
-  `lose_interest`, `attached`; `body` for a scripted Listener body) and
-  seconds in it, `target`, `interest`, the `last_heard` origin estimate and
-  the fused `track` (each with `sigma_m`), `attached`, `home`, and a
-  Listener's `footprint` (ellipse and depth span);
+  `lose_interest`, `attached`, `feed` (P6-12, a Listener eating a swarm);
+  `body` for a scripted Listener body) and seconds in it, `quarry` (`sub`
+  or `prey`: what the attended track is of, P6-12), `target`, `interest`,
+  the `last_heard` origin estimate and the fused `track` (each with
+  `sigma_m`), `attached`, `home`, and a Listener's `footprint` (ellipse and
+  depth span);
+- `prey` (P6-12), by id: the Chatterer swarms, `kind` (`chatterer`),
+  position, `state` (`graze`, `flee`, `hide`; `gone` while an eaten swarm
+  waits to respawn), `members` left, times `caught`, and `home`. Absent
+  with no swarms;
 - `nav`: the creatures' navigation graph, `nodes` (id, name, kind,
   position, depth band, layer) and `edges` (`a`, `b`, kind, length,
   thermocline crossings). The same all dive; it is in every observation so
@@ -444,7 +450,10 @@ Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 b
 `heard` in P3-10: what the hydrophone hears, `active` and `recent` cues with a signature, band, whole-dB level and SNR, a bearing jittered and rounded to 5°, `above`/`level`/`below`, onset tick and duration; a world sound appears only after its travel time and only if it beats the ambient plus the sub's own noise, so running dark hears more; the sub's own systems, pings and impacts are `is_self` cues with no bearing; a new cue that is not the sub's own also raises a `heard` event (salient by default; `wait_until` `heard_new_cue`); never an origin or a range;
 `listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `hud.decoys` in P3-07: clatter charges left (3 per dive), thrown along the heading by `PilotAction::Decoy` (a no-op with none left), heard as the self cue `clatter.launch` and, once the charge lands, as 3–6 non-self `clatter.click` cues over ~10 s (they never light the scope; where a charge lies is oracle-only, `oracle.decoys`, Q68–Q70); `dive_end` in P3-06: present once the dive is over (`tick`, `cause`), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0); since P6-01 it stays through the debrief;
 `ui` and `debrief` in P6-01, see [Screens](#screens); `hud.cargo` and the beacon cues in P6-02, see
-[Recorders and extraction](#recorders-and-extraction)). Every new field is optional.
+[Recorders and extraction](#recorders-and-extraction); in P6-12 the prey: `chatterer.click`, a non-self
+Mid cue of a grazing or panicking Chatterer swarm (bursts every ~1.5 s, held as one ongoing cue), and
+`listener.kill`, a loud one-off Mid cue where a Listener caught a swarm; where swarms are is oracle-only,
+`oracle.prey`, Q210–Q214). Every new field is optional.
 
 Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in replays):
 `access.bearing_ring` (P5-06, bool, off by default) turns on the accessibility bearing ring, faint arcs at

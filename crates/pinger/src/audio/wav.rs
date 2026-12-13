@@ -318,7 +318,10 @@ mod tests {
                 assert!(names.contains(&stem), "{}: no such sound", path.display());
             }
         }
-        for sound in Sound::ALL.into_iter().filter(|s| *s != Sound::TestTone) {
+        let shipped = Sound::ALL
+            .into_iter()
+            .filter(|s| *s != Sound::TestTone && !Sound::SYNTH_ONLY.contains(s));
+        for sound in shipped {
             let path = file_for(&dir, sound);
             let buf = load_mono(&path, sr)
                 .unwrap_or_else(|e| panic!("{}: {e} (git lfs pull?)", path.display()));

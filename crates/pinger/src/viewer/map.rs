@@ -53,6 +53,11 @@ pub const SUB_COLOUR: [u8; 4] = [255, 255, 255, 255];
 pub const CREATURE_COLOUR: [u8; 4] = [255, 150, 30, 255];
 /// A creature on the hull, or striking.
 pub const CREATURE_CONTACT_COLOUR: [u8; 4] = [255, 40, 200, 255];
+/// A prey swarm (P6-12): a small ring with a dot grazing, a ring alone
+/// fleeing or hiding.
+pub const PREY_COLOUR: [u8; 4] = [120, 200, 255, 255];
+/// A swarm that was eaten and waits to respawn.
+pub const PREY_GONE_COLOUR: [u8; 4] = [60, 80, 110, 255];
 
 /// A clatter charge (P3-07): a dot sinking, a ringed dot clicking, dim spent.
 pub const CHARGE_COLOUR: [u8; 4] = [200, 255, 60, 255];
@@ -401,6 +406,17 @@ pub fn draw_log(base: &[u8], frame: &MapFrame, log: &SpectatorLog, scale: (f32, 
             }
         }
     }
+    for p in &log.prey {
+        let at = frame.to_px(p.pos);
+        match p.state {
+            "gone" => canvas.ring(at, 3.0, PREY_GONE_COLOUR),
+            "graze" => {
+                canvas.ring(at, 3.0, PREY_COLOUR);
+                canvas.dot(at, 1, PREY_COLOUR);
+            }
+            _ => canvas.ring(at, 3.0, PREY_COLOUR),
+        }
+    }
     for c in &log.creatures {
         let at = frame.to_px(c.pos);
         let colour = if matches!(c.state, "attached" | "attack") {
@@ -570,6 +586,22 @@ mod tests {
                 depth: 0.0,
                 state: "hunt",
             }],
+            prey: vec![
+                crate::viewer::spectator::PreyMark {
+                    id: 1,
+                    pos: Vec2::new(55.0, 40.0),
+                    depth: 0.0,
+                    state: "graze",
+                    members: 24,
+                },
+                crate::viewer::spectator::PreyMark {
+                    id: 2,
+                    pos: Vec2::new(40.0, 30.0),
+                    depth: 0.0,
+                    state: "gone",
+                    members: 0,
+                },
+            ],
             charges: vec![crate::viewer::spectator::ChargeMark {
                 index: 0,
                 pos: Vec2::new(40.0, 50.0),
@@ -599,6 +631,10 @@ mod tests {
         // The waiting recorder: a dot at (50, 50) m; the buoy's centre at (12, 30) m.
         assert_eq!(pixel(&px, &f, 50, 14), RECORDER_COLOUR);
         assert_eq!(pixel(&px, &f, 12, 34), BUOY_COLOUR);
+        // A grazing swarm: a dot at (55, 40) m; an eaten one: a dim ring
+        // through 3 px east of (40, 30) m.
+        assert_eq!(pixel(&px, &f, 55, 24), PREY_COLOUR);
+        assert_eq!(pixel(&px, &f, 43, 34), PREY_GONE_COLOUR);
         assert_eq!(pixel(&px, &f, 2, 2), WATER);
     }
 

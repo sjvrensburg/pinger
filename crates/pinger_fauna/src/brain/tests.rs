@@ -94,6 +94,24 @@ fn transition_table() {
             );
         }
     }
+    // Caught (P6-12): every state but Attack starts feeding; feeding
+    // ignores everything until it settles like LoseInterest.
+    for state in states {
+        let want = if state == S::Attack {
+            S::Attack
+        } else {
+            S::Feed
+        };
+        assert_eq!(transition(state, E::Caught, 3), want, "{state:?}");
+    }
+    for stimulus in stimuli.iter().chain(&[E::Caught]) {
+        let want = match stimulus {
+            E::Settled => S::Patrol { leg: 0 },
+            _ => S::Feed,
+        };
+        assert_eq!(transition(S::Feed, *stimulus, 3), want, "{stimulus:?}");
+    }
+    assert_eq!(transition(S::Feed, E::Settled, 0), S::Idle);
     // Without a patrol: settling goes home, and a patrol leg wraps.
     assert_eq!(transition(S::LoseInterest, E::Settled, 0), S::Idle);
     assert_eq!(
@@ -564,5 +582,176 @@ fn patrol_by_name_skips_unknown_names() {
     assert_eq!(
         patrol_by_name(&nav, &["n2", "nope", "n0"]),
         [NodeId(2), NodeId(0)]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Prey and the choice of quarry (P6-12)
+// ---------------------------------------------------------------------------
+
+fn click_from(at: TrenchPos, snr_db: f32, t: f64) -> Heard {
+    Heard {
+        emission_kind: EmissionKind::ChattererClick,
+        ..ping_from(at, snr_db, t)
+    }
+}
+
+fn hunter() -> BrainTuning {
+    BrainTuning {
+        targets: TargetTuning {
+            prey_kinds: vec![EmissionKind::ChattererClick],
+            prey_bias: 0.3,
+            stale_per_s: 0.05,
+            switch_margin: 0.1,
+            feed_s: 30.0,
+        },
+        ..BrainTuning::default()
+    }
+}
+
+/// One second of clicks (one per second) from `prey` and/or pings from `sub`.
+fn second(sim: &mut Sim, prey: Option<TrenchPos>, sub: Option<TrenchPos>) {
+    let t = sim.time();
+    let mut heard = Vec::new();
+    if let Some(p) = prey {
+        heard.push(click_from(p, 20.0, t));
+    }
+    if let Some(s) = sub {
+        heard.push(ping_from(s, 20.0, t));
+    }
+    sim.step(&heard, Touch::None);
+    for _ in 0..59 {
+        sim.step(&[], Touch::None);
+    }
+}
+
+#[test]
+fn prey_sounds_keep_their_own_track_and_interest() {
+    let mut m = Memory::new(Territory::home(home()));
+    let t = hunter();
+    assert!(m.hear(&ping_from(T1, 20.0, 0.0), &t));
+    assert!(m.hear(&click_from(T2, 20.0, 0.1), &t));
+    assert_eq!(m.quarry, Quarry::Sub, "nothing chosen yet");
+    assert_eq!(
+        m.track.map(|k| k.estimate),
+        Some(T1),
+        "not fused with the click"
+    );
+    let prey = m.channel(Quarry::Prey);
+    assert_eq!(prey.track.map(|k| k.estimate), Some(T2));
+    assert!(prey.interest > 0.0 && m.interest > 0.0);
+    // Equal interest: the prey bias wins.
+    assert!(m.choose(&t));
+    assert_eq!(m.quarry, Quarry::Prey);
+    assert!(!m.choose(&t), "no flip-flop");
+    // Without a prey list a click is just another sound.
+    let mut plain = Memory::new(Territory::home(home()));
+    plain.hear(&click_from(T2, 20.0, 0.0), &BrainTuning::default());
+    assert_eq!(plain.quarry, Quarry::Sub);
+    assert!(plain.channel(Quarry::Prey).track.is_none());
+}
+
+#[test]
+fn a_hunter_hunts_prey_and_catching_it_makes_it_feed() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = hunter();
+    let prey = TrenchPos::new(40.0, 0.0, 3050.0);
+    for _ in 0..3 {
+        second(&mut sim, Some(prey), None);
+    }
+    assert!(matches!(sim.brain.state(), BrainState::Hunt { target } if target == prey));
+    assert_eq!(sim.brain.quarry(), Quarry::Prey);
+    let i = sim.step(&[], Touch::Caught);
+    assert_eq!(sim.brain.state(), BrainState::Feed);
+    assert_eq!(i, Intent::HOLD);
+    assert!(
+        sim.brain.memory().channel(Quarry::Prey).track.is_none(),
+        "forgotten"
+    );
+    // Deaf while it feeds: neither more prey nor the sub move it.
+    for _ in 0..10 {
+        second(&mut sim, Some(prey), Some(T1));
+    }
+    assert_eq!(sim.brain.state(), BrainState::Feed);
+    // feed_s (30 s) later it goes home, and the next sound engages it.
+    sim.run(21.0);
+    assert_eq!(sim.brain.state(), BrainState::Idle);
+    second(&mut sim, None, Some(T1));
+    assert!(sim.brain.state().engaged(), "{:?}", sim.brain.state());
+}
+
+#[test]
+fn a_hunt_on_prey_switches_to_the_sub_when_the_prey_falls_silent_and_back() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = hunter();
+    let prey = TrenchPos::new(40.0, 0.0, 3050.0);
+    let sub = TrenchPos::new(-40.0, 10.0, 3050.0);
+    // Both heard: interest saturates on both; the bias keeps it on the prey.
+    for _ in 0..6 {
+        second(&mut sim, Some(prey), Some(sub));
+    }
+    assert_eq!(sim.brain.quarry(), Quarry::Prey);
+    assert!(matches!(sim.brain.state(), BrainState::Hunt { target } if target == prey));
+    // The swarm goes quiet; the sub does not: after (0.3 + 0.1) / 0.05 = 8 s
+    // of the prey's silence the sub outscores it, hunt and all.
+    for _ in 0..10 {
+        second(&mut sim, None, Some(sub));
+    }
+    assert_eq!(sim.brain.quarry(), Quarry::Sub);
+    assert!(
+        matches!(sim.brain.state(), BrainState::Hunt { target } if distance(target, sub) < 1.0),
+        "{:?}",
+        sim.brain.state()
+    );
+    // The swarm clicks again: the hunt goes back to it.
+    for _ in 0..2 {
+        second(&mut sim, Some(prey), Some(sub));
+    }
+    assert_eq!(sim.brain.quarry(), Quarry::Prey);
+    assert!(
+        matches!(sim.brain.state(), BrainState::Hunt { target } if distance(target, prey) < 1.0)
+    );
+}
+
+#[test]
+fn a_silent_prey_hunt_with_nothing_else_heard_is_lost() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = hunter();
+    let prey = TrenchPos::new(40.0, 0.0, 3050.0);
+    for _ in 0..3 {
+        second(&mut sim, Some(prey), None);
+    }
+    assert!(matches!(sim.brain.state(), BrainState::Hunt { .. }));
+    sim.run(21.0);
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+}
+
+#[test]
+fn without_a_prey_list_the_brain_is_unchanged() {
+    // The same sounds as clicks or as pings: the same states and intents.
+    let run = |kind: EmissionKind| {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        let mut out = Vec::new();
+        for s in 0..40 {
+            let t = sim.time();
+            let h = Heard {
+                emission_kind: kind,
+                ..ping_from(T2, 20.0, t)
+            };
+            let heard = if s < 4 { vec![h] } else { vec![] };
+            out.push(sim.step(&heard, Touch::None));
+            for _ in 0..59 {
+                out.push(sim.step(&[], Touch::None));
+            }
+            out.push(Intent {
+                speed_mps: sim.brain.state().label().len() as f32,
+                ..Intent::HOLD
+            });
+        }
+        out
+    };
+    assert_eq!(
+        run(EmissionKind::ChattererClick),
+        run(EmissionKind::Ping(PingKind::Pulse))
     );
 }

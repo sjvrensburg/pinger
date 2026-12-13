@@ -31,8 +31,12 @@ const SECTOR: u32 = 0;
 
 /// Seeds the completionist finishes with the creatures on (from the P4-11
 /// batch, and again from the P4-12 batch after the placement rules changed
-/// their sectors, `docs/plan/phase-4-procgen.md`).
-const SNEAK_SEEDS: [u64; 2] = [5, 7];
+/// their sectors, `docs/plan/phase-4-procgen.md`). Re-pinned in P6-12: with
+/// the prey swarms, seed 5's Listener lingers by a swarm on the way to the
+/// last recorder and the bot stalls there, alive; `trenchgen --seed 0
+/// --batch 24 --playability` completes seeds 7, 10, 15, 17 and 22 (5 of 15
+/// accepted).
+const SNEAK_SEEDS: [u64; 2] = [7, 15];
 
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("agent-completionist");

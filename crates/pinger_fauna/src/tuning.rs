@@ -11,8 +11,9 @@ use pinger_acoustics::ledger::{HearingSpec, PerBand};
 use pinger_core::EmissionKind;
 use serde::{Deserialize, Serialize};
 
-use crate::brain::{BrainTuning, ContactMode};
+use crate::brain::{BrainTuning, ContactMode, TargetTuning};
 use crate::perception::PerceptionTuning;
+use crate::prey::PreyBrainTuning;
 
 /// Everything that makes one species behave as it does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -59,6 +60,36 @@ pub const HULL_VIBRATION: [EmissionKind; 5] = [
 /// that the Listener ignores (open question Q122).
 pub const BEACONS: [EmissionKind; 2] = [EmissionKind::RecorderBeacon, EmissionKind::BuoyBeacon];
 
+/// Everything that makes a prey species behave as it does (P6-12).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PreySpeciesTuning {
+    /// Its ears for the ledger; `None` uses the ledger's `default_listener`.
+    pub hearing: Option<HearingSpec>,
+    /// What it hears (its threats) and how well it places them.
+    pub perception: PerceptionTuning,
+    /// How it reacts.
+    pub brain: PreyBrainTuning,
+}
+
+impl PreySpeciesTuning {
+    /// Reject values the species cannot run with.
+    pub fn validate(&self) -> Result<(), String> {
+        SpeciesTuning {
+            hearing: self.hearing,
+            perception: self.perception.clone(),
+            brain: BrainTuning::default(),
+        }
+        .validate()?;
+        self.brain.validate().map_err(|e| format!("brain: {e}"))
+    }
+}
+
+/// The Chatterer swarm's threats: the Listener moving and the Listener
+/// feeding (P6-12, open question Q214).
+pub const CHATTERER_THREATS: [EmissionKind; 2] =
+    [EmissionKind::ListenerPresence, EmissionKind::ListenerKill];
+
 /// All fauna tunables. See the [module docs](self).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -67,6 +98,8 @@ pub struct FaunaTuning {
     pub latcher: SpeciesTuning,
     /// The Listener (P3-06).
     pub listener: SpeciesTuning,
+    /// The Chatterer swarm (P6-12): the Listener's prey.
+    pub chatterer: PreySpeciesTuning,
 }
 
 impl Default for FaunaTuning {
@@ -106,7 +139,8 @@ impl Default for FaunaTuning {
                 }),
                 perception: PerceptionTuning {
                     sigma_k_m: 60.0,
-                    ignores: BEACONS.to_vec(),
+                    // ... and its own kills (P6-12).
+                    ignores: [BEACONS.as_slice(), &[EmissionKind::ListenerKill]].concat(),
                     ..PerceptionTuning::default()
                 },
                 brain: BrainTuning {
@@ -119,8 +153,36 @@ impl Default for FaunaTuning {
                     investigate_speed_mps: 2.5,
                     hunt_speed_mps: 3.5,
                     arrive_radius_m: 6.0,
+                    // P6-12: hunts Chatterer swarms too, and prefers them
+                    // (open questions Q211, Q212).
+                    targets: TargetTuning {
+                        prey_kinds: vec![EmissionKind::ChattererClick],
+                        prey_bias: 0.3,
+                        stale_per_s: 0.05,
+                        switch_margin: 0.1,
+                        feed_s: 30.0,
+                    },
                     ..BrainTuning::default()
                 },
+            },
+            // Hears the Listener (low-frequency ears like the Listener's),
+            // flees silently (P6-12, Q214).
+            chatterer: PreySpeciesTuning {
+                hearing: Some(HearingSpec {
+                    threshold_db: 60.0,
+                    snr_min_db: 6.0,
+                    ambient_db: PerBand {
+                        low: 60.0,
+                        mid: 56.0,
+                        high: 62.0,
+                    },
+                }),
+                perception: PerceptionTuning {
+                    sigma_k_m: 60.0,
+                    kinds: Some(CHATTERER_THREATS.to_vec()),
+                    ..PerceptionTuning::default()
+                },
+                brain: PreyBrainTuning::default(),
             },
         }
     }
@@ -134,6 +196,9 @@ impl FaunaTuning {
             .map_err(|e| format!("latcher.{e}"))?;
         self.listener
             .validate()
-            .map_err(|e| format!("listener.{e}"))
+            .map_err(|e| format!("listener.{e}"))?;
+        self.chatterer
+            .validate()
+            .map_err(|e| format!("chatterer.{e}"))
     }
 }
