@@ -15,7 +15,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (5c5dff9) |
 | P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | done (ae20f34) |
 | P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
-| P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (SHA), Windows smoke test pending |
+| P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (7b74b9c), Windows smoke test pending |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5), manual LLM run pending |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
