@@ -36,7 +36,7 @@ rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generate
 | P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | done (148907e) |
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
-| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (sha) |
+| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (2aec9b3) |
 
 ---
 
