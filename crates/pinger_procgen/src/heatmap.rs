@@ -383,6 +383,7 @@ mod tests {
             lost_rooms: lost_rooms(&[], &[], &LostRoomsRule::default()),
             thermoclines_m: Vec::new(),
             cues: Vec::new(),
+            listener_triggers: Vec::new(),
             resources: None,
         };
         d.derive(&LostRoomsRule::default());

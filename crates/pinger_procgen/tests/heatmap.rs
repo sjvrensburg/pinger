@@ -122,6 +122,7 @@ fn summary(seed: u64, s: &GeneratedSector, cfg: &GenConfig) -> TelemetrySummary 
         lost_rooms: lost_rooms(&[], &[], &rule),
         thermoclines_m: Vec::new(),
         cues: Vec::new(),
+        listener_triggers: Vec::new(),
         resources: None,
     };
     dive.derive(&rule);

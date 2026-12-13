@@ -496,6 +496,7 @@ pub(crate) mod tests {
             lost_rooms: lost_rooms(&[], &[], &LostRoomsRule::default()),
             thermoclines_m: vec![3100.0],
             cues: vec![],
+            listener_triggers: vec![],
             resources: None,
         }
     }

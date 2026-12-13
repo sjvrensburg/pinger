@@ -661,6 +661,40 @@ pub struct CreatureTrace {
     pub closest_tick: Option<u64>,
 }
 
+/// What drove a Listener into a new brain state (difficulty diagnosis,
+/// 2026-12-13): the attribution of one state change to its cause. Collected
+/// by the summary only (oracle data, never part of an observation).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListenerTrigger {
+    /// Fixed tick of the change.
+    pub tick: u64,
+    /// The state it left (`patrol`, `investigate`, `hunt`, `attack`, ...).
+    pub from_state: String,
+    /// The state it entered.
+    pub to_state: String,
+    /// What caused the change: `heard` (a counted sound reached the
+    /// investigate or hunt interest), `contact` (its footprint touched the
+    /// hull), `released` (the strike's attack hold elapsed), `silence` (no
+    /// counted sound for the state's limit) or `settled` (its linger after
+    /// losing interest is over).
+    pub cause: String,
+    /// For `heard`: the emission's signature id (`ping.sweep`, `impact`,
+    /// `thrusters`, ...). Absent for the other causes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_kind: Option<String>,
+    /// For `heard`: received level at the Listener, dB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level_db: Option<f32>,
+    /// For `heard`: SNR over the Listener's noise in that band, dB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snr_db: Option<f32>,
+    /// The Listener's interest (0..1) right after the change.
+    pub interest: f32,
+    /// True straight-line distance Listener → sub at the change, metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_m: Option<f32>,
+}
+
 /// Everything about one dive.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiveTelemetry {
@@ -720,6 +754,11 @@ pub struct DiveTelemetry {
     /// hear, as the fair `HeardCue`s give it. Empty before P6-10.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cues: Vec<CueRecord>,
+    /// Why the Listener changed state, per change (difficulty diagnosis,
+    /// 2026-12-13): the trigger of every `patrol → investigate → hunt →
+    /// attack → lose_interest` step. Empty in summaries made before that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listener_triggers: Vec<ListenerTrigger>,
     /// The consumables' extremes and end levels (P6-10: resource margins).
     /// `None` in summaries made before P6-10.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1179,6 +1218,17 @@ mod tests {
                 snr_db: 6,
                 bearing_deg: Some(90),
             }],
+            listener_triggers: vec![ListenerTrigger {
+                tick: 40,
+                from_state: "patrol".into(),
+                to_state: "investigate".into(),
+                cause: "heard".into(),
+                emission_kind: Some("ping.sweep".into()),
+                level_db: Some(88.0),
+                snr_db: Some(26.0),
+                interest: 0.35,
+                distance_m: Some(120.0),
+            }],
             resources: Some(ResourceTrace::new(100.0, 100.0, 0.5, 100.0)),
         };
         dive.derive(&LostRoomsRule::default());
@@ -1211,6 +1261,8 @@ mod tests {
         let text = s.to_json().expect("json");
         assert!(text.contains(r#""kind": "test""#), "{text}");
         assert!(text.contains(r#""death_cause": "hull_breached""#), "{text}");
+        assert!(text.contains(r#""listener_triggers""#), "{text}");
+        assert!(text.contains(r#""cause": "heard""#), "{text}");
         assert_eq!(
             TelemetrySummary::read_from(text.as_bytes()).expect("read"),
             s

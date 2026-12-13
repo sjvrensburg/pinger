@@ -45,16 +45,17 @@ use bevy::prelude::*;
 use pinger_agent_protocol::DiveOutcome;
 use pinger_agent_protocol::telemetry::{
     ChamberTracker, CreatureStateChange, CreatureTrace, CueRecord, DiveTelemetry,
-    DiveTelemetryOutcome, DryClickRecord, ImpactRecord, LostRoomsRule, PingRecord, RecorderRecord,
-    ResourceTrace, SectorRef, TelemetryConfig, TrackSample, lost_rooms,
+    DiveTelemetryOutcome, DryClickRecord, ImpactRecord, ListenerTrigger, LostRoomsRule, PingRecord,
+    RecorderRecord, ResourceTrace, SectorRef, TelemetryConfig, TrackSample, lost_rooms,
 };
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_procgen::GenConfig;
 use pinger_vessel::ResourceTuning;
 
-use crate::ai::Creature;
+use crate::ai::{Creature, Species};
 use crate::flow::{DiveClock, DiveReport};
 use crate::perception::HearingState;
+use crate::perception::hearing::signature_id;
 use crate::recorders::RecorderState;
 use crate::sim::SimTick;
 use crate::state::AppState;
@@ -255,6 +256,7 @@ fn collect_telemetry(
                     s.volume.thermoclines().iter().map(|t| t.depth_m).collect()
                 }),
                 cues: Vec::new(),
+                listener_triggers: Vec::new(),
                 resources: None,
             },
             tracker: Some(ChamberTracker::new(
@@ -410,30 +412,117 @@ fn log_tick(
     for c in list {
         let pos = c.body.pos;
         let state = c.state_label();
-        let trace = open
-            .creatures
-            .entry(c.id.0)
-            .or_insert_with(|| CreatureTrace {
-                id: c.id.0,
-                species: c.species.label().to_string(),
-                states: Vec::new(),
-                state_ticks: BTreeMap::new(),
-                closest_m: None,
-                closest_tick: None,
-            });
-        if trace.states.last().is_none_or(|s| s.state != state) {
-            trace.states.push(CreatureStateChange {
-                tick,
-                state: state.to_string(),
-                pos: [pos.x, pos.y],
-                depth: pos.z,
-            });
+        let mut trigger = None;
+        {
+            let trace = open
+                .creatures
+                .entry(c.id.0)
+                .or_insert_with(|| CreatureTrace {
+                    id: c.id.0,
+                    species: c.species.label().to_string(),
+                    states: Vec::new(),
+                    state_ticks: BTreeMap::new(),
+                    closest_m: None,
+                    closest_tick: None,
+                });
+            let prev = trace.states.last().map(|s| s.state.clone());
+            if let Some(from) = prev.as_deref()
+                && from != state
+                && c.species == Species::Listener
+            {
+                trigger = Some(listener_trigger(tick, from, state, c, p));
+            }
+            if prev.as_deref().is_none_or(|s| s != state) {
+                trace.states.push(CreatureStateChange {
+                    tick,
+                    state: state.to_string(),
+                    pos: [pos.x, pos.y],
+                    depth: pos.z,
+                });
+            }
+            *trace.state_ticks.entry(state.to_string()).or_default() += 1;
+            let d =
+                ((pos.x - p[0]).powi(2) + (pos.y - p[1]).powi(2) + (pos.z - p[2]).powi(2)).sqrt();
+            if trace.closest_m.is_none_or(|m| d < m) {
+                trace.closest_m = Some(d);
+                trace.closest_tick = Some(tick);
+            }
         }
-        *trace.state_ticks.entry(state.to_string()).or_default() += 1;
-        let d = ((pos.x - p[0]).powi(2) + (pos.y - p[1]).powi(2) + (pos.z - p[2]).powi(2)).sqrt();
-        if trace.closest_m.is_none_or(|m| d < m) {
-            trace.closest_m = Some(d);
-            trace.closest_tick = Some(tick);
+        if let Some(t) = trigger {
+            open.dive.listener_triggers.push(t);
         }
+    }
+}
+
+/// Attribute one Listener state change to its cause (difficulty diagnosis,
+/// 2026-12-13). Read-only: infers from the state it left, the state it
+/// entered and the brain's memory, and never feeds the sim or the checksum.
+fn listener_trigger(
+    tick: u64,
+    from_state: &str,
+    to_state: &str,
+    creature: &Creature,
+    sub: [f32; 3],
+) -> ListenerTrigger {
+    let mem = creature.brain.memory();
+    let last = mem.last_heard.as_ref();
+    let cause = trigger_cause(from_state, to_state);
+    let (emission_kind, level_db, snr_db) = match (cause, last) {
+        ("heard", Some(h)) => (
+            Some(signature_id(h.emission_kind).to_string()),
+            Some(h.level_db),
+            Some(h.snr_db),
+        ),
+        _ => (None, None, None),
+    };
+    let dx = creature.body.pos.x - sub[0];
+    let dy = creature.body.pos.y - sub[1];
+    let dz = creature.body.pos.z - sub[2];
+    ListenerTrigger {
+        tick,
+        from_state: from_state.to_string(),
+        to_state: to_state.to_string(),
+        cause: cause.to_string(),
+        emission_kind,
+        level_db,
+        snr_db,
+        interest: mem.interest,
+        distance_m: Some((dx * dx + dy * dy + dz * dz).sqrt()),
+    }
+}
+
+/// The cause of a state change, from the state left and the state entered.
+/// The only transition into Attack is contact (a `ListenerContact`); into
+/// LoseInterest it is the strike's attack hold (`released`) or `silence`;
+/// into Patrol it is the linger ending (`settled`); into Investigate/Hunt it
+/// is a counted sound (`heard`).
+fn trigger_cause(from_state: &str, to_state: &str) -> &'static str {
+    match to_state {
+        "attack" => "contact",
+        "lose_interest" if from_state == "attack" => "released",
+        "lose_interest" => "silence",
+        "patrol" => "settled",
+        "investigate" | "hunt" => "heard",
+        _ => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::trigger_cause;
+
+    #[test]
+    fn trigger_cause_maps_every_transition() {
+        assert_eq!(trigger_cause("patrol", "investigate"), "heard");
+        assert_eq!(trigger_cause("patrol", "hunt"), "heard");
+        assert_eq!(trigger_cause("investigate", "hunt"), "heard");
+        assert_eq!(trigger_cause("lose_interest", "investigate"), "heard");
+        assert_eq!(trigger_cause("idle", "investigate"), "heard");
+        assert_eq!(trigger_cause("hunt", "attack"), "contact");
+        assert_eq!(trigger_cause("investigate", "attack"), "contact");
+        assert_eq!(trigger_cause("attack", "lose_interest"), "released");
+        assert_eq!(trigger_cause("hunt", "lose_interest"), "silence");
+        assert_eq!(trigger_cause("investigate", "lose_interest"), "silence");
+        assert_eq!(trigger_cause("lose_interest", "patrol"), "settled");
     }
 }
