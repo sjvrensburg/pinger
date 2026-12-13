@@ -6,9 +6,9 @@
 //! The defaults are the vertical slice (GDD section 12): one 200 m band,
 //! 6–8 chambers, loops, chimneys and one thermocline (open questions Q73–Q77).
 //!
-//! Each stage reads its own section: `carve` (P4-03, open questions Q78–Q80)
-//! and `thermal` (P4-05, Q81–Q82). Later phase-4 stages add theirs
-//! (materials in P4-04, readability thresholds in P4-07).
+//! Each stage reads its own section: `carve` (P4-03, open questions Q78–Q80),
+//! `thermal` (P4-05, Q81–Q82), `materials` (P4-04) and `placement` (P4-06,
+//! Q83–Q87). P4-07 adds the readability thresholds.
 
 use std::path::Path;
 
@@ -90,6 +90,10 @@ pub struct GenConfig {
     pub carve: CarveConfig,
     /// Thermocline depths, SOFAR channels and the Listener constraint (P4-05).
     pub thermal: ThermalConfig,
+    /// Silt, vents and wreckage on the carved walls (P4-04).
+    pub materials: MaterialConfig,
+    /// Spawn, recorders, extraction, creatures and the nav graph (P4-06).
+    pub placement: PlacementConfig,
 }
 
 impl Default for GenConfig {
@@ -101,6 +105,8 @@ impl Default for GenConfig {
             thermoclines: vec![ThermoclineSlot::default()],
             carve: CarveConfig::default(),
             thermal: ThermalConfig::default(),
+            materials: MaterialConfig::default(),
+            placement: PlacementConfig::default(),
         }
     }
 }
@@ -539,6 +545,236 @@ impl ThermalConfig {
     }
 }
 
+/// The acoustic material pass (P4-04, open question Q83).
+///
+/// Only **surface cells** are painted: stored cells with some density whose
+/// 6-neighbourhood holds a cell that is not fully solid (the wall ramp and the
+/// first fully solid layer behind it). Their surface normal is the density
+/// gradient (central differences; cells 1 m across, slices 5 m apart).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MaterialConfig {
+    /// Silt: floor cells (rock below) whose surface tilts at most this far
+    /// from horizontal, degrees.
+    pub silt_max_slope_deg: f32,
+    /// Vents: only on walls, surfaces tilted at least this far from
+    /// horizontal, degrees (must exceed `silt_max_slope_deg`).
+    pub vent_min_slope_deg: f32,
+    /// How many fault lines carry vents.
+    pub fault_lines: Span<u32>,
+    /// Wall cells within this horizontal distance of a fault line become
+    /// vents, metres.
+    pub fault_half_width_m: f32,
+    /// Largest sideways wander of a fault line from its straight course, metres.
+    pub fault_wander_m: f32,
+    /// Feature size of that wander, metres.
+    pub fault_wavelength_m: f32,
+    /// A fault passes this close to its anchor chamber's centre, as a
+    /// fraction of the chamber's radius (so it cuts that chamber's walls).
+    pub fault_anchor_offset: f32,
+    /// Extra rock around the spawn chamber's reach kept free of vents, metres.
+    pub spawn_vent_margin_m: f32,
+    /// Wreckage: debris pieces per recorder.
+    pub wreck_pieces: Span<u32>,
+    /// Pieces lie at most this far (horizontally) from their recorder, metres.
+    pub wreck_spread_m: f32,
+    /// Surface cells within this horizontal radius of a piece (and one slice
+    /// spacing vertically) become metal, metres.
+    pub wreck_piece_radius_m: Span<f32>,
+    /// Accepted fraction of surface cells that are silt (outside: the seed is rejected).
+    pub silt_fraction: Span<f32>,
+    /// Accepted fraction of surface cells that are vents.
+    pub vent_fraction: Span<f32>,
+    /// Accepted fraction of surface cells that are metal.
+    pub metal_fraction: Span<f32>,
+    /// Accepted fraction of surface cells that stay rock.
+    pub rock_fraction: Span<f32>,
+}
+
+impl Default for MaterialConfig {
+    fn default() -> Self {
+        Self {
+            silt_max_slope_deg: 25.0,
+            vent_min_slope_deg: 60.0,
+            fault_lines: Span::new(1, 2),
+            fault_half_width_m: 3.0,
+            fault_wander_m: 30.0,
+            fault_wavelength_m: 120.0,
+            fault_anchor_offset: 0.5,
+            spawn_vent_margin_m: 0.0,
+            wreck_pieces: Span::new(2, 4),
+            wreck_spread_m: 8.0,
+            wreck_piece_radius_m: Span::new(3.0, 4.5),
+            silt_fraction: Span::new(0.1, 0.4),
+            vent_fraction: Span::new(0.0003, 0.05),
+            metal_fraction: Span::new(0.0001, 0.005),
+            rock_fraction: Span::new(0.5, 0.9),
+        }
+    }
+}
+
+impl MaterialConfig {
+    fn check(&self) -> Result<(), String> {
+        for (what, v) in [
+            ("materials.fault_half_width_m", self.fault_half_width_m),
+            ("materials.fault_wavelength_m", self.fault_wavelength_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("materials.fault_wander_m", self.fault_wander_m),
+            ("materials.fault_anchor_offset", self.fault_anchor_offset),
+            ("materials.spawn_vent_margin_m", self.spawn_vent_margin_m),
+            ("materials.wreck_spread_m", self.wreck_spread_m),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        if !(0.0..90.0).contains(&self.silt_max_slope_deg)
+            || !(self.silt_max_slope_deg..=90.0).contains(&self.vent_min_slope_deg)
+            || self.silt_max_slope_deg >= self.vent_min_slope_deg
+        {
+            return Err(
+                "materials: need 0 <= silt_max_slope_deg < vent_min_slope_deg <= 90".into(),
+            );
+        }
+        self.fault_lines.check("materials.fault_lines")?;
+        if self.fault_lines.max > 8 {
+            return Err("materials.fault_lines: at most 8".into());
+        }
+        self.wreck_pieces.check("materials.wreck_pieces")?;
+        if self.wreck_pieces.max > 16 {
+            return Err("materials.wreck_pieces: at most 16".into());
+        }
+        self.wreck_piece_radius_m
+            .check_positive("materials.wreck_piece_radius_m")?;
+        for (what, s) in [
+            ("materials.silt_fraction", self.silt_fraction),
+            ("materials.vent_fraction", self.vent_fraction),
+            ("materials.metal_fraction", self.metal_fraction),
+            ("materials.rock_fraction", self.rock_fraction),
+        ] {
+            s.check(what)?;
+            if s.min < 0.0 || s.max > 1.0 {
+                return Err(format!("{what} must lie in [0, 1]"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Placement and the navigation graph (P4-06, open questions Q84–Q87).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlacementConfig {
+    /// Recorders to recover, each in its own chamber (never the entry).
+    pub recorders: u32,
+    /// Shortest nav-graph path between any two recorders' chambers, metres.
+    pub recorder_min_path_m: f32,
+    /// At least this many recorders lie below the deepest thermocline.
+    pub recorders_below_thermocline: u32,
+    /// A recorder sits at most this far from its chamber's centre
+    /// (horizontally), as a fraction of the chamber's radius.
+    pub recorder_offset: f32,
+    /// ... and this far above the floor beneath it, metres.
+    pub recorder_above_floor_m: f32,
+    /// The extraction buoy floats this far above the shallowest thermocline, metres.
+    pub buoy_above_thermocline_m: Span<f32>,
+    /// ... and at least this far from a chamber's floor and ceiling, metres.
+    pub buoy_clearance_m: f32,
+    /// A chamber is a silt basin (Latcher territory) when at least this
+    /// fraction of the floor under its middle is silt.
+    pub latcher_min_silt: f32,
+    /// The floor sampled for that: within this fraction of the chamber's radius.
+    pub latcher_basin_radius: f32,
+    /// The Latcher rests this far above the silt, metres.
+    pub latcher_above_silt_m: f32,
+    /// Chambers on the Listener's patrol (review B8: each must pass
+    /// `listener_ok`; the route uses at least one chimney).
+    pub patrol_chambers: Span<u32>,
+    /// Keep the Listener's patrol out of the entry chamber.
+    pub patrol_avoid_entry: bool,
+    /// Prefer patrols whose chambers all lie at least this far (nav path,
+    /// centre to centre) from the entry chamber, metres.
+    pub patrol_spawn_distance_m: f32,
+    /// When no patrol over `patrol_chambers` exists, patrol two qualifying
+    /// chambers joined by a chimney instead (else the seed is rejected).
+    pub patrol_pair_fallback: bool,
+}
+
+impl Default for PlacementConfig {
+    fn default() -> Self {
+        Self {
+            recorders: 3,
+            recorder_min_path_m: 150.0,
+            recorders_below_thermocline: 1,
+            recorder_offset: 0.4,
+            recorder_above_floor_m: 3.0,
+            buoy_above_thermocline_m: Span::new(4.0, 30.0),
+            buoy_clearance_m: 3.0,
+            latcher_min_silt: 0.3,
+            latcher_basin_radius: 0.8,
+            latcher_above_silt_m: 2.0,
+            patrol_chambers: Span::new(3, 4),
+            patrol_avoid_entry: true,
+            patrol_spawn_distance_m: 120.0,
+            patrol_pair_fallback: true,
+        }
+    }
+}
+
+impl PlacementConfig {
+    fn check(&self) -> Result<(), String> {
+        if self.recorders == 0 || self.recorders > 8 {
+            return Err("placement.recorders must lie in 1..=8".into());
+        }
+        if self.recorders_below_thermocline > self.recorders {
+            return Err("placement.recorders_below_thermocline must be <= recorders".into());
+        }
+        for (what, v) in [
+            ("placement.recorder_min_path_m", self.recorder_min_path_m),
+            (
+                "placement.recorder_above_floor_m",
+                self.recorder_above_floor_m,
+            ),
+            ("placement.buoy_clearance_m", self.buoy_clearance_m),
+            ("placement.latcher_above_silt_m", self.latcher_above_silt_m),
+            (
+                "placement.patrol_spawn_distance_m",
+                self.patrol_spawn_distance_m,
+            ),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("placement.recorder_offset", self.recorder_offset),
+            ("placement.latcher_min_silt", self.latcher_min_silt),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{what} must lie in [0, 1], got {v}"));
+            }
+        }
+        if !(self.latcher_basin_radius > 0.0 && self.latcher_basin_radius <= 1.0) {
+            return Err("placement.latcher_basin_radius must lie in (0, 1]".into());
+        }
+        self.buoy_above_thermocline_m
+            .check("placement.buoy_above_thermocline_m")?;
+        if self.buoy_above_thermocline_m.min < 0.0 {
+            return Err("placement.buoy_above_thermocline_m must be >= 0".into());
+        }
+        self.patrol_chambers.check("placement.patrol_chambers")?;
+        if self.patrol_chambers.min < 2 || self.patrol_chambers.max > 8 {
+            return Err("placement.patrol_chambers must lie in 2..=8".into());
+        }
+        Ok(())
+    }
+}
+
 impl GenConfig {
     /// Parse a config from RON text and [`validate`](Self::validate) it.
     pub fn from_ron(text: &str) -> Result<Self, GenError> {
@@ -656,8 +892,21 @@ impl GenConfig {
             }
             previous = t.depth_m.max;
         }
+        if self.thermoclines.is_empty() {
+            return Err(
+                "at least one thermocline slot: the extraction buoy and the Listener need one"
+                    .into(),
+            );
+        }
+        if c.count.min <= self.placement.recorders {
+            return Err(
+                "chambers.count.min must exceed placement.recorders (the entry holds none)".into(),
+            );
+        }
         self.carve.check()?;
-        self.thermal.check()
+        self.thermal.check()?;
+        self.materials.check()?;
+        self.placement.check()
     }
 }
 

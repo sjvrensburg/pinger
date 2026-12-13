@@ -1,16 +1,17 @@
 //! What the generator produces (P4-01): [`GeneratedSector`] and its parts.
 //!
-//! Stages not built yet fill their part with empty-but-valid data:
-//! [`Placements`] is empty until P4-06, and [`SectorMetrics`] carries no
-//! readability numbers until P4-07.
+//! [`SectorMetrics`] carries no readability numbers until P4-07.
 
 use pinger_acoustics::ledger::SofarChannel;
-use pinger_core::{Seed, StableHasher, TrenchPos};
+use pinger_core::{Seed, StableHasher};
 use pinger_trench::{Thermocline, TrenchSectorVolume};
 use serde::{Deserialize, Serialize};
 
 use crate::carve::{CarveMetrics, Carving};
 use crate::graph::{MacroGraph, PassageKind};
+use crate::materials::{Faults, MaterialMetrics};
+use crate::nav::SectorNav;
+use crate::placement::{PlacementMetrics, Placements};
 use crate::thermal::ThermalMetrics;
 
 /// Why a sector could not be generated. A rejected seed is retried by the
@@ -46,6 +47,31 @@ pub enum GenError {
         /// Index into `GenConfig::thermoclines`.
         slot: usize,
     },
+    /// A material's share of the surface cells is outside its configured
+    /// range (P4-04).
+    #[error("{material} covers {fraction} of the surface, outside its configured range")]
+    MaterialProportion {
+        /// `silt`, `vent`, `metal` or `rock`.
+        material: String,
+        /// Its fraction of the surface cells.
+        fraction: f32,
+    },
+    /// No set of chambers holds the recorders far enough apart, with enough
+    /// of them below the thermocline (P4-06).
+    #[error("no recorder chambers far enough apart, with enough below the thermocline")]
+    RecorderPlacement,
+    /// No open water near the upper thermocline for the extraction buoy (P4-06).
+    #[error("no place for the extraction buoy near the upper thermocline")]
+    ExtractionPlacement,
+    /// No Listener patrol satisfies review B8 (P4-06).
+    #[error("no Listener patrol: {qualifying} chambers pass review B8")]
+    ListenerPatrol {
+        /// Chambers that pass `listener_ok` (and may be patrolled).
+        qualifying: u32,
+    },
+    /// No silt basin for the Latcher (P4-06).
+    #[error("no silt basin for the Latcher")]
+    LatcherTerritory,
 }
 
 /// One generated sector: everything the game needs to play it.
@@ -58,11 +84,14 @@ pub struct GeneratedSector {
     /// The carved volume (P4-03). Its thermocline list equals
     /// [`thermoclines`](Self::thermoclines).
     pub volume: TrenchSectorVolume,
-    /// Chambers, tunnels and chimneys (P4-02). P4-06 derives the creature
-    /// navigation graph from it.
+    /// Chambers, tunnels and chimneys (P4-02).
     pub graph: MacroGraph,
-    /// Spawn, recorders, extraction, creature territories (P4-06).
+    /// Spawn, recorders, extraction, wreckage, creatures (P4-06).
     pub placements: Placements,
+    /// The navigation graph over the carved passages (P4-06).
+    pub nav: SectorNav,
+    /// The fault lines the vents follow (P4-04).
+    pub faults: Faults,
     /// The passages' carved centrelines and their guaranteed open radius
     /// (P4-03), for the nav graph (P4-06).
     pub carving: Carving,
@@ -98,6 +127,14 @@ impl GeneratedSector {
             }
         }
         self.placements.hash_into(&mut h);
+        self.nav.hash_into(&mut h);
+        h.write_u64(self.faults.lines.len() as u64);
+        for line in &self.faults.lines {
+            h.write_u64(line.anchor_chamber as u64);
+            for p in &line.points {
+                h.write_f32(p.x).write_f32(p.y);
+            }
+        }
         for t in &self.thermoclines {
             h.write_f32(t.depth_m).write_f32(t.energy_loss);
         }
@@ -110,36 +147,6 @@ impl GeneratedSector {
     }
 }
 
-/// Where things go in the sector (P4-06 fills it; empty until then).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Placements {
-    /// Where the sub starts (in the entry chamber).
-    pub spawn: Option<TrenchPos>,
-    /// The acoustic recorders to recover.
-    pub recorders: Vec<TrenchPos>,
-    /// The extraction buoy.
-    pub extraction: Option<TrenchPos>,
-}
-
-impl Placements {
-    fn hash_into(&self, h: &mut StableHasher) {
-        let mut pos = |p: &TrenchPos| {
-            h.write_f32(p.x).write_f32(p.y).write_f32(p.z);
-        };
-        for p in self
-            .spawn
-            .iter()
-            .chain(&self.recorders)
-            .chain(&self.extraction)
-        {
-            pos(p);
-        }
-        h.write_u64(u64::from(self.spawn.is_some()))
-            .write_u64(self.recorders.len() as u64)
-            .write_u64(u64::from(self.extraction.is_some()));
-    }
-}
-
 /// Numbers about a generated sector.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SectorMetrics {
@@ -149,6 +156,10 @@ pub struct SectorMetrics {
     pub carve: CarveMetrics,
     /// Thermoclines and the Listener constraint (P4-05).
     pub thermal: ThermalMetrics,
+    /// Surface materials (P4-04).
+    pub materials: MaterialMetrics,
+    /// Placement (P4-06).
+    pub placement: PlacementMetrics,
 }
 
 impl SectorMetrics {
@@ -166,6 +177,17 @@ impl SectorMetrics {
         for &i in &t.listener_chambers {
             h.write_u64(u64::from(i));
         }
+        let m = &self.materials;
+        for v in [
+            m.surface_cells,
+            m.silt_cells,
+            m.vent_cells,
+            m.metal_cells,
+            u64::from(m.fault_lines),
+        ] {
+            h.write_u64(v);
+        }
+        self.placement.hash_into(h);
     }
 }
 

@@ -44,6 +44,9 @@ thermoclines and samples its volume for occlusion.
 `Heard` estimates) and `pinger_trench` (the `test_sector` navigation graph). Brains read only `Heard`s, time and
 their own state; `BrainInputs` has no field for the sub's position.
 
+`pinger_procgen` also depends on `pinger_fauna` (P4-06): it converts its generated `SectorNav` into the creatures'
+`NavGraph` (open question Q86).
+
 ## Game crate plugin layout (target)
 
 | Module / plugin | Phase | Responsibility |

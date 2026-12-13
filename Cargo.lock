@@ -4953,6 +4953,7 @@ dependencies = [
  "petgraph",
  "pinger_acoustics",
  "pinger_core",
+ "pinger_fauna",
  "pinger_trench",
  "proptest",
  "rand_chacha",

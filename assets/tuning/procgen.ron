@@ -1,8 +1,8 @@
-// Procedural sector generator (pinger_procgen::GenConfig, P4-01..P4-05).
+// Procedural sector generator (pinger_procgen::GenConfig, P4-01..P4-06).
 // Loaded by `cargo trenchgen` (--config overrides); the game reads it from P4-10.
 // Metres everywhere, depth positive down. A field left out takes the struct
 // default, which equals this file: keep sections complete.
-// Defaults and their reasons: open questions Q73-Q82.
+// Defaults and their reasons: open questions Q73-Q87.
 (
     band: (
         // The vertical slice: one 200 m band (slices 3000-3195 m, 5 m apart)
@@ -126,5 +126,66 @@
             enabled: false,
             max_thickness_m: 40.0,
         ),
+    ),
+    // Acoustic materials (P4-04, Q83). Only surface cells are painted: the
+    // wall ramp and the first fully solid layer behind it.
+    materials: (
+        // Silt on floors (rock below) tilted at most this from horizontal.
+        silt_max_slope_deg: 25.0,
+        // Vents only on walls tilted at least this from horizontal ...
+        vent_min_slope_deg: 60.0,
+        // ... within fault_half_width_m of 1-2 fault lines: plan-view curves
+        // through a point within fault_anchor_offset radii of a non-entry
+        // chamber's centre, wandering up to fault_wander_m sideways.
+        fault_lines: (min: 1, max: 2),
+        fault_half_width_m: 3.0,
+        fault_wander_m: 30.0,
+        fault_wavelength_m: 120.0,
+        fault_anchor_offset: 0.5,
+        // Extra margin around the spawn chamber's reach kept free of vents.
+        spawn_vent_margin_m: 0.0,
+        // Wreckage beside each recorder (P4-06 places it): pieces within
+        // wreck_spread_m, each painting the surface metal within its radius.
+        wreck_pieces: (min: 2, max: 4),
+        wreck_spread_m: 8.0,
+        wreck_piece_radius_m: (min: 3.0, max: 4.5),
+        // Accepted fractions of the surface cells; outside: the seed is
+        // rejected. Seeds 0-255: silt 18-23 %, vents 0.06-1.9 %, metal
+        // 0.03-0.15 %, rock 76-82 %.
+        silt_fraction: (min: 0.1, max: 0.4),
+        vent_fraction: (min: 0.0003, max: 0.05),
+        metal_fraction: (min: 0.0001, max: 0.005),
+        rock_fraction: (min: 0.5, max: 0.9),
+    ),
+    // Placement and the nav graph (P4-06, Q84-Q87).
+    placement: (
+        // Recorders, one per chamber (never the entry), nav paths between
+        // their chambers >= recorder_min_path_m, at least
+        // recorders_below_thermocline below the deepest thermocline. Each sits
+        // within recorder_offset radii of its chamber's centre,
+        // recorder_above_floor_m above the floor.
+        recorders: 3,
+        recorder_min_path_m: 150.0,
+        recorders_below_thermocline: 1,
+        recorder_offset: 0.4,
+        recorder_above_floor_m: 3.0,
+        // The extraction buoy: this far above the shallowest thermocline,
+        // buoy_clearance_m from a chamber's floor and ceiling.
+        buoy_above_thermocline_m: (min: 4.0, max: 30.0),
+        buoy_clearance_m: 3.0,
+        // The Latcher: in a chamber whose floor (within latcher_basin_radius
+        // radii of the centre) is at least latcher_min_silt silt, resting
+        // latcher_above_silt_m above it.
+        latcher_min_silt: 0.3,
+        latcher_basin_radius: 0.8,
+        latcher_above_silt_m: 2.0,
+        // The Listener's patrol: chambers that pass review B8, through a
+        // chimney, never the entry; preferably all at least
+        // patrol_spawn_distance_m (nav path) from it. Fallback: two B8
+        // chambers joined by a chimney (the test sector's shape).
+        patrol_chambers: (min: 3, max: 4),
+        patrol_avoid_entry: true,
+        patrol_spawn_distance_m: 120.0,
+        patrol_pair_fallback: true,
     ),
 )

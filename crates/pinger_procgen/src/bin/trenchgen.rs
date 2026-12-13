@@ -81,10 +81,14 @@ fn main() {
     }
 }
 
-/// Into `dir`: `atlas.png` (every slice, half size, shallowest top left),
-/// `slice_NN.png` at each chamber's centre depth, and vertical sections
-/// (1 px per metre, thermoclines dashed blue) along x through the entry and
-/// along x and y through every chimney.
+/// Into `dir`: `placements.png` (plan of the whole band: materials, nav
+/// graph, Listener patrol, spawn, recorders, buoy, creatures; see
+/// `dump::placement_raster`), `atlas.png` (every slice, half size, shallowest
+/// top left), `slice_NN.png` at each chamber's centre depth and at each
+/// placement's depth (placements within 5 m of the slice marked), and
+/// vertical sections (1 px per metre, thermoclines dashed blue) along x
+/// through the entry and along x and y through every chimney. Solid cells are
+/// coloured by material (rock grey, silt sand, vents red, metal cyan).
 fn write_pngs(sector: &GeneratedSector, dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let v = &sector.volume;
@@ -98,17 +102,24 @@ fn write_pngs(sector: &GeneratedSector, dir: &Path) -> Result<(), String> {
         )
         .map_err(|e| format!("{name}: {e}"))
     };
+    save("placements.png", &dump::placement_raster(sector))?;
     save("atlas.png", &dump::slice_atlas(v, 2, 8))?;
-    let mut slices: Vec<u32> = sector
-        .graph
-        .chambers
+    let pl = &sector.placements;
+    let mut depths: Vec<f32> = sector.graph.chambers.iter().map(|c| c.centre.z).collect();
+    depths.extend([pl.spawn.at.z, pl.extraction.at.z]);
+    depths.extend(pl.recorders.iter().map(|r| r.at.z));
+    depths.extend(pl.creatures.iter().map(|c| c.home.at.z));
+    let mut slices: Vec<u32> = depths
         .iter()
-        .map(|c| ((c.centre.z - v.z_origin()) / SLICE_SPACING_M).round() as u32)
+        .map(|z| ((z - v.z_origin()) / SLICE_SPACING_M).round() as u32)
         .collect();
     slices.sort_unstable();
     slices.dedup();
     for s in slices {
-        save(&format!("slice_{s:02}.png"), &dump::slice_raster(v, s))?;
+        let mut r = dump::slice_raster(v, s);
+        let z = v.slice_depth(s);
+        dump::mark_placements(&mut r, sector, |p| (p.z - z).abs() <= SLICE_SPACING_M);
+        save(&format!("slice_{s:02}.png"), &r)?;
     }
     let t = &sector.thermoclines;
     let entry = sector.graph.chambers[sector.graph.entry].centre;

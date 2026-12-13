@@ -7,46 +7,60 @@
 //!    with guaranteed loops ([`build_graph`]).
 //! 2. [`carve`](mod@carve) *(P4-03)*: SDF + noise + cellular automata carving
 //!    into slices, rayon over slices ([`carve()`]).
-//! 3. `materials` *(P4-04)*: silt basins, vent faults, wreckage near waypoints.
-//!    A no-op until then.
-//! 4. [`thermal`] *(P4-05)*: thermocline and SOFAR channel placement, and the
+//! 3. [`thermal`] *(P4-05)*: thermocline and SOFAR channel placement, and the
 //!    Listener constraint ([`place_thermoclines`], [`listener_ok`]).
-//! 5. `placement` *(P4-06)*: spawn, recorders, extraction buoy, creature
-//!    territories, nav graph. Empty until then.
+//! 4. [`materials`] *(P4-04)*: silt floors and vent faults
+//!    ([`paint_materials`]).
+//! 5. [`nav`](mod@nav) and [`placement`] *(P4-06)*: the navigation graph
+//!    ([`build_nav`]), then spawn, recorders, extraction buoy, wreckage and
+//!    creatures ([`place`]). The wreckage is painted metal
+//!    ([`paint_wrecks`]) and the material proportions are checked
+//!    ([`check_proportions`]).
 //! 6. `readability` *(P4-07)*: headless CPU FDTD pings; reject unreadable
 //!    seeds. Until then the metrics hold only the graph's shape.
 //!
 //! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`.
-//! Output: [`GeneratedSector`]. Only carving uses threads (rayon over
-//! slices), and each slice is a pure function of its index, so the output
-//! does not depend on the thread count.
+//! Output: [`GeneratedSector`]. Only carving and the material pass use
+//! threads (rayon over slices), and each slice is a pure function of its
+//! index, so the output does not depend on the thread count.
 
 pub mod carve;
 pub mod config;
 pub mod dump;
 pub mod graph;
+pub mod materials;
+pub mod nav;
 mod noise;
 pub mod output;
+pub mod placement;
 pub mod thermal;
 
 use pinger_core::Seed;
-use pinger_trench::{Thermocline, TrenchSectorVolume};
+use pinger_trench::TrenchSectorVolume;
 
 pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
 pub use config::{
-    BandConfig, CarveConfig, ChamberConfig, GenConfig, NoiseOctave, PassageConfig, SofarConfig,
-    Span, ThermalConfig, ThermoclineSlot,
+    BandConfig, CarveConfig, ChamberConfig, GenConfig, MaterialConfig, NoiseOctave, PassageConfig,
+    PlacementConfig, SofarConfig, Span, ThermalConfig, ThermoclineSlot,
 };
 pub use graph::{Chamber, MacroGraph, Passage, PassageKind, build_graph};
-pub use output::{GenError, GeneratedSector, GraphMetrics, Placements, SectorMetrics};
+pub use materials::{
+    EntryZone, FaultLine, Faults, MaterialMetrics, Wreck, WreckPiece, check_proportions,
+    paint_materials, paint_wrecks,
+};
+pub use nav::{LinkKind, NavLink, NavPoint, SectorNav, build_nav, open_band};
+pub use output::{GenError, GeneratedSector, GraphMetrics, SectorMetrics};
+pub use placement::{
+    CreatureKind, CreaturePlacement, PlacementMetrics, Placements, Site, material_at, place,
+};
 pub use thermal::{Thermal, ThermalMetrics, listener_chambers, listener_ok, place_thermoclines};
 
 /// Stage labels, in pipeline order. Each gets its own [`stage_seed`].
 pub const STAGES: [&str; 6] = [
     "graph",
     "carve",
-    "materials",
     "thermal",
+    "materials",
     "placement",
     "readability",
 ];
@@ -66,15 +80,28 @@ pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<Generate
     let seed = |stage: &str| stage_seed(campaign, sector, stage);
     let graph = build_graph(seed("graph"), cfg)?;
     let (mut volume, carving, carve_metrics) = carve(seed("carve"), cfg, &graph)?;
-    paint_materials(seed("materials"), cfg, &graph, &mut volume);
     let thermal = place_thermoclines(seed("thermal"), cfg, &graph)?;
     for t in &thermal.thermoclines {
         volume.add_thermocline(*t);
     }
-    let placements = place(seed("placement"), cfg, &graph, &thermal.thermoclines);
+    let (mut materials, faults) = paint_materials(seed("materials"), cfg, &graph, &mut volume);
+    let nav = build_nav(&graph, &carving, &volume, &thermal.thermoclines);
+    let (placements, placement_metrics) = place(
+        seed("placement"),
+        cfg,
+        &graph,
+        &nav,
+        &volume,
+        &thermal.thermoclines,
+    )?;
+    paint_wrecks(&mut volume, &placements.wrecks, &mut materials);
+    check_proportions(&cfg.materials, &materials)?;
+    volume.compact();
     let mut metrics = measure(seed("readability"), cfg, &graph, &volume);
     metrics.carve = carve_metrics;
     metrics.thermal = thermal.metrics;
+    metrics.materials = materials;
+    metrics.placement = placement_metrics;
     Ok(GeneratedSector {
         campaign,
         sector,
@@ -82,29 +109,12 @@ pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<Generate
         graph,
         carving,
         placements,
+        nav,
+        faults,
         thermoclines: thermal.thermoclines,
         sofar: thermal.sofar,
         metrics,
     })
-}
-
-/// P4-04 stand-in: everything stays rock.
-fn paint_materials(
-    _seed: Seed,
-    _cfg: &GenConfig,
-    _graph: &MacroGraph,
-    _volume: &mut TrenchSectorVolume,
-) {
-}
-
-/// P4-06 stand-in: nothing placed yet.
-fn place(
-    _seed: Seed,
-    _cfg: &GenConfig,
-    _graph: &MacroGraph,
-    _thermoclines: &[Thermocline],
-) -> Placements {
-    Placements::default()
 }
 
 /// P4-07 stand-in: graph metrics only, no readability check.
@@ -152,7 +162,13 @@ mod tests {
             assert!(slot.depth_m.contains(t.depth_m));
             assert!(slot.energy_loss.contains(t.energy_loss));
         }
-        assert_eq!(s.placements, Placements::default());
+        assert_eq!(s.placements.spawn.chamber, Some(s.graph.entry));
+        assert_eq!(
+            s.placements.recorders.len(),
+            cfg.placement.recorders as usize
+        );
+        assert_eq!(s.placements.creatures.len(), 2);
+        assert!(s.metrics.materials.surface_cells > 0);
         assert!(s.sofar.is_empty(), "SOFAR is off by default");
         assert_eq!(s.carving.paths.len(), s.graph.passages.len());
         assert!(s.metrics.carve.open_cells > 0);
