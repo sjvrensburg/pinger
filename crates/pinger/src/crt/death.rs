@@ -11,6 +11,9 @@
 //!   `death_look.collapse_share` of the sequence, like a tube losing power,
 //!   and the dot then fades.
 //!
+//! The static flood follows the player's `video.static` setting
+//! ([`look_for_player`], P6-04).
+//!
 //! `flicker_intensity` is never raised (photosensitivity, review B6). Only
 //! the drawn picture changes: [`CrtLayout`](super::CrtLayout) keeps the
 //! undamaged geometry.
@@ -20,6 +23,22 @@ use crate::flow::{DeathLook, DeathSequence, DeathStyle};
 
 /// Smallest PPI radius of a collapsed picture (a dot, not nothing).
 const DOT_RADIUS: f32 = 0.01;
+
+/// The death look with the player's `video.static` setting (P6-04, open
+/// question Q151): the static flood rises from the picture's own noise
+/// floor (`t`) only `crt_static` of the way to `look.static_noise` (0: no
+/// flood). Never more than the shipped look.
+pub fn look_for_player(look: &DeathLook, t: &CrtTuning, crt_static: f32) -> DeathLook {
+    let s = if crt_static.is_finite() {
+        crt_static.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    DeathLook {
+        static_noise: lerp(t.noise_intensity, look.static_noise, s),
+        ..*look
+    }
+}
 
 /// `t` as the death sequence `seq` shows it now.
 pub fn death_tuning(t: &CrtTuning, look: &DeathLook, seq: &DeathSequence) -> CrtTuning {

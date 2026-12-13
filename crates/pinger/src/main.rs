@@ -6,7 +6,7 @@ use pinger::cli::{LaunchOptions, USAGE};
 use pinger::runtime::{build_app, run_headless};
 
 fn main() -> AppExit {
-    let opts = match LaunchOptions::parse(std::env::args().skip(1)) {
+    let mut opts = match LaunchOptions::parse(std::env::args().skip(1)) {
         Ok(opts) => opts,
         Err(err) => {
             eprintln!("pinger: {err}\n\n{USAGE}");
@@ -17,6 +17,8 @@ fn main() -> AppExit {
         print!("{USAGE}");
         return AppExit::Success;
     }
+    // The real game keeps the player's settings (P6-04); tests never do.
+    opts.user_settings = true;
     if opts.mode.is_headless() {
         run_headless(&opts)
     } else if opts.replay.is_some() {

@@ -19,6 +19,12 @@
 //! | `extraction` | `Select("continue")`, `Advance`, or `extraction_s` pass | `debrief` |
 //! | `debrief` | `Select("title")`, `Advance`, `Back` | `title` |
 //! | `debrief` | `Select("new_dive")` | `briefing` |
+//! | `dive` | `Select("abandon_dive")` (the pause menu, P6-04) | `debrief`, outcome `abandoned`, no death sequence |
+//! | `dive` | `Select("quit_to_title")` (the pause menu) | `title`, no debrief |
+//!
+//! The pause, settings, controls and credits menus are over these screens
+//! and hold the clock while open ([`menu`], P6-04): `Select("pause")` in a
+//! dive, `Select("settings")` / `Select("credits")` on the title.
 //!
 //! Unknown ids do nothing. There are no saves (review B5): every dive starts
 //! fresh from the briefing or the title.
@@ -46,6 +52,7 @@
 //! screen timers are derived from hashed state ([`DiveEnded`], the tick, the
 //! tunables) and the command log.
 
+pub mod menu;
 pub mod text;
 
 use bevy::prelude::*;
@@ -54,7 +61,8 @@ use pinger_core::StableHasher;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::{Deserialize, Serialize};
 
-pub use text::{BriefingText, CauseText, DebriefText, GameText};
+pub use menu::{Menu, MenuOverlay, MenuPlugin, clock_held};
+pub use text::{BriefingText, CauseText, CreditsText, DebriefText, GameText};
 
 use crate::command::CurrentCommands;
 use crate::determinism::{DeterminismSystems, StateHash};
@@ -288,6 +296,7 @@ impl DiveReport {
         let outcome: u8 = match r.outcome {
             DiveOutcome::Lost => 0,
             DiveOutcome::Extracted => 1,
+            DiveOutcome::Abandoned => 2,
         };
         h.write(&[outcome, r.cause.map_or(255, cause_code)])
             .write_u64(u64::from(r.duration_s))
@@ -348,6 +357,7 @@ pub struct FlowPlugin;
 impl Plugin for FlowPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(GameText::load(&GameText::default_dir()))
+            .add_plugins(MenuPlugin)
             .add_message::<DeathSequenceStarted>()
             .configure_sets(
                 FixedUpdate,
@@ -454,10 +464,12 @@ fn briefing_rules(world: &mut World) {
 
 /// `FixedUpdate` (dive, after the vessel step): run the death sequence of a
 /// dive that has ended and then go to the debrief; or leave for the
-/// extraction when P6-02 asks.
+/// extraction when P6-02 asks; or abandon the dive or quit to the title as
+/// the pause menu asked (P6-04).
 #[allow(clippy::too_many_arguments)]
 fn dive_rules(
     mut commands: Commands,
+    cmds: Res<CurrentCommands>,
     tick: Res<SimTick>,
     flow: Res<Tuned<FlowTuning>>,
     ended: Option<Res<DiveEnded>>,
@@ -504,6 +516,21 @@ fn dive_rules(
             )));
             next.set(AppState::Debrief);
         }
+    } else if chose(ui(&cmds), menu::ABANDON_ID, false) {
+        info!("tick {}: the dive is abandoned", tick.0);
+        commands.insert_resource(DiveReport(report(
+            DiveOutcome::Abandoned,
+            None,
+            started_tick,
+            tick.0,
+            hull,
+            cargo.map_or(0, |c| c.aboard()),
+            &flow,
+        )));
+        next.set(AppState::Debrief);
+    } else if chose(ui(&cmds), menu::QUIT_ID, false) {
+        info!("tick {}: quit to the title", tick.0);
+        next.set(AppState::Title);
     } else if let Some(req) = extraction.as_deref() {
         commands.insert_resource(DiveReport(report(
             DiveOutcome::Extracted,

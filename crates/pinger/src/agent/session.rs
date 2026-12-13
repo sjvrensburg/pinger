@@ -346,11 +346,14 @@ impl AgentSession {
     }
 
     /// Run `ticks` fixed ticks with the current commands; returns their
-    /// events. Fewer if the app exits.
+    /// events. Fewer if the app exits, or if a menu holds the clock (the
+    /// pause menu, P6-04: then one update handles the menu's commands and
+    /// no tick runs unless they close it).
     pub fn step(&mut self, ticks: u64) -> Vec<GameEvent> {
         let start = self.event_count();
         for _ in 0..ticks {
-            if !self.step_one() {
+            let before = self.tick();
+            if !self.step_one() || self.tick() == before {
                 break;
             }
         }
@@ -488,8 +491,13 @@ impl AgentSession {
         }
         for ticks in 1..=max_ticks {
             let before = self.event_count();
+            let tick_before = self.tick();
             if !self.step_one() {
                 return done(self, MacroStop::Exited, ticks - 1, None);
+            }
+            if self.tick() == tick_before {
+                // A menu holds the clock (P6-04): no time passes.
+                return done(self, MacroStop::Elapsed, ticks - 1, None);
             }
             let new = self.events_since(before);
             if let Some(u) = until {

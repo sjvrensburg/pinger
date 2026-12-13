@@ -11,6 +11,9 @@
     // An extraction with some recorders left in the trench (P6-02).
     partial_title: "DIVE ENDED: CONTRACT SHORT",
     partial_line: "RECOVERED AT THE BUOY. RECORDERS LEFT BEHIND.",
+    // The pilot abandoned the dive from the pause menu (P6-04).
+    abandoned_title: "DIVE ABANDONED",
+    abandoned_line: "THE PILOT CALLED THE DIVE OFF. THE WINCH HAULS THE SUB UP.",
     hull_breached: (
         headline: "HULL BREACH",
         line: "THE HULL GAVE WAY. THE TRENCH CAME IN.",

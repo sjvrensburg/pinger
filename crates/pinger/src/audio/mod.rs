@@ -126,6 +126,10 @@ impl Plugin for PingerAudioPlugin {
                 buses::apply_volumes.run_if(resource_changed::<AudioSettings>),
             )
             .add_systems(FixedUpdate, settings::apply_setting_commands)
+            .add_systems(
+                Update,
+                settings::follow_player_settings.before(buses::apply_volumes),
+            )
             .init_resource::<CueVoices>()
             .add_systems(FixedPostUpdate, hydrophone::render_cues)
             // The hydrophone bus's thermocline sweep (bevy_seedling registers

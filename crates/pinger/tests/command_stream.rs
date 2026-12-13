@@ -131,8 +131,10 @@ const RAW_INPUT: &[&str] = &[
 /// mapping (P2-08), dev/sandbox tooling that never affects gameplay, and the
 /// replay viewer's playback keys (P2-19: pause, speed, seek; never a command),
 /// the `--audio-bearing-test` aid (P5-03: turn and answer on the title
-/// screen, audio only; never a command), and haptics (P5-07: rumble
-/// requests *to* the gamepads, an output; it reads no input state).
+/// screen, audio only; never a command), haptics (P5-07: rumble
+/// requests *to* the gamepads, an output; it reads no input state), and the
+/// key bindings (P6-04: `KeyCode`s as data, the settings' `bind.*` values;
+/// it reads no input state).
 const ALLOWED: &[&str] = &[
     "command.rs",
     "input.rs",
@@ -141,6 +143,7 @@ const ALLOWED: &[&str] = &[
     "viewer",
     "bearing_test.rs",
     "haptics.rs",
+    "bindings.rs",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

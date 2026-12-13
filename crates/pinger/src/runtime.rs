@@ -177,6 +177,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if mode == RuntimeMode::Windowed {
         app.add_plugins(crate::dev::DevPlugin);
     }
+    // The player's settings file (P6-04): only the windowed game and
+    // `--settings` read one.
+    crate::settings::store::install(&mut app, opts);
     app
 }
 
@@ -336,8 +339,10 @@ impl HeadlessRunner {
         Self { app }
     }
 
-    /// Advance exactly `n` fixed ticks, or fewer if the app asks to exit.
-    /// Returns the exit request, if any.
+    /// Advance exactly `n` fixed ticks, or fewer if the app asks to exit
+    /// or a menu holds the clock ([`crate::flow::menu`], P6-04: then one
+    /// update runs, which handles the menu's commands, and no tick, unless
+    /// that update closed the menu). Returns the exit request, if any.
     pub fn step(&mut self, n: u64) -> Option<AppExit> {
         let target = self.tick() + n;
         let mut stalled = 0;
@@ -346,6 +351,9 @@ impl HeadlessRunner {
             update_once(&mut self.app);
             if let Some(exit) = self.app.should_exit() {
                 return Some(exit);
+            }
+            if self.tick() == before && crate::flow::clock_held(self.app.world()) {
+                return None;
             }
             // The very first update only starts the clock; more than that is a bug.
             stalled = if self.tick() == before {

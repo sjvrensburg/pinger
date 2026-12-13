@@ -55,6 +55,12 @@ impl PendingCommands {
         self.ui.push(cmd);
     }
 
+    /// Take the UI commands queued for the next tick (the menus handle
+    /// theirs before the tick and queue the rest back, [`crate::flow::menu`]).
+    pub fn take_ui(&mut self) -> Vec<UiCommand> {
+        std::mem::take(&mut self.ui)
+    }
+
     /// Current lever positions.
     pub fn levers(&self) -> &PilotCommand {
         &self.levers

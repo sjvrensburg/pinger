@@ -57,6 +57,9 @@ usage: pinger [options]
   --audio-bearing-test    windowed: the blindfold bearing test on the title screen (a contact
                           loops from a hidden bearing; turn with Left/Right, answer with
                           Space; docs/playtests/p5-bearing-test.md)
+  --settings FILE         player settings (volumes, video, accessibility, keys) from FILE
+                          instead of the user's config dir (windowed: also saved there;
+                          headless: read only; headless runs never read the user's file)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   -h, --help              this text
@@ -164,6 +167,14 @@ pub struct LaunchOptions {
     pub audio_test: bool,
     /// `--audio-bearing-test`: the blindfold bearing test (P5-03).
     pub audio_bearing_test: bool,
+    /// `--settings FILE`: the player settings file (P6-04,
+    /// [`crate::settings::store`]): read at startup, and rewritten on every
+    /// change in the windowed game.
+    pub settings: Option<PathBuf>,
+    /// Use the user's settings file in the platform config directory when
+    /// no `--settings` is given (windowed game only). Set by the `pinger`
+    /// binary, never by tests, so a test never reads or writes it.
+    pub user_settings: bool,
     /// `--help` was given.
     pub help: bool,
 }
@@ -305,6 +316,7 @@ impl LaunchOptions {
                     })?);
                 }
                 "--no-audio" => opts.no_audio = true,
+                "--settings" => opts.settings = Some(value("--settings")?.into()),
                 "--audio-test" => opts.audio_test = true,
                 "--audio-bearing-test" => opts.audio_bearing_test = true,
                 "--wave-backend" => {

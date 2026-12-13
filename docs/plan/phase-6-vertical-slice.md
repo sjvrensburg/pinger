@@ -12,7 +12,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-01 | Dive flow + fail states | P4-10, P2-06, P3-06 | — | done (de1855a) |
 | P6-02 | Manipulator arm, recorders, cargo, extraction buoy | P6-01 | D | done (3b5312e) |
 | P6-03 | Moss comms (minimal) | P6-01, P5-04 | F | todo |
-| P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | todo |
+| P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (sha) |
 | P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | todo |
 | P6-06 | Playtest protocol + questionnaire | — | — | todo |
 | P6-07 | Performance/stability pass + Windows build | P6-01 | A | todo |

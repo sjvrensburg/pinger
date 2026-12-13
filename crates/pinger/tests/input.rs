@@ -347,3 +347,158 @@ fn a_felt_impact_rumbles_each_gamepad_once() {
         GamepadRumbleRequest::Stop { .. } => panic!("a stop request"),
     }
 }
+
+/// `app()` plus the menus (P6-04), as the windowed game has them.
+fn app_with_menus() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
+        .init_resource::<PendingCommands>()
+        .init_state::<AppState>()
+        .add_plugins((HumanInputPlugin, pinger::flow::MenuPlugin));
+    prepare_manual(&mut app);
+    app
+}
+
+fn top(app: &App) -> Option<pinger::flow::Menu> {
+    app.world().resource::<pinger::flow::MenuOverlay>().top()
+}
+
+fn tap_n(app: &mut App, key: KeyCode, n: usize) {
+    for _ in 0..n {
+        tap(app, key);
+    }
+}
+
+/// P6-04: Esc pauses; the menu keys drive the pause menu, the settings
+/// rows and the key capture; the dive's keys rest while a menu is open and
+/// follow a rebinding after it.
+#[test]
+fn esc_pauses_and_the_menu_keys_drive_the_menus() {
+    use pinger::flow::Menu;
+    use pinger::settings::{KeyBindings, Settings};
+    let mut app = app_with_menus();
+    go(&mut app, AppState::Dive);
+    assert_eq!(top(&app), None);
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(top(&app), Some(Menu::Paused));
+    assert!(
+        queued_ui(&app).is_empty(),
+        "the pause is the menu's, not a tick's"
+    );
+    // The pilot's keys rest while paused.
+    assert!(tap(&mut app, KeyCode::Digit2).is_empty());
+    keys(&mut app).press(KeyCode::KeyD);
+    app.update();
+    assert_eq!(levers(&app).yaw, 0.0);
+    keys(&mut app).release(KeyCode::KeyD);
+    app.update();
+    // Enter on the first item resumes.
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(top(&app), None);
+    assert!(queued_ui(&app).is_empty(), "{:?}", queued_ui(&app));
+    app.update();
+    assert_eq!(tap(&mut app, KeyCode::Digit2), [sweep()]);
+
+    // Pause → down to SETTINGS → Enter; Esc (Back) resumes from the pause.
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(top(&app), Some(Menu::Paused), "paused again");
+    // A new menu context reads its keys from the frame after it is set up
+    // (a human takes longer than that anyway).
+    app.update();
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(top(&app), Some(Menu::Settings));
+    // Rows: 4 items, then the settings: bearing ring, master volume, ...
+    tap_n(&mut app, KeyCode::ArrowDown, 4);
+    tap(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<Settings>().bearing_ring, "toggled");
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::ArrowLeft);
+    tap(&mut app, KeyCode::ArrowLeft);
+    assert_eq!(app.world().resource::<Settings>().audio.master_db, -6.0);
+    tap(&mut app, KeyCode::ArrowRight);
+    assert_eq!(app.world().resource::<Settings>().audio.master_db, -3.0);
+
+    // Controls: Enter on PING TICK (row 2 + 4) captures the next key.
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(select("controls"));
+    app.update();
+    assert_eq!(top(&app), Some(Menu::Controls));
+    tap_n(&mut app, KeyCode::ArrowDown, 6);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.world()
+            .resource::<pinger::flow::menu::RebindCapture>()
+            .0,
+        Some("ping_tick")
+    );
+    // Arrows do not move the highlight while capturing; the key binds.
+    tap(&mut app, KeyCode::KeyI);
+    assert_eq!(
+        app.world().resource::<KeyBindings>().keys("ping_tick"),
+        [KeyCode::KeyI]
+    );
+    // A key bound elsewhere is refused, with the reason on the menu.
+    tap(&mut app, KeyCode::Enter);
+    tap(&mut app, KeyCode::KeyQ);
+    assert_eq!(
+        app.world().resource::<KeyBindings>().keys("ping_tick"),
+        [KeyCode::KeyI]
+    );
+    let status = app
+        .world()
+        .resource::<pinger::flow::MenuOverlay>()
+        .status
+        .clone();
+    assert!(
+        status
+            .as_deref()
+            .is_some_and(|s| s.contains("ALREADY BOUND")),
+        "{status:?}"
+    );
+    // Esc while capturing cancels the capture only.
+    tap(&mut app, KeyCode::Enter);
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(top(&app), Some(Menu::Controls));
+    // Back out of the controls, the settings and the pause.
+    tap_n(&mut app, KeyCode::Escape, 3);
+    assert_eq!(top(&app), None);
+    app.update();
+    // The dive's keys follow the new binding.
+    let tick = PilotAction::Ping {
+        kind: PingKind::Tick,
+        aim_deg: None,
+    };
+    assert_eq!(tap(&mut app, KeyCode::KeyI), [tick]);
+    assert!(tap(&mut app, KeyCode::Digit1).is_empty());
+}
+
+/// P6-04: `input.invert_throttle` inverts the stick, not the keys.
+#[test]
+fn inverted_sticks_follow_the_setting() {
+    let mut app = app_with_menus();
+    go(&mut app, AppState::Dive);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    app.world_mut()
+        .resource_mut::<pinger::settings::Settings>()
+        .invert_throttle = true;
+    app.update();
+    app.update();
+    {
+        let mut e = app.world_mut().entity_mut(pad);
+        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
+        g.analog_mut().set(GamepadAxis::LeftStickY, 1.0);
+    }
+    app.update();
+    assert!(levers(&app).throttle < -0.9, "{}", levers(&app).throttle);
+    {
+        let mut e = app.world_mut().entity_mut(pad);
+        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
+        g.analog_mut().set(GamepadAxis::LeftStickY, 0.0);
+    }
+    keys(&mut app).press(KeyCode::KeyW);
+    app.update();
+    assert_eq!(levers(&app).throttle, 1.0, "keys are not inverted");
+}

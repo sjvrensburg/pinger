@@ -40,6 +40,10 @@ pub fn sim_tick(app: &App) -> u64 {
 /// Returns the number of `update()` calls this took. That is `n`, except on a
 /// fresh app, where Bevy's first update only starts the clock.
 ///
+/// While a menu holds the clock ([`crate::flow::menu`], P6-04) it runs one
+/// update (which handles the menu's commands) and stops short of `n` if
+/// the menu stays open.
+///
 /// # Panics
 /// If the fixed loop does not advance (for example when the app was not built
 /// for a headless runtime mode).
@@ -48,6 +52,9 @@ pub fn step_fixed(app: &mut App, n: u64) -> u64 {
     let max_updates = n + 2;
     let mut updates = 0;
     while sim_tick(app) < target {
+        if updates > 0 && crate::flow::clock_held(app.world()) {
+            return updates;
+        }
         assert!(
             updates < max_updates,
             "step_fixed: fixed loop stalled at tick {} (wanted {target})",

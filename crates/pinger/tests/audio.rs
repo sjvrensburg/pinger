@@ -415,3 +415,52 @@ fn the_bearing_test_plays_a_contact_and_takes_answers() {
         "the contact kept playing after the answer"
     );
 }
+
+/// P6-04: the volumes of the player settings (what the settings menu
+/// changes, at once while the clock is held) reach the buses.
+#[test]
+fn player_settings_volumes_reach_the_buses() {
+    use pinger::settings::Settings;
+    let mut app = offline_app();
+    app.init_resource::<Settings>();
+    app.update();
+    play(&mut app, item(TestPlacement::Hull));
+    let unity = peak(&run_for(&mut app, 0.4));
+    run_for(&mut app, 0.8);
+
+    // As the menu applies `SetSetting { key: "audio.hull", value: -12 }`.
+    {
+        let mut s = app.world_mut().resource_mut::<Settings>();
+        assert!(s.apply(
+            "audio.hull",
+            &pinger_agent_protocol::SettingValue::Number(-12.0)
+        ));
+    }
+    app.update();
+    assert_eq!(app.world().resource::<AudioSettings>().hull_db, -12.0);
+    let hull: Vec<f32> = {
+        let mut q = app
+            .world_mut()
+            .query_filtered::<&bevy_seedling::prelude::VolumeNode, With<HullBus>>();
+        q.iter(app.world()).map(|v| v.volume.decibels()).collect()
+    };
+    assert_eq!(hull.len(), 1);
+    assert!((hull[0] + 12.0).abs() < 1e-3, "{hull:?}");
+    run_for(&mut app, 0.1);
+    play(&mut app, item(TestPlacement::Hull));
+    let quiet = peak(&run_for(&mut app, 0.4));
+    let ratio = quiet / unity;
+    assert!(
+        (ratio - 10f32.powf(-12.0 / 20.0)).abs() < 0.05,
+        "−12 dB hull gave ×{ratio}"
+    );
+    run_for(&mut app, 0.8);
+
+    // Muting the master silences everything.
+    app.world_mut().resource_mut::<Settings>().audio.master_db = -60.0;
+    app.update();
+    run_for(&mut app, 0.1);
+    play(&mut app, item(TestPlacement::Hydrophone(Vec3::NEG_Z)));
+    let out = run_for(&mut app, 0.4);
+    assert!(peak(&out[out.len() / 2..]) < 1e-4, "muted master plays");
+}

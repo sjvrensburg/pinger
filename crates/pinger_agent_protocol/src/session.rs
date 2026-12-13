@@ -479,7 +479,9 @@ pub struct Observation {
     /// Channel this observation was made for.
     pub channel: Channel,
     /// Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,
-    /// `debrief`, `sandbox`); the same as `ui.id`.
+    /// `debrief`, `sandbox`, or a menu over them: `paused`, `settings`,
+    /// `controls`, `credits`); the same as `ui.id`. While a menu is open
+    /// the clock is held: `step` runs no tick (P6-04).
     pub screen: String,
     /// The screen as the player sees it (P6-01): title, body text, the
     /// selectable items with their ids, the settings with their ranges.

@@ -295,7 +295,7 @@ fn spawn_default_view(
 /// `PostUpdate`: rebuild every view's uniform for this frame, and the
 /// default view's [`CrtLayout`] (physical pixels of its target).
 fn update_crt(
-    tuning: Res<Tuned<CrtTuning>>,
+    shipped: Res<Tuned<CrtTuning>>,
     view: Res<CrtView>,
     window: Res<WaveWindow>,
     settings: Res<WaveSimSettings>,
@@ -318,20 +318,31 @@ fn update_crt(
         Option<Res<crate::settings::Settings>>,
     ),
 ) {
+    // The player's video settings (P6-04) only ever take effects away
+    // (review B6): the layout follows them (curvature), the rest is drawn.
+    let tuning = match player.as_deref() {
+        Some(p) => shipped.for_player(p.crt_effects, p.flicker),
+        None => **shipped,
+    };
+    let crt_static = player.as_deref().map_or(1.0, |p| p.crt_static);
     // A thermocline's static burst (P5-04) and the death sequence (P6-01)
     // bend only the drawn picture; the layout keeps the undamaged geometry.
     let burst = match (crossings.as_deref(), fx.as_deref()) {
         (Some(obs), Some(fx)) => static_burst::burst_tuning(
             &tuning,
             &fx.static_burst,
-            player.as_deref().map_or(1.0, |p| p.crt_static),
+            crt_static,
             obs.last.and_then(|c| c.ticks_since(tick.0)),
         ),
-        _ => **tuning,
+        _ => tuning,
     };
     let shown = match (death.as_deref(), flow.as_deref()) {
-        (Some(seq), Some(flow)) => Some(death::death_tuning(&burst, &flow.death_look, seq)),
-        _ => (burst != **tuning).then_some(burst),
+        (Some(seq), Some(flow)) => Some(death::death_tuning(
+            &burst,
+            &death::look_for_player(&flow.death_look, &burst, crt_static),
+            seq,
+        )),
+        _ => (burst != tuning).then_some(burst),
     };
     let n = settings.grid_size;
     let inputs = CrtFrameInputs {

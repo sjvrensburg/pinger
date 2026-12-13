@@ -87,7 +87,10 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
         (model.id.as_str(), model.title.as_str()),
         ("title", "PINGER")
     );
-    assert_eq!(ids(&title), ["new_dive", "dive", "sandbox"]);
+    assert_eq!(
+        ids(&title),
+        ["new_dive", "dive", "settings", "credits", "sandbox"]
+    );
     assert!(!model.back);
     let ring = &model.settings[0];
     assert_eq!(ring.key, "access.bearing_ring");

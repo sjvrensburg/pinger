@@ -4,22 +4,42 @@
 //! green, the body dimmer, the items with the [`MenuCursor`]'s highlighted,
 //! and a key hint at the bottom. VT323 throughout.
 //!
+//! The menus over the game (P6-04: pause, settings, controls, credits) are
+//! cards too; over a dive the card is translucent, so the held scope shows
+//! through. The settings and controls menus list their settings as rows
+//! under the items (`LABEL ..... VALUE`), walked by the same cursor.
+//!
 //! The dive draws no card: its screen is the scope and the HUD, and its
 //! death sequence plays on the CRT composite ([`crate::crt::death`]).
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use pinger_agent_protocol::UiScreen;
+use pinger_agent_protocol::{SettingRange, SettingValue, UiScreen, UiSetting};
 
 use super::HUD_FONT;
 use crate::palette;
+use crate::perception::screen::edits_settings;
 use crate::perception::{MenuCursor, ScreenModel};
+use crate::settings::bindings::key_label;
 
 /// The key hint under the items.
 pub const HINT_TEXT: &str = "UP/DOWN CHOOSE    ENTER SELECT    ESC BACK";
 
+/// The key hint on the settings and controls menus.
+pub const SETTINGS_HINT_TEXT: &str =
+    "UP/DOWN CHOOSE    LEFT/RIGHT CHANGE    ENTER SELECT    ESC BACK";
+
 /// Screen ids that get a card.
-const CARD_SCREENS: [&str; 4] = ["title", "briefing", "extraction", "debrief"];
+const CARD_SCREENS: [&str; 8] = [
+    "title",
+    "briefing",
+    "extraction",
+    "debrief",
+    "paused",
+    "settings",
+    "controls",
+    "credits",
+];
 
 /// Draws the menu screens. Part of
 /// [`PingerPresentationPlugin`](crate::PingerPresentationPlugin); needs
@@ -68,6 +88,59 @@ pub fn item_lines(screen: &UiScreen, cursor: usize) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The setting rows of `screen` (where the cursor walks them), the
+/// highlighted one marked: `> LABEL ....... VALUE`.
+pub fn setting_lines(screen: &UiScreen, cursor: usize) -> Vec<(String, bool)> {
+    if !edits_settings(screen) {
+        return Vec::new();
+    }
+    let first = screen.items.len();
+    screen
+        .settings
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let on = first + i == cursor;
+            let mark = if on { "> " } else { "  " };
+            let value = setting_value_text(s);
+            let dots = 30usize.saturating_sub(s.label.len() + value.len()).max(2);
+            (
+                format!("{mark}{} {} {value}", s.label, ".".repeat(dots)),
+                on,
+            )
+        })
+        .collect()
+}
+
+/// A setting's value as shown: ON / OFF, a percentage for `[0, 1]`
+/// numbers, dB for volumes (MUTE at the bottom), key labels for bindings.
+pub fn setting_value_text(s: &UiSetting) -> String {
+    match (&s.value, &s.range) {
+        (SettingValue::Bool(on), _) => if *on { "ON" } else { "OFF" }.into(),
+        (SettingValue::Number(v), SettingRange::Number { min, max, .. })
+            if *min == 0.0 && *max == 1.0 =>
+        {
+            format!("{:.0} %", v * 100.0)
+        }
+        (SettingValue::Number(v), SettingRange::Number { min, .. })
+            if s.key.starts_with("audio.") =>
+        {
+            if v <= min {
+                "MUTE".into()
+            } else {
+                format!("{v:+.0} DB")
+            }
+        }
+        (SettingValue::Number(v), _) => format!("{v}"),
+        (SettingValue::Text(t), SettingRange::Key) => t
+            .split_whitespace()
+            .map(key_label)
+            .collect::<Vec<_>>()
+            .join(" / "),
+        (SettingValue::Text(t), _) => t.to_ascii_uppercase(),
+    }
+}
+
 /// `Update`: (re)build the card when the model or the highlight changes.
 fn draw_menu(
     mut commands: Commands,
@@ -93,6 +166,8 @@ fn draw_menu(
         return;
     };
     let font: Handle<Font> = assets.load(HUD_FONT);
+    // The long screens are packed tighter, to fit a 540-line screen.
+    let dense = matches!(want.screen.id.as_str(), "settings" | "controls" | "credits");
     let text = |size: f32| TextFont {
         font: font.clone().into(),
         font_size: FontSize::Px(size),
@@ -109,10 +184,15 @@ fn draw_menu(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: px(10),
+                row_gap: px(if dense { 3 } else { 10 }),
                 ..default()
             },
-            BackgroundColor(Color::BLACK),
+            // Over a held dive the scope shows through.
+            BackgroundColor(if want.screen.id == "paused" {
+                Color::BLACK.with_alpha(0.8)
+            } else {
+                Color::BLACK
+            }),
             // Under the loading screen (100), which covers a briefing whose
             // sector is still being generated.
             GlobalZIndex(90),
@@ -125,6 +205,8 @@ fn draw_menu(
         Text::new(want.screen.title.clone()),
         text(if want.screen.id == "title" {
             96.0
+        } else if dense {
+            40.0
         } else {
             52.0
         }),
@@ -134,11 +216,18 @@ fn draw_menu(
             color: palette::PHOSPHOR_DIM.with_alpha(0.8),
         },
         Node {
-            margin: UiRect::bottom(px(18)),
+            margin: UiRect::bottom(px(if dense { 6 } else { 18 })),
             ..default()
         },
         ChildOf(root),
     ));
+    // The long screens (credits, settings, controls) get smaller text.
+    let (body_px, item_px, row_px) = match want.screen.id.as_str() {
+        "credits" => (16.0, 24.0, 0.0),
+        "settings" => (20.0, 22.0, 19.0),
+        "controls" => (20.0, 22.0, 18.0),
+        _ => (28.0, 32.0, 0.0),
+    };
     for l in &want.screen.body {
         // An empty line still takes its height.
         let s = if l.is_empty() {
@@ -146,29 +235,72 @@ fn draw_menu(
         } else {
             l.clone()
         };
-        line(&mut commands, s, 28.0, palette::PHOSPHOR_DIM);
+        line(&mut commands, s, body_px, palette::PHOSPHOR_DIM);
     }
     commands.spawn((
         Node {
-            height: px(24),
+            height: px(if dense { 6 } else { 24 }),
             ..default()
         },
         ChildOf(root),
     ));
-    for (s, on) in item_lines(&want.screen, want.cursor) {
-        let color = if on {
+    let colour = |on: bool| {
+        if on {
             palette::PHOSPHOR
         } else {
             palette::PHOSPHOR_DIM
-        };
-        line(&mut commands, s, 32.0, color);
+        }
+    };
+    for (s, on) in item_lines(&want.screen, want.cursor) {
+        line(&mut commands, s, item_px, colour(on));
+    }
+    let rows = setting_lines(&want.screen, want.cursor);
+    if !rows.is_empty() {
+        // Long lists (the key bindings) in two columns, filled down first.
+        let columns = if rows.len() > 12 { 2 } else { 1 };
+        let per_column = rows.len().div_ceil(columns);
+        let grid = commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(28),
+                    margin: UiRect::top(px(6)),
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        for chunk in rows.chunks(per_column) {
+            let col = commands
+                .spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(2),
+                        ..default()
+                    },
+                    ChildOf(grid),
+                ))
+                .id();
+            for (s, on) in chunk {
+                commands.spawn((
+                    Text::new(s.clone()),
+                    text(row_px),
+                    TextColor(colour(*on)),
+                    ChildOf(col),
+                ));
+            }
+        }
     }
     commands.spawn((
-        Text::new(HINT_TEXT),
+        Text::new(if edits_settings(&want.screen) {
+            SETTINGS_HINT_TEXT
+        } else {
+            HINT_TEXT
+        }),
         text(20.0),
         TextColor(palette::PHOSPHOR_DIM),
         Node {
-            margin: UiRect::top(px(36)),
+            margin: UiRect::top(px(if dense { 8 } else { 36 })),
             ..default()
         },
         ChildOf(root),
@@ -200,5 +332,39 @@ mod tests {
             ..default()
         };
         assert!(!has_card(&dive));
+    }
+
+    #[test]
+    fn setting_rows_show_their_values_on_the_settings_menus_only() {
+        use crate::settings::{KeyBindings, Settings};
+        let settings = Settings::default().describe();
+        let mut s = UiScreen {
+            id: "settings".into(),
+            items: vec![UiItem::new("back", "BACK")],
+            settings: settings.clone(),
+            ..default()
+        };
+        let rows = setting_lines(&s, 2);
+        assert_eq!(rows.len(), settings.len());
+        assert!(
+            rows[1].1 && rows[1].0.starts_with("> MASTER VOLUME"),
+            "{rows:?}"
+        );
+        assert!(rows[1].0.ends_with("+0 DB"), "{rows:?}");
+        assert!(rows[0].0.ends_with("OFF"));
+        assert!(rows[4].0.ends_with("100 %"), "{rows:?}");
+        let mute = UiSetting {
+            value: SettingValue::Number(-60.0),
+            ..settings[1].clone()
+        };
+        assert_eq!(setting_value_text(&mute), "MUTE");
+        let keys = KeyBindings::default().describe();
+        assert_eq!(setting_value_text(&keys[0]), "W / UP");
+        s.id = "title".into();
+        assert!(setting_lines(&s, 0).is_empty());
+        assert!(has_card(&UiScreen {
+            id: "paused".into(),
+            ..default()
+        }));
     }
 }

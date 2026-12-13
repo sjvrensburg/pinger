@@ -11,6 +11,10 @@
 //! * `Back` leaves the screen where [`UiScreen::back`] says it can;
 //! * `SetSetting { key, value }` changes one of [`UiScreen::settings`].
 //!
+//! The pause, settings, controls and credits screens (P6-04) are menus
+//! over the game: while one is open the fixed clock is held (no tick runs),
+//! and their commands take no ticks and are not recorded.
+//!
 //! Ids are stable: agents may rely on them across builds.
 
 use schemars::JsonSchema;
@@ -24,7 +28,8 @@ use crate::observation::DiveEndCause;
 #[serde(default)]
 pub struct UiScreen {
     /// Screen id, the same as `Observation.screen`: `title`, `briefing`,
-    /// `dive`, `extraction`, `debrief`, `sandbox`, `boot`.
+    /// `dive`, `extraction`, `debrief`, `sandbox`, `boot`; and the menus
+    /// over them (P6-04): `paused`, `settings`, `controls`, `credits`.
     pub id: String,
     /// Its headline as shown (`PINGER`, `BRIEFING`, `DIVE LOST`, ...).
     pub title: String,
@@ -90,6 +95,10 @@ pub enum SettingRange {
         /// The allowed values.
         options: Vec<String>,
     },
+    /// Keyboard keys, as text: one or more key names separated by spaces
+    /// (`KeyW`, `ArrowUp`, `Digit1`, ...; the list is in
+    /// `docs/controls.md`). A key binding of the controls screen (P6-04).
+    Key,
 }
 
 /// A setting a screen offers, with its current value and range.
@@ -114,6 +123,8 @@ pub enum DiveOutcome {
     Lost,
     /// The sub was recovered at the extraction buoy.
     Extracted,
+    /// The pilot abandoned the dive from the pause menu (P6-04).
+    Abandoned,
 }
 
 /// The debrief's numbers (P6-01): what the debrief screen shows, as data.

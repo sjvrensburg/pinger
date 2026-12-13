@@ -379,12 +379,14 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         .then(|| world.get_resource::<crate::flow::DiveReport>().map(|r| r.0))
         .flatten();
 
+    // A menu over the game (P6-04) is the screen while it is open.
+    let ui = screen_model(world);
     Observation {
         tick,
         time_s: tick as f64 / FIXED_TICK_HZ,
         channel,
-        screen: screen_id(state).into(),
-        ui: Some(screen_model(world)),
+        screen: ui.id.clone(),
+        ui: Some(ui),
         debrief,
         events,
         macro_result: None,

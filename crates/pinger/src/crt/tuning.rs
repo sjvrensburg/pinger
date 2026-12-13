@@ -94,6 +94,31 @@ impl CrtTuning {
         }
     }
 
+    /// The look for the player's video settings (P6-04, review B6):
+    /// `effects` scales the curvature, scanlines, vignette, glow and noise
+    /// floor, `flicker` the flicker; both are clamped to `[0, 1]`, so the
+    /// result never has more of any effect than `self` (the shipped look).
+    /// Layout, tone and the graticule are kept.
+    pub fn for_player(&self, effects: f32, flicker: f32) -> Self {
+        let unit = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        };
+        let (e, f) = (unit(effects), unit(flicker));
+        Self {
+            curvature: self.curvature * e,
+            scanline_intensity: self.scanline_intensity * e,
+            vignette_intensity: self.vignette_intensity * e,
+            glow_intensity: self.glow_intensity * e,
+            noise_intensity: self.noise_intensity * e,
+            flicker_intensity: self.flicker_intensity * f,
+            ..*self
+        }
+    }
+
     /// Reject values the composite cannot draw with.
     pub fn validate(&self) -> Result<(), String> {
         let ranges: [(&str, f32, f32, f32); 17] = [

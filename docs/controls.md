@@ -4,13 +4,14 @@ Default keyboard and gamepad bindings (P2-08). Every control only produces
 commands (`PilotCommand` / `UiCommand`, ADR 0008 R1), so an agent can do
 everything listed here through the protocol; the "Command" column says how.
 The bindings live in `crates/pinger/src/input.rs` (`bevy_enhanced_input`
-0.27); a remapping screen comes later.
+0.27). The dive's keyboard keys can be rebound on the CONTROLS menu (P6-04,
+below); gamepad buttons are fixed.
 
 Gamepad names follow Bevy: South/East/West/North are the face buttons
 (A/B/X/Y on an Xbox pad, ✕/○/□/△ on a PlayStation pad), the bumpers are
 LB/RB (L1/R1).
 
-## Menu screens (title, briefing, extraction, debrief)
+## Menu screens (title, briefing, extraction, debrief, and the menus)
 
 Every menu screen is a list of items with stable ids (P6-01; the screen
 model is `Observation.ui`). The keys move a highlight over the items and
@@ -20,6 +21,7 @@ select the highlighted one; agents select by id.
 |---|---|---|---|
 | Highlight the previous / next item | `↑` / `↓` (or `W` / `S`) | D-pad up / down | none (the highlight is presentation) |
 | Select the highlighted item | `Enter` (or `Space`) | Start, South (A) | `UiCommand::Select { id }` of that item |
+| Settings and controls menus: change the highlighted setting | `←` / `→` (or `A` / `D`); `Enter` flips a toggle | D-pad left / right | `UiCommand::SetSetting { key, value }` |
 | Back | `Esc` (or `Backspace`) | East (B) | `UiCommand::Back` |
 | Wave/phosphor sandbox (developer scene, title only) | `F5` | none | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
 
@@ -27,11 +29,65 @@ select the highlighted one; agents select by id.
 
 | Screen | Items (first = `Advance`) | `Back` |
 |---|---|---|
-| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `sandbox` | nothing |
+| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `sandbox` | nothing |
 | Briefing | `start_dive` (begin the descent), `back` | the title |
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
 | Debrief | `title`, `new_dive` (a fresh briefing; there are no saves) | the title |
+| Paused (`Esc` / Start in a dive) | `resume`, `settings`, `abandon_dive` (to the debrief), `quit_to_title` | resume |
+| Settings | `back`, `controls`, `credits`, `reset_settings` (every setting to its default); then the settings | back |
+| Controls | `back`, `reset_controls` (every key to its default); then the dive's key bindings | back |
+| Credits | `back` (the credits and third-party notices, `assets/text/credits.ron`) | back |
+
+## Pause and the menus (P6-04)
+
+`Esc` (gamepad Start) in a dive opens the pause menu (`UiCommand::Select {
+id: "pause" }`). While the pause, settings, controls or credits menu is open
+**the game is frozen**: no tick runs, so nothing moves, nothing is heard
+coming and no timer runs (open question Q150). Sounds already playing go on.
+The menus' own commands take no time and are not recorded; what they change
+is recorded on the first tick after they close (settings, and `abandon_dive`
+/ `quit_to_title`), so a replay of a dive with pauses is the dive without
+them. The dive cannot be paused once it has ended.
+
+### Settings
+
+Every setting is `UiCommand::SetSetting { key, value }`, on any screen;
+on the menus they apply at once. The windowed game saves them in
+`settings.ron` in the platform config directory (Linux
+`~/.config/pinger/`, macOS `~/Library/Application Support/pinger/`, Windows
+`%APPDATA%\pinger\`); `--settings FILE` uses another file. Headless runs and
+agents always start from the defaults.
+
+| Key | Values | Default | What |
+|---|---|---|---|
+| `access.bearing_ring` | on / off | off | the accessibility bearing ring (also `H` in a dive) |
+| `audio.master`, `audio.hull`, `audio.hydrophone` | −60 … +6 dB, steps of 3 | 0 dB | bus volumes (−60 = mute) |
+| `video.crt_effects` | 0 … 1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise, down from the shipped look |
+| `video.flicker` | 0 … 1 | 1 | the CRT's brightness flicker (at most 3 %), down to none |
+| `video.static` | 0 … 1 | 1 | the static of thermocline crossings and of the death sequence |
+| `haptics.enabled` | on / off | on | gamepad rumble |
+| `haptics.intensity` | 0 … 1 | 1 | rumble strength |
+| `input.invert_throttle`, `input.invert_yaw` | on / off | off | invert the gamepad's left stick (not the keys) |
+
+**Photosensitivity:** the video settings only ever reduce effects; no
+setting can make the screen flicker or flash more than the shipped look.
+
+### Rebinding keys
+
+On CONTROLS, select an action and press its new key (`Esc` cancels): it
+becomes the action's first key, its other keys stay. A key that is already
+bound to another action is refused (the reason shows on the menu): rebind
+that action first. `Esc` is reserved for the pause menu. Agents set a
+binding with `SetSetting { key: "bind.<action>", value: "KeyI ArrowUp" }`:
+one or more key names (Bevy `KeyCode` names: `KeyA`…`KeyZ`, `Digit0`…`Digit9`,
+`ArrowUp`, `Space`, `Enter`, `Tab`, `ShiftLeft`, `F1`…`F12`, `Numpad0`…,
+punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
+`throttle_astern`, `yaw_port`, `yaw_starboard`, `ping_tick`, `ping_sweep`,
+`ping_pulse`, `trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
+`silent_running`, `scrubber`, `heater`, `thrusters`, `manipulator`, `decoy`,
+`bearing_ring`. Bindings never change what a command does: agents fly with
+`PilotCommand`s whatever the keys are.
 
 ## Dive
 
@@ -54,6 +110,9 @@ select the highlighted one; agents select by id.
 | Manipulator arm (recover a recorder) | `E` | South (A) | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
 | Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
+| Pause menu | `Esc` (not rebindable) | Start | `UiCommand::Select { id: "pause" }` |
+
+The keys above are the defaults; the CONTROLS menu rebinds them.
 
 Notes:
 
@@ -80,14 +139,13 @@ Notes:
   brighter for louder sounds, fading over 3 s. It shows only what the
   hydrophone hears (never the sub's own sounds, nothing masked by its noise),
   so it gives no more than listening does. Tunables in
-  `assets/tuning/bearing_ring.ron`. The setting is not saved between runs yet.
+  `assets/tuning/bearing_ring.ron`. Saved with the other settings.
 * **Rumble** (P5-07): a gamepad rumbles on hull impacts (a ram low and
   heavy, a scrape light and high), on a ballast blow, and with a slow low
   pulse while the Listener's presence is heard, stronger and quicker the
   louder it is heard (its heard level, never its true distance). Settings:
   `haptics.enabled` (on by default) and `haptics.intensity` (0–1, default
-  1), through `UiCommand::SetSetting`; no key binding yet (the P6-04 settings
-  screen). Tunables in `assets/tuning/haptics.ron`. Only in the windowed
+  1), through `UiCommand::SetSetting` or the SETTINGS menu. Tunables in `assets/tuning/haptics.ron`. Only in the windowed
   game, and only with a pad connected.
 * **Thermocline crossings** (P5-04): passing through a thermocline dulls the
   hydrophone for about half a second and puts a short burst of static on the

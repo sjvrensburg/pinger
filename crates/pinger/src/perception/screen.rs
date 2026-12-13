@@ -6,23 +6,40 @@
 //!
 //! | Screen | Title | Body | Items | `Back` |
 //! |---|---|---|---|---|
-//! | `title` | `PINGER` | none | `new_dive`, `dive` (quick dive), `sandbox` | no |
+//! | `title` | `PINGER` | none | `new_dive`, `dive` (quick dive), `settings`, `credits`, `sandbox` | no |
 //! | `briefing` | `briefing.ron` `title` | the contract for the sector | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
-//! | `debrief` | lost / extracted / partial title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
+//! | `debrief` | lost / extracted / partial / abandoned title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
 //!
-//! Every screen but `boot` lists the [`Settings`] (they apply anywhere).
+//! A menu open over the game ([`crate::flow::menu`], P6-04) is the screen
+//! instead:
+//!
+//! | Screen | Title | Body | Items | Settings |
+//! |---|---|---|---|---|
+//! | `paused` | `PAUSED` | the clock is held | `resume`, `settings`, `abandon_dive`, `quit_to_title` | the [`Settings`] |
+//! | `settings` | `SETTINGS` | why the last change was refused, if it was | `back`, `controls`, `credits`, `reset_settings` | the [`Settings`] |
+//! | `controls` | `CONTROLS` | the capture prompt or refusal; gamepad note | `back`, `reset_controls` | the [`KeyBindings`] (`Key` range) |
+//! | `credits` | `credits.ron` `title` | `credits.ron` `lines` | `back` | the [`Settings`] |
+//!
+//! Every screen but `boot` and `controls` lists the [`Settings`] (they
+//! apply anywhere); [`edits_settings`] says where the human cursor walks
+//! them too.
 //! The model holds only what the screen shows: no hidden state.
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{DiveOutcome, UiItem, UiScreen};
 
 use crate::agent::observe::screen_id;
+use crate::flow::menu::{
+    ABANDON_ID, CONTROLS_ID, CREDITS_ID, MENU_BACK_ID, Menu, MenuOverlay, QUIT_ID,
+    RESET_CONTROLS_ID, RESET_SETTINGS_ID, RESUME_ID, RebindCapture, SETTINGS_ID,
+};
 use crate::flow::{
     BACK_ID, CONTINUE_ID, DiveReport, FlowTuning, GameText, NEW_DIVE_ID, START_DIVE_ID, TITLE_ID,
 };
-use crate::settings::Settings;
+use crate::settings::bindings::BIND_ACTIONS;
+use crate::settings::{KeyBindings, Settings};
 use crate::state::AppState;
 use crate::trench::SectorChoice;
 use crate::tuning::Tuned;
@@ -49,19 +66,37 @@ pub struct MenuCursor {
     pub index: usize,
 }
 
+/// Whether the human cursor walks `screen`'s settings after its items
+/// (the `settings` and `controls` menus, P6-04): row `items.len() + i` is
+/// setting `i`.
+pub fn edits_settings(screen: &UiScreen) -> bool {
+    matches!(screen.id.as_str(), "settings" | "controls")
+}
+
+/// The rows the human cursor walks on `screen`: its items, then (where
+/// [`edits_settings`]) its settings.
+pub fn cursor_rows(screen: &UiScreen) -> usize {
+    screen.items.len()
+        + if edits_settings(screen) {
+            screen.settings.len()
+        } else {
+            0
+        }
+}
+
 impl MenuCursor {
-    /// The highlighted index on `screen` (0 on a screen it has not seen).
+    /// The highlighted row on `screen` (0 on a screen it has not seen).
     pub fn index_on(&self, screen: &UiScreen) -> usize {
         if self.screen == screen.id {
-            self.index.min(screen.items.len().saturating_sub(1))
+            self.index.min(cursor_rows(screen).saturating_sub(1))
         } else {
             0
         }
     }
 
-    /// Move by `delta` items on `screen`, wrapping.
+    /// Move by `delta` rows on `screen`, wrapping.
     pub fn step(&mut self, screen: &UiScreen, delta: i32) {
-        let n = screen.items.len();
+        let n = cursor_rows(screen);
         if n == 0 {
             return;
         }
@@ -89,6 +124,12 @@ pub fn screen_model(world: &World) -> UiScreen {
         .get_resource::<Tuned<FlowTuning>>()
         .map(|t| t.0)
         .unwrap_or_default();
+    if let Some(menu) = world
+        .get_resource::<MenuOverlay>()
+        .and_then(MenuOverlay::top)
+    {
+        return menu_screen(world, menu, text);
+    }
     let mut screen = UiScreen {
         id: screen_id(state).into(),
         settings: world
@@ -107,6 +148,8 @@ pub fn screen_model(world: &World) -> UiScreen {
             screen.items = vec![
                 UiItem::new(NEW_DIVE_ID, "NEW DIVE"),
                 UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
+                UiItem::new(SETTINGS_ID, "SETTINGS"),
+                UiItem::new(CREDITS_ID, "CREDITS"),
                 UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
             ];
         }
@@ -140,6 +183,10 @@ pub fn screen_model(world: &World) -> UiScreen {
         AppState::Debrief => {
             let report = world.get_resource::<DiveReport>().map(|r| r.0);
             let (title, line) = match report {
+                Some(r) if r.outcome == DiveOutcome::Abandoned => (
+                    text.debrief.abandoned_title.clone(),
+                    text.debrief.abandoned_line.clone(),
+                ),
                 Some(r) if r.outcome == DiveOutcome::Extracted && r.success => (
                     text.debrief.extracted_title.clone(),
                     text.debrief.extracted_line.clone(),
@@ -180,6 +227,74 @@ pub fn screen_model(world: &World) -> UiScreen {
         }
         AppState::Sandbox => screen.title = "SANDBOX".into(),
         AppState::Surface => screen.title = "SURFACE".into(),
+    }
+    screen
+}
+
+/// The screen of a menu over the game (P6-04; see the [module docs](self)).
+fn menu_screen(world: &World, menu: Menu, text: &GameText) -> UiScreen {
+    let settings = world
+        .get_resource::<Settings>()
+        .map(Settings::describe)
+        .unwrap_or_default();
+    let status = world
+        .get_resource::<MenuOverlay>()
+        .and_then(|o| o.status.clone());
+    let mut screen = UiScreen {
+        id: menu.id().into(),
+        back: true,
+        settings,
+        ..default()
+    };
+    match menu {
+        Menu::Paused => {
+            screen.title = "PAUSED".into();
+            screen.body = vec!["THE DIVE IS HELD. NOTHING MOVES UNTIL YOU RESUME.".into()];
+            screen.items = vec![
+                UiItem::new(RESUME_ID, "RESUME"),
+                UiItem::new(SETTINGS_ID, "SETTINGS"),
+                UiItem::new(ABANDON_ID, "ABANDON DIVE"),
+                UiItem::new(QUIT_ID, "QUIT TO TITLE"),
+            ];
+        }
+        Menu::Settings => {
+            screen.title = "SETTINGS".into();
+            screen.body = status.into_iter().collect();
+            screen.items = vec![
+                UiItem::new(MENU_BACK_ID, "BACK"),
+                UiItem::new(CONTROLS_ID, "CONTROLS"),
+                UiItem::new(CREDITS_ID, "CREDITS"),
+                UiItem::new(RESET_SETTINGS_ID, "RESTORE DEFAULTS"),
+            ];
+        }
+        Menu::Controls => {
+            screen.title = "CONTROLS".into();
+            let capture = world
+                .get_resource::<RebindCapture>()
+                .and_then(|c| c.0)
+                .and_then(|id| BIND_ACTIONS.iter().find(|a| a.id == id));
+            screen.body = vec![
+                match (capture, status) {
+                    (Some(a), _) => format!("PRESS THE NEW KEY FOR {}. ESC CANCELS.", a.label),
+                    (None, Some(s)) => s,
+                    (None, None) => "CHOOSE AN ACTION, THEN PRESS ITS NEW KEY.".into(),
+                },
+                "GAMEPAD BUTTONS ARE FIXED. ESC ALWAYS PAUSES.".into(),
+            ];
+            screen.items = vec![
+                UiItem::new(MENU_BACK_ID, "BACK"),
+                UiItem::new(RESET_CONTROLS_ID, "RESTORE DEFAULT KEYS"),
+            ];
+            screen.settings = world
+                .get_resource::<KeyBindings>()
+                .map(KeyBindings::describe)
+                .unwrap_or_default();
+        }
+        Menu::Credits => {
+            screen.title.clone_from(&text.credits.title);
+            screen.body.clone_from(&text.credits.lines);
+            screen.items = vec![UiItem::new(MENU_BACK_ID, "BACK")];
+        }
     }
     screen
 }

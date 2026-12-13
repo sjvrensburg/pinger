@@ -1,5 +1,5 @@
-//! The screens' text (P6-01): `assets/text/briefing.ron` and
-//! `assets/text/debrief.ron`.
+//! The screens' text (P6-01): `assets/text/briefing.ron`,
+//! `assets/text/debrief.ron` and (P6-04) `assets/text/credits.ron`.
 //!
 //! Read once at app build from `<asset root>/assets/text/`, so a writer can
 //! replace the text without a rebuild. A copy of each shipped file is built
@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 const BRIEFING_RON: &str = include_str!("../../../../assets/text/briefing.ron");
 /// The shipped debrief text, built in as the fallback.
 const DEBRIEF_RON: &str = include_str!("../../../../assets/text/debrief.ron");
+/// The shipped credits, built in as the fallback.
+const CREDITS_RON: &str = include_str!("../../../../assets/text/credits.ron");
 
 /// `assets/text/briefing.ron`: the contract shown before the descent.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -83,6 +85,10 @@ pub struct DebriefText {
     pub partial_title: String,
     /// The debrief's line after a partial extraction.
     pub partial_line: String,
+    /// The debrief's headline after the pilot abandoned the dive (P6-04).
+    pub abandoned_title: String,
+    /// The debrief's line after the pilot abandoned the dive.
+    pub abandoned_line: String,
     /// [`DiveEndCause::HullBreached`].
     pub hull_breached: CauseText,
     /// [`DiveEndCause::Listener`].
@@ -108,6 +114,17 @@ impl DebriefText {
     }
 }
 
+/// `assets/text/credits.ron`: the credits and third-party notices
+/// (P6-04; the obligations are in `assets/LICENSES.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreditsText {
+    /// The screen's headline.
+    pub title: String,
+    /// Body lines as shown (empty strings are blank lines).
+    pub lines: Vec<String>,
+}
+
 /// All screen text in force. See the [module docs](self).
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub struct GameText {
@@ -115,6 +132,8 @@ pub struct GameText {
     pub briefing: BriefingText,
     /// `debrief.ron`.
     pub debrief: DebriefText,
+    /// `credits.ron`.
+    pub credits: CreditsText,
 }
 
 impl Default for GameText {
@@ -123,6 +142,7 @@ impl Default for GameText {
         Self {
             briefing: parse_or_builtin("briefing", None, BRIEFING_RON),
             debrief: parse_or_builtin("debrief", None, DEBRIEF_RON),
+            credits: parse_or_builtin("credits", None, CREDITS_RON),
         }
     }
 }
@@ -140,6 +160,7 @@ impl GameText {
         Self {
             briefing: parse_or_builtin("briefing", read("briefing").as_deref(), BRIEFING_RON),
             debrief: parse_or_builtin("debrief", read("debrief").as_deref(), DEBRIEF_RON),
+            credits: parse_or_builtin("credits", read("credits").as_deref(), CREDITS_RON),
         }
     }
 }
@@ -193,6 +214,23 @@ mod tests {
         }
         assert!(!debrief.lost_title.is_empty() && !debrief.extracted_title.is_empty());
         assert!(!debrief.partial_title.is_empty() && !debrief.partial_line.is_empty());
+        assert!(!debrief.abandoned_title.is_empty() && !debrief.abandoned_line.is_empty());
+        let credits: CreditsText = ron::from_str(CREDITS_RON).expect("credits.ron");
+        assert_eq!(GameText::default().credits, credits);
+        let all = credits.lines.join("\n");
+        // The notices assets/LICENSES.md obliges us to show (Q90, Q92).
+        for must in [
+            "Copyright (c) 2002 IRCAM (Institut de Recherche et Coordination Acoustique/Musique). All Rights Reserved",
+            "LISTEN",
+            "triple_buffer",
+            "MPL-2.0",
+            "VT323",
+            "SIL Open Font License",
+            "MOSS-SoundEffect",
+            "Apache-2.0",
+        ] {
+            assert!(all.contains(must), "credits.ron lacks {must:?}");
+        }
     }
 
     #[test]

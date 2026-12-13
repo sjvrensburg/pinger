@@ -15,7 +15,10 @@
 //! | `audio.hydrophone` | [`AudioSettings::hydrophone_db`] | 0 dB |
 //!
 //! Values are clamped to [`MUTE_DB`]`..=`[`MAX_DB`]; at [`MUTE_DB`] the bus is
-//! silent. The settings screen (phase 6) will persist them per user.
+//! silent. They are part of the player [`Settings`](crate::settings::Settings)
+//! (P6-04: listed on the settings screen, saved per user,
+//! [`crate::settings::store`]), which [`follow_player_settings`] copies
+//! here; `audio.ron` gives the volumes when the player has no settings file.
 
 use std::path::{Path, PathBuf};
 
@@ -164,6 +167,32 @@ pub(crate) fn apply_setting_commands(
             Ok(false) => {}
             Err(err) => warn!("{err}"),
         }
+    }
+}
+
+/// `Update`: the volumes follow the player [`Settings`](crate::settings::Settings)
+/// (`audio.*`, which a menu changes at once while the clock is held,
+/// P6-04). The first value seen is the one the plugin started with
+/// (the settings file's, [`crate::settings::store::install`]); after that
+/// every change is copied.
+pub(crate) fn follow_player_settings(
+    player: Option<Res<crate::settings::Settings>>,
+    mut volumes: ResMut<AudioSettings>,
+    mut seen: Local<Option<AudioSettings>>,
+) {
+    let Some(player) = player else {
+        return;
+    };
+    let now = player.audio;
+    match *seen {
+        Some(prev) if prev == now => {}
+        Some(_) => {
+            *seen = Some(now);
+            if *volumes != now {
+                *volumes = now;
+            }
+        }
+        None => *seen = Some(now),
     }
 }
 

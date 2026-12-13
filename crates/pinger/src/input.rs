@@ -9,19 +9,37 @@
 //!
 //! # Contexts
 //! * [`MenuControls`] (on the title, briefing, extraction and debrief
-//!   screens, P6-01): [`MenuUp`] / [`MenuDown`] move the highlight
-//!   ([`MenuCursor`]) over the screen's items, [`MenuConfirm`] pushes
-//!   `UiCommand::Select { id }` of the highlighted item (on the title the
-//!   first is `new_dive`), [`MenuBack`] pushes `UiCommand::Back`. The items
-//!   come from the screen model ([`screen_model`]). (`F5` for the sandbox
-//!   stays in `sandbox/input.rs`.)
-//! * [`DiveControls`] (in a dive): the pilot's levers and actions below.
+//!   screens, P6-01, and over a dive while the pause menu is open, P6-04):
+//!   [`MenuUp`] / [`MenuDown`] move the highlight ([`MenuCursor`]) over the
+//!   screen's items (and on the settings and controls menus over its
+//!   settings), [`MenuConfirm`] pushes `UiCommand::Select { id }` of the
+//!   highlighted item (on the title the first is `new_dive`), or flips a
+//!   highlighted toggle, steps a number, or starts capturing a key
+//!   ([`RebindCapture`]); [`MenuLeft`] / [`MenuRight`] step the highlighted
+//!   setting down / up (`SetSetting`); [`MenuBack`] pushes `UiCommand::Back`.
+//!   The rows come from the screen model ([`screen_model`]). (`F5` for the
+//!   sandbox stays in `sandbox/input.rs`.)
+//! * [`DiveControls`] (in a dive): the pilot's levers and actions below,
+//!   plus [`PauseGame`] (`Esc`, gamepad Start: `Select("pause")`). Inactive
+//!   while a menu is open over the dive.
 //!
 //! Each context entity is spawned on entering its state and despawned (with
-//! its actions and bindings) on leaving it.
+//! its actions and bindings) on leaving it; the dive's is rebuilt when the
+//! [`KeyBindings`] or the stick inversion change. Menu actions and the pause
+//! need their keys released first (`require_reset`), so the key that opens
+//! a menu does not also act in it.
+//!
+//! # Rebinding (P6-04)
+//! On the controls menu, confirming an action's row starts a capture: the
+//! next key pressed (after every key is released) becomes the action's
+//! first key, its other keys stay, and the input layer pushes
+//! `SetSetting { key: "bind.<action>", value }`; `Esc` cancels. A key bound
+//! elsewhere is refused by the settings (the reason shows on the screen).
+//! This is the only place that reads the keyboard directly, and it only
+//! makes a command.
 //!
 //! # Dive mapping
-//! Defaults, also in `docs/controls.md`:
+//! Defaults ([`KeyBindings`]; rebindable, P6-04), also in `docs/controls.md`:
 //!
 //! | Action | Keyboard | Gamepad | Command |
 //! |---|---|---|---|
@@ -42,9 +60,11 @@
 //! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
 //! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
 //! | [`ToggleBearingRing`] | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
+//! | [`PauseGame`] | `Esc` (fixed) | Start | `UiCommand::Select { id: "pause" }` (P6-04) |
 //!
 //! The axes are spring-loaded: the lever follows the key or stick every
-//! frame and returns to 0 on release. Buttons act once per press
+//! frame and returns to 0 on release. `input.invert_throttle` /
+//! `input.invert_yaw` invert the sticks (not the keys). Buttons act once per press
 //! (`Start<A>`). Toggles flip the lever held in [`PendingCommands`].
 //!
 //! # Output
@@ -53,13 +73,17 @@
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use pinger_agent_protocol::{
-    PilotAction, PilotCommand, PingKind, SettingValue, TrimSetting, UiCommand,
+    PilotAction, PilotCommand, PingKind, SettingRange, SettingValue, TrimSetting, UiCommand,
+    UiSetting,
 };
 
 use crate::command::PendingCommands;
+use crate::flow::menu::{MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
+use crate::perception::screen::edits_settings;
 use crate::perception::{MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
-use crate::settings::{BEARING_RING_KEY, Settings};
+use crate::settings::bindings::{BIND_PREFIX, key_name};
+use crate::settings::{BEARING_RING_KEY, KeyBindings, Settings};
 use crate::state::AppState;
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
@@ -109,6 +133,25 @@ pub struct MenuConfirm;
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct MenuBack;
+
+/// Menus: step the highlighted setting down.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct MenuLeft;
+
+/// Menus: step the highlighted setting up.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct MenuRight;
+
+/// Dive: open the pause menu (P6-04).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct PauseGame;
+
+/// The menu context spawned over a dive while a menu is open (P6-04).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct OverlayControls;
 
 /// Dive: throttle, `[-1, 1]`, positive ahead.
 #[derive(InputAction)]
@@ -206,14 +249,36 @@ impl Plugin for HumanInputPlugin {
         if !app.is_plugin_added::<EnhancedInputPlugin>() {
             app.add_plugins(EnhancedInputPlugin);
         }
-        app.add_input_context::<MenuControls>()
+        app.init_resource::<Settings>()
+            .init_resource::<KeyBindings>()
+            .init_resource::<MenuOverlay>()
+            .init_resource::<RebindCapture>()
+            .add_input_context::<MenuControls>()
             .add_input_context::<DiveControls>()
+            .configure_sets(
+                PreUpdate,
+                MenuSystems::Layer.after(EnhancedInputSystems::Trigger),
+            )
             .add_systems(OnEnter(AppState::Dive), spawn_dive_controls)
             .add_systems(
                 PreUpdate,
-                dive_axes
-                    .after(EnhancedInputSystems::Apply)
-                    .run_if(in_state(AppState::Dive)),
+                (
+                    capture_key
+                        .after(EnhancedInputSystems::Trigger)
+                        .before(MenuSystems::Layer),
+                    dive_axes
+                        .after(EnhancedInputSystems::Apply)
+                        .run_if(in_state(AppState::Dive))
+                        .run_if(no_menu),
+                ),
+            )
+            .add_systems(
+                Update,
+                (
+                    rebuild_dive_controls.run_if(in_state(AppState::Dive)),
+                    overlay_controls,
+                )
+                    .chain(),
             )
             .add_observer(|_: On<Start<MenuConfirm>>, mut commands: Commands| {
                 commands.queue(confirm_menu);
@@ -224,9 +289,27 @@ impl Plugin for HumanInputPlugin {
             .add_observer(|_: On<Start<MenuDown>>, mut commands: Commands| {
                 commands.queue(|world: &mut World| step_menu(world, 1));
             })
+            .add_observer(|_: On<Start<MenuLeft>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| step_setting(world, -1));
+            })
+            .add_observer(|_: On<Start<MenuRight>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| step_setting(world, 1));
+            })
             .add_observer(
-                |_: On<Start<MenuBack>>, mut pending: ResMut<PendingCommands>| {
-                    pending.push_ui(UiCommand::Back);
+                |_: On<Start<MenuBack>>,
+                 capture: Res<RebindCapture>,
+                 mut pending: ResMut<PendingCommands>| {
+                    // Esc while capturing a key cancels the capture only.
+                    if capture.0.is_none() {
+                        pending.push_ui(UiCommand::Back);
+                    }
+                },
+            )
+            .add_observer(
+                |_: On<Start<PauseGame>>, mut pending: ResMut<PendingCommands>| {
+                    pending.push_ui(UiCommand::Select {
+                        id: PAUSE_ID.into(),
+                    });
                 },
             );
         for state in MENU_STATES {
@@ -363,6 +446,19 @@ fn dive_axes(
     }
 }
 
+/// No menu is open over the game.
+fn no_menu(overlay: Option<Res<MenuOverlay>>) -> bool {
+    overlay.is_none_or(|o| !o.is_open())
+}
+
+/// Menu and pause actions wait for their keys to be released first.
+fn needs_reset() -> ActionSettings {
+    ActionSettings {
+        require_reset: true,
+        ..default()
+    }
+}
+
 /// `OnEnter` a menu screen: its menu context.
 fn spawn_menu_controls(commands: &mut Commands, state: AppState) {
     let ctx = commands
@@ -372,22 +468,73 @@ fn spawn_menu_controls(commands: &mut Commands, state: AppState) {
             DespawnOnExit(state),
         ))
         .id();
+    menu_bindings(commands, ctx);
+}
+
+/// The menu actions of context `ctx`.
+fn menu_bindings(commands: &mut Commands, ctx: Entity) {
     use GamepadButton as G;
     use KeyCode as K;
-    button::<MenuControls, MenuUp>(commands, ctx, &[K::ArrowUp, K::KeyW], &[G::DPadUp]);
-    button::<MenuControls, MenuDown>(commands, ctx, &[K::ArrowDown, K::KeyS], &[G::DPadDown]);
+    let s = Some(needs_reset());
+    button::<MenuControls, MenuUp>(commands, ctx, &[K::ArrowUp, K::KeyW], &[G::DPadUp], s);
+    button::<MenuControls, MenuDown>(commands, ctx, &[K::ArrowDown, K::KeyS], &[G::DPadDown], s);
+    button::<MenuControls, MenuLeft>(commands, ctx, &[K::ArrowLeft, K::KeyA], &[G::DPadLeft], s);
+    button::<MenuControls, MenuRight>(commands, ctx, &[K::ArrowRight, K::KeyD], &[G::DPadRight], s);
     button::<MenuControls, MenuConfirm>(
         commands,
         ctx,
         &[K::Enter, K::NumpadEnter, K::Space],
         &[G::Start, G::South],
+        s,
     );
-    button::<MenuControls, MenuBack>(commands, ctx, &[K::Escape, K::Backspace], &[G::East]);
+    button::<MenuControls, MenuBack>(commands, ctx, &[K::Escape, K::Backspace], &[G::East], s);
+}
+
+/// `Update`: while a menu is open over a dive, a menu context of its own
+/// and the pilot's context inactive; back to flying when it closes.
+fn overlay_controls(
+    mut commands: Commands,
+    overlay: Option<Res<MenuOverlay>>,
+    state: Res<State<AppState>>,
+    overlays: Query<Entity, With<OverlayControls>>,
+    dive: Query<(Entity, &ContextActivity<DiveControls>)>,
+) {
+    let open = overlay.is_some_and(|o| o.is_open()) && *state.get() == AppState::Dive;
+    match (open, overlays.iter().next()) {
+        (true, None) => {
+            let ctx = commands
+                .spawn((
+                    Name::new("menu controls (over the dive)"),
+                    MenuControls,
+                    OverlayControls,
+                    DespawnOnExit(AppState::Dive),
+                ))
+                .id();
+            menu_bindings(&mut commands, ctx);
+        }
+        (false, Some(_)) => {
+            for e in &overlays {
+                commands.entity(e).despawn();
+            }
+        }
+        _ => {}
+    }
+    for (e, active) in &dive {
+        if **active == open {
+            commands
+                .entity(e)
+                .insert(ContextActivity::<DiveControls>::new(!open));
+        }
+    }
 }
 
 /// Select the highlighted item of the screen on show (its model, never a
-/// copy of its own).
+/// copy of its own); on a setting row (the settings and controls menus)
+/// flip a toggle, step a number up (wrapping) or capture a key.
 fn confirm_menu(world: &mut World) {
+    if capturing(world) {
+        return;
+    }
     let screen = screen_model(world);
     let index = world
         .get_resource::<MenuCursor>()
@@ -397,58 +544,259 @@ fn confirm_menu(world: &mut World) {
         world
             .resource_mut::<PendingCommands>()
             .push_ui(UiCommand::Select { id });
+        return;
+    }
+    let Some(setting) = edits_settings(&screen)
+        .then(|| screen.settings.get(index - screen.items.len()))
+        .flatten()
+    else {
+        return;
+    };
+    if let (SettingRange::Key, Some(id)) = (&setting.range, setting.key.strip_prefix(BIND_PREFIX)) {
+        let action = crate::settings::BIND_ACTIONS
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.id);
+        world.resource_mut::<RebindCapture>().0 = action;
+        return;
+    }
+    if let Some(value) = stepped(setting, 1, true) {
+        world
+            .resource_mut::<PendingCommands>()
+            .push_ui(UiCommand::SetSetting {
+                key: setting.key.clone(),
+                value,
+            });
     }
 }
 
-/// Move the highlight by `delta` items on the screen on show.
+/// A key is being captured.
+fn capturing(world: &World) -> bool {
+    world
+        .get_resource::<RebindCapture>()
+        .is_some_and(|c| c.0.is_some())
+}
+
+/// `setting` one step in direction `dir` (a toggle flips); `wrap` wraps a
+/// number at its ends. `None` when nothing changes.
+pub fn stepped(setting: &UiSetting, dir: i32, wrap: bool) -> Option<SettingValue> {
+    match (&setting.range, &setting.value) {
+        (SettingRange::Toggle, SettingValue::Bool(on)) => Some(SettingValue::Bool(!on)),
+        (SettingRange::Number { min, max, step }, SettingValue::Number(v)) => {
+            let step = if *step > 0.0 {
+                *step
+            } else {
+                (max - min) / 10.0
+            };
+            let raw = v + f64::from(dir) * step;
+            // Snap to the step grid (a value set by an agent may be between).
+            let snapped = min + ((raw - min) / step).round() * step;
+            let next = if wrap && raw > max + 1e-9 {
+                *min
+            } else if wrap && raw < min - 1e-9 {
+                *max
+            } else {
+                snapped.clamp(*min, *max)
+            };
+            let next = (next * 1000.0).round() / 1000.0;
+            (next != *v).then_some(SettingValue::Number(next))
+        }
+        (SettingRange::Choice { options }, SettingValue::Text(t)) if !options.is_empty() => {
+            let i = options.iter().position(|o| o == t).unwrap_or(0) as i64;
+            let n = options.len() as i64;
+            let j = (i + i64::from(dir)).rem_euclid(n) as usize;
+            Some(SettingValue::Text(options[j].clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Step the highlighted setting row by `dir` (left / right).
+fn step_setting(world: &mut World, dir: i32) {
+    if capturing(world) {
+        return;
+    }
+    let screen = screen_model(world);
+    if !edits_settings(&screen) {
+        return;
+    }
+    let index = world
+        .get_resource::<MenuCursor>()
+        .map_or(0, |c| c.index_on(&screen));
+    let Some(setting) = index
+        .checked_sub(screen.items.len())
+        .and_then(|i| screen.settings.get(i))
+    else {
+        return;
+    };
+    if let Some(value) = stepped(setting, dir, false) {
+        world
+            .resource_mut::<PendingCommands>()
+            .push_ui(UiCommand::SetSetting {
+                key: setting.key.clone(),
+                value,
+            });
+    }
+}
+
+/// Move the highlight by `delta` rows on the screen on show.
 fn step_menu(world: &mut World, delta: i32) {
+    if capturing(world) {
+        return;
+    }
     let screen = screen_model(world);
     world
         .get_resource_or_init::<MenuCursor>()
         .step(&screen, delta);
 }
 
-/// `OnEnter(Dive)`: the pilot's context with the default bindings.
-fn spawn_dive_controls(mut commands: Commands) {
+/// `PreUpdate`, before the menus: the controls menu's key capture. Waits
+/// until no key is held, then the next key pressed becomes the action's
+/// first key (`SetSetting`); `Esc` cancels. Leaving the controls menu
+/// cancels too.
+fn capture_key(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    overlay: Option<Res<MenuOverlay>>,
+    bindings: Option<Res<KeyBindings>>,
+    mut capture: ResMut<RebindCapture>,
+    mut pending: ResMut<PendingCommands>,
+    mut armed: Local<Option<&'static str>>,
+) {
+    let Some(action) = capture.0 else {
+        *armed = None;
+        return;
+    };
+    let on_controls = overlay
+        .as_deref()
+        .and_then(MenuOverlay::top)
+        .is_some_and(|m| m == crate::flow::Menu::Controls);
+    let (Some(keys), true) = (keys, on_controls) else {
+        capture.0 = None;
+        return;
+    };
+    if *armed != Some(action) {
+        if keys.get_pressed().next().is_none() {
+            *armed = Some(action);
+        }
+        return;
+    }
+    // Armed with nothing held: the first key held now is the new key.
+    let Some(key) = keys.get_pressed().next().copied() else {
+        return;
+    };
+    capture.0 = None;
+    *armed = None;
+    if key == KeyCode::Escape {
+        return;
+    }
+    let Some(name) = key_name(key) else {
+        return;
+    };
+    let mut names = vec![name];
+    if let Some(b) = bindings {
+        names.extend(
+            b.keys(action)
+                .iter()
+                .skip(1)
+                .filter(|k| **k != key)
+                .filter_map(|k| key_name(*k)),
+        );
+    }
+    pending.push_ui(UiCommand::SetSetting {
+        key: format!("{BIND_PREFIX}{action}"),
+        value: SettingValue::Text(names.join(" ")),
+    });
+}
+
+/// `OnEnter(Dive)`: the pilot's context with the player's bindings.
+fn spawn_dive_controls(
+    mut commands: Commands,
+    bindings: Option<Res<KeyBindings>>,
+    settings: Option<Res<Settings>>,
+    overlay: Option<Res<MenuOverlay>>,
+) {
+    let bindings = bindings.map(|b| b.clone()).unwrap_or_default();
+    let settings = settings.map(|s| *s).unwrap_or_default();
+    let active = overlay.is_none_or(|o| !o.is_open());
+    dive_context(&mut commands, &bindings, &settings, active);
+}
+
+/// `Update` (dive): rebuild the pilot's context when the bindings or the
+/// stick inversion changed.
+fn rebuild_dive_controls(
+    mut commands: Commands,
+    bindings: Res<KeyBindings>,
+    settings: Res<Settings>,
+    overlay: Option<Res<MenuOverlay>>,
+    contexts: Query<Entity, With<DiveControls>>,
+    mut built: Local<Option<(KeyBindings, bool, bool)>>,
+) {
+    let now = (
+        bindings.clone(),
+        settings.invert_throttle,
+        settings.invert_yaw,
+    );
+    if built.as_ref() == Some(&now) {
+        return;
+    }
+    let first = built.is_none();
+    *built = Some(now);
+    if first && !contexts.is_empty() {
+        // `OnEnter(Dive)` just built it from these.
+        return;
+    }
+    for e in &contexts {
+        commands.entity(e).despawn();
+    }
+    let active = overlay.is_none_or(|o| !o.is_open());
+    dive_context(&mut commands, &bindings, &settings, active);
+}
+
+/// Spawn the pilot's context (see the [module docs](self)).
+fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, active: bool) {
     let ctx = commands
         .spawn((
             Name::new("dive controls"),
             DiveControls,
+            ContextActivity::<DiveControls>::new(active),
             DespawnOnExit(AppState::Dive),
         ))
         .id();
-    let c = &mut commands;
+    let c = commands;
     axis::<Throttle>(
         c,
         ctx,
-        &[KeyCode::KeyW, KeyCode::ArrowUp],
-        &[KeyCode::KeyS, KeyCode::ArrowDown],
+        b.keys("throttle_ahead"),
+        b.keys("throttle_astern"),
         GamepadAxis::LeftStickY,
+        settings.invert_throttle,
     );
     axis::<Yaw>(
         c,
         ctx,
-        &[KeyCode::KeyD, KeyCode::ArrowRight],
-        &[KeyCode::KeyA, KeyCode::ArrowLeft],
+        b.keys("yaw_starboard"),
+        b.keys("yaw_port"),
         GamepadAxis::LeftStickX,
+        settings.invert_yaw,
     );
     use GamepadButton as G;
-    use KeyCode as K;
-    button::<DiveControls, PingTick>(c, ctx, &[K::Digit1], &[G::West]);
-    button::<DiveControls, PingSweep>(c, ctx, &[K::Digit2], &[G::North]);
-    button::<DiveControls, PingPulse>(c, ctx, &[K::Digit3], &[G::East]);
-    button::<DiveControls, TrimUp>(c, ctx, &[K::KeyR], &[G::DPadUp]);
-    button::<DiveControls, TrimDown>(c, ctx, &[K::KeyF], &[G::DPadDown]);
-    button::<DiveControls, Retrim>(c, ctx, &[K::KeyT], &[G::RightThumb]);
-    button::<DiveControls, Blow>(c, ctx, &[K::KeyB], &[G::LeftTrigger]);
-    button::<DiveControls, Flood>(c, ctx, &[K::KeyV], &[G::RightTrigger]);
-    button::<DiveControls, SilentRunning>(c, ctx, &[K::KeyQ], &[G::LeftThumb]);
-    button::<DiveControls, ToggleScrubber>(c, ctx, &[K::KeyZ], &[G::DPadLeft]);
-    button::<DiveControls, ToggleHeater>(c, ctx, &[K::KeyX], &[G::DPadRight]);
-    button::<DiveControls, ToggleThrusters>(c, ctx, &[K::KeyC], &[G::Select]);
-    button::<DiveControls, Manipulator>(c, ctx, &[K::KeyE], &[G::South]);
-    button::<DiveControls, ThrowDecoy>(c, ctx, &[K::KeyG], &[G::RightTrigger2]);
-    button::<DiveControls, ToggleBearingRing>(c, ctx, &[K::KeyH], &[]);
+    let k = |id: &str| b.keys(id);
+    button::<DiveControls, PingTick>(c, ctx, k("ping_tick"), &[G::West], None);
+    button::<DiveControls, PingSweep>(c, ctx, k("ping_sweep"), &[G::North], None);
+    button::<DiveControls, PingPulse>(c, ctx, k("ping_pulse"), &[G::East], None);
+    button::<DiveControls, TrimUp>(c, ctx, k("trim_up"), &[G::DPadUp], None);
+    button::<DiveControls, TrimDown>(c, ctx, k("trim_down"), &[G::DPadDown], None);
+    button::<DiveControls, Retrim>(c, ctx, k("retrim"), &[G::RightThumb], None);
+    button::<DiveControls, Blow>(c, ctx, k("blow"), &[G::LeftTrigger], None);
+    button::<DiveControls, Flood>(c, ctx, k("flood"), &[G::RightTrigger], None);
+    button::<DiveControls, SilentRunning>(c, ctx, k("silent_running"), &[G::LeftThumb], None);
+    button::<DiveControls, ToggleScrubber>(c, ctx, k("scrubber"), &[G::DPadLeft], None);
+    button::<DiveControls, ToggleHeater>(c, ctx, k("heater"), &[G::DPadRight], None);
+    button::<DiveControls, ToggleThrusters>(c, ctx, k("thrusters"), &[G::Select], None);
+    button::<DiveControls, Manipulator>(c, ctx, k("manipulator"), &[G::South], None);
+    button::<DiveControls, ThrowDecoy>(c, ctx, k("decoy"), &[G::RightTrigger2], None);
+    button::<DiveControls, ToggleBearingRing>(c, ctx, k("bearing_ring"), &[], None);
+    button::<DiveControls, PauseGame>(c, ctx, &[KeyCode::Escape], &[G::Start], Some(needs_reset()));
 }
 
 /// A button action `A` in context `C` bound to `keys` and `buttons`.
@@ -457,10 +805,13 @@ fn button<C: Component, A: InputAction>(
     ctx: Entity,
     keys: &[KeyCode],
     buttons: &[GamepadButton],
+    settings: Option<ActionSettings>,
 ) {
-    let action = commands
-        .spawn((Action::<A>::new(), ActionOf::<C>::new(ctx)))
-        .id();
+    let mut action = commands.spawn((Action::<A>::new(), ActionOf::<C>::new(ctx)));
+    if let Some(s) = settings {
+        action.insert(s);
+    }
+    let action = action.id();
     for &key in keys {
         commands.spawn((Binding::from(key), BindingOf(action)));
     }
@@ -470,13 +821,15 @@ fn button<C: Component, A: InputAction>(
 }
 
 /// A 1D axis action `A` in the dive context: `positive` keys give +1,
-/// `negative` keys −1, plus a gamepad axis with a dead zone.
+/// `negative` keys −1, plus a gamepad axis with a dead zone (`invert`:
+/// negated).
 fn axis<A: InputAction>(
     commands: &mut Commands,
     ctx: Entity,
     positive: &[KeyCode],
     negative: &[KeyCode],
     stick: GamepadAxis,
+    invert: bool,
 ) {
     let action = commands
         .spawn((Action::<A>::new(), ActionOf::<DiveControls>::new(ctx)))
@@ -487,7 +840,10 @@ fn axis<A: InputAction>(
     for &key in negative {
         commands.spawn((Binding::from(key), Negate::all(), BindingOf(action)));
     }
-    commands.spawn((Binding::from(stick), DeadZone::default(), BindingOf(action)));
+    let mut stick = commands.spawn((Binding::from(stick), DeadZone::default(), BindingOf(action)));
+    if invert {
+        stick.insert(Negate::all());
+    }
 }
 
 #[cfg(test)]

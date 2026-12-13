@@ -357,6 +357,11 @@
           "description": "The sub was recovered at the extraction buoy.",
           "type": "string",
           "const": "extracted"
+        },
+        {
+          "description": "The pilot abandoned the dive from the pause menu (P6-04).",
+          "type": "string",
+          "const": "abandoned"
         }
       ]
     },
@@ -1486,7 +1491,7 @@
           ]
         },
         "screen": {
-          "description": "Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,\n`debrief`, `sandbox`); the same as `ui.id`.",
+          "description": "Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,\n`debrief`, `sandbox`, or a menu over them: `paused`, `settings`,\n`controls`, `credits`); the same as `ui.id`. While a menu is open\nthe clock is held: `step` runs no tick (P6-04).",
           "type": "string",
           "default": ""
         },
@@ -3408,6 +3413,19 @@
             "kind",
             "options"
           ]
+        },
+        {
+          "description": "Keyboard keys, as text: one or more key names separated by spaces\n(`KeyW`, `ArrowUp`, `Digit1`, ...; the list is in\n`docs/controls.md`). A key binding of the controls screen (P6-04).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "key"
+            }
+          },
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
@@ -3734,7 +3752,7 @@
           }
         },
         "id": {
-          "description": "Screen id, the same as `Observation.screen`: `title`, `briefing`,\n`dive`, `extraction`, `debrief`, `sandbox`, `boot`.",
+          "description": "Screen id, the same as `Observation.screen`: `title`, `briefing`,\n`dive`, `extraction`, `debrief`, `sandbox`, `boot`; and the menus\nover them (P6-04): `paused`, `settings`, `controls`, `credits`.",
           "type": "string",
           "default": ""
         },

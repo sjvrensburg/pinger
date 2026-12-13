@@ -309,11 +309,33 @@ Screen changes raise `screen_changed` events.
 
 | Screen | Items | Next |
 |---|---|---|
-| `title` | `new_dive`, `dive` (quick dive: no briefing, what older agents and the bots send), `sandbox` | `briefing`, `dive`, `sandbox` |
+| `title` | `new_dive`, `dive` (quick dive: no briefing, what older agents and the bots send), `settings`, `credits`, `sandbox` | `briefing`, `dive`, the menus, `sandbox` |
 | `briefing` | `start_dive`, `back` | `dive`, `title` |
 | `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
 | `debrief` | `title`, `new_dive` | `title`, `briefing` |
+| `paused` (menu) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | `dive`, `settings`, `debrief`, `title` |
+| `settings` (menu) | `back`, `controls`, `credits`, `reset_settings` | where it was opened, `controls`, `credits` |
+| `controls` (menu) | `back`, `reset_controls` | `settings` |
+| `credits` (menu) | `back` | where it was opened |
+
+**Menus hold the clock** (P6-04, Q150). `{"type":"select","id":"pause"}` in a
+dive that has not ended opens `paused`; `settings` and `credits` on the title
+open those menus. While a menu is open no tick runs: `step` and the macros
+return at once with no ticks (`macro_result.ticks` 0) and the observation's
+`tick` stands still, so send the next `ui` commands with a `step` of 1 (one
+update handles them). Menu commands take no time, raise no events and are
+not recorded; settings changed in a menu apply at once and are recorded on
+the first tick after the last menu closes, and `abandon_dive` /
+`quit_to_title` become tick commands there (the debrief's `outcome` is then
+`abandoned`). `resume`, `back` or `advance` on `paused` closes it. Settings:
+`settings` lists every setting with its range (volumes in dB, video dials
+0–1 that only reduce effects, toggles); `controls` lists the dive's key
+bindings (`bind.<action>`, range `{"kind":"key"}`, value key names such as
+`"KeyW ArrowUp"`); a refused `set_setting` (unknown key, a key bound to
+another action) changes nothing and `ui.body` says why. Bindings only matter
+to a human at a keyboard. Headless sessions always start from the default
+settings.
 
 `reset` still starts a fresh game on `boot`, then `title`, as before (Q107):
 `[{"type":"select","id":"new_dive"}]`, a `step`, `[{"type":"select","id":"start_dive"}]`
@@ -328,7 +350,7 @@ Latcher), `listener` (the hull breached within 3 s of a Listener's ram),
 `battery_dead` (battery 0 %). During the death sequence `ui.title` is
 `DIVE OVER` and `ui.body` the cause's headline. On the `extraction` and
 `debrief` screens `debrief` carries the numbers:
-`{"outcome":"lost"|"extracted","cause","duration_s","hull_pct","recorders_recovered","recorders_total","success"}`
+`{"outcome":"lost"|"extracted"|"abandoned","cause","duration_s","hull_pct","recorders_recovered","recorders_total","success"}`
 (`success`: extracted with every recorder; a partial haul is `extracted` but not a success, with its
 own debrief title), and the debrief's `ui.body` starts with the cause line (`assets/text/debrief.ron`).
 

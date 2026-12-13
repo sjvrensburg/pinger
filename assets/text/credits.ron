@@ -1,0 +1,25 @@
+// The credits and third-party notices (P6-04), shown by the CREDITS item of the
+// title and the settings. The notices are obligations: assets/LICENSES.md, "Third-party
+// notices and release obligations" (open questions Q90, Q92). Keep them when editing.
+// Read at start-up from assets/text/; a copy is built into the game as the fallback.
+(
+    title: "CREDITS",
+    lines: [
+        "PINGER: A SONAR HORROR GAME. MADE WITH BEVY.",
+        "",
+        "THIRD-PARTY NOTICES",
+        "HRTF: IRCAM LISTEN HRTF DATABASE (SUBJECT IRC_1040), VIA FIREWHEEL-IRCAM-HRTF.",
+        "Copyright (c) 2002 IRCAM (Institut de Recherche et Coordination Acoustique/Musique). All Rights Reserved",
+        "WITH THANKS TO IRCAM FOR THE LISTEN DATABASE: http://recherche.ircam.fr/equipes/salles/listen/",
+        "",
+        "AUDIO ENGINE: triple_buffer 9.0.1, LICENSED UNDER THE MOZILLA PUBLIC LICENSE 2.0 (MPL-2.0),",
+        "USED UNMODIFIED. SOURCE: https://crates.io/crates/triple_buffer",
+        "",
+        "FONT: VT323 BY PETER HULL, (c) 2011 THE VT323 PROJECT AUTHORS,",
+        "LICENSED UNDER THE SIL Open Font License 1.1 (OFL).",
+        "",
+        "GENERATED SOUND EFFECTS: MOSS-SoundEffect v2.0 BY OPENMOSS (MODEL LICENSED Apache-2.0).",
+        "",
+        "LICENCE DETAILS FOR EVERY ASSET: assets/LICENSES.md.",
+    ],
+)
