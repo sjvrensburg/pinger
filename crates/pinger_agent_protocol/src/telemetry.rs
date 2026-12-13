@@ -20,7 +20,10 @@
 //! in the recording: pings by kind and position, the true track sampled
 //! every `sample_every_s` (depth over time), chamber visits and time per
 //! chamber, creature state changes, recorders, the death cause and the
-//! debrief, the [`Progress`] events and the [`LostRooms`] verdict.
+//! debrief, the [`Progress`] events and the [`LostRooms`] verdict; since
+//! P6-10 also the sector's thermoclines, the world sounds the hydrophone
+//! heard ([`CueRecord`]) and the consumables' extremes ([`ResourceTrace`]),
+//! for `pinger-playtest`'s GDD section 12 proxies.
 //!
 //! # Lost rooms (open question Q172)
 //! A visited chamber is **lost** when the sub
@@ -707,6 +710,86 @@ pub struct DiveTelemetry {
     pub progress: Vec<Progress>,
     /// The lost-rooms verdict.
     pub lost_rooms: LostRooms,
+    /// The sector's thermocline depths, metres (P6-10: the thermocline-drop
+    /// proxy). Empty in summaries made before P6-10.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thermoclines_m: Vec<f32>,
+    /// Every world sound the hydrophone heard (not the sub's own), once, at
+    /// its onset (P6-10: the "first threat cue" proxy). What the pilot could
+    /// hear, as the fair `HeardCue`s give it. Empty before P6-10.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cues: Vec<CueRecord>,
+    /// The consumables' extremes and end levels (P6-10: resource margins).
+    /// `None` in summaries made before P6-10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<ResourceTrace>,
+}
+
+/// A world sound the hydrophone heard (P6-10), at its onset: the fair
+/// `HeardCue` as the pilot got it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CueRecord {
+    /// The tick it was first heard.
+    pub tick: u64,
+    /// What it sounded like (`listener.presence`, `recorder.beacon`, ...).
+    pub signature_id: String,
+    /// Received level at onset, whole dB.
+    pub level_db: i16,
+    /// Margin over the noise at onset, whole dB.
+    pub snr_db: i16,
+    /// The bearing heard at onset, compass degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bearing_deg: Option<u16>,
+}
+
+/// The sub's consumables over a dive (P6-10): the worst level each reached
+/// and its level at the end, true values (percent).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ResourceTrace {
+    /// Lowest battery charge.
+    pub battery_min_pct: f32,
+    /// Lowest O2 supply.
+    pub o2_min_pct: f32,
+    /// Highest cabin CO2.
+    pub co2_max_pct: f32,
+    /// Lowest hull integrity.
+    pub hull_min_pct: f32,
+    /// Battery charge at the end.
+    pub battery_end_pct: f32,
+    /// O2 supply at the end.
+    pub o2_end_pct: f32,
+    /// Cabin CO2 at the end.
+    pub co2_end_pct: f32,
+    /// Hull integrity at the end.
+    pub hull_end_pct: f32,
+}
+
+impl ResourceTrace {
+    /// The levels at the first tick.
+    pub fn new(battery_pct: f32, o2_pct: f32, co2_pct: f32, hull_pct: f32) -> Self {
+        Self {
+            battery_min_pct: battery_pct,
+            o2_min_pct: o2_pct,
+            co2_max_pct: co2_pct,
+            hull_min_pct: hull_pct,
+            battery_end_pct: battery_pct,
+            o2_end_pct: o2_pct,
+            co2_end_pct: co2_pct,
+            hull_end_pct: hull_pct,
+        }
+    }
+
+    /// Take in one more tick's levels.
+    pub fn update(&mut self, battery_pct: f32, o2_pct: f32, co2_pct: f32, hull_pct: f32) {
+        self.battery_min_pct = self.battery_min_pct.min(battery_pct);
+        self.o2_min_pct = self.o2_min_pct.min(o2_pct);
+        self.co2_max_pct = self.co2_max_pct.max(co2_pct);
+        self.hull_min_pct = self.hull_min_pct.min(hull_pct);
+        self.battery_end_pct = battery_pct;
+        self.o2_end_pct = o2_pct;
+        self.co2_end_pct = co2_pct;
+        self.hull_end_pct = hull_pct;
+    }
 }
 
 impl DiveTelemetry {
@@ -1083,6 +1166,15 @@ mod tests {
             creatures: vec![],
             progress: vec![],
             lost_rooms: lost_rooms(&[], &[], &LostRoomsRule::default()),
+            thermoclines_m: vec![3100.0],
+            cues: vec![CueRecord {
+                tick: 30,
+                signature_id: "listener.presence".into(),
+                level_db: 75,
+                snr_db: 6,
+                bearing_deg: Some(90),
+            }],
+            resources: Some(ResourceTrace::new(100.0, 100.0, 0.5, 100.0)),
         };
         dive.derive(&LostRoomsRule::default());
         assert_eq!(dive.chamber_time[0].ticks, 690);

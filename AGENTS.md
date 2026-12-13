@@ -34,7 +34,7 @@ scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, 
 
 ## Hard rules
 - **Pure crates never depend on `bevy`.** That means `pinger_core`, `pinger_acoustics`, `pinger_trench`,
-  `pinger_vessel`, `pinger_procgen`, `pinger_agent_protocol`, `pinger_fauna`, `pinger_bots`. Only `crates/pinger` uses Bevy.
+  `pinger_vessel`, `pinger_procgen`, `pinger_agent_protocol`, `pinger_fauna`, `pinger_bots`, `pinger_playtest`. Only `crates/pinger` uses Bevy.
 - **Bevy 0.20 APIs only.** Render/compute passes are systems in the `RenderGraph` *schedule*, and GPU→CPU readback
   is the `Readback` component (ADR 0002). Do not copy older tutorials (the `Node` trait, `RenderLabel`,
   `add_render_graph_node`, manual `map_async`). When unsure, read `target/bevy-ref/examples/`.

@@ -79,7 +79,19 @@ pub struct Waypoint {
     pub to: Xy,
 }
 
+/// The committed test-sector ring briefing (A -> B -> chimney -> C -> D ->
+/// ramp -> A), `examples/test_sector_briefing.json`, as JSON. The game
+/// crate's `bot_briefing_fixture` test keeps it equal to the chart computed
+/// from the `test_sector` landmark table.
+pub const TEST_SECTOR_JSON: &str = include_str!("../examples/test_sector_briefing.json");
+
 impl Briefing {
+    /// The test sector's ring route ([`TEST_SECTOR_JSON`]): what
+    /// `scripts/watch-bot.sh` and `pinger-playtest` fly there.
+    pub fn test_sector() -> Self {
+        serde_json::from_str(TEST_SECTOR_JSON).expect("the committed briefing fixture parses")
+    }
+
     /// The legs as positions in the bot's frame (the start is the origin).
     pub fn waypoints(&self) -> Vec<Waypoint> {
         let mut at = Xy::ZERO;
@@ -137,6 +149,14 @@ impl Briefing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_sector_briefing_parses() {
+        let b = Briefing::test_sector();
+        assert_eq!(b.legs.len(), 9);
+        assert_eq!(b.thermoclines_m, [3100.0]);
+        assert!(b.legs.iter().any(|l| l.kind == LegKind::Shaft));
+    }
 
     #[test]
     fn waypoints_accumulate_legs() {

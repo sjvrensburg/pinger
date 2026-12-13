@@ -19,6 +19,7 @@ pinger_vessel = { path = "crates/pinger_vessel" }
 pinger_procgen = { path = "crates/pinger_procgen" }
 pinger_agent_protocol = { path = "crates/pinger_agent_protocol" }
 pinger_bots = { path = "crates/pinger_bots" }
+pinger_playtest = { path = "crates/pinger_playtest" }
 pinger_fauna = { path = "crates/pinger_fauna" }
 
 # --- engine (only the `pinger` crate may depend on these) ---

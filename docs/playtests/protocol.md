@@ -384,7 +384,9 @@ quantities as its GDD proxies, so the bot numbers and the human numbers are the 
 "Scored dive" means dive 1, and also dive 2 for C1, whose numbers are not about first exposure. Report
 dive 2 separately for C2 and C3 (learning shows there).
 
-Until P6-10 can read human recordings, the C2 and C3 telemetry is measured by hand: open the replay at
+`pinger-playtest --from-recordings DIR --out OUT` (P6-10) computes the C1 share, the C2 verdict and the C3
+drops of every dive in the recordings of `DIR` with these definitions (`docs/playtests/telemetry.md`,
+"Automated playtests"; Q181, Q182). Check its C2 and C3 numbers by hand where they decide a score: open the replay at
 the noted time (`target/release/pinger --replay FILE --start-s S`), step through it and read the HUD's
 switches, the depth strip and the spectator map (`M`). The spectator map shows the true track and the
 thermocline. It is for analysts only.

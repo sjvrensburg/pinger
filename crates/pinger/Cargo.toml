@@ -52,6 +52,7 @@ bevy-inspector-egui = { workspace = true, optional = true }
 
 [dev-dependencies]
 pinger_bots.workspace = true
+pinger_playtest.workspace = true
 serde_json.workspace = true
 proptest.workspace = true
 wgpu.workspace = true

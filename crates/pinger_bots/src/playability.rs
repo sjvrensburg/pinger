@@ -112,9 +112,11 @@ impl DiveResult {
     }
 }
 
-/// Play one dive. See the [module docs](self).
-pub fn play(spec: &DiveSpec) -> DiveResult {
-    let mut cmd = Command::new(&spec.game);
+/// The command that starts `game` as an agent server for one batch dive:
+/// `--agent stdio --headless cpu --no-record --wave-threads 1`, no display,
+/// stderr discarded (also `pinger-playtest`'s, P6-10).
+pub fn agent_command(game: &Path) -> Command {
+    let mut cmd = Command::new(game);
     cmd.args([
         "--agent",
         "stdio",
@@ -127,6 +129,12 @@ pub fn play(spec: &DiveSpec) -> DiveResult {
     .env_remove("DISPLAY")
     .env_remove("WAYLAND_DISPLAY")
     .stderr(Stdio::null());
+    cmd
+}
+
+/// Play one dive. See the [module docs](self).
+pub fn play(spec: &DiveSpec) -> DiveResult {
+    let cmd = agent_command(&spec.game);
     let mut bot = Completionist::new(spec.bot.clone());
     let mut config = Completionist::run_config(spec.seed);
     config

@@ -18,7 +18,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-07 | Performance/stability pass + Windows build | P6-01 | A | todo |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | todo |
-| P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | todo |
+| P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (SHA) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 
 ---
@@ -103,6 +103,14 @@ screen to the debrief using only the fair channel. The automated playtest report
   causes of death, ping usage by kind, and resource margins. Reports compare tunable variants with confidence
   intervals and flag the worst 5 replays per agent to watch.
 - **Acceptance:** a 3-agent × 3-speed × 50-seed matrix finishes overnight on the dev box, and the report renders.
+- **Done:** crate `pinger_playtest` (engine-free; `cargo build --release -p pinger_playtest`), usage in
+  `docs/playtests/telemetry.md` ("Automated playtests"). Metrics follow the P6-06 protocol's C2/C3 definitions
+  (Q181, Q182) and also read human recordings (`--from-recordings`). Variants: `--tunables stem.path=V1,V2`
+  (nested fields, `*K` scaling, `{a,b}` groups) and named `--variant`s (Q183). The telemetry summary gained
+  `thermoclines_m`, `cues` and `resources`. Fair bots fly the test sector only; generated sectors have no
+  briefing for them (Q180, follow-up). The acceptance matrix ran in full (plus the completionist, 600 runs,
+  about 76 min with 6 games at once): `docs/playtests/auto-2026-12-13.md`. Headline: every bot dies to the
+  default test sector's Listener; the sound speed makes no measurable difference.
 
 ### P6-11 · LLM agent playtest protocol
 - **Depends:** P6-09, P6-10

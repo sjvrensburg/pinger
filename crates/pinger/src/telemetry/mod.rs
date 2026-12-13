@@ -40,25 +40,28 @@ pub mod summary;
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use pinger_agent_protocol::DiveOutcome;
 use pinger_agent_protocol::telemetry::{
-    ChamberTracker, CreatureStateChange, CreatureTrace, DiveTelemetry, DiveTelemetryOutcome,
-    DryClickRecord, ImpactRecord, LostRoomsRule, PingRecord, RecorderRecord, SectorRef,
-    TelemetryConfig, TrackSample, lost_rooms,
+    ChamberTracker, CreatureStateChange, CreatureTrace, CueRecord, DiveTelemetry,
+    DiveTelemetryOutcome, DryClickRecord, ImpactRecord, LostRoomsRule, PingRecord, RecorderRecord,
+    ResourceTrace, SectorRef, TelemetryConfig, TrackSample, lost_rooms,
 };
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_procgen::GenConfig;
+use pinger_vessel::ResourceTuning;
 
 use crate::ai::Creature;
 use crate::flow::{DiveClock, DiveReport};
+use crate::perception::HearingState;
 use crate::recorders::RecorderState;
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::trench::sector::attempt_seed;
-use crate::trench::{SectorLayout, SectorSource};
+use crate::trench::{CurrentSector, SectorLayout, SectorSource};
 use crate::tuning::Tuned;
-use crate::vessel::{DiveEnded, DryClick, HullImpact, wire_ping_kind};
+use crate::vessel::{DiveEnded, DryClick, HullImpact, Vessel, wire_ping_kind};
 use crate::wave::{PingRequest, WaveFocus};
 
 /// The telemetry settings of a summary run.
@@ -115,6 +118,18 @@ struct OpenDive {
     ended: Option<u64>,
     creatures: BTreeMap<u32, CreatureTrace>,
     last_sample: Option<TrackSample>,
+    /// The highest hydrophone cue id logged (P6-10).
+    last_cue: Option<u64>,
+}
+
+/// What the pilot heard and what the sub had left (P6-10): the hydrophone,
+/// the sub's consumables, the sector's thermoclines.
+#[derive(SystemParam)]
+struct DiveSenses<'w, 's> {
+    sector: Option<Res<'w, CurrentSector>>,
+    hearing: Option<Res<'w, HearingState>>,
+    vessels: Query<'w, 's, &'static Vessel>,
+    resources: Option<Res<'w, Tuned<ResourceTuning>>>,
 }
 
 impl OpenDive {
@@ -188,6 +203,7 @@ fn collect_telemetry(
     ended: Option<Res<DiveEnded>>,
     report: Option<Res<DiveReport>>,
     settings: Res<TelemetrySettings>,
+    senses: DiveSenses,
     mut log: ResMut<TelemetryLog>,
 ) {
     let config = settings.0;
@@ -235,6 +251,11 @@ fn collect_telemetry(
                 creatures: Vec::new(),
                 progress: Vec::new(),
                 lost_rooms: lost_rooms(&[], &[], &config.lost),
+                thermoclines_m: senses.sector.as_deref().map_or_else(Vec::new, |s| {
+                    s.volume.thermoclines().iter().map(|t| t.depth_m).collect()
+                }),
+                cues: Vec::new(),
+                resources: None,
             },
             tracker: Some(ChamberTracker::new(
                 layout.chambers.clone(),
@@ -244,6 +265,7 @@ fn collect_telemetry(
             ended: None,
             creatures: BTreeMap::new(),
             last_sample: None,
+            last_cue: None,
         });
     }
     let Some(open) = log.open.as_mut() else {
@@ -252,6 +274,7 @@ fn collect_telemetry(
 
     if open.ended.is_none() {
         log_tick(open, tick.0, &focus, &pings, &impacts, &dry, &creatures);
+        log_senses(open, &senses);
         if let Some(cargo) = cargo.as_deref() {
             open.dive.recorders = cargo
                 .recorders
@@ -283,6 +306,45 @@ fn collect_telemetry(
             let end = open.last_tick;
             log.dives
                 .push(open.close(end, outcome, Some(report.0), &config.lost));
+        }
+    }
+}
+
+/// One tick of a dive that has not ended, P6-10's part: the world cues the
+/// hydrophone started hearing (once each, at onset) and the consumables.
+fn log_senses(open: &mut OpenDive, senses: &DiveSenses) {
+    if let Some(hearing) = senses.hearing.as_deref() {
+        let start = open.dive.start_tick;
+        let mut new: Vec<_> = hearing
+            .active()
+            .chain(hearing.recent())
+            .filter(|c| {
+                !c.is_self && c.onset_tick > start && open.last_cue.is_none_or(|last| c.id > last)
+            })
+            .collect();
+        new.sort_by_key(|c| c.id);
+        new.dedup_by_key(|c| c.id);
+        for c in new {
+            open.last_cue = Some(c.id);
+            open.dive.cues.push(CueRecord {
+                tick: c.onset_tick,
+                signature_id: c.signature_id.to_string(),
+                level_db: c.level_db,
+                snr_db: c.snr_db,
+                bearing_deg: c.bearing_deg,
+            });
+        }
+    }
+    if let Some(v) = senses.vessels.iter().next() {
+        let r = &v.resources;
+        let battery = senses
+            .resources
+            .as_deref()
+            .map_or(0.0, |t| r.battery_pct(&t.0)) as f32;
+        let (o2, co2, hull) = (r.o2_pct as f32, r.co2_pct as f32, r.hull_pct as f32);
+        match open.dive.resources.as_mut() {
+            Some(trace) => trace.update(battery, o2, co2, hull),
+            None => open.dive.resources = Some(ResourceTrace::new(battery, o2, co2, hull)),
         }
     }
 }

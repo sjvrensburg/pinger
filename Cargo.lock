@@ -5228,6 +5228,7 @@ dependencies = [
  "pinger_bots",
  "pinger_core",
  "pinger_fauna",
+ "pinger_playtest",
  "pinger_procgen",
  "pinger_trench",
  "pinger_vessel",
@@ -5305,6 +5306,18 @@ dependencies = [
  "rand_chacha",
  "ron",
  "serde",
+]
+
+[[package]]
+name = "pinger_playtest"
+version = "0.1.0"
+dependencies = [
+ "pinger_agent_protocol",
+ "pinger_bots",
+ "pinger_core",
+ "rand_chacha",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

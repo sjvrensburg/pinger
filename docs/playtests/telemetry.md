@@ -52,6 +52,9 @@ Per dive (`dives[]`):
 | `visits`, `chamber_time`, `passage_ticks` | Chamber visits (enter/exit tick), time per chamber, time in passages |
 | `creatures` | Per creature: every state it entered (tick, position), ticks per state, closest approach to the sub |
 | `progress`, `lost_rooms` | Progress events and the lost-rooms verdict (below) |
+| `thermoclines_m` | The sector's thermocline depths (P6-10) |
+| `cues` | Every world sound the hydrophone heard (never the sub's own), once at its onset: tick, `signature_id`, level, SNR, bearing; what the pilot could hear (P6-10) |
+| `resources` | The consumables' extremes and end levels: lowest battery, O2 and hull, highest CO2 (P6-10) |
 
 The summary holds world truth (the true track and creature states). It is oracle data for
 analysis, and it never reaches an observation: only `--summary` runs collect it.
@@ -87,3 +90,67 @@ recorded content hash. Then it writes these images:
   recorders (filled when recovered), the start (green) and the end (red if lost).
 * `diveNN_slice_SS.png`: each slice the track passes through. The track at that depth is drawn
   bright, and the rest of the track dim.
+
+## Automated playtests (P6-10)
+
+`pinger-playtest` (crate `pinger_playtest`, engine-free) plays a matrix of bot runs against the game
+binary, summarises each run's replay as above, and writes a Markdown report with the GDD section 12
+proxies per agent and tunable variant, with 95 % confidence intervals.
+
+```bash
+cargo build --release -p pinger --bin pinger -p pinger_playtest
+target/release/pinger-playtest --agents cautious,reckless,waypoint_pilot --seeds 1..=50 \
+    --tunables speed=60,90,120 --jobs 8 --out playtest_logs/2026-12-13
+target/release/pinger-playtest --report-only --out playtest_logs/2026-12-13   # re-render
+target/release/pinger-playtest --from-recordings out/playtests --out playtest_logs/humans
+```
+
+* **Matrix:** `--agents` (`cautious`, `reckless`, `waypoint_pilot`, and the oracle `completionist`),
+  `--seeds` (`1..=50`, `1..51`, `7`, or a comma list), and the tunable variants. Each run gets the
+  shipped files with the chosen values replaced (comments and every other field kept) as session
+  tunables overrides, so its `.pingrec` records them and replays them; the game validates them when
+  the session starts.
+  * `--tunables KEY=V1,V2` (repeatable; the variants are the product of the axes). `KEY` is a field
+    path in `assets/tuning/<stem>.ron`: `stem.field`, nested structs and `Some((..))` options
+    walked by name (`fauna.listener.hearing.threshold_db`, `fauna.listener.brain.hunt_speed_mps`,
+    `clatter.charges`), or an alias: `speed` is `wave.sound_speed_mps` (ADR 0004), `courant` is
+    `wave.courant`. One `{a,b}` group in the key sets several fields to the same value. A value is
+    RON text, or `*K` to scale the shipped number (an integer field is rounded).
+  * `--variant NAME=KEY=V;KEY=V;...` (repeatable): a named variant setting several fields together;
+    a bare `NAME` is the shipped tunables. The `--tunables` axes multiply each named variant.
+
+  ```bash
+  # The Listener's three speeds scaled together, its hearing threshold, the decoy rack:
+  pinger-playtest --agents cautious,reckless,waypoint_pilot,completionist --seeds 1..=20 \
+      --tunables 'fauna.listener.brain.{patrol,investigate,hunt}_speed_mps=*0.7,*1.0' \
+      --tunables fauna.listener.hearing.threshold_db=60,65 --tunables clatter.charges=3,5
+  # Named variants:
+  pinger-playtest --variant normal \
+      --variant 'easy=fauna.listener.brain.hunt_speed_mps=*0.7;fauna.listener.hearing.threshold_db=65;clatter.charges=5'
+  ```
+* **Sector:** `--sector test` (default) or `generated` (sector 0 of campaign SEED, with the game's
+  usual retries). The fair bots fly the test sector's ring route briefing and are skipped in
+  generated sectors, which have no briefing yet (open question Q180).
+* **Per run:** `replays/<id>.pingrec`, `summaries/<id>.json`, and `runs/<id>.json` (what the bot did
+  and the metrics; deterministic, no wall-clock time). Runs whose record exists are kept, so an
+  interrupted matrix resumes (`--fresh` plays everything again). `timing.tsv` has the wall-clock
+  times, `report.md` the report.
+* **Human recordings:** `--from-recordings DIR` summarises every `.pingrec` in `DIR` (P6-06 sessions
+  recorded with `--record-dir`) into records of agent `human`, one per dive, with the same metrics; the
+  variant is the recorded sound speed.
+* **The fair bots** play with the creatures on and no harness hull limit (the game decides death);
+  a run stops after 30 game minutes or 3 minutes without progress. The goal is the route flown
+  alive (fair bots) or every recorder recovered and extracted (completionist).
+
+The metrics follow the human protocol (`protocol.md`, section 5.5), so bots and people compare:
+
+| Proxy | Definition |
+|---|---|
+| % of rooms lost (C1) | `lost_rooms` above |
+| first threat cue → systems-off (C2) | The first cue `latcher.scrape` or `listener.presence`; systems-off is the first tick from then on whose command has the thrusters idle (off or throttle 0) and the scrubber off. **C2 met**: within 5 s no ping and a quieting change (thrusters off, throttle to 0, scrubber off, silent running on), within 15 s systems-off; already quiet: stays quiet with no ping for 10 s. Partly: some quieting within 15 s. Misses: none (Q181) |
+| thermocline-drop success rate (C3) | A drop is a downward thermocline crossing with a flood or negative trim in the 30 s before it, made while a Listener investigates or hunts (or within 30 s of a `listener.presence` cue). It shook the Listener when, within 60 s, the Listener gave up with no attack and the dive went on (Q182) |
+| completion, causes of death, ping use, resource margins | the summary's `outcome`, `death_cause`, `pings`, `dry_clicks`, `resources` |
+
+Intervals: Wilson for rates, a percentile bootstrap (2000 resamples, seeded per measure, so the
+report is reproducible) for means and medians (Q183). The report lists the 5 worst replays per agent
+with the `scripts/replay-video.sh` command that renders each.

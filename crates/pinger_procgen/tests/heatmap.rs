@@ -120,6 +120,9 @@ fn summary(seed: u64, s: &GeneratedSector, cfg: &GenConfig) -> TelemetrySummary 
         creatures: vec![],
         progress: vec![],
         lost_rooms: lost_rooms(&[], &[], &rule),
+        thermoclines_m: Vec::new(),
+        cues: Vec::new(),
+        resources: None,
     };
     dive.derive(&rule);
     assert_eq!(dive.lost_rooms.chambers_visited, 2, "{:?}", dive.visits);
