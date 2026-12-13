@@ -16,9 +16,11 @@
 //! | [`sonar`] | [`SonarObservation`]: pings refused for lack of charge (the "dry click"): the last one and a count | P2-17 |
 //! | [`passive`] | [`AmbientSweep`] / [`PassiveObservation`]: the passive ambient sweep, a slow silent beam that faintly paints nearby walls, masked by the sub's own noise; [`PassiveRaster`] is how the scope shows it | P2-18 |
 //! | [`hearing`] | [`HearingState`]: what the sub's hydrophone hears, as [`HeardCue`]s (signature, band, level, SNR, quantised bearing and elevation, onset, duration; own sounds as `self` cues), delayed by the travel time and masked by the sub's own noise | P3-10 |
+//! | [`bearing`] | [`BearingRing`]: the optional accessibility bearing ring, heard contacts as fading 30° arcs; [`SweepSmear`]: heard bearings smeared faintly on the passive sweep, out to its masked range | P5-06 |
 //!
 //! The `UiScreen` (P6-01) follows.
 
+pub mod bearing;
 pub mod fathometer;
 pub mod hearing;
 pub mod hud;
@@ -30,6 +32,7 @@ pub mod sonar;
 
 use bevy::prelude::*;
 
+pub use bearing::{BearingRing, BearingRingTuning, RingArc, Streak, SweepSmear};
 pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
@@ -46,6 +49,7 @@ pub use sonar::{PingRefused, SonarObservation};
 
 use crate::acoustics::AcousticsSystems;
 use crate::determinism::DeterminismSystems;
+use crate::settings::SettingsSystems;
 use crate::state::AppState;
 use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
 use crate::vessel::VesselSystems;
@@ -78,6 +82,11 @@ pub enum PerceptionSystems {
     /// [`AcousticsSystems::Record`] (so after [`VesselSystems::Step`] and
     /// every other producer of sounds: this tick's sounds are in flight).
     Hearing,
+    /// [`bearing::derive_bearings`]: the [`BearingRing`] and [`SweepSmear`],
+    /// in a dive, after [`PerceptionSystems::Hearing`] and
+    /// [`PerceptionSystems::Passive`] (this tick's cues and sweep range) and
+    /// after the settings are applied.
+    Bearings,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -92,7 +101,9 @@ pub enum PerceptionSystems {
 /// the determinism checksum. The [`Fathometer`] carries history (its trace and
 /// the echoes in flight), so it is hashed, and so is the [`AmbientSweep`]
 /// (its dots, beam and the own impulses still sounding), and the
-/// [`HearingState`] (active and recent cues, the ear, own impulses).
+/// [`HearingState`] (active and recent cues, the ear, own impulses). The
+/// [`BearingRing`] and [`SweepSmear`] are presentation derived from the cues
+/// and the sweep, and are not hashed.
 pub struct PerceptionPlugin;
 
 impl Plugin for PerceptionPlugin {
@@ -163,6 +174,7 @@ impl Plugin for PerceptionPlugin {
                         .after(VesselSystems::Step)
                         .after(TrenchSystems::Stream),
                     PerceptionSystems::Scope.after(PerceptionSystems::Passive),
+                    PerceptionSystems::Scope.after(PerceptionSystems::Bearings),
                 ),
             )
             .add_systems(OnEnter(AppState::Dive), passive::start_sweep)
@@ -195,6 +207,22 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedLast,
                 hearing::hash_hearing.in_set(DeterminismSystems::Contribute),
+            )
+            .init_resource::<BearingRing>()
+            .init_resource::<SweepSmear>()
+            .configure_sets(
+                FixedUpdate,
+                PerceptionSystems::Bearings
+                    .after(PerceptionSystems::Hearing)
+                    .after(PerceptionSystems::Passive)
+                    .after(SettingsSystems::Apply),
+            )
+            .add_systems(OnExit(AppState::Dive), bearing::clear_bearings)
+            .add_systems(
+                FixedUpdate,
+                bearing::derive_bearings
+                    .in_set(PerceptionSystems::Bearings)
+                    .run_if(in_state(AppState::Dive)),
             );
     }
 }

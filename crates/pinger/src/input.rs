@@ -37,6 +37,7 @@
 //! | [`ToggleThrusters`] | `C` | Select | toggles the `thrusters` lever |
 //! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
 //! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
+//! | [`ToggleBearingRing`] | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
 //!
 //! The axes are spring-loaded: the lever follows the key or stick every
 //! frame and returns to 0 on release. Buttons act once per press
@@ -52,11 +53,14 @@ use bevy::ecs::message::Messages;
 use bevy::input::gamepad::{Gamepad, GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
-use pinger_agent_protocol::{PilotAction, PilotCommand, PingKind, TrimSetting, UiCommand};
+use pinger_agent_protocol::{
+    PilotAction, PilotCommand, PingKind, SettingValue, TrimSetting, UiCommand,
+};
 
 use crate::command::PendingCommands;
 use crate::perception::ImpactObservation;
 use crate::runtime::RuntimeMode;
+use crate::settings::{BEARING_RING_KEY, Settings};
 use crate::state::AppState;
 use crate::tuning::Tuned;
 use crate::vessel::DIVE_SELECT_ID;
@@ -167,6 +171,11 @@ pub struct Manipulator;
 #[action_output(bool)]
 pub struct ThrowDecoy;
 
+/// Dive: the accessibility bearing ring on/off (P5-06).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ToggleBearingRing;
+
 /// Keyboard and gamepad → [`PendingCommands`]. Added by
 /// [`PingerCorePlugin`](crate::PingerCorePlugin) when
 /// [`human_input_available`]; needs `InputPlugin`, `StatesPlugin`, the
@@ -218,6 +227,13 @@ impl Plugin for HumanInputPlugin {
         on_press::<ToggleScrubber>(app, |p| lever(p, |l| l.scrubber = !l.scrubber));
         on_press::<ToggleHeater>(app, |p| lever(p, |l| l.heater = !l.heater));
         on_press::<ToggleThrusters>(app, |p| lever(p, |l| l.thrusters = !l.thrusters));
+        app.add_observer(
+            |_: On<Start<ToggleBearingRing>>,
+             settings: Res<Settings>,
+             mut pending: ResMut<PendingCommands>| {
+                toggle_setting(&mut pending, &settings, BEARING_RING_KEY);
+            },
+        );
 
         #[cfg(feature = "dev")]
         app.add_systems(
@@ -289,6 +305,27 @@ fn ping(kind: PingKind) -> PilotAction {
 
 fn push(pending: &mut PendingCommands, action: PilotAction) {
     pending.push_action(action);
+}
+
+/// Queue flipping on/off setting `key`: the opposite of its value after
+/// whatever is already queued for the next tick (two presses in one frame
+/// cancel out).
+pub fn toggle_setting(pending: &mut PendingCommands, settings: &Settings, key: &str) {
+    let mut now = *settings;
+    for cmd in pending.queued_ui() {
+        if let UiCommand::SetSetting { key: k, value } = cmd
+            && k == key
+        {
+            now.apply(k, value);
+        }
+    }
+    let Some(on) = now.get_bool(key) else {
+        return;
+    };
+    pending.push_ui(UiCommand::SetSetting {
+        key: key.into(),
+        value: SettingValue::Bool(!on),
+    });
 }
 
 /// Change the held levers.
@@ -392,6 +429,7 @@ fn spawn_dive_controls(mut commands: Commands) {
     button::<DiveControls, ToggleThrusters>(c, ctx, &[K::KeyC], &[G::Select]);
     button::<DiveControls, Manipulator>(c, ctx, &[K::KeyE], &[G::South]);
     button::<DiveControls, ThrowDecoy>(c, ctx, &[K::KeyG], &[G::RightTrigger2]);
+    button::<DiveControls, ToggleBearingRing>(c, ctx, &[K::KeyH], &[]);
 }
 
 /// A button action `A` in context `C` bound to `keys` and `buttons`.
@@ -436,6 +474,32 @@ fn axis<A: InputAction>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggling_a_setting_flips_what_is_queued() {
+        let mut pending = PendingCommands::default();
+        let off = Settings::default();
+        toggle_setting(&mut pending, &off, BEARING_RING_KEY);
+        assert_eq!(
+            pending.queued_ui(),
+            [UiCommand::SetSetting {
+                key: BEARING_RING_KEY.into(),
+                value: SettingValue::Bool(true)
+            }]
+        );
+        // A second press before the tick latches flips it back.
+        toggle_setting(&mut pending, &off, BEARING_RING_KEY);
+        assert_eq!(
+            pending.queued_ui()[1],
+            UiCommand::SetSetting {
+                key: BEARING_RING_KEY.into(),
+                value: SettingValue::Bool(false)
+            }
+        );
+        // Unknown keys queue nothing.
+        toggle_setting(&mut pending, &off, "audio.master");
+        assert_eq!(pending.queued_ui().len(), 2);
+    }
 
     #[test]
     fn trim_notches_stop_at_the_ends() {

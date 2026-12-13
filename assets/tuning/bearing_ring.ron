@@ -1,0 +1,45 @@
+// Where heard sounds came from, on the scope (pinger::perception::BearingRingTuning, P5-06).
+// Both views draw what the hydrophone hears (HeardCues, hearing.ron), never true positions,
+// and only contacts: the sub's own sounds have no bearing and light nothing.
+//
+// * The accessibility bearing ring: arcs just inside the PPI rim, one per bearing sector,
+//   lit by the contacts heard there. Off by default: setting `access.bearing_ring`
+//   (UiCommand::SetSetting, key H in a dive).
+// * The sweep smear: a faint streak from the sub along each heard contact's bearing, out to
+//   the passive sweep's range (passive.ron), so the sub's own noise masks it like the sweep.
+//   Always on; smear_brightness 0 switches it off.
+//
+// Brightnesses are phosphor persistence units (the CRT shows 1 - exp(-1.5 x)).
+// Hot-reloads under `cargo dev`.
+(
+    // ---- ring ----
+    // Sector width, degrees (360 must be a whole multiple; 5-90). Sectors are centred on
+    // multiples of it: with 30, north is 345-15 degrees.
+    sector_deg: 30.0,
+    // An arc fades linearly to dark this long after its last cue, s.
+    fade_s: 3.0,
+    // Intensity from the cue's received level: min_intensity at level_dim_db (and below),
+    // rising linearly to 1 at level_full_db. The hydrophone hears from about 60 dB.
+    level_dim_db: 60.0,
+    level_full_db: 100.0,
+    min_intensity: 0.35,
+    // A fully lit arc (0.2 shows at about 26 % in linear light: well below a near ping
+    // return at 50-99 %, above a fresh sweep dot at 11 %).
+    arc_brightness: 0.2,
+    // Share of a sector its arc covers; the rest is a gap between arcs.
+    arc_fill: 0.8,
+    // Ring radius, fraction of the PPI radius, and its thickness in pixels.
+    radius: 0.93,
+    width_px: 3.0,
+    // The whole ring, barely visible, while the setting is on (0: only lit arcs).
+    track_brightness: 0.006,
+
+    // ---- sweep smear ----
+    // A streak at the sub (0.04 shows at about 6 %, dimmer than a fresh sweep dot); it tapers to
+    // dark at the sweep's range.
+    smear_brightness: 0.04,
+    // A smeared bearing fades linearly to dark this long after its last cue, s.
+    smear_fade_s: 2.0,
+    // Streak thickness, pixels.
+    smear_width_px: 2.0,
+)

@@ -48,9 +48,9 @@ use crate::crt::CrtTuning;
 use crate::perception::hud;
 use crate::perception::passive::{DOT_QUANTUM_M, RANGE_QUANTUM_M};
 use crate::perception::{
-    AmbientSweep, Elevation, Fathometer, FathometerState, HeardCue, HearingState, HudState,
-    ImpactObservation, LatestScreenshot, PassiveObservation, ScopeObservation, ScopeTuning,
-    SonarObservation,
+    AmbientSweep, BearingRingTuning, Elevation, Fathometer, FathometerState, HeardCue,
+    HearingState, HudState, ImpactObservation, LatestScreenshot, PassiveObservation,
+    ScopeObservation, ScopeTuning, SonarObservation, SweepSmear,
 };
 use crate::perception::{ImpactFeel, ImpactSide};
 use crate::sim::SimTick;
@@ -278,6 +278,12 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
                 world.get_resource::<Tuned<PassiveTuning>>(),
             ) {
                 obs = obs.with_sweep(sweep, f.pos, passive, crt.green_gain);
+                if let (Some(smear), Some(t)) = (
+                    world.get_resource::<SweepSmear>(),
+                    world.get_resource::<Tuned<BearingRingTuning>>(),
+                ) {
+                    obs = obs.with_smear(smear, f.pos, t, crt.green_gain);
+                }
             }
             match obs.to_frame(cfg.scope_png.then_some(&crt.0)) {
                 Ok(frame) => Some(frame),

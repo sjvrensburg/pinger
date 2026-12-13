@@ -37,6 +37,7 @@ LB/RB (L1/R1).
 | Thrusters on/off | `C` | Select | `thrusters` lever |
 | Manipulator arm | `E` | South (A) | `PilotAction::Manipulator` |
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
+| Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
 
 Notes:
 
@@ -51,6 +52,12 @@ Notes:
   `assets/tuning/motion.ron`), so the propeller never cavitates.
 * Toggles act on press; holding a button does not repeat it. A held ping key
   fires one ping.
+* **Bearing ring** (P5-06): an accessibility aid that shows where heard
+  contacts are as faint arcs just inside the scope's rim, one per 30° sector,
+  brighter for louder sounds, fading over 3 s. It shows only what the
+  hydrophone hears (never the sub's own sounds, nothing masked by its noise),
+  so it gives no more than listening does. Tunables in
+  `assets/tuning/bearing_ring.ron`. The setting is not saved between runs yet.
 
 ## Replay viewer
 

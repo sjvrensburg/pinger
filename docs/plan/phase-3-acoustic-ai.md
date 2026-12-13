@@ -233,6 +233,9 @@ games at once. Encounter and survival definition: open question Q62. Re-run afte
 - **Note (P2-18):** heard contacts should also smear their bearing on the passive ambient sweep (a faint
   streak along the cue's quantised bearing, masked like the sweep by own noise), so a listening pilot sees where a
   sound came from without seeing the creature. Not specified yet; decide with the P3 playtest.
+  **Built (P5-06):** `SweepSmear` (`crates/pinger/src/perception/bearing.rs`): a faint streak from the sub
+  along each heard non-self cue's bearing out to the sweep's masked range, tapering to dark, fading over 2 s;
+  on by default, `smear_brightness` in `assets/tuning/bearing_ring.ron` (Q95).
 
 ### P3-11 · Oracle channel
 - **Depends:** P2-14, P3-06

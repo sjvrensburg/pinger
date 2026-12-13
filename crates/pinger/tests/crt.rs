@@ -9,7 +9,7 @@ use std::path::Path;
 use bevy::prelude::*;
 use naga::{AddressSpace, TypeInner};
 use pinger::LaunchOptions;
-use pinger::crt::{CrtCamera, CrtParams, CrtScreen, CrtTuning, PassiveParams};
+use pinger::crt::{BearingParams, CrtCamera, CrtParams, CrtScreen, CrtTuning, PassiveParams};
 use pinger::runtime::RuntimeMode;
 use pinger::testing::{headless_app_with, step_fixed};
 use pinger::tuning::Tuned;
@@ -121,6 +121,55 @@ fn passive_params_match_the_wgsl_struct() {
 }
 
 #[test]
+fn bearing_params_match_the_wgsl_struct() {
+    let module = shader();
+    let (_, ty) = module
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("BearingParams"))
+        .expect("struct BearingParams");
+    let TypeInner::Struct { members, span } = &ty.inner else {
+        panic!("BearingParams is not a struct");
+    };
+    assert_eq!(*span as usize, size_of::<BearingParams>());
+    let rust: &[(&str, usize)] = &[
+        ("sectors", offset_of!(BearingParams, sectors)),
+        ("smears", offset_of!(BearingParams, smears)),
+        ("sector_count", offset_of!(BearingParams, sector_count)),
+        ("smear_count", offset_of!(BearingParams, smear_count)),
+        ("ring_radius", offset_of!(BearingParams, ring_radius)),
+        ("ring_width_px", offset_of!(BearingParams, ring_width_px)),
+        ("arc_fill", offset_of!(BearingParams, arc_fill)),
+        ("track", offset_of!(BearingParams, track)),
+        ("_pad0", offset_of!(BearingParams, _pad0)),
+        ("_pad1", offset_of!(BearingParams, _pad1)),
+    ];
+    assert_eq!(members.len(), rust.len(), "member count");
+    for (m, (name, offset)) in members.iter().zip(rust) {
+        assert_eq!(m.name.as_deref(), Some(*name), "member order");
+        assert_eq!(m.offset as usize, *offset, "BearingParams.{name} offset");
+    }
+    // The arrays are as long as the Rust ones.
+    for (name, len) in [
+        ("sectors", pinger::crt::bearing::RING_VEC4S),
+        ("smears", pinger::perception::bearing::MAX_SMEAR_STREAKS),
+    ] {
+        let m = members
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name))
+            .expect("member");
+        let TypeInner::Array { size, .. } = module.types[m.ty].inner else {
+            panic!("{name} is not an array");
+        };
+        assert_eq!(
+            size,
+            naga::ArraySize::Constant(std::num::NonZeroU32::new(len as u32).expect("non-zero")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn crt_bindings_are_the_material_group() {
     let module = shader();
     let group = bevy::sprite_render::MATERIAL_2D_BIND_GROUP_INDEX as u32;
@@ -131,7 +180,7 @@ fn crt_bindings_are_the_material_group() {
         found.push((b.binding, var.name.clone().expect("named"), var.space));
     }
     found.sort_by_key(|f| f.0);
-    assert_eq!(found.len(), 5);
+    assert_eq!(found.len(), 6);
     assert_eq!((found[0].0, found[0].1.as_str()), (0, "params"));
     assert_eq!(found[0].2, AddressSpace::Uniform);
     assert_eq!((found[1].0, found[1].1.as_str()), (1, "phosphor"));
@@ -140,6 +189,9 @@ fn crt_bindings_are_the_material_group() {
     assert_eq!((found[3].0, found[3].1.as_str()), (3, "passive"));
     assert_eq!(found[3].2, AddressSpace::Uniform);
     assert_eq!((found[4].0, found[4].1.as_str()), (4, "passive_dots"));
+    // P5-06: the bearing ring and sweep smear.
+    assert_eq!((found[5].0, found[5].1.as_str()), (5, "bearings"));
+    assert_eq!(found[5].2, AddressSpace::Uniform);
     let ep: Vec<_> = module
         .entry_points
         .iter()

@@ -31,6 +31,7 @@ impl Plugin for PingerCorePlugin {
         app.add_plugins((
             crate::sim::SimClockPlugin,
             crate::command::CommandPlugin,
+            crate::settings::SettingsPlugin,
             crate::determinism::DeterminismPlugin,
             crate::tuning::GameTunablesPlugin,
             crate::wave::WavePlugin,

@@ -282,6 +282,12 @@ Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 b
 `listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `hud.decoys` in P3-07: clatter charges left (3 per dive), thrown along the heading by `PilotAction::Decoy` (a no-op with none left), heard as the self cue `clatter.launch` and, once the charge lands, as 3–6 non-self `clatter.click` cues over ~10 s (they never light the scope; where a charge lies is oracle-only, `oracle.decoys`, Q68–Q70); `dive_end` in P3-06: present once the dive is over (`tick`, `cause`: `hull_breached` when the hull reaches 0 %), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0), so an agent should `reset`;
 `UiScreen` in P6-01). Every new field is optional.
 
+Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in replays):
+`access.bearing_ring` (P5-06, bool, off by default) turns on the accessibility bearing ring, faint arcs at
+the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
+cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
+keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+
 ## Examples
 
 <!-- BEGIN GENERATED EXAMPLES -->

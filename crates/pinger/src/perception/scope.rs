@@ -68,7 +68,8 @@
 //! full-resolution raster (one cell per pixel). In a dive the passive ambient
 //! sweep (P2-18) is drawn into the green channel as the composite draws it
 //! ([`ScopeObservation::with_passive`]: the brightest of the dot raster and
-//! the beam line, by `max`); it is not one of the wire planes.
+//! the beam line, by `max`); it is not one of the wire planes. So is the
+//! heard-bearing smear on it (P5-06, [`ScopeObservation::with_smear`]).
 //!
 //! # When it is built
 //! [`capture_scope`] runs in `FixedUpdate`
@@ -88,6 +89,7 @@ use pinger_core::CellCoord;
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
+use super::bearing::{BearingRingTuning, SweepSmear};
 use super::passive::{AmbientSweep, PassiveRaster, SweepLine};
 use crate::crt::CrtTuning;
 use crate::crt::mapping::tone;
@@ -408,6 +410,49 @@ impl ScopeObservation {
         self.with_passive(&raster, Some(&line))
     }
 
+    /// Draw the heard-bearing smear (P5-06) into [`Self::passive`] by `max`,
+    /// as the composite does: each streak from the sub at `sub` (metres)
+    /// `smear_width_px` pixels wide, tapering to dark at its length.
+    pub fn with_smear(
+        mut self,
+        smear: &SweepSmear,
+        sub: Vec2,
+        tuning: &BearingRingTuning,
+        green_gain: f32,
+    ) -> Self {
+        if smear.streaks.is_empty() {
+            return self;
+        }
+        let g = self.geometry;
+        let size = self.size;
+        let (up, right) = (g.up, g.right());
+        let k = g.span_cells / size as f32;
+        let r2 = (g.span_cells * 0.5).powi(2);
+        let centre = g.centre.as_vec2();
+        let half_width_m = 0.5 * tuning.smear_width_px * k * CELL_SIZE_M;
+        let n = (size as usize).pow(2);
+        if self.passive.len() != n {
+            self.passive = vec![0; n];
+        }
+        for y in 0..size {
+            for x in 0..size {
+                let px = (x as f32 + 0.5 - size as f32 * 0.5) * k;
+                let py = (size as f32 * 0.5 - y as f32 - 0.5) * k;
+                if px * px + py * py > r2 {
+                    continue;
+                }
+                let world = (centre + px * right + py * up) * CELL_SIZE_M;
+                let b = smear.brightness(world - sub, half_width_m, tuning, green_gain);
+                if b > 0.0 {
+                    let i = (y * size + x) as usize;
+                    let v = (b * 255.0).round().clamp(0.0, 255.0) as u8;
+                    self.passive[i] = self.passive[i].max(v);
+                }
+            }
+        }
+        self
+    }
+
     /// Build from the backend's [`PhosphorField`] for a focus pose and the
     /// scope's `view_cells`; `None` while the field has no data (before the
     /// first CPU tick, and always on the GPU backend).
@@ -569,6 +614,8 @@ pub(super) fn capture_scope(
     focus: Query<&WaveFocus>,
     sweep: Option<Res<AmbientSweep>>,
     passive: Res<Tuned<PassiveTuning>>,
+    smear: Option<Res<SweepSmear>>,
+    bearing: Res<Tuned<BearingRingTuning>>,
     mut capture: ResMut<ScopeCapture>,
     mut latest: ResMut<LatestScope>,
 ) {
@@ -580,7 +627,13 @@ pub(super) fn capture_scope(
     latest.0 =
         ScopeObservation::from_field(&field, focus, crt.view_cells, &tuning).map(|obs| {
             match (sweep.as_deref(), focus) {
-                (Some(sweep), Some(f)) => obs.with_sweep(sweep, f.pos, &passive, crt.green_gain),
+                (Some(sweep), Some(f)) => {
+                    let obs = obs.with_sweep(sweep, f.pos, &passive, crt.green_gain);
+                    match smear.as_deref() {
+                        Some(smear) => obs.with_smear(smear, f.pos, &bearing, crt.green_gain),
+                        None => obs,
+                    }
+                }
                 _ => obs,
             }
         });

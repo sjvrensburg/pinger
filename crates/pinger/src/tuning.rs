@@ -42,7 +42,7 @@ use crate::ai::ListenerBodyTuning;
 use crate::crt::CrtTuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::hud::HudTuning;
-use crate::perception::{FathometerTuning, HydrophoneTuning, ScopeTuning};
+use crate::perception::{BearingRingTuning, FathometerTuning, HydrophoneTuning, ScopeTuning};
 use crate::runtime::RuntimeMode;
 use crate::vessel::{ClatterTuning, DiveTuning, ImpactTuning};
 
@@ -275,6 +275,14 @@ impl Tunable for ClatterTuning {
 
     fn validate(&self) -> Result<(), String> {
         ClatterTuning::validate(self)
+    }
+}
+
+impl Tunable for BearingRingTuning {
+    const NAME: &'static str = "bearing_ring";
+
+    fn validate(&self) -> Result<(), String> {
+        BearingRingTuning::validate(self)
     }
 }
 
@@ -553,6 +561,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<ListenerBodyTuning>::default(),
             TunablesPlugin::<DiveTuning>::default(),
             TunablesPlugin::<ClatterTuning>::default(),
+            TunablesPlugin::<BearingRingTuning>::default(),
         ));
     }
 }

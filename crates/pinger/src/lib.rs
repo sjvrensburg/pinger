@@ -69,6 +69,7 @@ pub mod perception;
 pub mod presentation;
 pub mod runtime;
 pub mod sandbox;
+pub mod settings;
 pub mod sim;
 pub mod state;
 pub mod testing;

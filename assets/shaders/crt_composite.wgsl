@@ -35,6 +35,13 @@
 // centre, `texel_cells` per texel) and a one-pixel beam line from the centre
 // out to the range, both blended into the green channel by `max` so a ping's
 // glow over a dot does not add up. `texel_cells` 0 switches it off.
+//
+// Bearing ring and sweep smear (P5-06, `crates/pinger/src/crt/bearing.rs`):
+// what the hydrophone hears, as phosphor. The ring is a set of arcs just
+// inside the PPI rim, one per lit bearing sector (persistence per sector,
+// `sector_count` 0: no ring), plus a faint track; the smear is up to 16
+// streaks from the PPI centre along heard bearings, tapering to dark at the
+// sweep's range. Both go through the green tone curve and blend by `max`.
 
 // keep in sync with pinger::crt::params::CrtParams (160 bytes)
 struct CrtParams {
@@ -80,6 +87,20 @@ struct PassiveParams {
     _pad2: u32,
 }
 
+// keep in sync with pinger::crt::bearing::BearingParams (576 bytes)
+struct BearingParams {
+    sectors: array<vec4<f32>, 18>,
+    smears: array<vec4<f32>, 16>,
+    sector_count: u32,
+    smear_count: u32,
+    ring_radius: f32,
+    ring_width_px: f32,
+    arc_fill: f32,
+    track: f32,
+    _pad0: u32,
+    _pad1: u32,
+}
+
 @group(2) @binding(0) var<uniform> params: CrtParams;
 @group(2) @binding(1) var phosphor: texture_2d<f32>;
 // Presentation overlay (pinger::crt::CrtOverlay), same storage order as `phosphor`.
@@ -87,6 +108,8 @@ struct PassiveParams {
 // Passive ambient sweep (pinger::crt::passive): beam and dot texture.
 @group(2) @binding(3) var<uniform> passive: PassiveParams;
 @group(2) @binding(4) var passive_dots: texture_2d<f32>;
+// Bearing ring and sweep smear (pinger::crt::bearing).
+@group(2) @binding(5) var<uniform> bearings: BearingParams;
 
 struct FragmentIn {
     @builtin(position) position: vec4<f32>,
@@ -206,6 +229,46 @@ fn passive_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
     return b;
 }
 
+// Sweep smear brightness (after the tone curve) at `offset` cells from the
+// PPI centre: the brightest streak there.
+fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
+    var b = 0.0;
+    for (var i = 0u; i < min(bearings.smear_count, 16u); i = i + 1u) {
+        let s = bearings.smears[i];
+        let dir = vec2<f32>(sin(s.x), cos(s.x));
+        let along = dot(offset, dir);
+        let across = offset.x * dir.y - offset.y * dir.x;
+        if along >= 0.0 && along <= s.y && s.y > 0.0 {
+            let p = s.z * (1.0 - along / s.y);
+            b = max(b, tone(p, params.green_gain) * line(across / cells_per_px, 2.0 * s.w));
+        }
+    }
+    return b;
+}
+
+// Bearing ring brightness (after the tone curve) at `offset` cells from the
+// PPI centre, `from_ring_px` pixels from the ring's radius.
+fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> f32 {
+    let n = min(bearings.sector_count, 72u);
+    if n == 0u {
+        return 0.0;
+    }
+    let radial = line(from_ring_px, bearings.ring_width_px);
+    if radial <= 0.0 {
+        return 0.0;
+    }
+    // Compass bearing in sectors (sector k centred on k sectors).
+    let turn = atan2(offset.x, offset.y) / TAU;
+    let pos = (turn - floor(turn)) * f32(n);
+    let nearest = round(pos);
+    let k = u32(nearest) % n;
+    let off = abs(pos - nearest);
+    let half = 0.5 * bearings.arc_fill;
+    let ends = 1.0 - smoothstep(half - 0.06, half, off);
+    let arc = bearings.sectors[k / 4u][k % 4u] * ends;
+    return tone(max(arc, bearings.track), params.green_gain) * radial;
+}
+
 @fragment
 fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let res = params.resolution;
@@ -228,6 +291,9 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     if ppi.ok {
         let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
         lit.x = max(lit.x, passive_at(ppi.offset, cells_per_px));
+        lit.x = max(lit.x, smear_at(ppi.offset, cells_per_px));
+        let from_ring_px = (ppi.radius - params.ppi_radius * bearings.ring_radius) / px;
+        lit.x = max(lit.x, ring_at(ppi.offset, from_ring_px));
     }
     var colour = palette(lit) * inside;
     if params.glow_intensity > 0.0 && ppi.ok {

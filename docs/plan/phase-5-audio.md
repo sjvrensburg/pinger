@@ -14,7 +14,7 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 | P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | todo |
 | P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | todo |
 | P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | todo |
-| P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | todo |
+| P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (SHA) |
 | P5-07 | Haptics (gamepad rumble) | P2-13 | F | todo |
 | P5-08 | Audio scheduling tests | P5-03 | F | todo |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | todo |
@@ -56,6 +56,14 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 - **Spec:** An optional ring around the sub showing loud passive contacts as arcs quantised to 30°, with intensity
   by received level. It renders `HeardCue`s (P3-10), what the **sub** hears, not true positions. Off by default.
 - **Acceptance:** it shows the same contacts a hearing player would hear, no more.
+- **Built:** `crates/pinger/src/perception/bearing.rs` (`BearingRing`, `SweepSmear`: headless data stepped
+  each fixed tick from the hydrophone's active cues), `crates/pinger/src/crt/bearing.rs` + `assets/shaders/crt_composite.wgsl`
+  (binding 5: arcs and streaks as green phosphor, by `max`), `crates/pinger/src/settings.rs` (the first player
+  setting, `access.bearing_ring`, applied from `UiCommand::SetSetting` in `FixedUpdate`; key `H`),
+  `assets/tuning/bearing_ring.ron`. Arcs just inside the PPI rim, 12 × 30°, intensity by received level, fading
+  over 3 s; self cues never light it; off by default (Q93, Q94). Also the heard-bearing smear on the passive
+  sweep (P3-10 note, Q95). Tests: `perception::bearing` unit tests, `tests/bearing_ring.rs` (headless, and
+  `gpu_the_scope_draws_the_ring_and_smear_faintly_where_heard`).
 
 ### P5-07 · Haptics
 - **Spec:** Rumble (via gilrs, through Bevy) on impacts, ballast blows and Listener proximity (low-frequency pulse). Toggle in settings.

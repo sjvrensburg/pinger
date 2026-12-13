@@ -49,7 +49,11 @@
 //! * P2-18: [`passive`] draws the passive ambient sweep (faint dots and the
 //!   beam line) in a dive: its own uniform and texture (bindings 3 and 4),
 //!   never [`CrtOverlay`].
+//! * P5-06: [`bearing`] draws the accessibility bearing ring (arcs just
+//!   inside the PPI rim) and the heard-bearing smear on the passive sweep:
+//!   their own uniform (binding 5).
 
+pub mod bearing;
 pub mod jolt;
 pub mod layout;
 pub mod mapping;
@@ -68,6 +72,7 @@ use bevy::shader::ShaderRef;
 use bevy::sprite_render::{Material2d, Material2dPlugin};
 use bevy::transform::TransformSystems;
 
+pub use bearing::{BearingParams, CrtBearings};
 pub use layout::CrtLayout;
 pub use params::{CrtFrameInputs, CrtParams, view_centre};
 pub use passive::{CrtPassive, PASSIVE_DOTS_IMAGE, PassiveParams};
@@ -102,7 +107,8 @@ pub struct CrtOverlay {
 }
 
 /// The composite material: the uniform, the phosphor display texture, the
-/// overlay, and the passive ambient sweep (P2-18).
+/// overlay, the passive ambient sweep (P2-18), and the bearing ring and
+/// sweep smear (P5-06).
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct CrtMaterial {
     /// `@group(2) @binding(0)`.
@@ -122,6 +128,10 @@ pub struct CrtMaterial {
     /// ([`PASSIVE_DOTS_IMAGE`], read with `textureLoad`).
     #[texture(4)]
     pub passive_dots: Handle<Image>,
+    /// `@group(2) @binding(5)`: the bearing ring and sweep smear
+    /// ([`CrtBearings`]; all zero: off).
+    #[uniform(5)]
+    pub bearings: BearingParams,
 }
 
 impl Material2d for CrtMaterial {
@@ -166,9 +176,10 @@ impl Plugin for CrtPlugin {
                 Startup,
                 (passive::init_passive_image, spawn_default_view).chain(),
             )
+            .init_resource::<CrtBearings>()
             .add_systems(
                 PostUpdate,
-                (passive::paint_passive, update_crt)
+                (passive::paint_passive, bearing::paint_bearings, update_crt)
                     .chain()
                     .after(CameraUpdateSystems),
             )
@@ -219,6 +230,7 @@ pub fn spawn_crt_view(
             overlay,
             passive: PassiveParams::default(),
             passive_dots: PASSIVE_DOTS_IMAGE,
+            bearings: BearingParams::default(),
         })),
         Transform::default(),
         RenderLayers::layer(layer),
@@ -288,6 +300,7 @@ fn update_crt(
     primary: Option<Res<CrtPrimaryView>>,
     overlay: Option<Res<CrtOverlay>>,
     passive: Option<Res<CrtPassive>>,
+    bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
 ) {
@@ -327,13 +340,15 @@ fn update_crt(
             }
         }
         let sweep = passive.as_deref().copied().unwrap_or_default().0;
+        let heard = bearings.as_deref().copied().unwrap_or_default().0;
         if materials
             .get(&material.0)
-            .is_some_and(|m| m.params != params || m.passive != sweep)
+            .is_some_and(|m| m.params != params || m.passive != sweep || m.bearings != heard)
             && let Some(mut m) = materials.get_mut(&material.0)
         {
             m.params = params;
             m.passive = sweep;
+            m.bearings = heard;
         }
     }
 }
