@@ -1,8 +1,8 @@
-// Procedural sector generator (pinger_procgen::GenConfig, P4-01..P4-06).
+// Procedural sector generator (pinger_procgen::GenConfig, P4-01..P4-07).
 // Loaded by `cargo trenchgen` (--config overrides); the game reads it from P4-10.
 // Metres everywhere, depth positive down. A field left out takes the struct
 // default, which equals this file: keep sections complete.
-// Defaults and their reasons: open questions Q73-Q87.
+// Defaults and their reasons: open questions Q73-Q87, Q97-Q99.
 (
     band: (
         // The vertical slice: one 200 m band (slices 3000-3195 m, 5 m apart)
@@ -187,5 +187,35 @@
         patrol_avoid_entry: true,
         patrol_spawn_distance_m: 120.0,
         patrol_pair_fallback: true,
+    ),
+    // Headless readability check (P4-07, Q97-Q99): the game's Pulse and four
+    // Sweeps (N, E, S, W) fired from each chamber's centre on the CPU wave
+    // solver, 1 m cells, in the slice at the centre's depth.
+    readability: (
+        enabled: true,
+        // Reject the seed when a chamber fails a threshold (false: measure only).
+        reject: true,
+        // The chamber's walls: near-wall water joined to its centre within
+        // boundary_reach radii. The cropped window keeps window_margin_m
+        // more, then the solver's sponge.
+        boundary_reach: 1.3,
+        window_margin_m: 16.0,
+        sweep_headings: 4,
+        // Run each ping until its front is listen_m past the farthest cell.
+        listen_m: 40.0,
+        // Clutter (Pulse): late energy (late_window_m after each cell's
+        // direct arrival) over direct energy (the wavelet +- direct_slack_m).
+        direct_slack_m: 4.0,
+        late_window_m: 100.0,
+        // A wall cell is lit when its scope return (envelope x edge_gain x
+        // reflection) reaches lit_return: 0.08 shows at 11 % brightness, as
+        // bright as a fresh passive-sweep dot.
+        lit_return: 0.08,
+        // A dead zone: never-lit wall cells in a run at least this long.
+        dead_zone_arc_m: 20.0,
+        // Thresholds (seeds 0-199: 90.5 % accepted, Q99).
+        min_coverage: 0.85,
+        max_clutter: 1.0,
+        max_dead_zones: 0,
     ),
 )

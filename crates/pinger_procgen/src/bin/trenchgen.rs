@@ -1,36 +1,83 @@
-//! `cargo trenchgen --seed <u64> [--sector <n>] [--config <path>] [--graph <out.svg>] [--png <dir>]`
+//! `cargo trenchgen --seed <u64> [--sector <n>] [--config <path>] [--out <dir>]
+//! [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]`
 //!
-//! Development CLI for the generator. Generates one sector, prints its stage
-//! seeds, the time it took and a summary, with `--graph` writes the graph as
-//! an SVG (plan view and side view), and with `--png` writes PNG images of the
-//! carved volume (see [`write_pngs`]). P4-08 grows it to `graph.dot`,
-//! readability metrics as JSON and batches over many seeds.
+//! Development CLI for the generator (P4-08).
+//!
+//! **One seed** (default): prints the stage seeds, the time each part took, a
+//! summary with every chamber's readability, and whether the seed is
+//! accepted. A seed rejected only for readability is still dumped, so you can
+//! see why. `--out DIR` writes `metrics.json`, `graph.dot`, `graph.svg`, the
+//! PNG images of [`write_pngs`] and `readability_cNN.png` per chamber
+//! ([`dump::readability_raster`]); `--slices a..b` writes `slice_NN.png` for
+//! slices `a` to `b - 1` instead of the chamber and placement depths.
+//! `--graph` and `--png` write just the SVG or just the PNG images.
+//!
+//! **Batch** (`--batch K`): seeds `seed .. seed + K`, one after the other.
+//! Prints the acceptance rate, the rejection reasons, the distribution of
+//! every readability metric (per chamber and per seed) and of the times.
+//! With `--out DIR` it writes `batch.json` (one record per seed) and images
+//! of the `--worst M` (default 4) chambers by coverage, clutter and longest
+//! dead run.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use pinger_core::Seed;
-use pinger_core::units::SLICE_SPACING_M;
+use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M};
 use pinger_procgen::dump::{Raster, SectionAxis};
-use pinger_procgen::{GenConfig, GeneratedSector, PassageKind, STAGES, dump, generate, stage_seed};
+use pinger_procgen::readability::{self, ChamberReadability};
+use pinger_procgen::{
+    GenConfig, GenError, GeneratedSector, PassageKind, ReadabilityAcoustics, STAGES, SectorMetrics,
+    dump, generate, stage_seed,
+};
+use serde::Serialize;
 
 const USAGE: &str = "usage: trenchgen --seed <u64> [--sector <n>] [--config <procgen.ron>] \
-[--graph <out.svg>] [--png <dir>]";
+[--out <dir>] [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]";
+
+struct Args {
+    seed: u64,
+    sector: u32,
+    config: Option<PathBuf>,
+    graph_out: Option<PathBuf>,
+    png_out: Option<PathBuf>,
+    out: Option<PathBuf>,
+    slices: Option<(u32, u32)>,
+    batch: Option<u64>,
+    worst: usize,
+}
 
 fn main() {
-    let mut seed = 0u64;
-    let mut sector = 0u32;
-    let mut config: Option<PathBuf> = None;
-    let mut graph_out: Option<PathBuf> = None;
-    let mut png_out: Option<PathBuf> = None;
+    let mut a = Args {
+        seed: 0,
+        sector: 0,
+        config: None,
+        graph_out: None,
+        png_out: None,
+        out: None,
+        slices: None,
+        batch: None,
+        worst: 4,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--seed" => seed = parse_next(&mut args, "--seed"),
-            "--sector" => sector = parse_next(&mut args, "--sector"),
-            "--config" => config = Some(parse_next(&mut args, "--config")),
-            "--graph" => graph_out = Some(parse_next(&mut args, "--graph")),
-            "--png" => png_out = Some(parse_next(&mut args, "--png")),
+            "--seed" => a.seed = parse_next(&mut args, "--seed"),
+            "--sector" => a.sector = parse_next(&mut args, "--sector"),
+            "--config" => a.config = Some(parse_next(&mut args, "--config")),
+            "--graph" => a.graph_out = Some(parse_next(&mut args, "--graph")),
+            "--png" => a.png_out = Some(parse_next(&mut args, "--png")),
+            "--out" => a.out = Some(parse_next(&mut args, "--out")),
+            "--slices" => {
+                let v: String = parse_next(&mut args, "--slices");
+                a.slices = Some(parse_range(&v).unwrap_or_else(|| {
+                    eprintln!("--slices: expected a..b, got {v:?}");
+                    std::process::exit(2);
+                }));
+            }
+            "--batch" => a.batch = Some(parse_next(&mut args, "--batch")),
+            "--worst" => a.worst = parse_next(&mut args, "--worst"),
             "--" => {} // tolerate `cargo trenchgen -- --seed N`
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -42,9 +89,16 @@ fn main() {
             }
         }
     }
+    let cfg = load_config(a.config.as_deref());
+    match a.batch {
+        Some(k) => batch(&a, &cfg, k),
+        None => single(&a, &cfg),
+    }
+}
 
-    let cfg = match config {
-        Some(path) => GenConfig::load(&path).unwrap_or_else(|e| fail(&e.to_string())),
+fn load_config(path: Option<&Path>) -> GenConfig {
+    match path {
+        Some(path) => GenConfig::load(path).unwrap_or_else(|e| fail(&e.to_string())),
         None => {
             // `.cargo/config.toml` points BEVY_ASSET_ROOT at the workspace root.
             let root = std::env::var_os("BEVY_ASSET_ROOT").map(PathBuf::from);
@@ -56,66 +110,400 @@ fn main() {
                 GenConfig::default()
             }
         }
-    };
+    }
+}
 
-    let campaign = Seed(seed);
-    println!("trenchgen: campaign seed {seed}, sector {sector}");
+/// One generated seed: the sector (unless a stage before readability
+/// rejected it), the verdict and the times.
+struct Outcome {
+    sector: Option<GeneratedSector>,
+    /// `None`: accepted.
+    rejection: Option<GenError>,
+    total_s: f64,
+    readability_s: f64,
+}
+
+/// [`generate`], split so the readability check is timed on its own and a
+/// seed it rejects still yields its sector. Identical to `generate`: the
+/// check is the last stage and its metrics are slotted in unchanged.
+fn run(cfg: &GenConfig, campaign: Seed, sector: u32) -> Outcome {
+    let started = Instant::now();
+    let mut quick = cfg.clone();
+    quick.readability.enabled = false;
+    quick.readability.reject = false;
+    let generated = match generate(campaign, sector, &quick) {
+        Ok(s) => s,
+        Err(e) => {
+            return Outcome {
+                sector: None,
+                rejection: Some(e),
+                total_s: started.elapsed().as_secs_f64(),
+                readability_s: 0.0,
+            };
+        }
+    };
+    let mut generated = generated;
+    let read_started = Instant::now();
+    let metrics = readability::measure(
+        &cfg.readability,
+        &ReadabilityAcoustics::default(),
+        &generated.graph,
+        &generated.volume,
+    );
+    let readability_s = read_started.elapsed().as_secs_f64();
+    let rejection = if cfg.readability.reject {
+        readability::check(&cfg.readability, &metrics).err()
+    } else {
+        None
+    };
+    generated.metrics.readability = metrics;
+    Outcome {
+        sector: Some(generated),
+        rejection,
+        total_s: started.elapsed().as_secs_f64(),
+        readability_s,
+    }
+}
+
+/// `metrics.json` and the records of `batch.json`.
+#[derive(Serialize)]
+struct Record<'a> {
+    campaign: u64,
+    sector: u32,
+    accepted: bool,
+    rejection: Option<String>,
+    generation_s: f64,
+    readability_s: f64,
+    metrics: Option<&'a SectorMetrics>,
+}
+
+impl<'a> Record<'a> {
+    fn of(campaign: u64, sector: u32, o: &'a Outcome) -> Self {
+        Self {
+            campaign,
+            sector,
+            accepted: o.rejection.is_none(),
+            rejection: o.rejection.as_ref().map(|e| e.to_string()),
+            generation_s: o.total_s,
+            readability_s: o.readability_s,
+            metrics: o.sector.as_ref().map(|s| &s.metrics),
+        }
+    }
+}
+
+fn single(a: &Args, cfg: &GenConfig) {
+    let campaign = Seed(a.seed);
+    println!("trenchgen: campaign seed {}, sector {}", a.seed, a.sector);
     for stage in STAGES {
         println!(
             "  {stage:<12} {:#018x}",
-            stage_seed(campaign, sector, stage).0
+            stage_seed(campaign, a.sector, stage).0
         );
     }
-    let started = Instant::now();
-    let generated = generate(campaign, sector, &cfg).unwrap_or_else(|e| fail(&e.to_string()));
-    println!("  generated in {:.2} s", started.elapsed().as_secs_f64());
-    print!("{}", dump::summary(&generated));
-    if let Some(path) = graph_out {
-        std::fs::write(&path, dump::graph_svg(&generated, &cfg.band))
-            .unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
+    let o = run(cfg, campaign, a.sector);
+    println!(
+        "  generated in {:.2} s (readability check {:.2} s)",
+        o.total_s, o.readability_s
+    );
+    let Some(generated) = &o.sector else {
+        fail(&o.rejection.map_or("no sector".into(), |e| e.to_string()));
+    };
+    print!("{}", dump::summary(generated));
+    match &o.rejection {
+        None => println!("ACCEPTED"),
+        Some(e) => println!("REJECTED: {e}"),
+    }
+    if let Some(path) = &a.graph_out {
+        write_file(path, dump::graph_svg(generated, &cfg.band).as_bytes());
         println!("graph written to {}", path.display());
     }
-    if let Some(dir) = png_out {
-        write_pngs(&generated, &dir).unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+    if let Some(dir) = &a.png_out {
+        write_pngs(generated, dir, None)
+            .unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
         println!("images written to {}", dir.display());
     }
+    if let Some(dir) = &a.out {
+        std::fs::create_dir_all(dir).unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+        let record = Record::of(a.seed, a.sector, &o);
+        let json = serde_json::to_string_pretty(&record).unwrap_or_else(|e| fail(&e.to_string()));
+        write_file(&dir.join("metrics.json"), json.as_bytes());
+        write_file(
+            &dir.join("graph.dot"),
+            dump::graph_dot(generated).as_bytes(),
+        );
+        write_file(
+            &dir.join("graph.svg"),
+            dump::graph_svg(generated, &cfg.band).as_bytes(),
+        );
+        write_pngs(generated, dir, a.slices)
+            .unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+        for c in 0..generated.graph.chambers.len() {
+            let name = format!("readability_c{c:02}.png");
+            save_readability(cfg, generated, c, &dir.join(name))
+                .unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+        }
+        println!(
+            "metrics.json, graph.dot, graph.svg and images written to {}",
+            dir.display()
+        );
+    }
+}
+
+fn batch(a: &Args, cfg: &GenConfig, k: u64) {
+    println!(
+        "trenchgen: batch of {k} seeds from {}, sector {}",
+        a.seed, a.sector
+    );
+    let started = Instant::now();
+    let mut outcomes = Vec::new();
+    for seed in a.seed..a.seed + k {
+        let o = run(cfg, Seed(seed), a.sector);
+        let verdict = o
+            .rejection
+            .as_ref()
+            .map_or("accepted".to_string(), |e| format!("REJECTED: {e}"));
+        println!(
+            "  seed {seed}: {:.2} s (readability {:.2} s) {verdict}",
+            o.total_s, o.readability_s
+        );
+        outcomes.push((seed, o));
+    }
+    let wall = started.elapsed().as_secs_f64();
+    let accepted = outcomes
+        .iter()
+        .filter(|(_, o)| o.rejection.is_none())
+        .count();
+    println!(
+        "\naccepted {accepted} of {k} ({:.1} %) in {wall:.1} s",
+        100.0 * accepted as f64 / k.max(1) as f64
+    );
+    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, o) in &outcomes {
+        if let Some(e) = &o.rejection {
+            *reasons.entry(reason(e)).or_default() += 1;
+        }
+    }
+    for (r, n) in &reasons {
+        println!("  rejected for {r}: {n}");
+    }
+    let rcfg = &cfg.readability;
+    let mut chambers: Vec<(u64, &ChamberReadability)> = Vec::new();
+    for (seed, o) in &outcomes {
+        if let Some(s) = &o.sector {
+            chambers.extend(s.metrics.readability.chambers.iter().map(|c| (*seed, c)));
+        }
+    }
+    let failing = chambers
+        .iter()
+        .filter(|(_, c)| c.failure(rcfg).is_some())
+        .count();
+    println!(
+        "\n{} chambers measured, {failing} outside the thresholds \
+         (coverage >= {}, clutter <= {}, dead zones <= {} of >= {} m, lit return {})",
+        chambers.len(),
+        rcfg.min_coverage,
+        rcfg.max_clutter,
+        rcfg.max_dead_zones,
+        rcfg.dead_zone_arc_m,
+        rcfg.lit_return
+    );
+    println!(
+        "  {:<26} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "per chamber", "min", "p1", "p5", "p10", "p50", "p90", "max"
+    );
+    let field = |name: &str, f: &dyn Fn(&ChamberReadability) -> f32| {
+        let v: Vec<f64> = chambers.iter().map(|(_, c)| f64::from(f(c))).collect();
+        print_dist(name, v);
+    };
+    field("coverage", &|c| c.coverage);
+    field("pulse coverage", &|c| c.pulse_coverage);
+    field("sweep coverage", &|c| c.sweep_coverage);
+    field("clutter", &|c| c.clutter);
+    field("dead zones", &|c| c.dead_zones as f32);
+    field("longest dead run, m", &|c| c.longest_dead_arc_m);
+    field("wall cells", &|c| c.wall_cells as f32);
+    println!(
+        "  {:<26} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "per seed", "min", "p1", "p5", "p10", "p50", "p90", "max"
+    );
+    let per_seed = |name: &str, f: &dyn Fn(&SectorMetrics) -> f64| {
+        let v: Vec<f64> = outcomes
+            .iter()
+            .filter_map(|(_, o)| o.sector.as_ref())
+            .map(|s| f(&s.metrics))
+            .collect();
+        print_dist(name, v);
+    };
+    let chambers_of = |m: &SectorMetrics| m.readability.chambers.clone();
+    per_seed("worst coverage", &|m| {
+        chambers_of(m)
+            .iter()
+            .map(|c| f64::from(c.coverage))
+            .fold(f64::INFINITY, f64::min)
+    });
+    per_seed("worst clutter", &|m| {
+        chambers_of(m)
+            .iter()
+            .map(|c| f64::from(c.clutter))
+            .fold(0.0, f64::max)
+    });
+    per_seed("most dead zones", &|m| {
+        chambers_of(m)
+            .iter()
+            .map(|c| f64::from(c.dead_zones))
+            .fold(0.0, f64::max)
+    });
+    let times = |f: &dyn Fn(&Outcome) -> f64| -> Vec<f64> {
+        outcomes
+            .iter()
+            .filter(|(_, o)| o.sector.is_some())
+            .map(|(_, o)| f(o))
+            .collect()
+    };
+    print_dist("generation, s", times(&|o| o.total_s));
+    print_dist("readability check, s", times(&|o| o.readability_s));
+
+    if let Some(dir) = &a.out {
+        std::fs::create_dir_all(dir).unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+        let records: Vec<Record> = outcomes
+            .iter()
+            .map(|(seed, o)| Record::of(*seed, a.sector, o))
+            .collect();
+        let json = serde_json::to_string_pretty(&records).unwrap_or_else(|e| fail(&e.to_string()));
+        write_file(&dir.join("batch.json"), json.as_bytes());
+        let worst = |name: &str, key: &dyn Fn(&ChamberReadability) -> f32| {
+            let mut sorted = chambers.clone();
+            sorted.sort_by(|x, y| key(y.1).total_cmp(&key(x.1)));
+            for (seed, c) in sorted.iter().take(a.worst) {
+                let Some(sector) = outcomes
+                    .iter()
+                    .find(|(s, _)| s == seed)
+                    .and_then(|(_, o)| o.sector.as_ref())
+                else {
+                    continue;
+                };
+                let file = format!("worst_{name}_seed{seed}_c{:02}.png", c.chamber);
+                save_readability(cfg, sector, c.chamber as usize, &dir.join(&file))
+                    .unwrap_or_else(|e| fail(&format!("{file}: {e}")));
+                println!(
+                    "  {file}: coverage {:.0} %, clutter {:.2}, {} dead zones (longest {:.0} m)",
+                    100.0 * c.coverage,
+                    c.clutter,
+                    c.dead_zones,
+                    c.longest_dead_arc_m
+                );
+            }
+        };
+        worst("coverage", &|c| -c.coverage);
+        worst("clutter", &|c| c.clutter);
+        worst("dead_run", &|c| c.longest_dead_arc_m);
+        println!("batch.json and images written to {}", dir.display());
+    }
+}
+
+/// A rejection reason without its numbers, for tallying.
+fn reason(e: &GenError) -> String {
+    match e {
+        GenError::Unreadable { metric, .. } => format!("readability ({metric})"),
+        GenError::MaterialProportion { material, .. } => {
+            format!("material proportion ({material})")
+        }
+        GenError::ChimneyPlacement { .. } => "chimney placement".into(),
+        GenError::ChamberPlacement { .. } => "chamber placement".into(),
+        GenError::Unreachable { .. } => "unreachable chamber".into(),
+        GenError::ThermoclinePlacement { .. } => "thermocline placement".into(),
+        GenError::ListenerPatrol { .. } => "Listener patrol".into(),
+        other => other.to_string(),
+    }
+}
+
+fn print_dist(name: &str, mut v: Vec<f64>) {
+    if v.is_empty() {
+        println!("  {name:<26} (none)");
+        return;
+    }
+    v.sort_by(f64::total_cmp);
+    let q = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+    println!(
+        "  {name:<26} {:>8.3} {:>8.3} {:>8.3} {:>8.3} {:>8.3} {:>8.3} {:>8.3}",
+        v[0],
+        q(0.01),
+        q(0.05),
+        q(0.10),
+        q(0.5),
+        q(0.9),
+        v[v.len() - 1]
+    );
+}
+
+fn save_readability(
+    cfg: &GenConfig,
+    sector: &GeneratedSector,
+    chamber: usize,
+    path: &Path,
+) -> Result<(), String> {
+    let view = readability::chamber_view(
+        &cfg.readability,
+        &ReadabilityAcoustics::default(),
+        &sector.graph,
+        &sector.volume,
+        chamber,
+    );
+    let reach = cfg.readability.boundary_reach * sector.graph.chambers[chamber].radius_m;
+    save_png(
+        path,
+        &dump::readability_raster(&view, reach / CELL_SIZE_M, 3),
+    )
+}
+
+fn save_png(path: &Path, r: &Raster) -> Result<(), String> {
+    image::save_buffer(
+        path,
+        &r.rgb,
+        r.width,
+        r.height,
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Into `dir`: `placements.png` (plan of the whole band: materials, nav
 /// graph, Listener patrol, spawn, recorders, buoy, creatures; see
 /// `dump::placement_raster`), `atlas.png` (every slice, half size, shallowest
 /// top left), `slice_NN.png` at each chamber's centre depth and at each
-/// placement's depth (placements within 5 m of the slice marked), and
-/// vertical sections (1 px per metre, thermoclines dashed blue) along x
-/// through the entry and along x and y through every chimney. Solid cells are
-/// coloured by material (rock grey, silt sand, vents red, metal cyan).
-fn write_pngs(sector: &GeneratedSector, dir: &Path) -> Result<(), String> {
+/// placement's depth (or at every slice of `slices`, `a..b`), with the
+/// placements within 5 m of the slice marked, and vertical sections (1 px
+/// per metre, thermoclines dashed blue) along x through the entry and along x
+/// and y through every chimney. Solid cells are coloured by material (rock
+/// grey, silt sand, vents red, metal cyan).
+fn write_pngs(
+    sector: &GeneratedSector,
+    dir: &Path,
+    slices: Option<(u32, u32)>,
+) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let v = &sector.volume;
-    let save = |name: &str, r: &Raster| {
-        image::save_buffer(
-            dir.join(name),
-            &r.rgb,
-            r.width,
-            r.height,
-            image::ExtendedColorType::Rgb8,
-        )
-        .map_err(|e| format!("{name}: {e}"))
-    };
+    let save = |name: &str, r: &Raster| save_png(&dir.join(name), r);
     save("placements.png", &dump::placement_raster(sector))?;
     save("atlas.png", &dump::slice_atlas(v, 2, 8))?;
     let pl = &sector.placements;
-    let mut depths: Vec<f32> = sector.graph.chambers.iter().map(|c| c.centre.z).collect();
-    depths.extend([pl.spawn.at.z, pl.extraction.at.z]);
-    depths.extend(pl.recorders.iter().map(|r| r.at.z));
-    depths.extend(pl.creatures.iter().map(|c| c.home.at.z));
-    let mut slices: Vec<u32> = depths
-        .iter()
-        .map(|z| ((z - v.z_origin()) / SLICE_SPACING_M).round() as u32)
-        .collect();
-    slices.sort_unstable();
-    slices.dedup();
-    for s in slices {
+    let list: Vec<u32> = match slices {
+        Some((a, b)) => (a..b.min(v.slice_count())).collect(),
+        None => {
+            let mut depths: Vec<f32> = sector.graph.chambers.iter().map(|c| c.centre.z).collect();
+            depths.extend([pl.spawn.at.z, pl.extraction.at.z]);
+            depths.extend(pl.recorders.iter().map(|r| r.at.z));
+            depths.extend(pl.creatures.iter().map(|c| c.home.at.z));
+            let mut list: Vec<u32> = depths
+                .iter()
+                .map(|z| ((z - v.z_origin()) / SLICE_SPACING_M).round() as u32)
+                .collect();
+            list.sort_unstable();
+            list.dedup();
+            list
+        }
+    };
+    for s in list {
         let mut r = dump::slice_raster(v, s);
         let z = v.slice_depth(s);
         dump::mark_placements(&mut r, sector, |p| (p.z - z).abs() <= SLICE_SPACING_M);
@@ -142,6 +530,17 @@ fn write_pngs(sector: &GeneratedSector, dir: &Path) -> Result<(), String> {
         save(&name, &dump::section_raster(v, axis, at, t))?;
     }
     Ok(())
+}
+
+fn write_file(path: &Path, bytes: &[u8]) {
+    std::fs::write(path, bytes).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
+}
+
+/// `a..b` (slice indices).
+fn parse_range(v: &str) -> Option<(u32, u32)> {
+    let (a, b) = v.split_once("..")?;
+    let (a, b) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+    (a < b).then_some((a, b))
 }
 
 fn fail(msg: &str) -> ! {

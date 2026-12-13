@@ -20,9 +20,12 @@ thiserror.workspace = true
 rayon.workspace = true
 # PNG encoding for the `trenchgen` binary only (the library hands it raw RGB).
 image.workspace = true
+# metrics.json for the `trenchgen` binary only (P4-08).
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+insta.workspace = true
 
 [lints]
 workspace = true

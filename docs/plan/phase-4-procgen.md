@@ -9,6 +9,12 @@ Can start once P2-01/P2-04 (storage) exist. P4-07 needs P1-02 (CPU FDTD).
 **Agent gate (ADR 0008):** an oracle `completionist` bot recovers all three recorders and extracts on ≥ 95 %
 of accepted seeds (P4-11), so no accepted seed is unwinnable. `waypoint_pilot` (fair channel) completes ≥ 50 %.
 
+**Phase target (≥ 70 % of seeds accepted; deterministic; ≤ 10 s), P4-08 batch, 2026-12-13:** **met.**
+`trenchgen --seed 0 --batch 200` accepts **181 of 200 seeds (90.5 %)** with the tuned defaults; rejected: 12 for a
+readability dead zone, 5 for readability coverage, 2 for recorder spacing. A band generates in 0.22–0.37 s (the
+readability check 0.02 s of it) on the dev box; the 200-seed batch takes 59 s. Identical on one thread and on the
+default pool, pinned by snapshots (P4-09). Thresholds and distributions: open questions Q97–Q100.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |

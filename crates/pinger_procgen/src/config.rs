@@ -8,7 +8,7 @@
 //!
 //! Each stage reads its own section: `carve` (P4-03, open questions Q78–Q80),
 //! `thermal` (P4-05, Q81–Q82), `materials` (P4-04) and `placement` (P4-06,
-//! Q83–Q87). P4-07 adds the readability thresholds.
+//! Q83–Q87) and `readability` (P4-07, Q97–Q99).
 
 use std::path::Path;
 
@@ -94,6 +94,8 @@ pub struct GenConfig {
     pub materials: MaterialConfig,
     /// Spawn, recorders, extraction, creatures and the nav graph (P4-06).
     pub placement: PlacementConfig,
+    /// The headless readability check and its rejection thresholds (P4-07).
+    pub readability: ReadabilityConfig,
 }
 
 impl Default for GenConfig {
@@ -107,6 +109,7 @@ impl Default for GenConfig {
             thermal: ThermalConfig::default(),
             materials: MaterialConfig::default(),
             placement: PlacementConfig::default(),
+            readability: ReadabilityConfig::default(),
         }
     }
 }
@@ -775,6 +778,105 @@ impl PlacementConfig {
     }
 }
 
+/// The headless readability check (P4-07, open questions Q97–Q99): CPU FDTD
+/// pings from each chamber's centre, measured on the chamber's walls. See
+/// [`crate::readability`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReadabilityConfig {
+    /// Run the check at all. Off: `metrics.readability` stays empty and no
+    /// seed is rejected for readability.
+    pub enabled: bool,
+    /// Reject a seed when a chamber falls outside the thresholds below. Off:
+    /// measure only, and report the numbers in `metrics.readability`.
+    pub reject: bool,
+    /// A chamber's walls are the near-wall water cells joined to its centre
+    /// within this many chamber radii (plan view, at the centre's depth).
+    pub boundary_reach: f32,
+    /// Open space kept around that disc inside the cropped window, before
+    /// the absorbing sponge, metres.
+    pub window_margin_m: f32,
+    /// Sweeps fired from the centre, on headings evenly spread from north.
+    pub sweep_headings: u32,
+    /// Each ping runs until its front has passed the chamber's farthest
+    /// cell by this much (reflections that light hidden walls), metres.
+    pub listen_m: f32,
+    /// Clutter: a cell's direct arrival lasts the wavelet's support plus this
+    /// much travel either side of its straight-line arrival, metres.
+    pub direct_slack_m: f32,
+    /// Clutter: late energy is what arrives in this much travel after a
+    /// cell's direct arrival, metres.
+    pub late_window_m: f32,
+    /// A wall cell is lit when its scope return (envelope × the phosphor's
+    /// `edge_gain` × the wall's reflection, as `phosphor_cell` computes it)
+    /// reaches this, from any of the pings.
+    pub lit_return: f32,
+    /// A dead zone is a run of never-lit wall cells at least this long, metres.
+    pub dead_zone_arc_m: f32,
+    /// Reject a chamber whose lit share of the wall cells is below this.
+    pub min_coverage: f32,
+    /// Reject a chamber whose late (reverberant) energy exceeds this many
+    /// times its direct energy (the Pulse, over the chamber's water).
+    pub max_clutter: f32,
+    /// Reject a chamber with more dead zones than this.
+    pub max_dead_zones: u32,
+}
+
+impl Default for ReadabilityConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            reject: true,
+            boundary_reach: 1.3,
+            window_margin_m: 16.0,
+            sweep_headings: 4,
+            listen_m: 40.0,
+            direct_slack_m: 4.0,
+            late_window_m: 100.0,
+            lit_return: 0.08,
+            dead_zone_arc_m: 20.0,
+            min_coverage: 0.85,
+            max_clutter: 1.0,
+            max_dead_zones: 0,
+        }
+    }
+}
+
+impl ReadabilityConfig {
+    fn check(&self) -> Result<(), String> {
+        for (what, v) in [
+            ("readability.boundary_reach", self.boundary_reach),
+            ("readability.lit_return", self.lit_return),
+            ("readability.dead_zone_arc_m", self.dead_zone_arc_m),
+            ("readability.max_clutter", self.max_clutter),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("readability.window_margin_m", self.window_margin_m),
+            ("readability.listen_m", self.listen_m),
+            ("readability.direct_slack_m", self.direct_slack_m),
+            ("readability.late_window_m", self.late_window_m),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        if self.boundary_reach > 4.0 {
+            return Err("readability.boundary_reach must be <= 4 chamber radii".into());
+        }
+        if self.sweep_headings > 16 {
+            return Err("readability.sweep_headings must be <= 16".into());
+        }
+        if !(0.0..=1.0).contains(&self.min_coverage) {
+            return Err("readability.min_coverage must lie in [0, 1]".into());
+        }
+        Ok(())
+    }
+}
+
 impl GenConfig {
     /// Parse a config from RON text and [`validate`](Self::validate) it.
     pub fn from_ron(text: &str) -> Result<Self, GenError> {
@@ -906,7 +1008,8 @@ impl GenConfig {
         self.carve.check()?;
         self.thermal.check()?;
         self.materials.check()?;
-        self.placement.check()
+        self.placement.check()?;
+        self.readability.check()
     }
 }
 

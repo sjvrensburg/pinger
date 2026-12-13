@@ -1,6 +1,8 @@
 //! What the generator produces (P4-01): [`GeneratedSector`] and its parts.
 //!
-//! [`SectorMetrics`] carries no readability numbers until P4-07.
+//! [`SectorMetrics`] gathers every stage's numbers, readability (P4-07)
+//! included; [`GeneratedSector::content_hash`] covers everything, the
+//! volume's cells too (P4-09).
 
 use pinger_acoustics::ledger::SofarChannel;
 use pinger_core::{Seed, StableHasher};
@@ -12,6 +14,7 @@ use crate::graph::{MacroGraph, PassageKind};
 use crate::materials::{Faults, MaterialMetrics};
 use crate::nav::SectorNav;
 use crate::placement::{PlacementMetrics, Placements};
+use crate::readability::{ReadabilityFailure, ReadabilityMetrics};
 use crate::thermal::ThermalMetrics;
 
 /// Why a sector could not be generated. A rejected seed is retried by the
@@ -72,6 +75,16 @@ pub enum GenError {
     /// No silt basin for the Latcher (P4-06).
     #[error("no silt basin for the Latcher")]
     LatcherTerritory,
+    /// A chamber fails the headless readability check (P4-07).
+    #[error("chamber {chamber} is unreadable: {metric} {value}")]
+    Unreadable {
+        /// Index into `MacroGraph::chambers`.
+        chamber: usize,
+        /// The threshold it failed.
+        metric: ReadabilityFailure,
+        /// The failing value.
+        value: f32,
+    },
 }
 
 /// One generated sector: everything the game needs to play it.
@@ -104,18 +117,15 @@ pub struct GeneratedSector {
 }
 
 impl GeneratedSector {
-    /// A stable hash of everything except the volume's cells (graph,
-    /// carving, placements, thermoclines, metrics, volume dimensions). P4-09
-    /// adds the cells.
+    /// A stable hash (FNV-1a, `StableHasher`) of everything: the volume's
+    /// cells ([`volume_hash`](Self::volume_hash)), graph, carving,
+    /// placements, nav graph, faults, thermoclines, SOFAR and metrics. The
+    /// P4-09 snapshots pin it.
     pub fn content_hash(&self) -> u64 {
         let mut h = StableHasher::new();
         h.write_u64(self.campaign.0)
-            .write_u64(u64::from(self.sector));
-        let v = &self.volume;
-        h.write_u64(u64::from(v.width()))
-            .write_u64(u64::from(v.height()))
-            .write_u64(u64::from(v.slice_count()))
-            .write_f32(v.z_origin());
+            .write_u64(u64::from(self.sector))
+            .write_u64(self.volume_hash());
         self.graph.hash_into(&mut h);
         h.write_f32(self.carving.core_radius_m)
             .write_u64(self.carving.paths.len() as u64);
@@ -145,6 +155,33 @@ impl GeneratedSector {
         self.metrics.hash_into(&mut h);
         h.finish()
     }
+
+    /// A stable hash of the volume: its dimensions, its thermoclines and
+    /// every cell (material and density bytes, slice by slice, row by row).
+    pub fn volume_hash(&self) -> u64 {
+        let v = &self.volume;
+        let mut h = StableHasher::new();
+        h.write_u64(u64::from(v.width()))
+            .write_u64(u64::from(v.height()))
+            .write_u64(u64::from(v.slice_count()))
+            .write_f32(v.z_origin());
+        for t in v.thermoclines() {
+            h.write_f32(t.depth_m).write_f32(t.energy_loss);
+        }
+        let mut row = vec![pinger_core::Cell::WATER; v.width() as usize];
+        let mut bytes = vec![0u8; 2 * row.len()];
+        for s in 0..v.slice_count() as i32 {
+            for y in 0..v.height() as i32 {
+                v.read_row(0, y, s, &mut row);
+                for (b, c) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(&row) {
+                    b[0] = c.material;
+                    b[1] = c.density;
+                }
+                h.write(&bytes);
+            }
+        }
+        h.finish()
+    }
 }
 
 /// Numbers about a generated sector.
@@ -160,6 +197,8 @@ pub struct SectorMetrics {
     pub materials: MaterialMetrics,
     /// Placement (P4-06).
     pub placement: PlacementMetrics,
+    /// Sonar readability of every chamber (P4-07).
+    pub readability: ReadabilityMetrics,
 }
 
 impl SectorMetrics {
@@ -188,6 +227,7 @@ impl SectorMetrics {
             h.write_u64(v);
         }
         self.placement.hash_into(h);
+        self.readability.hash_into(h);
     }
 }
 

@@ -410,7 +410,10 @@ fn check_nav(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
 
 #[test]
 fn accepted_sectors_satisfy_every_placement_and_material_rule() {
-    let cfg = GenConfig::default();
+    // Placement and materials only: the readability check (P4-07) has its
+    // own tests and would reject a few more seeds.
+    let mut cfg = GenConfig::default();
+    cfg.readability.enabled = false;
     let n = sweep_seeds();
     let mut accepted = 0u64;
     let mut loops = 0u32;

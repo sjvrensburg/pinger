@@ -155,6 +155,20 @@ pub fn summary(sector: &GeneratedSector) -> String {
             c.bottom_m(),
             g.degree(i)
         );
+        if let Some(r) = sector.metrics.readability.chambers.get(i) {
+            let _ = writeln!(
+                s,
+                "    readability: coverage {:.0} % (pulse {:.0} %, sweeps {:.0} %) of {} wall cells, \
+                 clutter {:.2}, {} dead zones (longest unlit run {:.0} m)",
+                100.0 * r.coverage,
+                100.0 * r.pulse_coverage,
+                100.0 * r.sweep_coverage,
+                r.wall_cells,
+                r.clutter,
+                r.dead_zones,
+                r.longest_dead_arc_m
+            );
+        }
     }
     for p in &g.passages {
         let _ = writeln!(
@@ -617,6 +631,105 @@ pub fn section_raster(
     r
 }
 
+/// Colours of [`readability_raster`].
+const LIT_WALL: [u8; 3] = [90, 255, 110];
+const UNLIT_WALL: [u8; 3] = [255, 170, 40];
+const DEAD_WALL: [u8; 3] = [255, 40, 255];
+const REACH: [u8; 3] = [120, 60, 140];
+
+/// One chamber's readability check (P4-07), `scale` px per cell, north up:
+/// rock and materials as in [`slice_raster`], water outside the chamber dark
+/// blue, the chamber's water green by the brightest envelope any ping left
+/// (log scale, 1e-3 to 1), wall cells bright green when lit, orange when
+/// never lit, magenta in a dead zone; the source white, the reach disc violet.
+pub fn readability_raster(
+    view: &crate::readability::ChamberView,
+    reach_cells: f32,
+    scale: u32,
+) -> Raster {
+    use crate::readability::WallState;
+    let (n, k) = (view.n, scale.max(1));
+    let mut r = Raster::new(n * k, n * k, BACKGROUND);
+    for y in 0..n {
+        for x in 0..n {
+            let l = (y * n + x) as usize;
+            let c = view.cells[l];
+            let colour = match view.walls[l] {
+                WallState::Lit => LIT_WALL,
+                WallState::Unlit => UNLIT_WALL,
+                WallState::Dead => DEAD_WALL,
+                WallState::None if view.water[l] => {
+                    let t = ((view.envelope[l].max(1e-6).log10() + 3.0) / 3.0).clamp(0.0, 1.0);
+                    [10, (25.0 + 170.0 * t) as u8, (30.0 + 40.0 * t) as u8]
+                }
+                WallState::None => cell_shade(c),
+            };
+            for dy in 0..k {
+                for dx in 0..k {
+                    r.put(x * k + dx, (n - 1 - y) * k + dy, colour);
+                }
+            }
+        }
+    }
+    let (sx, sy) = view.source;
+    let centre = (
+        (sx as f32 + 0.5) * k as f32,
+        (n as f32 - 0.5 - sy as f32) * k as f32,
+    );
+    r.ring(centre, reach_cells * k as f32, 1.0, REACH);
+    r.disc(centre, 1.5 * k as f32, [255, 255, 255]);
+    r
+}
+
+/// The macro graph in Graphviz `dot` (undirected): chambers with their
+/// centre, radius and readability, passages with kind, length and width.
+pub fn graph_dot(sector: &GeneratedSector) -> String {
+    let g = &sector.graph;
+    let mut s = String::new();
+    let _ = writeln!(s, "graph sector_{}_{} {{", sector.campaign.0, sector.sector);
+    let _ = writeln!(s, "  node [shape=ellipse, fontname=\"monospace\"];");
+    for (i, c) in g.chambers.iter().enumerate() {
+        let read = sector
+            .metrics
+            .readability
+            .chambers
+            .get(i)
+            .map_or(String::new(), |r| {
+                format!(
+                    "\\ncov {:.0} % clutter {:.2} dead {}",
+                    100.0 * r.coverage,
+                    r.clutter,
+                    r.dead_zones
+                )
+            });
+        let _ = writeln!(
+            s,
+            "  c{i} [label=\"{i}{}\\n({:.0}, {:.0}, {:.0} m) r {:.0}{read}\"{}];",
+            if i == g.entry { " entry" } else { "" },
+            c.centre.x,
+            c.centre.y,
+            c.centre.z,
+            c.radius_m,
+            if i == g.entry { ", style=bold" } else { "" }
+        );
+    }
+    for p in &g.passages {
+        let chimney = p.kind == PassageKind::Chimney;
+        let _ = writeln!(
+            s,
+            "  c{} -- c{} [label=\"{} {:.0} m, {:.0} m wide\"{}];",
+            p.from,
+            p.to,
+            if chimney { "chimney" } else { "tunnel" },
+            p.length_m(),
+            p.clearance_m(),
+            if chimney { ", style=dashed" } else { "" }
+        );
+    }
+    s.push_str("}\n");
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,6 +754,53 @@ mod tests {
         assert_eq!(text.matches("  chamber ").count(), n);
         assert!(text.contains("(entry)"));
         assert!(text.contains("carved: "));
+    }
+
+    #[test]
+    fn graph_dot_lists_chambers_and_passages_with_readability() {
+        let sector = generate(Seed(3), 0, &GenConfig::default()).expect("generate");
+        let dot = graph_dot(&sector);
+        let n = sector.graph.chambers.len();
+        assert!(dot.starts_with("graph sector_3_0 {"));
+        assert!(dot.trim_end().ends_with('}'));
+        assert_eq!(
+            dot.matches(" [label=\"").count(),
+            n + sector.graph.passages.len()
+        );
+        assert_eq!(dot.matches(" -- ").count(), sector.graph.passages.len());
+        assert_eq!(dot.matches("cov ").count(), n);
+        assert_eq!(dot.matches("style=bold").count(), 1);
+        let text = summary(&sector);
+        assert_eq!(text.matches("readability: coverage").count(), n);
+    }
+
+    #[test]
+    fn readability_raster_colours_the_walls() {
+        let cfg = GenConfig::default();
+        let sector = generate(Seed(3), 0, &cfg).expect("generate");
+        let view = crate::readability::chamber_view(
+            &cfg.readability,
+            &crate::ReadabilityAcoustics::default(),
+            &sector.graph,
+            &sector.volume,
+            0,
+        );
+        let r = readability_raster(&view, 40.0, 2);
+        assert_eq!((r.width, r.height), (2 * view.n, 2 * view.n));
+        let lit = (0..view.n * view.n)
+            .filter(|&l| view.walls[l as usize] == crate::readability::WallState::Lit)
+            .count();
+        assert!(lit > 0);
+        let pixels = (0..r.height)
+            .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+            .filter(|&(x, y)| r.get(x, y) == LIT_WALL)
+            .count();
+        // Every lit wall cell is 2 x 2 bright green pixels, less what the reach
+        // ring and the source mark cover.
+        assert!(
+            pixels <= 4 * lit && pixels > 3 * lit,
+            "{pixels} px for {lit} lit cells"
+        );
     }
 
     #[test]

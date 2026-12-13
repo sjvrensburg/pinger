@@ -16,13 +16,17 @@
 //!    creatures ([`place`]). The wreckage is painted metal
 //!    ([`paint_wrecks`]) and the material proportions are checked
 //!    ([`check_proportions`]).
-//! 6. `readability` *(P4-07)*: headless CPU FDTD pings; reject unreadable
-//!    seeds. Until then the metrics hold only the graph's shape.
+//! 6. [`readability`] *(P4-07)*: the game's pings, run headless on the CPU
+//!    wave solver from every chamber's centre; seeds with a chamber the
+//!    player could not read are rejected ([`readability::measure`],
+//!    [`readability::check`]).
 //!
 //! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`.
-//! Output: [`GeneratedSector`]. Only carving and the material pass use
-//! threads (rayon over slices), and each slice is a pure function of its
-//! index, so the output does not depend on the thread count.
+//! Output: [`GeneratedSector`]. Carving and the material pass use threads
+//! (rayon over slices, each slice a pure function of its index) and the
+//! readability check runs its (chamber, ping) simulations in parallel (each
+//! one serial and pure), so the output does not depend on the thread count
+//! (`tests/snapshots.rs`, P4-09).
 
 pub mod carve;
 pub mod config;
@@ -33,15 +37,15 @@ pub mod nav;
 mod noise;
 pub mod output;
 pub mod placement;
+pub mod readability;
 pub mod thermal;
 
 use pinger_core::Seed;
-use pinger_trench::TrenchSectorVolume;
 
 pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
 pub use config::{
     BandConfig, CarveConfig, ChamberConfig, GenConfig, MaterialConfig, NoiseOctave, PassageConfig,
-    PlacementConfig, SofarConfig, Span, ThermalConfig, ThermoclineSlot,
+    PlacementConfig, ReadabilityConfig, SofarConfig, Span, ThermalConfig, ThermoclineSlot,
 };
 pub use graph::{Chamber, MacroGraph, Passage, PassageKind, build_graph};
 pub use materials::{
@@ -52,6 +56,9 @@ pub use nav::{LinkKind, NavLink, NavPoint, SectorNav, build_nav, open_band};
 pub use output::{GenError, GeneratedSector, GraphMetrics, SectorMetrics};
 pub use placement::{
     CreatureKind, CreaturePlacement, PlacementMetrics, Placements, Site, material_at, place,
+};
+pub use readability::{
+    ChamberReadability, ReadabilityAcoustics, ReadabilityFailure, ReadabilityMetrics,
 };
 pub use thermal::{Thermal, ThermalMetrics, listener_chambers, listener_ok, place_thermoclines};
 
@@ -70,12 +77,25 @@ pub fn stage_seed(campaign: Seed, sector: u32, stage: &str) -> Seed {
     campaign.derive_index(sector as u64).derive(stage)
 }
 
-/// Generate sector `sector` of the campaign `campaign`.
+/// Generate sector `sector` of the campaign `campaign`, checking
+/// readability with the shipped acoustic tunables
+/// ([`ReadabilityAcoustics::default`]).
 ///
 /// Deterministic: the same seed, sector and config give the same sector,
-/// bit for bit. An `Err` rejects the seed; the caller retries with a derived
-/// seed (P4-10).
+/// bit for bit, on any number of threads. An `Err` rejects the seed; the
+/// caller retries with a derived seed (P4-10).
 pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<GeneratedSector, GenError> {
+    generate_with(campaign, sector, cfg, &ReadabilityAcoustics::default())
+}
+
+/// [`generate`] with the game's acoustic tunables in force (the game passes
+/// its `Tuned` values from P4-10, so "readable" means readable as tuned).
+pub fn generate_with(
+    campaign: Seed,
+    sector: u32,
+    cfg: &GenConfig,
+    acoustics: &ReadabilityAcoustics,
+) -> Result<GeneratedSector, GenError> {
     cfg.validate()?;
     let seed = |stage: &str| stage_seed(campaign, sector, stage);
     let graph = build_graph(seed("graph"), cfg)?;
@@ -97,11 +117,19 @@ pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<Generate
     paint_wrecks(&mut volume, &placements.wrecks, &mut materials);
     check_proportions(&cfg.materials, &materials)?;
     volume.compact();
-    let mut metrics = measure(seed("readability"), cfg, &graph, &volume);
-    metrics.carve = carve_metrics;
-    metrics.thermal = thermal.metrics;
-    metrics.materials = materials;
-    metrics.placement = placement_metrics;
+    // The last stage: it needs no randomness (its stage seed is unused).
+    let readability = readability::measure(&cfg.readability, acoustics, &graph, &volume);
+    if cfg.readability.reject {
+        readability::check(&cfg.readability, &readability)?;
+    }
+    let metrics = SectorMetrics {
+        graph: GraphMetrics::of(&graph),
+        carve: carve_metrics,
+        thermal: thermal.metrics,
+        materials,
+        placement: placement_metrics,
+        readability,
+    };
     Ok(GeneratedSector {
         campaign,
         sector,
@@ -115,19 +143,6 @@ pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<Generate
         sofar: thermal.sofar,
         metrics,
     })
-}
-
-/// P4-07 stand-in: graph metrics only, no readability check.
-fn measure(
-    _seed: Seed,
-    _cfg: &GenConfig,
-    graph: &MacroGraph,
-    _volume: &TrenchSectorVolume,
-) -> SectorMetrics {
-    SectorMetrics {
-        graph: GraphMetrics::of(graph),
-        ..SectorMetrics::default()
-    }
 }
 
 #[cfg(test)]
