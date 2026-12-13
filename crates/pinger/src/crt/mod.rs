@@ -52,8 +52,11 @@
 //! * P5-06: [`bearing`] draws the accessibility bearing ring (arcs just
 //!   inside the PPI rim) and the heard-bearing smear on the passive sweep:
 //!   their own uniform (binding 5).
+//! * P6-01: [`death`] ramps the effects through the death sequence (static,
+//!   fade or collapse), on the drawn picture only.
 
 pub mod bearing;
+pub mod death;
 pub mod jolt;
 pub mod layout;
 pub mod mapping;
@@ -303,7 +306,17 @@ fn update_crt(
     bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
+    (death, flow): (
+        Option<Res<crate::flow::DeathSequence>>,
+        Option<Res<Tuned<crate::flow::FlowTuning>>>,
+    ),
 ) {
+    // The death sequence (P6-01) bends only the drawn picture; the layout
+    // keeps the undamaged geometry.
+    let shown = match (death.as_deref(), flow.as_deref()) {
+        (Some(seq), Some(flow)) => Some(death::death_tuning(&tuning, &flow.death_look, seq)),
+        _ => None,
+    };
     let n = settings.grid_size;
     let inputs = CrtFrameInputs {
         origin: window.origin,
@@ -339,6 +352,19 @@ fn update_crt(
                 *layout = new;
             }
         }
+        let params = match &shown {
+            Some(t) => CrtParams {
+                overlay_alpha: params.overlay_alpha,
+                ..CrtParams::build(
+                    t,
+                    &CrtFrameInputs {
+                        resolution: size.as_vec2(),
+                        ..inputs
+                    },
+                )
+            },
+            None => params,
+        };
         let sweep = passive.as_deref().copied().unwrap_or_default().0;
         let heard = bearings.as_deref().copied().unwrap_or_default().0;
         if materials

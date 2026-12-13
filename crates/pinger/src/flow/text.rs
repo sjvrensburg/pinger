@@ -1,0 +1,203 @@
+//! The screens' text (P6-01): `assets/text/briefing.ron` and
+//! `assets/text/debrief.ron`.
+//!
+//! Read once at app build from `<asset root>/assets/text/`, so a writer can
+//! replace the text without a rebuild. A copy of each shipped file is built
+//! into the binary and used when the file is missing or does not parse (a
+//! warning is logged). Text is presentation: it is neither recorded in
+//! replays nor hashed, and no rule reads it.
+
+use std::path::{Path, PathBuf};
+
+use bevy::asset::io::file::FileAssetReader;
+use bevy::prelude::*;
+use pinger_agent_protocol::DiveEndCause;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// The shipped briefing, built in as the fallback.
+const BRIEFING_RON: &str = include_str!("../../../../assets/text/briefing.ron");
+/// The shipped debrief text, built in as the fallback.
+const DEBRIEF_RON: &str = include_str!("../../../../assets/text/debrief.ron");
+
+/// `assets/text/briefing.ron`: the contract shown before the descent.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BriefingText {
+    /// The screen's headline.
+    pub title: String,
+    /// Body lines for the hand-built test sector.
+    pub test_sector: Vec<String>,
+    /// Body lines for a generated sector.
+    pub generated_sector: Vec<String>,
+}
+
+impl BriefingText {
+    /// The body for the test sector (`sector: None`) or generated sector
+    /// `sector`, with `{recorders}` and `{sector}` filled in.
+    pub fn body(&self, sector: Option<u32>, recorders: u32) -> Vec<String> {
+        let lines = match sector {
+            None => &self.test_sector,
+            Some(_) => &self.generated_sector,
+        };
+        lines
+            .iter()
+            .map(|l| {
+                let l = l.replace("{recorders}", &recorders.to_string());
+                match sector {
+                    Some(i) => l.replace("{sector}", &format!("{i:02}")),
+                    None => l,
+                }
+            })
+            .collect()
+    }
+}
+
+/// What the pilot is told about one way of dying.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CauseText {
+    /// Shown as the dive ends (the dive screen's body during the death
+    /// sequence).
+    pub headline: String,
+    /// The debrief's cause line.
+    pub line: String,
+}
+
+/// `assets/text/debrief.ron`: the end of a dive.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DebriefText {
+    /// The debrief's headline when the sub was lost.
+    pub lost_title: String,
+    /// The debrief's headline after an extraction.
+    pub extracted_title: String,
+    /// The extraction screen's headline.
+    pub extraction_title: String,
+    /// The extraction screen's line.
+    pub extraction_line: String,
+    /// The debrief's line after an extraction.
+    pub extracted_line: String,
+    /// [`DiveEndCause::HullBreached`].
+    pub hull_breached: CauseText,
+    /// [`DiveEndCause::Listener`].
+    pub listener: CauseText,
+    /// [`DiveEndCause::O2Exhausted`].
+    pub o2_exhausted: CauseText,
+    /// [`DiveEndCause::Co2Blackout`].
+    pub co2_blackout: CauseText,
+    /// [`DiveEndCause::BatteryDead`].
+    pub battery_dead: CauseText,
+}
+
+impl DebriefText {
+    /// The text of `cause`.
+    pub fn cause(&self, cause: DiveEndCause) -> &CauseText {
+        match cause {
+            DiveEndCause::HullBreached => &self.hull_breached,
+            DiveEndCause::Listener => &self.listener,
+            DiveEndCause::O2Exhausted => &self.o2_exhausted,
+            DiveEndCause::Co2Blackout => &self.co2_blackout,
+            DiveEndCause::BatteryDead => &self.battery_dead,
+        }
+    }
+}
+
+/// All screen text in force. See the [module docs](self).
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct GameText {
+    /// `briefing.ron`.
+    pub briefing: BriefingText,
+    /// `debrief.ron`.
+    pub debrief: DebriefText,
+}
+
+impl Default for GameText {
+    /// The built-in copies of the shipped files.
+    fn default() -> Self {
+        Self {
+            briefing: parse_or_builtin("briefing", None, BRIEFING_RON),
+            debrief: parse_or_builtin("debrief", None, DEBRIEF_RON),
+        }
+    }
+}
+
+impl GameText {
+    /// `<asset root>/assets/text`.
+    pub fn default_dir() -> PathBuf {
+        FileAssetReader::get_base_path().join("assets").join("text")
+    }
+
+    /// Read the files in `dir`; each missing or bad one falls back to its
+    /// built-in copy.
+    pub fn load(dir: &Path) -> Self {
+        let read = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.ron"))).ok();
+        Self {
+            briefing: parse_or_builtin("briefing", read("briefing").as_deref(), BRIEFING_RON),
+            debrief: parse_or_builtin("debrief", read("debrief").as_deref(), DEBRIEF_RON),
+        }
+    }
+}
+
+/// `text` parsed, else the built-in copy (which a test proves parses).
+fn parse_or_builtin<T: DeserializeOwned + Default>(
+    name: &str,
+    text: Option<&str>,
+    builtin: &str,
+) -> T {
+    if let Some(text) = text {
+        match ron::from_str(text) {
+            Ok(v) => return v,
+            Err(e) => warn!("text: {name}.ron: {e}; using the built-in copy"),
+        }
+    }
+    ron::from_str(builtin).unwrap_or_else(|e| {
+        error!("text: the built-in {name}.ron does not parse: {e}");
+        T::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shipped_text_parses_and_fills_in() {
+        let briefing: BriefingText = ron::from_str(BRIEFING_RON).expect("briefing.ron");
+        let debrief: DebriefText = ron::from_str(DEBRIEF_RON).expect("debrief.ron");
+        assert_eq!(GameText::default().briefing, briefing);
+        let test = briefing.body(None, 3);
+        assert!(
+            test.iter().any(|l| l.contains("RECOVER THE 3 RECORDERS")),
+            "{test:?}"
+        );
+        let generated = briefing.body(Some(4), 3);
+        assert!(
+            generated.iter().any(|l| l.contains("SECTOR 04")),
+            "{generated:?}"
+        );
+        for cause in [
+            DiveEndCause::HullBreached,
+            DiveEndCause::Listener,
+            DiveEndCause::O2Exhausted,
+            DiveEndCause::Co2Blackout,
+            DiveEndCause::BatteryDead,
+        ] {
+            let t = debrief.cause(cause);
+            assert!(!t.headline.is_empty() && !t.line.is_empty(), "{cause:?}");
+        }
+        assert!(!debrief.lost_title.is_empty() && !debrief.extracted_title.is_empty());
+    }
+
+    #[test]
+    fn a_bad_or_missing_file_falls_back_to_the_built_in_copy() {
+        let dir = std::env::temp_dir().join(format!("pinger-text-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp");
+        std::fs::write(dir.join("briefing.ron"), "(title: \"CUSTOM\")").expect("write");
+        std::fs::write(dir.join("debrief.ron"), "not ron").expect("write");
+        let text = GameText::load(&dir);
+        assert_eq!(text.briefing.title, "CUSTOM");
+        assert_eq!(text.debrief, GameText::default().debrief);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,27 @@
+// The pre-dive briefing (P6-01): the contract the pilot reads before the descent.
+// Placeholder text, neutral on purpose: the story is still open (open questions Q1-Q5).
+// One string per line as shown; "" is a blank line. Substitutions:
+// {recorders}: recorders the contract asks for (flow.ron `recorders_contract`);
+// {sector}: the generated sector's index, two digits.
+// Read at start-up from assets/text/; a copy is built into the game as the fallback.
+(
+    title: "BRIEFING",
+    // The hand-built test sector (the default dive).
+    test_sector: [
+        "CONTRACT: TEST SECTOR",
+        "",
+        "RECOVER THE {recorders} RECORDERS.",
+        "EXTRACT AT THE BUOY.",
+        "",
+        "EVERY PING YOU SEND CAN BE HEARD.",
+    ],
+    // A generated sector (`--sector generated`).
+    generated_sector: [
+        "CONTRACT: SECTOR {sector}",
+        "",
+        "RECOVER THE {recorders} RECORDERS.",
+        "EXTRACT AT THE BUOY.",
+        "",
+        "EVERY PING YOU SEND CAN BE HEARD.",
+    ],
+)

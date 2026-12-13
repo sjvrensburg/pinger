@@ -32,6 +32,7 @@ use crate::observation::{
 use crate::oracle::{OracleCreature, OracleDecoy, OracleNav};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
+use crate::ui::{DebriefReport, UiScreen};
 
 /// Which wave backend a session runs on (ADR 0008 decision 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
@@ -335,7 +336,8 @@ pub enum GameEventKind {
         #[serde(default)]
         elevation: CueElevation,
     },
-    /// The dive ended (P3-06): the sub takes no more commands. Details in
+    /// The dive ended (P3-06): the sub takes no more commands; a few seconds
+    /// of death sequence follow, then the debrief (P6-01). Details in
     /// `Observation.dive_end`.
     DiveEnded {
         /// Why.
@@ -423,8 +425,7 @@ impl std::ops::DerefMut for ObservationMsg {
 /// Everything the agent perceives at one tick (ADR 0008 R3). Fields beyond the
 /// basics are filled in by later phases and are absent until then.
 ///
-/// Planned: `ui` (the `UiScreen` model, P6-01). Each arrives as an optional
-/// field.
+/// Each later addition arrives as an optional field.
 ///
 /// **Fair only.** Oracle data is not part of this type: it travels beside
 /// it in an [`ObservationMsg`]. Code given an `&Observation` (every fair bot)
@@ -460,8 +461,17 @@ pub struct Observation {
     pub time_s: f64,
     /// Channel this observation was made for.
     pub channel: Channel,
-    /// Current screen id (`title`, `dive`, …; the full `UiScreen` model arrives in P6-01).
+    /// Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,
+    /// `debrief`, `sandbox`); the same as `ui.id`.
     pub screen: String,
+    /// The screen as the player sees it (P6-01): title, body text, the
+    /// selectable items with their ids, the settings with their ranges.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiScreen>,
+    /// The debrief's numbers (P6-01): outcome, cause, time, hull, recorders.
+    /// On the `extraction` and `debrief` screens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debrief: Option<DebriefReport>,
     /// Recent events, oldest first: those of the last
     /// `ObsConfig.recent_events_s` game seconds (at most `max_events`).
     #[serde(skip_serializing_if = "Vec::is_empty")]

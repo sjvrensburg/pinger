@@ -232,6 +232,14 @@ fn a_tick_is_back_after_about_its_share_of_a_full_charge() {
 #[test]
 fn a_flat_battery_stops_charging() {
     let mut app = dive(3);
+    // Since P6-01 a dead battery ends the dive; switch that failure off so
+    // the sub stays in the dive with a flat battery.
+    pinger::tuning::apply_tunable_text(
+        app.world_mut(),
+        "resources",
+        "(battery_alarms: (warning: 25.0, critical: 10.0, failure: None, hysteresis: 2.0))",
+    )
+    .expect("resources override");
     ping(&mut app, PingKind::Pulse);
     step_fixed(&mut app, 1);
     {

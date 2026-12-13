@@ -1,0 +1,31 @@
+// The death sequence and the debrief (P6-01). Placeholder text, neutral on purpose:
+// the story is still open (open questions Q1-Q5). One `headline` per cause (shown as
+// the dive ends) and one `line` (the debrief's cause line).
+// Read at start-up from assets/text/; a copy is built into the game as the fallback.
+(
+    lost_title: "DIVE LOST",
+    extracted_title: "DIVE COMPLETE",
+    extraction_title: "EXTRACTION",
+    extraction_line: "THE WINCH TAKES THE STRAIN. ASCENDING.",
+    extracted_line: "RECOVERED AT THE BUOY.",
+    hull_breached: (
+        headline: "HULL BREACH",
+        line: "THE HULL GAVE WAY. THE TRENCH CAME IN.",
+    ),
+    listener: (
+        headline: "HULL BREACH: CONTACT",
+        line: "SOMETHING LARGE FOUND THE HULL IN THE DARK.",
+    ),
+    o2_exhausted: (
+        headline: "OXYGEN EXHAUSTED",
+        line: "THE OXYGEN RAN OUT BEFORE THE DIVE DID.",
+    ),
+    co2_blackout: (
+        headline: "CO2 BLACKOUT",
+        line: "THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.",
+    ),
+    battery_dead: (
+        headline: "POWER LOST",
+        line: "THE BATTERY DIED. NO THRUSTERS, NO SCRUBBER, NO WAY UP.",
+    ),
+)

@@ -83,8 +83,8 @@ pub trait Policy {
 }
 
 /// The requests that start a dive from the boot/title screens: `select
-/// dive`, then a few ticks so the screen changes. Policies send this until
-/// `obs.screen == "dive"`.
+/// dive` (the title's quick dive, no briefing: P6-01), then a few ticks so
+/// the screen changes. Policies send this until `obs.screen == "dive"`.
 pub fn enter_dive() -> Vec<Request> {
     vec![
         Request::Act {

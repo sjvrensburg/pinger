@@ -1,0 +1,24 @@
+// The dive flow (pinger::flow::FlowTuning, P6-01): title -> briefing -> dive ->
+// extraction -> debrief. Game seconds. Recorded in replays like every tunable.
+// The fail thresholds themselves are the resources' failure alarms in resources.ron
+// (`failure: None` turns that death off). Open questions Q107-Q112.
+(
+    // The death sequence: how long the dead sub drifts, the CRT dying, before the debrief.
+    death_sequence_s: 4.0,
+    // The extraction screen before the debrief (Advance / "continue" skips it).
+    extraction_s: 3.0,
+    // A hull breach this soon after a Listener's hit took hull is the Listener's
+    // (cause `listener`), else `hull_breached`.
+    listener_blame_s: 3.0,
+    // Recorders the contract asks for (briefing text, debrief total; P6-02 places them).
+    recorders_contract: 3,
+    // How the CRT dies (flicker is never raised: photosensitivity, review B6).
+    death_look: (
+        // Hull breach, Listener: static rises to this noise intensity as the picture goes.
+        static_noise: 0.7,
+        // O2, CO2: the vignette closes in to this intensity as the picture dims.
+        fade_vignette: 6.0,
+        // Battery: share of the sequence the picture takes to shrink to a dot.
+        collapse_share: 0.6,
+    ),
+)

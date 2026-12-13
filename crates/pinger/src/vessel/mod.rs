@@ -2,12 +2,15 @@
 //! per fixed tick from [`CurrentCommands`], in a dive.
 //!
 //! # Entering a dive ([`dive`])
-//! [`AppState::Dive`] is entered from the title screen by
-//! `UiCommand::Select { id: "dive" }` ([`DIVE_SELECT_ID`]); `--dive`
-//! ([`EnterDiveOnTitle`]) pushes that command on reaching the title, and
-//! humans press `Enter` / gamepad `Start` there ([`crate::input`]). So the
-//! entry is in the command log and a `.pingrec` of a dive replays without a
-//! flag. On entry the sector is inserted as [`CurrentSector`] (the P2-04
+//! [`AppState::Dive`] is entered from the briefing by `UiCommand::Select {
+//! id: "start_dive" }` ([`crate::flow`], P6-01), or straight from the title
+//! by its quick dive, `UiCommand::Select { id: "dive" }`
+//! ([`DIVE_SELECT_ID`]); `--dive` ([`EnterDiveOnTitle`]) pushes the latter
+//! on reaching the title, and humans pick either from the menus
+//! ([`crate::input`]). So the entry is in the command log and a `.pingrec`
+//! of a dive replays without a flag. How a dive ends: [`dive_end`].
+//!
+//! On entry the sector is inserted as [`CurrentSector`] (the P2-04
 //! `test_sector()`, or a generated one: [`crate::trench::sector`], P4-10)
 //! and the sub is spawned at its `spawn` point, facing its spawn heading
 //! (north in the test sector), with a [`Vessel`] and a [`WaveFocus`]. On
@@ -73,7 +76,7 @@ use pinger_vessel::{
 
 pub use clatter::{ClatterCharge, ClatterPlugin, ClatterState, ClatterSystems, ClatterTuning};
 pub use dive::{DIVE_SELECT_ID, DiveStart, DiveTuning, EnterDiveOnTitle, SPAWN_HEADING_RAD};
-pub use dive_end::DiveEnded;
+pub use dive_end::{DiveEnded, HullBlame};
 pub use impact::{HullImpact, ImpactTuning};
 
 use crate::command::{CommandSystems, CurrentCommands};
@@ -262,7 +265,7 @@ impl Plugin for VesselPlugin {
             )
             .add_systems(
                 OnExit(AppState::Dive),
-                (dive::leave_dive, dive_end::clear_dive_end),
+                (dive::leave_dive, dive_end::clear_blame),
             )
             .add_systems(
                 FixedUpdate,
@@ -272,6 +275,9 @@ impl Plugin for VesselPlugin {
                         .in_set(VesselSystems::Step)
                         .run_if(in_state(AppState::Dive))
                         .run_if(resource_exists::<CurrentSector>),
+                    dive_end::record_listener_hits
+                        .after(crate::ai::ListenerBodySystems::Contact)
+                        .run_if(in_state(AppState::Dive)),
                 ),
             )
             .add_systems(
@@ -422,7 +428,12 @@ fn step_vessel(
     mut alarms: MessageWriter<ResourceAlarm>,
     mut impacts: MessageWriter<HullImpact>,
     mut clicks: MessageWriter<DryClick>,
-    (mut commands, ended): (Commands, Option<Res<DiveEnded>>),
+    (mut commands, ended, blame, flow): (
+        Commands,
+        Option<Res<DiveEnded>>,
+        Option<Res<dive_end::HullBlame>>,
+        Res<Tuned<crate::flow::FlowTuning>>,
+    ),
 ) {
     for (mut vessel, mut focus) in &mut subs {
         let hull_before = vessel.resources.hull_pct;
@@ -440,8 +451,14 @@ fn step_vessel(
                 sonar: &sonar,
             },
         );
+        let listener = blame
+            .as_ref()
+            .is_some_and(|b| b.listener_at(tick.0, flow.listener_blame_ticks()));
         if ended.is_none()
-            && let Some(cause) = out.alarms.iter().find_map(dive_end::ends_dive)
+            && let Some(cause) = out
+                .alarms
+                .iter()
+                .find_map(|a| dive_end::ends_dive(a, listener))
         {
             info!("tick {}: the dive is over ({cause:?})", tick.0);
             commands.insert_resource(DiveEnded {

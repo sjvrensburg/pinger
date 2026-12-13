@@ -519,13 +519,27 @@ pub struct HearingReadout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DiveEndCause {
-    /// The hull's integrity reached its failure level (0 %: B3, P3-06).
+    /// The hull's integrity reached its failure level (0 %: B3, P3-06), by
+    /// rock, depth or a Latcher.
     HullBreached,
+    /// The O2 supply reached its failure level (`resources.ron`
+    /// `oxygen_alarms.failure`, 0 %; P6-01).
+    O2Exhausted,
+    /// Cabin CO2 reached its failure level (`co2_alarms.failure`, 5 %): the
+    /// pilot blacked out (P6-01).
+    Co2Blackout,
+    /// The battery went flat (`battery_alarms.failure`, 0 %): no thrusters,
+    /// scrubber or heater, no way up (P6-01).
+    BatteryDead,
+    /// The hull breached from a Listener's hit: its contact took hull within
+    /// `flow.ron` `listener_blame_s` before the breach (P6-01, open question
+    /// Q109).
+    Listener,
 }
 
 /// The dive is over (P3-06): from this tick on the sub takes no more
 /// commands (it drifts dark, its levers ignored). Present only once it has
-/// happened.
+/// happened, through the death sequence and on the debrief (P6-01).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DiveEnd {
     /// Fixed tick it ended on.

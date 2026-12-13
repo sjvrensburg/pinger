@@ -17,8 +17,7 @@
 //! | [`passive`] | [`AmbientSweep`] / [`PassiveObservation`]: the passive ambient sweep, a slow silent beam that faintly paints nearby walls, masked by the sub's own noise; [`PassiveRaster`] is how the scope shows it | P2-18 |
 //! | [`hearing`] | [`HearingState`]: what the sub's hydrophone hears, as [`HeardCue`]s (signature, band, level, SNR, quantised bearing and elevation, onset, duration; own sounds as `self` cues), delayed by the travel time and masked by the sub's own noise | P3-10 |
 //! | [`bearing`] | [`BearingRing`]: the optional accessibility bearing ring, heard contacts as fading 30° arcs; [`SweepSmear`]: heard bearings smeared faintly on the passive sweep, out to its masked range | P5-06 |
-//!
-//! The `UiScreen` (P6-01) follows.
+//! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
 
 pub mod bearing;
 pub mod fathometer;
@@ -27,6 +26,7 @@ pub mod hud;
 pub mod impact;
 pub mod passive;
 pub mod scope;
+pub mod screen;
 pub mod screenshot;
 pub mod sonar;
 
@@ -42,6 +42,7 @@ pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
 pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
+pub use screen::{MenuCursor, ScreenModel, screen_model};
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
 };
@@ -115,6 +116,9 @@ impl Plugin for PerceptionPlugin {
             .init_resource::<ImpactObservation>()
             .init_resource::<HudState>()
             .init_resource::<SonarObservation>()
+            .init_resource::<ScreenModel>()
+            .init_resource::<MenuCursor>()
+            .add_systems(Update, screen::refresh_screen_model)
             .add_systems(
                 Last,
                 screenshot::request_screenshot.run_if(screenshot::screenshot_requested),

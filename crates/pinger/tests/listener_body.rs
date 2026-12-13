@@ -426,6 +426,10 @@ fn collect_contacts(
 #[test]
 fn contact_hits_once_per_cooldown() {
     let mut app = launch(RuntimeMode::HeadlessCpu, 1);
+    // The breached sub stays in the dive past the second cooldown (P6-01:
+    // the debrief would follow the 4 s death sequence).
+    pinger::tuning::apply_tunable_text(app.world_mut(), "flow", "(death_sequence_s: 30.0)")
+        .expect("flow override");
     app.init_resource::<Contacts>().add_systems(
         FixedUpdate,
         collect_contacts.after(ListenerBodySystems::Contact),

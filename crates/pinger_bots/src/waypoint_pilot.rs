@@ -1061,7 +1061,13 @@ impl WaypointPilot {
 
 impl WaypointPilot {
     /// Not in a dive yet: the requests that start one (gives up after 20).
+    /// Out of a dive that has ended (the death sequence is over, P6-01):
+    /// the run failed, nothing to send.
     pub(crate) fn board(&mut self, obs: &Observation) -> Vec<Request> {
+        if let Some(why) = crate::cautious::dive_over(obs) {
+            self.fail(why);
+            return Vec::new();
+        }
         self.boarding += 1;
         if self.boarding > 20 {
             self.status =

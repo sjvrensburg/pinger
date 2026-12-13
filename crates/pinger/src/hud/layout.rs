@@ -174,6 +174,10 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
             let over = hud.dive_over.map(|cause| {
                 let text = match cause {
                     DiveEndCause::HullBreached => "DIVE OVER: HULL",
+                    DiveEndCause::Listener => "DIVE OVER: CONTACT",
+                    DiveEndCause::O2Exhausted => "DIVE OVER: O2",
+                    DiveEndCause::Co2Blackout => "DIVE OVER: CO2",
+                    DiveEndCause::BatteryDead => "DIVE OVER: POWER",
                 };
                 HudLine::new("", text, Tone::Danger)
             });

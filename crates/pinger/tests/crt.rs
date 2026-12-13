@@ -296,6 +296,17 @@ fn gpu_crt_scope_lights_after_a_ping() {
     app.world_mut()
         .spawn(WaveFocus::at(TestCavern::START.center()));
     step_fixed(&mut app, 5);
+    // P6-01: the title draws an opaque menu card over the scope; hide it so
+    // only the CRT composite is measured.
+    let cards: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<pinger::hud::MenuCard>>()
+        .iter(app.world())
+        .collect();
+    assert!(!cards.is_empty(), "the title has a menu card");
+    for card in cards {
+        app.world_mut().entity_mut(card).insert(Visibility::Hidden);
+    }
     let size = WINDOW_SIZE;
     let before = read_target(&mut app, target.clone(), size);
 

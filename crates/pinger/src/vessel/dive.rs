@@ -14,7 +14,8 @@ use crate::trench::sector::hold_dive_for_generation;
 use crate::trench::{SectorChoice, SectorLayout};
 use crate::tuning::Tuned;
 
-/// The title-screen item id that starts a dive.
+/// The title-screen item id that starts a dive at once, skipping the
+/// briefing (the quick dive; `--dive`, the bots; P6-01, open question Q107).
 pub const DIVE_SELECT_ID: &str = "dive";
 
 /// The sub's heading at the spawn point, compass radians (north).

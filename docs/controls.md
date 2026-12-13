@@ -10,12 +10,28 @@ Gamepad names follow Bevy: South/East/West/North are the face buttons
 (A/B/X/Y on an Xbox pad, ✕/○/□/△ on a PlayStation pad), the bumpers are
 LB/RB (L1/R1).
 
-## Title screen
+## Menu screens (title, briefing, extraction, debrief)
+
+Every menu screen is a list of items with stable ids (P6-01; the screen
+model is `Observation.ui`). The keys move a highlight over the items and
+select the highlighted one; agents select by id.
 
 | Action | Keyboard | Gamepad | Command |
 |---|---|---|---|
-| Start a dive | `Enter` | Start | `UiCommand::Select { id: "dive" }` (also `--dive`) |
-| Wave/phosphor sandbox (developer scene) | `F5` | none | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
+| Highlight the previous / next item | `↑` / `↓` (or `W` / `S`) | D-pad up / down | none (the highlight is presentation) |
+| Select the highlighted item | `Enter` (or `Space`) | Start, South (A) | `UiCommand::Select { id }` of that item |
+| Back | `Esc` (or `Backspace`) | East (B) | `UiCommand::Back` |
+| Wave/phosphor sandbox (developer scene, title only) | `F5` | none | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
+
+`UiCommand::Advance` selects a screen's first item. The items:
+
+| Screen | Items (first = `Advance`) | `Back` |
+|---|---|---|
+| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `sandbox` | nothing |
+| Briefing | `start_dive` (begin the descent), `back` | the title |
+| Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
+| Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
+| Debrief | `title`, `new_dive` (a fresh briefing; there are no saves) | the title |
 
 ## Dive
 

@@ -19,10 +19,11 @@
 //!
 //! Settings are presentation, not gameplay: no rule reads them, so they add
 //! nothing to the determinism checksum. They are not saved between runs yet
-//! (the P6-01 settings screen will persist them).
+//! (the P6-04 settings screen will persist them). Every screen lists them
+//! with their values and ranges ([`Settings::describe`], P6-01).
 
 use bevy::prelude::*;
-use pinger_agent_protocol::{SettingValue, UiCommand};
+use pinger_agent_protocol::{SettingRange, SettingValue, UiCommand, UiSetting};
 
 use crate::command::CurrentCommands;
 
@@ -50,6 +51,17 @@ impl Settings {
             },
             _ => false,
         }
+    }
+
+    /// Every setting with its value and range, as screens list them
+    /// ([`UiScreen::settings`](pinger_agent_protocol::UiScreen::settings)).
+    pub fn describe(&self) -> Vec<UiSetting> {
+        vec![UiSetting {
+            key: BEARING_RING_KEY.into(),
+            label: "BEARING RING".into(),
+            value: SettingValue::Bool(self.bearing_ring),
+            range: SettingRange::Toggle,
+        }]
     }
 
     /// The value of on/off setting `key`, if it is one.
@@ -130,5 +142,10 @@ mod tests {
         assert!(!s.apply("audio.master", &SettingValue::Number(0.5)));
         assert!(s.bearing_ring);
         assert_eq!(s.get_bool("audio.master"), None);
+        let listed = s.describe();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].key, BEARING_RING_KEY);
+        assert_eq!(listed[0].value, SettingValue::Bool(true));
+        assert_eq!(listed[0].range, SettingRange::Toggle);
     }
 }

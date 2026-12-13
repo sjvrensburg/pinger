@@ -66,29 +66,57 @@ fn sweep() -> PilotAction {
     }
 }
 
+fn queued_ui(app: &App) -> Vec<UiCommand> {
+    app.world()
+        .resource::<PendingCommands>()
+        .queued_ui()
+        .to_vec()
+}
+
+fn select(id: &str) -> UiCommand {
+    UiCommand::Select { id: id.into() }
+}
+
+/// Press and release `key`; the UI commands it queued (the queue is then
+/// cleared, as the latch would).
+fn tap_ui(app: &mut App, key: KeyCode) -> Vec<UiCommand> {
+    keys(app).press(key);
+    app.update();
+    keys(app).release(key);
+    app.update();
+    let ui = queued_ui(app);
+    *app.world_mut().resource_mut::<PendingCommands>() = PendingCommands::default();
+    ui
+}
+
+/// P6-01: the menu keys select the screen model's items.
 #[test]
-fn title_enter_selects_the_dive() {
+fn menu_keys_select_the_highlighted_item() {
     let mut app = app();
     go(&mut app, AppState::Title);
     keys(&mut app).press(KeyCode::Enter);
     app.update();
-    let ui = app
-        .world()
-        .resource::<PendingCommands>()
-        .queued_ui()
-        .to_vec();
-    assert_eq!(
-        ui,
-        [UiCommand::Select {
-            id: DIVE_SELECT_ID.into()
-        }]
-    );
+    // The title's first item: the briefing.
+    assert_eq!(queued_ui(&app), [select("new_dive")]);
     // Held: no repeat.
     app.update();
-    assert_eq!(
-        app.world().resource::<PendingCommands>().queued_ui().len(),
-        1
-    );
+    assert_eq!(queued_ui(&app).len(), 1);
+    keys(&mut app).release(KeyCode::Enter);
+    app.update();
+    *app.world_mut().resource_mut::<PendingCommands>() = PendingCommands::default();
+
+    // Down to the quick dive (the item `--dive` selects), then confirm.
+    assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select(DIVE_SELECT_ID)]);
+    // Up past the top wraps to the last item (the sandbox).
+    tap_ui(&mut app, KeyCode::ArrowUp);
+    tap_ui(&mut app, KeyCode::ArrowUp);
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("sandbox")]);
+
+    // On the briefing the highlight starts at the top again; Esc is Back.
+    go(&mut app, AppState::Briefing);
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("start_dive")]);
+    assert_eq!(tap_ui(&mut app, KeyCode::Escape), [UiCommand::Back]);
 }
 
 #[test]

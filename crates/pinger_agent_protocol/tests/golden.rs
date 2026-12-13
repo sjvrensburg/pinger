@@ -3,10 +3,11 @@
 
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
-    Backend, Channel, CueElevation, GameEvent, GameEventKind, HeardCue, HullSide, MacroAction,
-    MacroStop, ObsConfig, Observation, PilotAction, PilotCommand, PingKind, Request, Response,
-    SalientEvent, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame, SettingValue,
-    Severity, SoundBand, SwitchLamp, TrimSetting, UiCommand, WaitEvent, WarningKind,
+    Backend, Channel, CueElevation, DiveEndCause, DiveOutcome, GameEvent, GameEventKind, HeardCue,
+    HullSide, MacroAction, MacroStop, ObsConfig, Observation, PilotAction, PilotCommand, PingKind,
+    Request, Response, SalientEvent, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame,
+    SettingRange, SettingValue, Severity, SoundBand, SwitchLamp, TrimSetting, UiCommand, WaitEvent,
+    WarningKind,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -199,6 +200,33 @@ fn golden_responses_parse() {
     assert_eq!((nav.nodes.len(), nav.edges.len()), (3, 2));
     assert_eq!(nav.edges[1].kind, "tunnel");
     assert!(obs.hud.is_none(), "the fair part is the message's own");
+
+    // P6-01: the screen model, and the debrief with its numbers.
+    let Response::Observation(obs) = &resps[14] else {
+        panic!("expected a briefing observation")
+    };
+    let ui = obs.ui.as_ref().expect("ui");
+    assert_eq!(
+        (obs.screen.as_str(), ui.id.as_str()),
+        ("briefing", "briefing")
+    );
+    assert_eq!(
+        ui.item("start_dive").map(|i| i.label.as_str()),
+        Some("BEGIN DESCENT")
+    );
+    assert!(ui.back && ui.body.len() == 6);
+    assert_eq!(ui.settings[0].range, SettingRange::Toggle);
+    assert!(obs.debrief.is_none() && obs.hud.is_none());
+    round_trip(&**obs);
+    let Response::Observation(obs) = &resps[15] else {
+        panic!("expected a debrief observation")
+    };
+    let report = obs.debrief.expect("debrief");
+    assert_eq!(report.outcome, DiveOutcome::Lost);
+    assert_eq!(report.cause, Some(DiveEndCause::Co2Blackout));
+    assert_eq!(obs.dive_end.map(|e| e.cause), report.cause);
+    assert_eq!(obs.ui.as_ref().map(|u| u.items.len()), Some(2));
+    round_trip(&**obs);
 
     // Old warnings without a severity still parse (default: warning).
     let old: GameEvent =

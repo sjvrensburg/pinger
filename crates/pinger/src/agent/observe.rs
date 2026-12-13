@@ -23,6 +23,12 @@
 //!   band, whole-dB level and SNR, quantised and jittered bearing, coarse
 //!   elevation, onset, duration, `is_self`). Never the origin or the range.
 //! * `events`: the recent [`AgentEvents`](super::events::AgentEvents).
+//! * `ui`: the [`screen_model`] (P6-01): the screen's title, body, items and
+//!   settings, as drawn.
+//! * `dive_end`: [`DiveEnded`](crate::vessel::DiveEnded), from the tick the
+//!   dive ended through the debrief.
+//! * `debrief`: the [`DiveReport`](crate::flow::DiveReport) on the
+//!   extraction and debrief screens.
 //!
 //! # Oracle
 //! Only with [`Channel::Oracle`], beside the fair [`Observation`] in an
@@ -52,7 +58,7 @@ use crate::perception::{
     HearingState, HudState, ImpactObservation, LatestScreenshot, PassiveObservation,
     ScopeObservation, ScopeTuning, SonarObservation, SweepSmear,
 };
-use crate::perception::{ImpactFeel, ImpactSide};
+use crate::perception::{ImpactFeel, ImpactSide, screen_model};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -64,8 +70,11 @@ pub fn screen_id(state: AppState) -> &'static str {
     match state {
         AppState::Boot => "boot",
         AppState::Title => "title",
+        AppState::Briefing => "briefing",
         AppState::Surface => "surface",
         AppState::Dive => "dive",
+        AppState::Extraction => "extraction",
+        AppState::Debrief => "debrief",
         AppState::Sandbox => "sandbox",
     }
 }
@@ -345,12 +354,17 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
     let dive_end = world
         .get_resource::<crate::vessel::DiveEnded>()
         .map(crate::vessel::DiveEnded::observation);
+    let debrief = matches!(state, AppState::Extraction | AppState::Debrief)
+        .then(|| world.get_resource::<crate::flow::DiveReport>().map(|r| r.0))
+        .flatten();
 
     Observation {
         tick,
         time_s: tick as f64 / FIXED_TICK_HZ,
         channel,
         screen: screen_id(state).into(),
+        ui: Some(screen_model(world)),
+        debrief,
         events,
         macro_result: None,
         scope,

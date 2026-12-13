@@ -24,7 +24,8 @@
 //! * **Sync** (headless, agents, replays, the replay viewer): generated
 //!   inside `OnEnter(Dive)` ([`SectorSystems::Setup`]), between ticks, so a
 //!   headless run never sees it take time.
-//! * **Async** (the windowed game): the title's `Select { id: "dive" }` at
+//! * **Async** (the windowed game): the briefing's `Select { id:
+//!   "start_dive" }` (or the title's quick `Select { id: "dive" }`) at
 //!   tick N starts a task on the [`AsyncComputeTaskPool`] instead of
 //!   entering the dive, **holds the fixed clock** (pauses `Time<Virtual>`
 //!   and discards the rest of the frame's overstep, so no tick runs), and
@@ -604,7 +605,7 @@ pub fn poll_sector_task(
     if !task.clock_was_paused {
         virt.unpause();
     }
-    if *state.get() == AppState::Title {
+    if matches!(state.get(), AppState::Title | AppState::Briefing) {
         next.set(AppState::Dive);
     }
 }

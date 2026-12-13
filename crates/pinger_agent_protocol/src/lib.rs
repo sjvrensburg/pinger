@@ -17,7 +17,8 @@
 //! * [`codec`]: the JSON-lines transport encoding;
 //! * [`client`]: a blocking JSON-lines client, over a child process's
 //!   stdin/stdout (`pinger --agent stdio`) or TCP (P2-15);
-//! * [`replay`]: the `.pingrec` format (ADR 0008 R7).
+//! * [`replay`]: the `.pingrec` format (ADR 0008 R7);
+//! * [`ui`]: the screen model and the debrief (P6-01).
 //!
 //! `cargo run -p pinger_agent_protocol --bin schema > docs/agent/protocol.schema.json`
 //! regenerates the JSON Schema for tools in other languages; examples of every
@@ -34,6 +35,7 @@ pub mod replay;
 pub mod scope;
 pub mod screenshot;
 pub mod session;
+pub mod ui;
 
 /// Version of the wire format and the `.pingrec` format. Bump on any
 /// incompatible change; additive changes (new optional fields) do not need it.
@@ -63,6 +65,7 @@ pub use session::{
     MacroStop, Observation, ObservationMsg, OracleObservation, Request, Response, SalientEvent,
     WaitEvent,
 };
+pub use ui::{DebriefReport, DiveOutcome, SettingRange, UiItem, UiScreen, UiSetting};
 
 /// The whole protocol in one type, for JSON Schema generation.
 #[derive(schemars::JsonSchema)]

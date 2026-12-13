@@ -239,6 +239,14 @@ impl Tunable for DiveTuning {
     }
 }
 
+impl Tunable for crate::flow::FlowTuning {
+    const NAME: &'static str = "flow";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::flow::FlowTuning::validate(self)
+    }
+}
+
 impl Tunable for ImpactTuning {
     const NAME: &'static str = "impact";
 
@@ -593,7 +601,8 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<DiveTuning>::default(),
             TunablesPlugin::<ClatterTuning>::default(),
             TunablesPlugin::<BearingRingTuning>::default(),
-        ));
+        ))
+        .add_plugins(TunablesPlugin::<crate::flow::FlowTuning>::default());
     }
 }
 
@@ -759,6 +768,11 @@ mod tests {
         );
         assert!(parse_tunable::<SonarTuning>("(rate_jitter: 1.0)").is_err());
         assert!(parse_tunable::<SonarTuning>("(gauge_segments: 0)").is_err());
+        assert_eq!(
+            parse_tunable::<crate::flow::FlowTuning>(&read("flow")).expect("parse"),
+            crate::flow::FlowTuning::default()
+        );
+        assert!(parse_tunable::<crate::flow::FlowTuning>("(death_sequence_s: -1.0)").is_err());
     }
 
     #[test]

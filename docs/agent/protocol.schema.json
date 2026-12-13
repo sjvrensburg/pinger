@@ -141,8 +141,57 @@
         }
       ]
     },
+    "DebriefReport": {
+      "description": "The debrief's numbers (P6-01): what the debrief screen shows, as data.\nPresent on the `extraction` and `debrief` screens.",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "description": "Why it was lost (absent when extracted).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiveEndCause"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_s": {
+          "description": "Game seconds from the start of the descent to the end, whole seconds.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "hull_pct": {
+          "description": "Hull integrity at the end, whole percent.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "outcome": {
+          "description": "Lost or extracted.",
+          "$ref": "#/$defs/DiveOutcome",
+          "default": "lost"
+        },
+        "recorders_recovered": {
+          "description": "Recorders recovered.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recorders_total": {
+          "description": "Recorders the contract asks for.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
     "DiveEnd": {
-      "description": "The dive is over (P3-06): from this tick on the sub takes no more\ncommands (it drifts dark, its levers ignored). Present only once it has\nhappened.",
+      "description": "The dive is over (P3-06): from this tick on the sub takes no more\ncommands (it drifts dark, its levers ignored). Present only once it has\nhappened, through the death sequence and on the debrief (P6-01).",
       "type": "object",
       "properties": {
         "cause": {
@@ -165,9 +214,44 @@
       "description": "Why a dive ended (fair: the pilot knows the dive is over, and why).",
       "oneOf": [
         {
-          "description": "The hull's integrity reached its failure level (0 %: B3, P3-06).",
+          "description": "The hull's integrity reached its failure level (0 %: B3, P3-06), by\nrock, depth or a Latcher.",
           "type": "string",
           "const": "hull_breached"
+        },
+        {
+          "description": "The O2 supply reached its failure level (`resources.ron`\n`oxygen_alarms.failure`, 0 %; P6-01).",
+          "type": "string",
+          "const": "o2_exhausted"
+        },
+        {
+          "description": "Cabin CO2 reached its failure level (`co2_alarms.failure`, 5 %): the\npilot blacked out (P6-01).",
+          "type": "string",
+          "const": "co2_blackout"
+        },
+        {
+          "description": "The battery went flat (`battery_alarms.failure`, 0 %): no thrusters,\nscrubber or heater, no way up (P6-01).",
+          "type": "string",
+          "const": "battery_dead"
+        },
+        {
+          "description": "The hull breached from a Listener's hit: its contact took hull within\n`flow.ron` `listener_blame_s` before the breach (P6-01, open question\nQ109).",
+          "type": "string",
+          "const": "listener"
+        }
+      ]
+    },
+    "DiveOutcome": {
+      "description": "How a dive ended, for the debrief.",
+      "oneOf": [
+        {
+          "description": "The sub was lost (`cause` says why).",
+          "type": "string",
+          "const": "lost"
+        },
+        {
+          "description": "The sub was recovered at the extraction buoy.",
+          "type": "string",
+          "const": "extracted"
         }
       ]
     },
@@ -495,7 +579,7 @@
           ]
         },
         {
-          "description": "The dive ended (P3-06): the sub takes no more commands. Details in\n`Observation.dive_end`.",
+          "description": "The dive ended (P3-06): the sub takes no more commands; a few seconds\nof death sequence follow, then the debrief (P6-01). Details in\n`Observation.dive_end`.",
           "type": "object",
           "properties": {
             "cause": {
@@ -1136,6 +1220,17 @@
           "$ref": "#/$defs/Channel",
           "default": "fair"
         },
+        "debrief": {
+          "description": "The debrief's numbers (P6-01): outcome, cause, time, hull, recorders.\nOn the `extraction` and `debrief` screens.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DebriefReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "dive_end": {
           "description": "The dive is over, and why (P3-06), once it has happened.",
           "anyOf": [
@@ -1243,7 +1338,7 @@
           ]
         },
         "screen": {
-          "description": "Current screen id (`title`, `dive`, …; the full `UiScreen` model arrives in P6-01).",
+          "description": "Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,\n`debrief`, `sandbox`); the same as `ui.id`.",
           "type": "string",
           "default": ""
         },
@@ -1281,6 +1376,17 @@
           "type": "number",
           "format": "double",
           "default": 0.0
+        },
+        "ui": {
+          "description": "The screen as the player sees it (P6-01): title, body text, the\nselectable items with their ids, the settings with their ranges.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UiScreen"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -3028,6 +3134,76 @@
         }
       }
     },
+    "SettingRange": {
+      "description": "What values a setting takes.",
+      "oneOf": [
+        {
+          "description": "On or off (`true` / `false`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "toggle"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A number in `[min, max]`, in steps of `step` (0: continuous).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "max": {
+              "description": "Largest value.",
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "description": "Smallest value.",
+              "type": "number",
+              "format": "double"
+            },
+            "step": {
+              "description": "Step between values; 0 for continuous.",
+              "type": "number",
+              "format": "double",
+              "default": 0.0
+            }
+          },
+          "required": [
+            "kind",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "description": "One of `options` (as text).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "choice"
+            },
+            "options": {
+              "description": "The allowed values.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "options"
+          ]
+        }
+      ]
+    },
     "SettingValue": {
       "description": "A value for [`UiCommand::SetSetting`].",
       "anyOf": [
@@ -3316,6 +3492,92 @@
             "action"
           ]
         }
+      ]
+    },
+    "UiItem": {
+      "description": "A selectable item of a screen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable id for `UiCommand::Select`, e.g. `start_dive`.",
+          "type": "string",
+          "default": ""
+        },
+        "label": {
+          "description": "Label as shown, e.g. `BEGIN DESCENT`.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "UiScreen": {
+      "description": "One screen, as the player sees it. See the [module docs](self).",
+      "type": "object",
+      "properties": {
+        "back": {
+          "description": "`UiCommand::Back` does something on this screen.",
+          "type": "boolean",
+          "default": false
+        },
+        "body": {
+          "description": "Body text, one entry per line as shown (empty strings are blank\nlines).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "Screen id, the same as `Observation.screen`: `title`, `briefing`,\n`dive`, `extraction`, `debrief`, `sandbox`, `boot`.",
+          "type": "string",
+          "default": ""
+        },
+        "items": {
+          "description": "What can be selected, in display order. `Advance` selects the first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiItem"
+          }
+        },
+        "settings": {
+          "description": "Settings that can be changed here (`SetSetting`), with their ranges.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiSetting"
+          }
+        },
+        "title": {
+          "description": "Its headline as shown (`PINGER`, `BRIEFING`, `DIVE LOST`, ...).",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "UiSetting": {
+      "description": "A setting a screen offers, with its current value and range.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Key for `UiCommand::SetSetting`, e.g. `access.bearing_ring`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Label as shown.",
+          "type": "string"
+        },
+        "range": {
+          "description": "The values it takes.",
+          "$ref": "#/$defs/SettingRange"
+        },
+        "value": {
+          "description": "The value in force.",
+          "$ref": "#/$defs/SettingValue"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "value",
+        "range"
       ]
     },
     "WaitEvent": {

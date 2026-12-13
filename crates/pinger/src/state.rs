@@ -2,21 +2,31 @@
 
 use bevy::prelude::*;
 
-/// Top-level flow. Phase 6 (P6-01) fills in Briefing/Extraction/Debrief and
-/// failure states; phase 7 adds the Ostrander hub.
+/// Top-level flow ([`crate::flow`], P6-01): Title → Briefing → Dive →
+/// (Extraction →) Debrief; phase 7 adds the Ostrander hub. Each state is one
+/// screen of the [`UiScreen`](pinger_agent_protocol::UiScreen) model.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AppState {
     /// Load tuning assets and shaders (P0-05).
     #[default]
     Boot,
-    /// Title / placeholder screen.
+    /// The title screen: `new_dive` (the briefing), `dive` (a quick dive,
+    /// no briefing), `sandbox`.
     Title,
+    /// The pre-dive contract (P6-01). `start_dive` begins the descent.
+    Briefing,
     /// On the support vessel between dives (phase 7).
     Surface,
     /// Underwater (phases 1-6): the sub in a trench sector
-    /// ([`crate::vessel`], P2-08). Entered with `--dive`, `Enter` on the
-    /// title screen, or `UiCommand::Select { id: "dive" }` there.
+    /// ([`crate::vessel`], P2-08). Entered with `start_dive` on the briefing,
+    /// or straight from the title with `--dive`, or
+    /// `UiCommand::Select { id: "dive" }` there. A dive that ends plays its
+    /// death sequence here, then goes to the debrief.
     Dive,
+    /// The sub is winched up at the buoy (P6-01 screen; P6-02 triggers it).
+    Extraction,
+    /// After a dive: outcome, cause, time, hull, recorders (P6-01).
+    Debrief,
     /// The phase-1 wave/phosphor sandbox: a developer scene in the test
     /// cavern (P1-08b, [`crate::sandbox`]). Entered with `--sandbox`, `F5` on
     /// the title screen, or `UiCommand::Select { id: "sandbox" }` there.
@@ -43,6 +53,7 @@ impl Plugin for PingerCorePlugin {
             crate::ai::ListenerBodyPlugin,
             crate::ai::AiPlugin,
         ))
+        .add_plugins(crate::flow::FlowPlugin)
         .init_state::<AppState>()
         .add_systems(
             FixedFirst,

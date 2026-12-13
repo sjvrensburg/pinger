@@ -1,10 +1,6 @@
 //! Cameras and on-screen presentation.
 
 use bevy::prelude::*;
-use bevy::text::FontSize;
-
-use crate::palette;
-use crate::state::AppState;
 
 /// Everything that draws. Requires `DefaultPlugins`.
 pub struct PingerPresentationPlugin;
@@ -16,9 +12,9 @@ impl Plugin for PingerPresentationPlugin {
             crate::fathometer::FathometerRenderPlugin,
             crate::hud::HudPlugin,
             crate::hud::LoadingScreenPlugin,
+            crate::hud::MenuScreenPlugin,
         ))
-        .add_systems(Startup, spawn_camera)
-        .add_systems(OnEnter(AppState::Title), spawn_title);
+        .add_systems(Startup, spawn_camera);
     }
 }
 
@@ -35,29 +31,5 @@ fn spawn_camera(mut commands: Commands) {
             clear_color: ClearColorConfig::None,
             ..default()
         },
-    ));
-}
-
-/// Placeholder title card until the CRT pipeline (phase 1) exists.
-fn spawn_title(mut commands: Commands) {
-    commands.spawn((
-        Text2d::new("PINGER"),
-        TextFont {
-            font_size: FontSize::Px(72.0),
-            ..default()
-        },
-        TextColor(palette::PHOSPHOR),
-        Transform::from_xyz(0.0, 24.0, 0.0),
-        DespawnOnExit(AppState::Title),
-    ));
-    commands.spawn((
-        Text2d::new("ENTER  dive        F5  sandbox"),
-        TextFont {
-            font_size: FontSize::Px(18.0),
-            ..default()
-        },
-        TextColor(palette::PHOSPHOR_DIM),
-        Transform::from_xyz(0.0, -36.0, 0.0),
-        DespawnOnExit(AppState::Title),
     ));
 }

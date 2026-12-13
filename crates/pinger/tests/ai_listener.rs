@@ -444,14 +444,15 @@ fn one_hit_per_strike_and_two_end_the_dive() {
     assert!(gap >= cooldown, "the cooldown holds: {gap} ticks");
 
     // Over: why and when, for the pilot and the agent.
+    // The Listener's hit breached it (P6-01: not rock).
     let end = *s.app.world().resource::<DiveEnded>();
-    assert_eq!(end.cause, DiveEndCause::HullBreached);
+    assert_eq!(end.cause, DiveEndCause::Listener);
     assert!((hits[1]..=hits[1] + 2).contains(&end.tick), "{end:?}");
     assert_eq!(s.sub().resources.hull_pct, 0.0);
     s.step(1);
     assert_eq!(
         s.app.world().resource::<HudState>().dive_over,
-        Some(DiveEndCause::HullBreached)
+        Some(DiveEndCause::Listener)
     );
     let obs = observation(s.app.world(), Channel::Fair, &ObsConfig::default());
     let seen = obs.dive_end.expect("the observation says the dive is over");
@@ -501,11 +502,25 @@ fn an_agent_is_told_the_dive_ended() {
     assert_eq!(
         ended[0].kind,
         GameEventKind::DiveEnded {
-            cause: DiveEndCause::HullBreached
+            cause: DiveEndCause::Listener
         }
     );
     let end = session.observe().dive_end.expect("dive_end");
-    assert_eq!(end.cause, DiveEndCause::HullBreached);
+    assert_eq!(end.cause, DiveEndCause::Listener);
+
+    // P6-01: the death sequence, then the debrief names the Listener's cause.
+    let death_ticks = session
+        .world()
+        .resource::<Tuned<pinger::flow::FlowTuning>>()
+        .death_ticks();
+    session.step((end.tick + death_ticks + 2).saturating_sub(session.tick()));
+    let debrief = session.observe();
+    assert_eq!(debrief.screen, "debrief");
+    let line = &pinger::flow::GameText::default().debrief.listener.line;
+    assert_eq!(&debrief.ui.expect("ui").body[0], line);
+    let report = debrief.debrief.expect("debrief");
+    assert_eq!(report.cause, Some(DiveEndCause::Listener));
+    assert_eq!(report.hull_pct, 0.0);
 }
 
 // --- Determinism and fairness -----------------------------------------------

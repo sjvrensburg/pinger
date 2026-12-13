@@ -67,6 +67,7 @@ pub mod crt;
 pub mod determinism;
 pub mod emission;
 pub mod fathometer;
+pub mod flow;
 pub mod hud;
 pub mod input;
 pub mod palette;

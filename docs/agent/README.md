@@ -291,6 +291,40 @@ Listener did (each replay re-run in an oracle session by the harness only;
 `target/tmp/agent-threat-bots/`. `threat_bots_smoke` (always on) plays one
 seed of each.
 
+## Screens
+
+Every screen is data (P6-01, ADR 0008 R3): `ui` in every observation is what
+the player sees, `{"id","title","body":[lines],"items":[{"id","label"}],
+"settings":[{"key","label","value","range"}],"back"}`, with `ui.id` equal to
+`screen`. Drive it with `act` `ui` commands: `{"type":"select","id":…}` an
+item, `{"type":"advance"}` the first item, `{"type":"back"}` where `back` is
+true, `{"type":"set_setting",…}` any listed setting. Unknown ids do nothing.
+Screen changes raise `screen_changed` events.
+
+| Screen | Items | Next |
+|---|---|---|
+| `title` | `new_dive`, `dive` (quick dive: no briefing, what older agents and the bots send), `sandbox` | `briefing`, `dive`, `sandbox` |
+| `briefing` | `start_dive`, `back` | `dive`, `title` |
+| `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
+| `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
+| `debrief` | `title`, `new_dive` | `title`, `briefing` |
+
+`reset` still starts a fresh game on `boot`, then `title`, as before (Q107):
+`[{"type":"select","id":"new_dive"}]`, a `step`, `[{"type":"select","id":"start_dive"}]`
+and a `step` reach the dive through the briefing; `[{"type":"select","id":"dive"}]`
+goes straight there. There are no saves: after the debrief, `new_dive` starts a
+fresh dive (or `reset`).
+
+**The dive ends** (`dive_end.cause`, Q108, Q109) when a resource's failure
+alarm fires (`resources.ron`): `hull_breached` (hull 0 %: rock, depth, a
+Latcher), `listener` (the hull breached within 3 s of a Listener's ram),
+`o2_exhausted` (O2 0 %), `co2_blackout` (CO2 5 %: keep the scrubber on),
+`battery_dead` (battery 0 %). During the death sequence `ui.title` is
+`DIVE OVER` and `ui.body` the cause's headline. On the `extraction` and
+`debrief` screens `debrief` carries the numbers:
+`{"outcome":"lost"|"extracted","cause","duration_s","hull_pct","recorders_recovered","recorders_total"}`,
+and the debrief's `ui.body` starts with the cause line (`assets/text/debrief.ron`).
+
 ## Files
 
 | File | What |
@@ -302,8 +336,8 @@ seed of each.
 
 Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; HUD, fathometer and impacts in phase 2; `passive` in P2-18: the ambient sweep's beam bearing, range and faint dots relative to the sub, also drawn into the scope's PNG raster, dots optional with `obs.passive_dots`;
 `heard` in P3-10: what the hydrophone hears, `active` and `recent` cues with a signature, band, whole-dB level and SNR, a bearing jittered and rounded to 5°, `above`/`level`/`below`, onset tick and duration; a world sound appears only after its travel time and only if it beats the ambient plus the sub's own noise, so running dark hears more; the sub's own systems, pings and impacts are `is_self` cues with no bearing; a new cue that is not the sub's own also raises a `heard` event (salient by default; `wait_until` `heard_new_cue`); never an origin or a range;
-`listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `hud.decoys` in P3-07: clatter charges left (3 per dive), thrown along the heading by `PilotAction::Decoy` (a no-op with none left), heard as the self cue `clatter.launch` and, once the charge lands, as 3–6 non-self `clatter.click` cues over ~10 s (they never light the scope; where a charge lies is oracle-only, `oracle.decoys`, Q68–Q70); `dive_end` in P3-06: present once the dive is over (`tick`, `cause`: `hull_breached` when the hull reaches 0 %), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0), so an agent should `reset`;
-`UiScreen` in P6-01). Every new field is optional.
+`listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `hud.decoys` in P3-07: clatter charges left (3 per dive), thrown along the heading by `PilotAction::Decoy` (a no-op with none left), heard as the self cue `clatter.launch` and, once the charge lands, as 3–6 non-self `clatter.click` cues over ~10 s (they never light the scope; where a charge lies is oracle-only, `oracle.decoys`, Q68–Q70); `dive_end` in P3-06: present once the dive is over (`tick`, `cause`), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0); since P6-01 it stays through the debrief;
+`ui` and `debrief` in P6-01, see [Screens](#screens)). Every new field is optional.
 
 Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in replays):
 `access.bearing_ring` (P5-06, bool, off by default) turns on the accessibility bearing ring, faint arcs at
@@ -392,5 +426,7 @@ Shown without ids; on the wire each may carry one.
 {"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.0,"y_m":299.1,"z_m":3040.1,"vx_mps":0.0,"vy_mps":-0.4,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5},"sector":{"width_m":512.0,"height_m":512.0,"top_m":3000.0,"bottom_m":3195.0,"thermoclines_m":[3100.0],"density_at_sub":0.0,"ceiling_m":3020.0,"floor_m":3060.0}}}
 {"type":"observation","tick":2405,"time_s":40.083333333333336,"channel":"fair","screen":"dive","events":[{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}],"macro_result":{"ticks":212,"stop":"until_met","trigger":{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}},"heard":{"active":[{"id":3,"signature_id":"thrusters","band":"low","level_db":60,"snr_db":-2,"elevation":"level","onset_tick":3,"duration_ticks":2403,"is_self":true},{"id":41,"signature_id":"impact","band":"low","level_db":77,"snr_db":12,"bearing_deg":95,"elevation":"below","onset_tick":2405,"duration_ticks":18,"is_self":false}],"recent":[{"id":39,"signature_id":"ping.tick","band":"high","level_db":110,"snr_db":60,"elevation":"level","onset_tick":2193,"duration_ticks":3,"is_self":true}]}}
 {"type":"observation","tick":3120,"time_s":52.0,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.2,"y_m":256.4,"z_m":3040.3,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5,"yaw_rate_rps":0.0,"throttle":0.0,"cavitating":false,"trim":"neutral","pump_flow":0.0,"in_contact":false,"resources":{"battery_wh":1489.5,"battery_pct":99.3,"o2_pct":99.6,"co2_pct":0.45,"temp_c":18.0,"hull_pct":100.0,"power_w":610.0},"switches":{"scrubber":true,"heater":true,"thrusters":true},"powered":{"scrubber":true,"heater":true,"thrusters":true}},"sonar":{"charge":1.0,"cycle_factor":1.04},"creatures":[{"id":1,"kind":"latcher","x_m":110.9,"y_m":257.8,"z_m":3041.1,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":3.1,"state":"attached","state_s":14.5,"interest":1.0,"since_heard_s":0.0,"last_heard":{"x_m":108.5,"y_m":259.0,"z_m":3039.0,"sigma_m":2.0,"t_s":51.98},"track":{"x_m":109.7,"y_m":258.1,"z_m":3040.2,"sigma_m":1.4,"t_s":51.98},"attached":true,"home":{"x_m":110.0,"y_m":268.0,"z_m":3055.0}},{"id":2,"kind":"listener","x_m":201.3,"y_m":310.0,"z_m":3058.5,"vx_mps":-1.2,"vy_mps":-0.6,"vz_mps":0.0,"heading_rad":4.2,"state":"investigate","state_s":3.5,"target":{"x_m":118.0,"y_m":262.0,"z_m":3044.0},"interest":0.42,"since_heard_s":0.5,"last_heard":{"x_m":121.0,"y_m":263.5,"z_m":3046.0,"sigma_m":9.5,"t_s":51.5},"attached":false,"home":{"x_m":205.0,"y_m":312.5,"z_m":3058.5},"footprint":{"x_m":201.3,"y_m":310.0,"heading_rad":4.2,"semi_major_m":15.0,"semi_minor_m":6.0,"top_m":3055.5,"bottom_m":3061.5}}],"nav":{"nodes":[{"id":0,"name":"A","kind":"chamber","x_m":110.0,"y_m":256.0,"z_m":3040.0,"top_m":3020.0,"bottom_m":3060.0,"layer":0},{"id":1,"name":"A-B.a","kind":"passage","x_m":147.0,"y_m":282.0,"z_m":3045.0,"top_m":3039.0,"bottom_m":3051.0,"layer":0},{"id":2,"name":"A-B.mid","kind":"passage","x_m":205.0,"y_m":312.5,"z_m":3058.5,"top_m":3052.5,"bottom_m":3064.5,"layer":0}],"edges":[{"a":0,"b":1,"kind":"chamber","length_m":45.4,"thermocline_crossings":0},{"a":1,"b":2,"kind":"tunnel","length_m":66.9,"thermocline_crossings":0}]}}}
+{"type":"observation","tick":5,"time_s":0.08333333333333333,"channel":"fair","screen":"briefing","ui":{"id":"briefing","title":"BRIEFING","body":["CONTRACT: TEST SECTOR","","RECOVER THE 3 RECORDERS.","EXTRACT AT THE BUOY.","","EVERY PING YOU SEND CAN BE HEARD."],"items":[{"id":"start_dive","label":"BEGIN DESCENT"},{"id":"back","label":"BACK"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":4,"type":"screen_changed","screen":"briefing"}]}
+{"type":"observation","tick":1210,"time_s":20.166666666666668,"channel":"fair","screen":"debrief","ui":{"id":"debrief","title":"DIVE LOST","body":["THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.","","TIME       00:15","HULL       100 %","RECORDERS  0 / 3"],"items":[{"id":"title","label":"RETURN TO TITLE"},{"id":"new_dive","label":"NEW DIVE"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"debrief":{"outcome":"lost","cause":"co2_blackout","duration_s":15,"hull_pct":100.0,"recorders_recovered":0,"recorders_total":3},"events":[{"tick":962,"type":"dive_ended","cause":"co2_blackout"},{"tick":1203,"type":"screen_changed","screen":"debrief"}],"dive_end":{"tick":962,"cause":"co2_blackout"}}
 ```
 <!-- END GENERATED EXAMPLES -->

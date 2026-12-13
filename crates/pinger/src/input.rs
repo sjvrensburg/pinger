@@ -8,9 +8,13 @@
 //! agents never build it.
 //!
 //! # Contexts
-//! * [`TitleControls`] (on the title screen): [`StartDive`] pushes
-//!   `UiCommand::Select { id: "dive" }`. (`F5` for the sandbox stays in
-//!   `sandbox/input.rs`.)
+//! * [`MenuControls`] (on the title, briefing, extraction and debrief
+//!   screens, P6-01): [`MenuUp`] / [`MenuDown`] move the highlight
+//!   ([`MenuCursor`]) over the screen's items, [`MenuConfirm`] pushes
+//!   `UiCommand::Select { id }` of the highlighted item (on the title the
+//!   first is `new_dive`), [`MenuBack`] pushes `UiCommand::Back`. The items
+//!   come from the screen model ([`screen_model`]). (`F5` for the sandbox
+//!   stays in `sandbox/input.rs`.)
 //! * [`DiveControls`] (in a dive): the pilot's levers and actions below.
 //!
 //! Each context entity is spawned on entering its state and despawned (with
@@ -59,11 +63,11 @@ use pinger_agent_protocol::{
 
 use crate::command::PendingCommands;
 use crate::perception::ImpactObservation;
+use crate::perception::{MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
 use crate::settings::{BEARING_RING_KEY, Settings};
 use crate::state::AppState;
 use crate::tuning::Tuned;
-use crate::vessel::DIVE_SELECT_ID;
 use crate::vessel::impact::{ImpactSeen, ImpactTuning};
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
@@ -78,18 +82,41 @@ pub fn human_input_available(app: &App) -> bool {
         && app.is_plugin_added::<bevy::window::WindowPlugin>()
 }
 
-/// The title screen's input context.
+/// The menu screens' input context (title, briefing, extraction, debrief).
 #[derive(Component, Debug, Clone, Copy, Default)]
-pub struct TitleControls;
+pub struct MenuControls;
+
+/// The screens with menu controls.
+pub const MENU_STATES: [AppState; 4] = [
+    AppState::Title,
+    AppState::Briefing,
+    AppState::Extraction,
+    AppState::Debrief,
+];
 
 /// The dive's input context (the pilot's seat).
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct DiveControls;
 
-/// Title: start a dive.
+/// Menus: highlight the previous item.
 #[derive(InputAction)]
 #[action_output(bool)]
-pub struct StartDive;
+pub struct MenuUp;
+
+/// Menus: highlight the next item.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct MenuDown;
+
+/// Menus: select the highlighted item.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct MenuConfirm;
+
+/// Menus: go back.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct MenuBack;
 
 /// Dive: throttle, `[-1, 1]`, positive ahead.
 #[derive(InputAction)]
@@ -187,9 +214,8 @@ impl Plugin for HumanInputPlugin {
         if !app.is_plugin_added::<EnhancedInputPlugin>() {
             app.add_plugins(EnhancedInputPlugin);
         }
-        app.add_input_context::<TitleControls>()
+        app.add_input_context::<MenuControls>()
             .add_input_context::<DiveControls>()
-            .add_systems(OnEnter(AppState::Title), spawn_title_controls)
             .add_systems(OnEnter(AppState::Dive), spawn_dive_controls)
             .add_systems(
                 Update,
@@ -204,13 +230,25 @@ impl Plugin for HumanInputPlugin {
                     .after(EnhancedInputSystems::Apply)
                     .run_if(in_state(AppState::Dive)),
             )
+            .add_observer(|_: On<Start<MenuConfirm>>, mut commands: Commands| {
+                commands.queue(confirm_menu);
+            })
+            .add_observer(|_: On<Start<MenuUp>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| step_menu(world, -1));
+            })
+            .add_observer(|_: On<Start<MenuDown>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| step_menu(world, 1));
+            })
             .add_observer(
-                |_: On<Start<StartDive>>, mut pending: ResMut<PendingCommands>| {
-                    pending.push_ui(UiCommand::Select {
-                        id: DIVE_SELECT_ID.into(),
-                    });
+                |_: On<Start<MenuBack>>, mut pending: ResMut<PendingCommands>| {
+                    pending.push_ui(UiCommand::Back);
                 },
             );
+        for state in MENU_STATES {
+            app.add_systems(OnEnter(state), move |mut commands: Commands| {
+                spawn_menu_controls(&mut commands, state);
+            });
+        }
         on_press::<PingTick>(app, |p| push(p, ping(PingKind::Tick)));
         on_press::<PingSweep>(app, |p| push(p, ping(PingKind::Sweep)));
         on_press::<PingPulse>(app, |p| push(p, ping(PingKind::Pulse)));
@@ -372,21 +410,49 @@ fn dive_axes(
     }
 }
 
-/// `OnEnter(Title)`: the title context.
-fn spawn_title_controls(mut commands: Commands) {
+/// `OnEnter` a menu screen: its menu context.
+fn spawn_menu_controls(commands: &mut Commands, state: AppState) {
     let ctx = commands
         .spawn((
-            Name::new("title controls"),
-            TitleControls,
-            DespawnOnExit(AppState::Title),
+            Name::new("menu controls"),
+            MenuControls,
+            DespawnOnExit(state),
         ))
         .id();
-    button::<TitleControls, StartDive>(
-        &mut commands,
+    use GamepadButton as G;
+    use KeyCode as K;
+    button::<MenuControls, MenuUp>(commands, ctx, &[K::ArrowUp, K::KeyW], &[G::DPadUp]);
+    button::<MenuControls, MenuDown>(commands, ctx, &[K::ArrowDown, K::KeyS], &[G::DPadDown]);
+    button::<MenuControls, MenuConfirm>(
+        commands,
         ctx,
-        &[KeyCode::Enter, KeyCode::NumpadEnter],
-        &[GamepadButton::Start],
+        &[K::Enter, K::NumpadEnter, K::Space],
+        &[G::Start, G::South],
     );
+    button::<MenuControls, MenuBack>(commands, ctx, &[K::Escape, K::Backspace], &[G::East]);
+}
+
+/// Select the highlighted item of the screen on show (its model, never a
+/// copy of its own).
+fn confirm_menu(world: &mut World) {
+    let screen = screen_model(world);
+    let index = world
+        .get_resource::<MenuCursor>()
+        .map_or(0, |c| c.index_on(&screen));
+    if let Some(item) = screen.items.get(index) {
+        let id = item.id.clone();
+        world
+            .resource_mut::<PendingCommands>()
+            .push_ui(UiCommand::Select { id });
+    }
+}
+
+/// Move the highlight by `delta` items on the screen on show.
+fn step_menu(world: &mut World, delta: i32) {
+    let screen = screen_model(world);
+    world
+        .get_resource_or_init::<MenuCursor>()
+        .step(&screen, delta);
 }
 
 /// `OnEnter(Dive)`: the pilot's context with the default bindings.
