@@ -20,7 +20,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5), manual LLM run pending |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
-| P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (e40a111) |
+| P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
 
 ---
 
