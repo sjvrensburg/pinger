@@ -287,12 +287,11 @@ mod tests {
 
     #[test]
     fn every_placeholder_signature_keeps_its_sound_and_unknown_ones_fall_back() {
-        for band in [Band::Low, Band::Mid, Band::High] {
-            assert_eq!(
-                fallback_sound(band).bus(),
-                crate::audio::BusKind::Hydrophone
-            );
-        }
+        // A fallback is only a placeholder buffer: the hydrophone renderer
+        // plays every world cue in the hydrophone pool whatever the sound's
+        // default bus (P5-02 moved the launch thunk's default to the hull).
+        assert_ne!(fallback_sound(Band::Low), fallback_sound(Band::Mid));
+        assert_ne!(fallback_sound(Band::Mid), fallback_sound(Band::High));
         assert_ne!(fallback_sound(Band::Low), fallback_sound(Band::High));
     }
 }
