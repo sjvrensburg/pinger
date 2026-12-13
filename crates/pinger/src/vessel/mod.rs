@@ -53,6 +53,7 @@
 //! ([`pinger_vessel::SONAR_STREAM`]), seeded on entering the dive.
 
 pub mod dive;
+pub mod dive_end;
 pub mod impact;
 
 use bevy::prelude::*;
@@ -66,6 +67,7 @@ use pinger_vessel::{
 };
 
 pub use dive::{DIVE_SELECT_ID, EnterDiveOnTitle, SPAWN_HEADING_RAD};
+pub use dive_end::DiveEnded;
 pub use impact::{HullImpact, ImpactTuning};
 
 use crate::command::{CommandSystems, CurrentCommands};
@@ -244,8 +246,14 @@ impl Plugin for VesselPlugin {
                     .before(WaveSystems::Commands),
             )
             .add_systems(OnEnter(AppState::Title), dive::push_launch_select)
-            .add_systems(OnEnter(AppState::Dive), dive::enter_dive)
-            .add_systems(OnExit(AppState::Dive), dive::leave_dive)
+            .add_systems(
+                OnEnter(AppState::Dive),
+                (dive::enter_dive, dive_end::clear_dive_end),
+            )
+            .add_systems(
+                OnExit(AppState::Dive),
+                (dive::leave_dive, dive_end::clear_dive_end),
+            )
             .add_systems(
                 FixedUpdate,
                 (
@@ -258,7 +266,7 @@ impl Plugin for VesselPlugin {
             )
             .add_systems(
                 FixedLast,
-                hash_vessel.in_set(DeterminismSystems::Contribute),
+                (hash_vessel, dive_end::hash_dive_end).in_set(DeterminismSystems::Contribute),
             );
     }
 }
@@ -404,12 +412,15 @@ fn step_vessel(
     mut alarms: MessageWriter<ResourceAlarm>,
     mut impacts: MessageWriter<HullImpact>,
     mut clicks: MessageWriter<DryClick>,
+    (mut commands, ended): (Commands, Option<Res<DiveEnded>>),
 ) {
     for (mut vessel, mut focus) in &mut subs {
         let hull_before = vessel.resources.hull_pct;
+        // A dive that has ended takes no more commands (`dive_end`).
+        let dead = ended.as_ref().map(|_| dive_end::dead_command(&vessel));
         let out = tick_vessel(
             &mut vessel,
-            &cmds.pilot,
+            dead.as_ref().unwrap_or(&cmds.pilot),
             tick.0,
             &*sector.volume,
             VesselTunings {
@@ -419,6 +430,15 @@ fn step_vessel(
                 sonar: &sonar,
             },
         );
+        if ended.is_none()
+            && let Some(cause) = out.alarms.iter().find_map(dive_end::ends_dive)
+        {
+            info!("tick {}: the dive is over ({cause:?})", tick.0);
+            commands.insert_resource(DiveEnded {
+                cause,
+                tick: tick.0,
+            });
+        }
         sounds.write_batch(out.sounds.into_iter().map(SoundEmitted));
         alarms.write_batch(out.alarms.into_iter().map(ResourceAlarm));
         clicks.write_batch(

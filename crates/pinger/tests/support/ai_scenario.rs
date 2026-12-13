@@ -21,8 +21,8 @@ use bevy::prelude::*;
 use pinger::AppState;
 use pinger::LaunchOptions;
 use pinger::ai::{
-    AiSystems, Creature, CreatureEvent, CreatureId, CreatureTuning, SpawnPoint, Species,
-    set_creature_tuning,
+    AiSystems, Creature, CreatureEvent, CreatureId, CreatureTuning, ListenerBody, ListenerContact,
+    SpawnPoint, Species, set_creature_tuning,
 };
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
@@ -37,7 +37,15 @@ use pinger_trench::shared_test_sector;
 #[derive(Resource, Default, Debug, Clone)]
 pub struct EventLog(pub Vec<CreatureEvent>);
 
+/// Every Listener hit on the hull so far (P3-06).
+#[derive(Resource, Default, Debug, Clone)]
+pub struct ContactLog(pub Vec<ListenerContact>);
+
 fn log_events(mut r: MessageReader<CreatureEvent>, mut log: ResMut<EventLog>) {
+    log.0.extend(r.read().copied());
+}
+
+fn log_contacts(mut r: MessageReader<ListenerContact>, mut log: ResMut<ContactLog>) {
     log.0.extend(r.read().copied());
 }
 
@@ -71,6 +79,20 @@ pub fn latcher_at(at: TrenchPos) -> CreatureTuning {
             patrol: Vec::new(),
         }],
         debug_deterrent: true,
+        ..CreatureTuning::default()
+    }
+}
+
+/// One Listener resting at `at` (patrolling `patrol`, nav node names, if
+/// any), and nothing else.
+pub fn listener_at(at: TrenchPos, patrol: &[&str]) -> CreatureTuning {
+    CreatureTuning {
+        spawn: true,
+        spawns: vec![SpawnPoint {
+            species: Species::Listener,
+            at,
+            patrol: patrol.iter().map(|s| (*s).to_owned()).collect(),
+        }],
         ..CreatureTuning::default()
     }
 }
@@ -118,7 +140,11 @@ impl Scenario {
     pub fn prepare(app: &mut App, creatures: &CreatureTuning) {
         set_creature_tuning(app.world_mut(), creatures).expect("creatures.ron");
         app.init_resource::<EventLog>()
-            .add_systems(FixedUpdate, log_events.after(AiSystems::Think));
+            .init_resource::<ContactLog>()
+            .add_systems(
+                FixedUpdate,
+                (log_events, log_contacts).after(AiSystems::Think),
+            );
     }
 
     /// The current fixed tick.
@@ -215,6 +241,20 @@ impl Scenario {
     /// Every creature event so far.
     pub fn events(&self) -> Vec<CreatureEvent> {
         self.app.world().resource::<EventLog>().0.clone()
+    }
+
+    /// Every Listener hit so far.
+    pub fn contacts(&self) -> Vec<ListenerContact> {
+        self.app.world().resource::<ContactLog>().0.clone()
+    }
+
+    /// Every Listener body, in id order.
+    pub fn listener_bodies(&self) -> Vec<ListenerBody> {
+        let w = self.app.world();
+        let mut q = w.try_query::<&ListenerBody>().expect("body query");
+        let mut v: Vec<ListenerBody> = q.iter(w).copied().collect();
+        v.sort_by_key(|b| b.id);
+        v
     }
 
     /// The checksum history.

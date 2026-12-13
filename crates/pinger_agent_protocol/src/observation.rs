@@ -510,6 +510,25 @@ pub struct HearingReadout {
     pub recent: Vec<HeardCue>,
 }
 
+/// Why a dive ended (fair: the pilot knows the dive is over, and why).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiveEndCause {
+    /// The hull's integrity reached its failure level (0 %: B3, P3-06).
+    HullBreached,
+}
+
+/// The dive is over (P3-06): from this tick on the sub takes no more
+/// commands (it drifts dark, its levers ignored). Present only once it has
+/// happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiveEnd {
+    /// Fixed tick it ended on.
+    pub tick: u64,
+    /// Why.
+    pub cause: DiveEndCause,
+}
+
 /// The sonar capacitor's hidden state (oracle only, P2-17).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

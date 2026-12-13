@@ -2,7 +2,8 @@
 //! brain and ears, and the kinematics that move the body.
 //!
 //! # Body
-//! A creature's body is a sphere of `radius_m` ([`BodyTuning`]) with a
+//! A creature's body is a sphere of `radius_m` ([`BodyTuning`]; flattened
+//! to `half_height_m` vertically if given, an [`Extent`]) with a
 //! position (`z` depth, positive down), a velocity and a compass heading.
 //! It is **kinematic**: [`steer`] turns the brain's [`Intent`] into a
 //! desired velocity (toward the waypoint, at the intent's speed, slowing to
@@ -11,7 +12,7 @@
 //! through rock:
 //!
 //! 1. The body is **clear** at a point when its centre and the six points
-//!    `radius_m` away along ±x, ±y, ±z are all water (density below
+//!    `radius_m` away along ±x, ±y (and `half_height_m` along ±z) are all water (density below
 //!    [`SOLID_DENSITY_THRESHOLD`]; a NaN density counts as rock).
 //! 2. The whole step is taken if the body is clear at its end.
 //! 3. Otherwise the step **slides**: its component into the wall (along the
@@ -71,12 +72,52 @@ impl Species {
     }
 }
 
+/// How far a body keeps its centre from rock: horizontally and vertically,
+/// metres (an axis-aligned ellipsoid probed at six points; a plain `f32` is
+/// a sphere of that radius).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Extent {
+    /// Along ±x and ±y, metres.
+    pub horizontal_m: f32,
+    /// Along ±z, metres.
+    pub vertical_m: f32,
+}
+
+impl From<f32> for Extent {
+    fn from(r: f32) -> Self {
+        Self {
+            horizontal_m: r,
+            vertical_m: r,
+        }
+    }
+}
+
+impl Extent {
+    /// The larger of the two, metres.
+    pub fn max_m(self) -> f32 {
+        self.horizontal_m.max(self.vertical_m)
+    }
+
+    fn probe(self, d: Vec3) -> Vec3 {
+        Vec3::new(
+            d.x * self.horizontal_m,
+            d.y * self.horizontal_m,
+            d.z * self.vertical_m,
+        )
+    }
+}
+
 /// The shape and agility of a species' body (`creatures.ron`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BodyTuning {
-    /// Collision radius, metres (> 0).
+    /// Collision radius, metres (> 0): how close the body comes to rock
+    /// horizontally (and vertically, unless `half_height_m` is given).
     pub radius_m: f32,
+    /// How close the body comes to rock vertically, metres (> 0; `None`:
+    /// `radius_m`, a sphere). The Listener is flat: 12 m wide, 6 m tall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub half_height_m: Option<f32>,
     /// Most change of velocity per second, m/s² (> 0).
     pub accel_mps2: f32,
     /// Touching the sub: the body's surface within this of the hull's
@@ -88,6 +129,7 @@ impl Default for BodyTuning {
     fn default() -> Self {
         Self {
             radius_m: 0.6,
+            half_height_m: None,
             accel_mps2: 0.5,
             contact_gap_m: 1.0,
         }
@@ -95,6 +137,14 @@ impl Default for BodyTuning {
 }
 
 impl BodyTuning {
+    /// The body's clearance from rock ([`Extent`]).
+    pub fn extent(&self) -> Extent {
+        Extent {
+            horizontal_m: self.radius_m,
+            vertical_m: self.half_height_m.unwrap_or(self.radius_m),
+        }
+    }
+
     /// Reject values the body cannot move with.
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
@@ -105,6 +155,11 @@ impl BodyTuning {
             if !v.is_finite() {
                 return Err(format!("{name} {v} must be finite"));
             }
+        }
+        if let Some(h) = self.half_height_m
+            && !(h.is_finite() && h > 0.0)
+        {
+            return Err(format!("half_height_m {h} must be > 0"));
         }
         if !(self.radius_m > 0.0 && self.accel_mps2 > 0.0 && self.contact_gap_m >= 0.0) {
             return Err(format!(
@@ -348,9 +403,14 @@ fn blocked(field: &dyn DensityField, p: TrenchPos) -> Option<f32> {
 /// The deepest blocked sample of a body of `radius_m` at `pos` (centre
 /// first, then the probes in [`PROBES`] order; the first wins ties), or
 /// `None` if the body is clear. See the [module docs](self).
-pub fn obstruction(field: &dyn DensityField, pos: TrenchPos, radius_m: f32) -> Option<TrenchPos> {
+pub fn obstruction(
+    field: &dyn DensityField,
+    pos: TrenchPos,
+    extent: impl Into<Extent>,
+) -> Option<TrenchPos> {
+    let extent = extent.into();
     let mut deepest: Option<(f32, TrenchPos)> = None;
-    let samples = std::iter::once(pos).chain(PROBES.iter().map(|&d| offset(pos, d * radius_m)));
+    let samples = std::iter::once(pos).chain(PROBES.iter().map(|&d| offset(pos, extent.probe(d))));
     for p in samples {
         if let Some(d) = blocked(field, p)
             && deepest.is_none_or(|(best, _)| d > best)
@@ -364,13 +424,14 @@ pub fn obstruction(field: &dyn DensityField, pos: TrenchPos, radius_m: f32) -> O
 /// Move `body` by its velocity for `dt` seconds without entering rock: the
 /// whole step, else the step slid along the wall, else not at all. See the
 /// [module docs](self).
-pub fn move_body(body: &mut Body, field: &dyn DensityField, radius_m: f32, dt: f32) {
+pub fn move_body(body: &mut Body, field: &dyn DensityField, extent: impl Into<Extent>, dt: f32) {
+    let extent = extent.into();
     let step = body.vel * dt;
     if step == Vec3::ZERO {
         return;
     }
     let to = offset(body.pos, step);
-    let Some(hit) = obstruction(field, to, radius_m) else {
+    let Some(hit) = obstruction(field, to, extent) else {
         body.pos = to;
         return;
     };
@@ -383,7 +444,7 @@ pub fn move_body(body: &mut Body, field: &dyn DensityField, radius_m: f32, dt: f
         if into > 0.0 {
             let slid = step - into * n;
             let to = offset(body.pos, slid);
-            if obstruction(field, to, radius_m).is_none() {
+            if obstruction(field, to, extent).is_none() {
                 body.pos = to;
                 let v_in = body.vel.dot(n);
                 if v_in > 0.0 {
@@ -426,8 +487,13 @@ pub const LINE_OF_WATER_STEP_M: f32 = 1.0;
 /// radius (one density sample per metre instead of seven: a hunting
 /// creature checks it every tick); a body that brushes a wall on the way
 /// slides along it ([`move_body`]).
-pub fn line_of_water(field: &dyn DensityField, a: TrenchPos, b: TrenchPos, radius_m: f32) -> bool {
-    if obstruction(field, b, radius_m).is_some() {
+pub fn line_of_water(
+    field: &dyn DensityField,
+    a: TrenchPos,
+    b: TrenchPos,
+    extent: impl Into<Extent>,
+) -> bool {
+    if obstruction(field, b, extent).is_some() {
         return false;
     }
     let d = Vec3::new(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -446,9 +512,39 @@ pub fn brain_goal(brain: &CreatureBrain) -> Option<TrenchPos> {
     }
 }
 
+/// Where a body of `radius_m` can be closest to `goal`: `goal` itself if
+/// the body is clear there, else `goal` moved away from the rock (against
+/// the density gradient at the deepest blocked sample) in 1 m steps, at
+/// most `radius_m`, until it is clear; `None` if that never clears. A target
+/// on a floor or against a wall (a sound from a sub lying on the silt) is
+/// then still a place a big body can steer for, a body's radius off the
+/// rock, instead of one it can never reach.
+pub fn clear_goal(
+    field: &dyn DensityField,
+    goal: TrenchPos,
+    extent: impl Into<Extent>,
+) -> Option<TrenchPos> {
+    let extent = extent.into();
+    let Some(hit) = obstruction(field, goal, extent) else {
+        return Some(goal);
+    };
+    let g = field.gradient(hit);
+    let len = g.length();
+    if !(len > 1e-6 && len.is_finite()) {
+        return None;
+    }
+    let away = -g / len;
+    let reach = extent.max_m();
+    let steps = reach.ceil().max(1.0) as u32;
+    (1..=steps)
+        .map(|k| offset(goal, away * (k as f32).min(reach)))
+        .find(|p| obstruction(field, *p, extent).is_none())
+}
+
 /// `intent` steered straight at `goal` instead of at its nav waypoint when
 /// the brain is moving, `goal` is not where it already steers, and there is
-/// [`line_of_water`] from `pos` to `goal`. The nav graph routes round rock;
+/// [`line_of_water`] from `pos` to `goal` (or to the nearest point a body of
+/// `radius_m` fits, [`clear_goal`]). The nav graph routes round rock;
 /// across open water it would detour through the node nearest a jittery
 /// target (a chamber's centre, a passage mouth). Arrival stays the brain's
 /// call (it holds once within its arrive radius of the goal).
@@ -456,11 +552,15 @@ pub fn local_shortcut(
     intent: &Intent,
     goal: Option<TrenchPos>,
     pos: TrenchPos,
-    radius_m: f32,
+    extent: impl Into<Extent>,
     field: &dyn DensityField,
 ) -> Intent {
-    match (intent.waypoint, goal) {
-        (Some(w), Some(g)) if w != g && line_of_water(field, pos, g, radius_m) => Intent {
+    let extent = extent.into();
+    let (Some(w), Some(g)) = (intent.waypoint, goal) else {
+        return *intent;
+    };
+    match clear_goal(field, g, extent) {
+        Some(g) if w != g && line_of_water(field, pos, g, extent) => Intent {
             waypoint: Some(g),
             depth_target_m: Some(g.z),
             ..*intent
@@ -505,7 +605,7 @@ pub fn steer(
             }
         }
     }
-    move_body(body, field, tuning.radius_m, dt);
+    move_body(body, field, tuning.extent(), dt);
     // Turn only when really moving (a creature settling on a point by a
     // few millimetres does not spin round).
     if body.vel.x.hypot(body.vel.y) > HEADING_MIN_SPEED_MPS {

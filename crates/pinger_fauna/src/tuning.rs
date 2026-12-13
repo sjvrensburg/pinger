@@ -7,7 +7,7 @@
 //! field left out of a section takes the **generic** default of its struct
 //! (`SpeciesTuning::default()`), so keep the shipped file complete.
 
-use pinger_acoustics::ledger::HearingSpec;
+use pinger_acoustics::ledger::{HearingSpec, PerBand};
 use pinger_core::EmissionKind;
 use serde::{Deserialize, Serialize};
 
@@ -87,13 +87,27 @@ impl Default for FaunaTuning {
                     ..BrainTuning::default()
                 },
             },
-            // Patrols, hears everything, one heavy strike then recoils; loses
-            // interest after 20 s without a sound (P3-06: within 30 s).
+            // Patrols, hears everything (low-frequency ears), one heavy strike
+            // then recoils; loses interest after 20 s without a sound (P3-06:
+            // within 30 s). Tuned in P3-06 (open question Q54).
             listener: SpeciesTuning {
-                hearing: None,
-                perception: PerceptionTuning::default(),
+                hearing: Some(HearingSpec {
+                    threshold_db: 60.0,
+                    snr_min_db: 6.0,
+                    ambient_db: PerBand {
+                        low: 60.0,
+                        mid: 56.0,
+                        high: 62.0,
+                    },
+                }),
+                perception: PerceptionTuning {
+                    sigma_k_m: 60.0,
+                    ..PerceptionTuning::default()
+                },
                 brain: BrainTuning {
                     contact: ContactMode::Strike,
+                    fuse_window_s: 30.0,
+                    track_gate_sigmas: 5.0,
                     attack_hold_s: Some(3.0),
                     lose_interest_after_s: 20.0,
                     patrol_speed_mps: 1.5,

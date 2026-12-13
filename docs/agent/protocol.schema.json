@@ -141,6 +141,36 @@
         }
       ]
     },
+    "DiveEnd": {
+      "description": "The dive is over (P3-06): from this tick on the sub takes no more\ncommands (it drifts dark, its levers ignored). Present only once it has\nhappened.",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "description": "Why.",
+          "$ref": "#/$defs/DiveEndCause"
+        },
+        "tick": {
+          "description": "Fixed tick it ended on.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "cause"
+      ]
+    },
+    "DiveEndCause": {
+      "description": "Why a dive ended (fair: the pilot knows the dive is over, and why).",
+      "oneOf": [
+        {
+          "description": "The hull's integrity reached its failure level (0 %: B3, P3-06).",
+          "type": "string",
+          "const": "hull_breached"
+        }
+      ]
+    },
     "EchoSurface": {
       "description": "Which way a vertical echo came back from.",
       "oneOf": [
@@ -462,6 +492,24 @@
             "type",
             "cue_id",
             "signature_id"
+          ]
+        },
+        {
+          "description": "The dive ended (P3-06): the sub takes no more commands. Details in\n`Observation.dive_end`.",
+          "type": "object",
+          "properties": {
+            "cause": {
+              "description": "Why.",
+              "$ref": "#/$defs/DiveEndCause"
+            },
+            "type": {
+              "type": "string",
+              "const": "dive_ended"
+            }
+          },
+          "required": [
+            "type",
+            "cause"
           ]
         }
       ],
@@ -1077,6 +1125,17 @@
           "description": "Channel this observation was made for.",
           "$ref": "#/$defs/Channel",
           "default": "fair"
+        },
+        "dive_end": {
+          "description": "The dive is over, and why (P3-06), once it has happened.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiveEnd"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "events": {
           "description": "Recent events, oldest first: those of the last\n`ObsConfig.recent_events_s` game seconds (at most `max_events`).",

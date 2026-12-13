@@ -19,6 +19,14 @@
             at: (x: 292.0, y: 305.0, z: 3150.0),
             patrol: [],
         ),
+        (
+            species: Listener,
+            // Chamber D's centre (the wreck hall): the deep side, far from the
+            // spawn in A. It loops D -> the C-D tunnel -> C -> up the chimney
+            // to just under the thermocline and back (open question Q53).
+            at: (x: 390.0, y: 130.0, z: 3165.0),
+            patrol: ["D wreck hall", "chimney B-C mid"],
+        ),
     ],
     // Honour UiCommand::Select { id: "debug.deterrent" } (P3-05 detach path
     // (c) until the P7 upgrade). Off in play; tests switch it on.
@@ -49,9 +57,15 @@
         // still hears at once; this is the time a deterrent buys).
         regrip_after_s: 6.0,
     ),
-    // The Listener's body (P3-06 owns the rest).
+    // The Listener's movement body: a sphere of half its 30 x 12 m footprint's
+    // width, so it fits the 18-20 m tunnels and chimney (the footprint itself,
+    // listener_body.ron, may overhang rock; the void paints water only). Open
+    // question Q50.
     listener: (
         radius_m: 6.0,
+        // ... but only half its 6 m height vertically: it can lie 3 m off a
+        // floor, level with a sub resting there.
+        half_height_m: Some(3.0),
         accel_mps2: 1.0,
         contact_gap_m: 1.0,
     ),

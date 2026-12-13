@@ -436,7 +436,20 @@ pub fn record_sounds(
     let ledger = Ledger::new(&ledger);
     let env = acoustic_env(sector.as_deref(), timing.0);
     let cylindrical = !env.sofar.is_empty();
-    for e in reader.read().map(|s| s.0).filter(|e| e.t >= now_s) {
+    // Several systems write sounds in the same tick, in whatever order the
+    // executor ran them: sort by content so the ids (and everything that
+    // iterates the store) do not depend on that order.
+    let mut new: Vec<Emission> = reader
+        .read()
+        .map(|s| s.0)
+        .filter(|e| e.t >= now_s)
+        .collect();
+    new.sort_by_cached_key(|e| {
+        let mut h = StableHasher::new();
+        e.hash_into(&mut h);
+        h.finish()
+    });
+    for e in new {
         let reach = ledger.reach_m(
             e.source_level_db,
             e.band,

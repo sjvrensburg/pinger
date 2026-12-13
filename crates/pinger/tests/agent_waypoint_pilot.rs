@@ -12,6 +12,11 @@
 //! the thermocline crossed both ways), and `pinger --replay` checks that the
 //! replay reproduces the run.
 //!
+//! **No Listener** (open question Q53): the gate is about flying, so it runs
+//! the default world without its Listener (a `creatures` tunables override,
+//! carried in the replay); the Listener patrols the deep side the route
+//! crosses and its 50 % hit would end the flight. The Latcher stays.
+//!
 //! Gated (`#[ignore]`, `agent_` prefix): `PINGER_AGENT_TESTS=1 scripts/check.sh`
 //! runs it in release. By hand:
 //! `cargo test --release -p pinger --test agent_waypoint_pilot -- --ignored --nocapture`.
@@ -24,6 +29,8 @@ use std::process::{Command, Stdio};
 
 use pinger::agent::SessionMode;
 use pinger::agent::transport::{Server, ServerDefaults};
+use pinger::ai::{CreatureTuning, Species};
+use pinger::tuning::Tunable;
 use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::{
     Channel, ObsConfig, ObservationMsg, OracleVessel, PingRec, Request, Response,
@@ -54,6 +61,15 @@ fn out_dir() -> PathBuf {
     dir
 }
 
+/// The gate's tunables overrides: the default creatures without the
+/// Listener (see the module docs).
+fn gate_tunables() -> std::collections::BTreeMap<String, String> {
+    let mut creatures = CreatureTuning::default();
+    creatures.spawns.retain(|s| s.species != Species::Listener);
+    let ron = ron::to_string(&creatures).expect("creatures RON");
+    [(CreatureTuning::NAME.to_owned(), ron)].into()
+}
+
 /// Fly the briefing over `transport`, saving the replay to `replay`.
 fn fly(transport: &mut dyn pinger_bots::Transport, replay: &Path) -> (RunReport, WaypointPilot) {
     let sector = shared_test_sector();
@@ -66,6 +82,7 @@ fn fly(transport: &mut dyn pinger_bots::Transport, replay: &Path) -> (RunReport,
     let mut pilot = WaypointPilot::new(b);
     let mut cfg = WaypointPilot::run_config(SEED);
     cfg.replay_path = Some(replay.display().to_string());
+    cfg.tunables = gate_tunables();
     let report = run(transport, &mut pilot, &cfg);
     println!("{report}");
     println!("pilot: {:?}", pilot.stats());
@@ -89,7 +106,7 @@ fn oracle_track(rec: &PingRec) -> (Vec<OracleVessel>, ObservationMsg) {
     let mut obs = game
         .request_observation(&Request::Reset {
             seed: Some(rec.header.seed),
-            tunables: Default::default(),
+            tunables: gate_tunables(),
             backend: None,
             channel: Channel::Oracle,
             obs: ObsConfig {

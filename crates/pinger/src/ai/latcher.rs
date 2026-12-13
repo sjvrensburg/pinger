@@ -82,6 +82,7 @@ impl Default for LatcherTuning {
         Self {
             body: BodyTuning {
                 radius_m: 0.6,
+                half_height_m: None,
                 accel_mps2: 0.5,
                 contact_gap_m: 1.0,
             },

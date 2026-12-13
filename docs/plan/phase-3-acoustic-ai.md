@@ -15,7 +15,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
 | P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (965e083) |
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
 | P3-05 | Latcher | P3-04, P2-08 | E | done (965e083) |
-| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | in progress (body effects: P3-06a) |
+| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b <sha>) |
 | P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
@@ -122,8 +122,14 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
   dashes), and own pings echo off it on the fathometer (`Fathometer::add_echo`). Contact: `ListenerContact` plus a
   50 % `HullImpact` with a 5 s cooldown; no hull-failure path exists yet. Decisions Q45–Q49. Tests:
   `crates/pinger/tests/listener_body.rs` (void, restore, ghost + blip, contact, determinism and replay, fair JSON,
-  `gpu_` parity, `perf_`). Remaining: the brain and movement on the nav graph (patrol, investigate, hunt) and
-  the thermocline-drop acceptance above.
+  `gpu_` parity, `perf_`).
+- **Done (P3-06b, brain wired to the body):** one entity (`Creature` + `ListenerBody`), moved in the new
+  `AiSystems::Move` set before the body effects; nav-graph movement with a 6 × 3 m avoidance box (Q50); one contact
+  rule, `ListenerContact` gated on an engaged brain, `Struck` a notification (Q51); hull at 0 % ends the dive
+  (`DiveEnded`, HUD line, observation `dive_end`, `dive_ended` event; Q52); a Listener in the default world (Q53);
+  Listener ears and track tuning (Q54). Acceptance (`crates/pinger/tests/ai_listener.rs`,
+  `ai_listener_drop_sweep`, 50 seeds each): the drop loses the Listener within 30 s in **48/50 (96 %)**, the
+  control is caught in **50/50 (100 %)**. The P2-16 waypoint gate runs without the Listener (Q53).
 
 ### P3-07 · Clatter charges (stretch)
 - **Spec:** A throwable that sinks (simple ballistic + drag) and, after impact, emits 3–6 ping-like clicks
@@ -146,6 +152,14 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in �
   sub, not where the sub went; an attached Latcher raises a Listener's interest; determinism, checksums and replay;
   fair observations carry nothing of the creatures; `perf_latcher` (ignored). P3-09 can move them into
   `ai_scenarios.rs` or keep one file per species.
+- **Exists (P3-06b):** `crates/pinger/tests/ai_listener.rs` (with `listener_at`, `ContactLog`/`contacts()`,
+  `listener_bodies()` in the harness): the thermocline drop and its control (seeded placement and timing;
+  `drop_and_control_go_opposite_ways` on 3 seeds, `ai_listener_drop_sweep` on 50, ignored, prints the rates, ~20 s
+  in release; a run simulates up to ~80 s of game, over the 2 s budget in debug);
+  the body and its void follow the creature; a patrol from C to B only through the chimney, never in rock; one hit
+  per strike, the cooldown held, two hits end the dive (HUD, observation, commands ignored); an agent session gets
+  `dive_end` and one `dive_ended` event; determinism, checksums and replay; fair observations carry nothing of
+  the Listener.
 
 ### P3-10 · `HeardCue` perception
 - **Depends:** P3-01, P2-14

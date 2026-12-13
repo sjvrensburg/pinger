@@ -1,0 +1,511 @@
+//! P3-06: the Listener in the game, driven headlessly (`headless-cpu`, the
+//! ledger only) by scripted `PilotCommand`s on `test_sector`, through the
+//! scenario harness `support/ai_scenario.rs`.
+//!
+//! * **The thermocline drop** (the P3-06 acceptance): a sub hovers over the
+//!   B–C chimney's mouth and pings twice; the Listener, 45–70 m away in
+//!   chamber B, hunts it. The pilot floods (loud), kills thrusters and
+//!   scrubber (the heater stays on) and sinks down the chimney through the
+//!   3100 m thermocline. The Listener must lose track (give up the hunt
+//!   without a hit) within 30 s of the flood in ≥ 80 % of seeded runs.
+//!   **The control** is the same script over B's solid floor: the sub
+//!   settles above the thermocline and must be caught (a hit) within 30 s
+//!   in ≥ 80 %. Placement, ping timing and the pilot's reaction time vary
+//!   per seed. `drop_and_control_go_opposite_ways` runs a few seeds every
+//!   time; `ai_listener_drop_sweep` (ignored) runs 50 of each and prints
+//!   the rates:
+//!   `cargo test --release -p pinger --test ai_listener -- --ignored ai_listener_drop_sweep --nocapture`.
+//! * One entity: the body (and its acoustic void) follows the creature.
+//! * It patrols on the nav graph and changes depth band only through the
+//!   chimney, never inside rock.
+//! * One contact rule: one hit per strike, the strike event a notification
+//!   of that hit, the cooldown respected. Two hits breach the hull and end
+//!   the dive: the sub takes no more commands; HUD, observation and agent
+//!   event say so.
+//! * Determinism, checksums and replay; fair observations carry nothing of
+//!   the Listener.
+
+#[path = "support/ai_scenario.rs"]
+mod ai_scenario;
+
+use ai_scenario::*;
+use pinger::agent::observe::observation;
+use pinger::agent::{AgentSession, SessionConfig, SessionMode};
+use pinger::ai::creature::obstruction;
+use pinger::ai::{CreatureEventKind, CreatureTuning, ListenerBodyTuning, ListenerOverlay};
+use pinger::determinism::{WorldChecksum, install_replay, recording};
+use pinger::perception::HudState;
+use pinger::testing::step_fixed;
+use pinger::tuning::{Tunable, Tuned};
+use pinger::vessel::DiveEnded;
+use pinger_agent_protocol::{
+    Channel, DiveEndCause, GameEventKind, ObsConfig, PilotAction, PilotCommand, PingKind, UiCommand,
+};
+use pinger_core::TrenchPos;
+use pinger_fauna::{Brain, BrainState};
+use pinger_trench::shared_test_sector;
+
+/// Ticks per second.
+const HZ: u64 = 60;
+
+/// The thermocline of `test_sector`, metres.
+const THERMOCLINE_M: f32 = 3100.0;
+
+/// splitmix64: the scenario's own seeded variation (placement, timing).
+struct Mix(u64);
+
+impl Mix {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn unit(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.unit()
+    }
+}
+
+/// The drop: the sub hovers over the B–C chimney's mouth (chamber B's floor
+/// is 3095 m; the chimney falls through the 3100 m thermocline into C).
+const DROP_AT: TrenchPos = TrenchPos::new(310.0, 335.0, 3089.0);
+/// The control: the same depth over B's solid floor, away from the chimney,
+/// so a sinking sub settles on the floor above the thermocline.
+const CONTROL_AT: TrenchPos = TrenchPos::new(335.0, 372.0, 3089.0);
+
+/// One run's setup, drawn from its seed (relative to the sub, the same for
+/// drop and control).
+#[derive(Debug, Clone, Copy)]
+struct Setup {
+    sub: TrenchPos,
+    /// Where the Listener rests: 45–70 m from the sub, toward B's centre
+    /// (± 40°), 3074–3082 m deep, in open water.
+    listener: TrenchPos,
+    /// Seconds before the first ping (a Pulse).
+    ping_after_s: f32,
+    /// Seconds from it to the second (a Tick).
+    second_ping_s: f32,
+    /// Seconds from the hunt starting to the pilot's flood.
+    react_s: f32,
+}
+
+fn setup(seed: u64, cross: bool) -> Setup {
+    let mut mix = Mix(seed ^ 0x5EED_0006);
+    let sub = if cross { DROP_AT } else { CONTROL_AT };
+    let b = shared_test_sector().chambers[1].centre;
+    let toward_b = (b.x - sub.x).atan2(b.y - sub.y);
+    let field = &shared_test_sector().volume;
+    let listener = loop {
+        let bearing = toward_b + mix.range(-0.7, 0.7);
+        let d = mix.range(45.0, 70.0);
+        let p = TrenchPos::new(
+            sub.x + d * bearing.sin(),
+            sub.y + d * bearing.cos(),
+            mix.range(3074.0, 3082.0),
+        );
+        if obstruction(field, p, 6.0).is_none() {
+            break p;
+        }
+    };
+    Setup {
+        sub,
+        listener,
+        ping_after_s: mix.range(0.5, 3.0),
+        second_ping_s: mix.range(2.0, 4.0),
+        react_s: mix.range(0.0, 2.0),
+    }
+}
+
+fn secs(s: f32) -> u64 {
+    (s * HZ as f32).round() as u64
+}
+
+fn ping(kind: PingKind) -> PilotAction {
+    PilotAction::Ping {
+        kind,
+        aim_deg: None,
+    }
+}
+
+/// How one run went.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Outcome {
+    /// Seconds from the second ping to the hunt (`None`: never hunted).
+    hunted_after_s: Option<f32>,
+    /// Seconds from the flood to the Listener giving up the hunt, if within
+    /// the window and before any hit.
+    lost_after_s: Option<f32>,
+    /// Seconds from the flood to the first hit, if within the window.
+    caught_after_s: Option<f32>,
+    /// The sub's depth at the end, metres.
+    sub_depth_m: f32,
+}
+
+/// The window after the flood, seconds (P3-06: "loses track within 30 s").
+const WINDOW_S: f32 = 30.0;
+
+/// The scripted drop (`cross`) or control; see the [module docs](self).
+fn run(seed: u64, cross: bool) -> Outcome {
+    let st = setup(seed, cross);
+    let mut s = Scenario::new(seed, &listener_at(st.listener, &[]));
+    s.place_sub(st.sub);
+    s.step(secs(st.ping_after_s));
+    s.act(ping(PingKind::Pulse));
+    s.step(secs(st.second_ping_s));
+    s.act(ping(PingKind::Tick));
+    let hunting = |s: &Scenario| matches!(s.creature(1).brain.state(), BrainState::Hunt { .. });
+    let hunted = s.run_until(hunting, 40 * HZ);
+    let mut out = Outcome {
+        hunted_after_s: hunted.map(|t| t as f32 / HZ as f32),
+        lost_after_s: None,
+        caught_after_s: None,
+        sub_depth_m: s.sub().state.pos.z,
+    };
+    if hunted.is_none() {
+        return out;
+    }
+    // The pilot hears it coming: flood; thrusters and scrubber off.
+    s.step(secs(st.react_s));
+    s.act(PilotAction::Flood);
+    s.pilot(PilotCommand {
+        scrubber: false,
+        thrusters: false,
+        ..PilotCommand::default()
+    });
+    let flood_tick = s.tick() + 1;
+    for _ in 0..secs(WINDOW_S) {
+        s.step(1);
+        let t = (s.tick() - flood_tick) as f32 / HZ as f32;
+        if !s.contacts().is_empty() {
+            out.caught_after_s = Some(t);
+            break;
+        }
+        if s.creature(1).brain.state() == BrainState::LoseInterest {
+            out.lost_after_s = Some(t);
+            break;
+        }
+    }
+    out.sub_depth_m = s.sub().state.pos.z;
+    out
+}
+
+/// Runs seeds `1..=n` of the drop and the control (in parallel), prints
+/// each and the rates, and returns (drop lost, control caught).
+fn sweep(n: u64) -> (u64, u64) {
+    let results: Vec<(u64, Outcome, Outcome)> = std::thread::scope(|sc| {
+        let handles: Vec<_> = (1..=n)
+            .map(|seed| sc.spawn(move || (seed, run(seed, true), run(seed, false))))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("a run panicked"))
+            .collect()
+    });
+    let (mut lost, mut caught) = (0, 0);
+    for (seed, drop, control) in &results {
+        println!("seed {seed:3}: drop    {drop:?}\n          control {control:?}");
+        assert!(
+            drop.hunted_after_s.is_some() && control.hunted_after_s.is_some(),
+            "seed {seed}: the pings must start a hunt"
+        );
+        if drop.lost_after_s.is_some() {
+            assert!(
+                drop.sub_depth_m > THERMOCLINE_M,
+                "seed {seed}: it lost a sub that never dropped: {drop:?}"
+            );
+            lost += 1;
+        }
+        caught += u64::from(control.caught_after_s.is_some());
+        assert!(
+            control.sub_depth_m < THERMOCLINE_M,
+            "the control stays above"
+        );
+    }
+    println!(
+        "thermocline drop: lost track within {WINDOW_S} s in {lost}/{n} ({:.0} %); \
+         control: caught within {WINDOW_S} s in {caught}/{n} ({:.0} %)",
+        100.0 * lost as f64 / n as f64,
+        100.0 * caught as f64 / n as f64
+    );
+    (lost, caught)
+}
+
+#[test]
+fn drop_and_control_go_opposite_ways() {
+    let n = 3;
+    let (lost, caught) = sweep(n);
+    assert!(lost * 5 >= n * 4, "the drop loses the Listener: {lost}/{n}");
+    assert!(caught * 5 >= n * 4, "the control is caught: {caught}/{n}");
+}
+
+/// The P3-06 acceptance: 50 seeds each, ≥ 80 % both ways.
+#[test]
+#[ignore = "50 + 50 dives (release: ~20 s): cargo test --release -p pinger --test ai_listener -- --ignored ai_listener_drop_sweep --nocapture"]
+fn ai_listener_drop_sweep() {
+    let n = 50;
+    let (lost, caught) = sweep(n);
+    assert!(lost * 5 >= n * 4, "drop: lost track in {lost}/{n} (< 80 %)");
+    assert!(
+        caught * 5 >= n * 4,
+        "control: caught in {caught}/{n} (< 80 %)"
+    );
+}
+
+// --- One entity, the nav graph ----------------------------------------------
+
+/// A Listener resting 30 m north-east of the spawn in chamber A, level with
+/// the sub (3040 m): a careless sub there is heard, hunted and hit.
+fn near_spawn() -> CreatureTuning {
+    let s = spawn();
+    listener_at(TrenchPos::new(s.x + 21.0, s.y + 21.0, s.z), &[])
+}
+
+/// A dive with `creatures`, the sub careless at the spawn: idling, a Pulse
+/// after 1 s and a Tick 2 s later.
+fn careless(seed: u64, creatures: &CreatureTuning) -> Scenario {
+    let mut s = Scenario::new(seed, creatures);
+    s.pilot(idle());
+    s.step(HZ);
+    s.act(ping(PingKind::Pulse));
+    s.step(2 * HZ);
+    s.act(ping(PingKind::Tick));
+    s
+}
+
+#[test]
+fn the_body_and_its_void_follow_the_creature() {
+    let mut s = careless(4, &near_spawn());
+    let start = s.creature(1).body.pos;
+    let (mut voids, mut patches) = (0, 0);
+    for _ in 0..12 * HZ {
+        s.step(1);
+        let c = s.creature(1);
+        let bodies = s.listener_bodies();
+        assert_eq!(bodies.len(), 1, "one Listener, one body");
+        let b = bodies[0];
+        assert_eq!(b.id, c.id.0, "the body has the creature's id");
+        assert_eq!(b.pos, c.body.pos, "synced this tick");
+        assert_eq!(b.heading, c.body.heading);
+        // The void in the sub's slice sits where the body is this tick.
+        let overlay = s.app.world().resource::<ListenerOverlay>();
+        let cells = overlay.absence_cells();
+        if !cells.is_empty() {
+            let n = cells.len() as f32;
+            let (sx, sy) = cells.iter().fold((0.0, 0.0), |(x, y), c| {
+                let p = c.center();
+                (x + p.x / n, y + p.y / n)
+            });
+            let off = (sx - b.pos.x).hypot(sy - b.pos.y);
+            assert!(off < 2.0, "the void is centred on the body: {off} m");
+            voids += 1;
+        }
+        patches = overlay.stats().patches;
+    }
+    let end = s.creature(1).body.pos;
+    let moved = (end.x - start.x).hypot(end.y - start.y);
+    assert!(moved > 10.0, "it hunted across the chamber: {moved} m");
+    assert!(voids > 6 * HZ, "a void most of the time: {voids} ticks");
+    assert!(patches > 0, "the void was patched as it moved");
+}
+
+#[test]
+fn it_changes_depth_band_only_through_the_chimney_and_never_enters_rock() {
+    // From C up to B; the sub sits dark in A, unheard.
+    let tuning = listener_at(
+        TrenchPos::new(320.0, 310.0, 3136.0),
+        &["C silt basin", "B shelf gallery"],
+    );
+    let body = tuning.listener.extent();
+    let mut s = Scenario::new_with(2, &tuning, dark());
+    let field = &shared_test_sector().volume;
+    let chimney = shared_test_sector().chimney.a;
+    let mut in_chimney = 0;
+    let risen = s.run_until(
+        |s| {
+            let p = s.creature(1).body.pos;
+            assert!(
+                obstruction(field, p, body).is_none(),
+                "never inside rock: {p:?}"
+            );
+            // Between B's floor (3095 m) and C's ceiling (3120 m) there is
+            // only the chimney.
+            if (3095.0..3120.0).contains(&p.z) {
+                let off = (p.x - chimney.x).hypot(p.y - chimney.y);
+                assert!(off < 10.0, "between bands only in the chimney: {p:?}");
+                in_chimney += 1;
+            }
+            p.z < 3090.0
+        },
+        240 * HZ,
+    );
+    assert!(risen.is_some(), "it patrolled up into B");
+    assert!(in_chimney > 0);
+    assert_eq!(s.creature(1).brain.state().label(), "patrol");
+}
+
+// --- Contact and the end of the dive ----------------------------------------
+
+#[test]
+fn one_hit_per_strike_and_two_end_the_dive() {
+    let mut s = careless(7, &near_spawn());
+    let cooldown = s
+        .app
+        .world()
+        .resource::<Tuned<ListenerBodyTuning>>()
+        .0
+        .cooldown_ticks();
+    let ended = |s: &Scenario| s.app.world().get_resource::<DiveEnded>().is_some();
+    s.run_until(ended, 150 * HZ)
+        .expect("a careless, idling sub is hit until its hull breaks");
+    let contacts = s.contacts();
+    let hits: Vec<u64> = contacts.iter().map(|c| c.tick).collect();
+    let struck: Vec<u64> = s
+        .events()
+        .iter()
+        .filter(|e| e.kind == CreatureEventKind::Struck)
+        .map(|e| e.tick)
+        .collect();
+    println!("hits at ticks {hits:?}");
+    assert_eq!(contacts.len(), 2, "50 % each: two hits");
+    assert_eq!(struck, hits, "every hit is a strike, the same tick");
+    assert!(contacts.iter().all(|c| c.damage_pct == 50.0 && c.body == 1));
+    let gap = hits[1] - hits[0];
+    assert!(gap >= cooldown, "the cooldown holds: {gap} ticks");
+
+    // Over: why and when, for the pilot and the agent.
+    let end = *s.app.world().resource::<DiveEnded>();
+    assert_eq!(end.cause, DiveEndCause::HullBreached);
+    assert!((hits[1]..=hits[1] + 2).contains(&end.tick), "{end:?}");
+    assert_eq!(s.sub().resources.hull_pct, 0.0);
+    s.step(1);
+    assert_eq!(
+        s.app.world().resource::<HudState>().dive_over,
+        Some(DiveEndCause::HullBreached)
+    );
+    let obs = observation(s.app.world(), Channel::Fair, &ObsConfig::default());
+    let seen = obs.dive_end.expect("the observation says the dive is over");
+    assert_eq!((seen.tick, seen.cause), (end.tick, end.cause));
+
+    // The sub takes no more commands.
+    s.pilot(PilotCommand {
+        throttle: 1.0,
+        ..idle()
+    });
+    s.act(ping(PingKind::Pulse));
+    s.step(2 * HZ);
+    let v = s.sub();
+    assert_eq!(v.state.throttle, 0.0);
+    assert!(!v.switches.scrubber && !v.switches.heater && !v.switches.thrusters);
+    assert_eq!(*s.app.world().resource::<DiveEnded>(), end, "it ends once");
+}
+
+#[test]
+fn an_agent_is_told_the_dive_ended() {
+    let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 7);
+    cfg.wave_threads = Some(1);
+    cfg.tunables.insert(
+        CreatureTuning::NAME.into(),
+        ron::to_string(&near_spawn()).expect("RON"),
+    );
+    let mut session = AgentSession::new(cfg).expect("session");
+    session.act(UiCommand::Select { id: "dive".into() });
+    session.step(HZ);
+    session.act(PilotCommand {
+        actions: vec![ping(PingKind::Pulse)],
+        ..PilotCommand::default()
+    });
+    let mut events = Vec::new();
+    for _ in 0..150 {
+        events.extend(session.step(HZ));
+        if session.observe().dive_end.is_some() {
+            break;
+        }
+    }
+    events.extend(session.step(HZ));
+    let ended: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e.kind, GameEventKind::DiveEnded { .. }))
+        .collect();
+    assert_eq!(ended.len(), 1, "one dive_ended event: {events:?}");
+    assert_eq!(
+        ended[0].kind,
+        GameEventKind::DiveEnded {
+            cause: DiveEndCause::HullBreached
+        }
+    );
+    let end = session.observe().dive_end.expect("dive_end");
+    assert_eq!(end.cause, DiveEndCause::HullBreached);
+}
+
+// --- Determinism and fairness -----------------------------------------------
+
+#[test]
+fn deterministic_hashed_and_replays() {
+    let go = || {
+        let mut s = careless(11, &near_spawn());
+        s.step(25 * HZ);
+        s
+    };
+    let (a, b) = (go(), go());
+    assert!(!a.contacts().is_empty(), "the run exercised a hit");
+    assert_eq!(a.creatures(), b.creatures());
+    assert_eq!(a.listener_bodies(), b.listener_bodies());
+    assert_eq!(a.checksums(), b.checksums());
+
+    // A recording replays bit for bit (the creatures travel in its header).
+    let rec = recording(a.app.world());
+    assert!(rec.header.tunables.contains_key("creatures"));
+    let mut replay = pinger::testing::headless_app_with(&pinger::LaunchOptions {
+        mode: pinger::RuntimeMode::HeadlessCpu,
+        seed: 11,
+        ..Default::default()
+    });
+    let ticks = install_replay(&mut replay, &rec).expect("install");
+    step_fixed(&mut replay, ticks);
+    assert_eq!(
+        rec.first_divergence(replay.world().resource::<WorldChecksum>().history()),
+        None
+    );
+    let replayed = Scenario { app: replay };
+    assert_eq!(replayed.listener_bodies(), a.listener_bodies());
+}
+
+#[test]
+fn fair_observations_carry_nothing_of_the_listener() {
+    let mut s = careless(3, &near_spawn());
+    s.run_until(|s| !s.contacts().is_empty(), 60 * HZ)
+        .expect("a hit");
+    s.step(HZ / 2);
+    let obs = observation(s.app.world(), Channel::Fair, &ObsConfig::default());
+    let json = serde_json::to_string(&obs).expect("json");
+    for word in [
+        "oracle",
+        "creature",
+        "listener",
+        "species",
+        "brain",
+        "interest",
+        "hunt",
+        "investigate",
+        "footprint",
+        "absorber",
+        "struck",
+    ] {
+        assert!(!json.contains(word), "{word} leaked: {json}");
+    }
+    let c = s.creature(1);
+    for v in [c.body.pos.x, c.body.pos.y, c.body.pos.z] {
+        assert!(
+            !json.contains(&v.to_string()),
+            "a Listener coordinate leaked"
+        );
+    }
+    // The hit itself is felt, as any knock on the hull would be.
+    assert!(obs.impact.is_some(), "the hit is felt");
+}

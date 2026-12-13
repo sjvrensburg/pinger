@@ -4,7 +4,8 @@
 // Ranges in metres, levels in dB, times in seconds, speeds in m/s; nothing here
 // depends on the sound speed (ADR 0004). A field left out of a section takes the
 // generic default of its struct, not this file's value: keep sections complete.
-// Defaults and their reasons: open questions Q32-Q35.
+// Defaults and their reasons: open questions Q32-Q35; the listener section's
+// P3-06 tuning: Q54.
 (
     latcher: (
         // Ledger masking constants (threshold_db, snr_min_db, ambient_db);
@@ -65,9 +66,17 @@
         ),
     ),
     listener: (
-        hearing: None,
+        // Low-frequency ears (Q54): a quiet high band (62 dB ambient) hides the
+        // 90 dB heater beyond ~11 m and keeps it from reaching through the
+        // thermocline; idle thrusters (Low) carry ~45 m, a flood (Mid) far.
+        hearing: Some((
+            threshold_db: 60.0,
+            snr_min_db: 6.0,
+            ambient_db: (low: 60.0, mid: 56.0, high: 62.0),
+        )),
         perception: (
-            sigma_k_m: 120.0,
+            // Sharper than the Latcher (SNR 6 dB -> 30 m, 20 -> 6 m): a hunter.
+            sigma_k_m: 60.0,
             sigma_min_m: 2.0,
             sigma_max_m: 60.0,
             depth_sigma_scale: 1.0,
@@ -92,9 +101,12 @@
             contact: Strike,
             linger_s: 6.0,
             linger_jitter: 0.25,
-            fuse_window_s: 5.0,
+            // Q54: a wide gate and a long window, so one noisy estimate of a
+            // continuous source (sigma x ~7.7) does not throw the track away;
+            // every Heard refreshes the target through the fused track.
+            fuse_window_s: 30.0,
             track_diffusion_m2_per_s: 4.0,
-            track_gate_sigmas: 3.0,
+            track_gate_sigmas: 5.0,
             // A 30 x 12 m body.
             arrive_radius_m: 6.0,
             patrol_speed_mps: 1.5,

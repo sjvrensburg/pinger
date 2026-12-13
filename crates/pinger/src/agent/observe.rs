@@ -335,6 +335,9 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
     let heard = sub
         .and_then(|_| world.get_resource::<HearingState>())
         .map(hearing_readout);
+    let dive_end = world
+        .get_resource::<crate::vessel::DiveEnded>()
+        .map(crate::vessel::DiveEnded::observation);
 
     Observation {
         tick,
@@ -351,6 +354,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         sonar,
         passive,
         heard,
+        dive_end,
     }
 }
 

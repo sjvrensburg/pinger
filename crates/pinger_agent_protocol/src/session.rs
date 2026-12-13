@@ -25,9 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    CueElevation, FathometerFrame, HearingReadout, HudFrame, HullSide, ImpactReadout,
-    ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity,
-    SonarReadout,
+    CueElevation, DiveEnd, DiveEndCause, FathometerFrame, HearingReadout, HudFrame, HullSide,
+    ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel,
+    PassiveReadout, Severity, SonarReadout,
 };
 use crate::oracle::{OracleCreature, OracleNav};
 use crate::scope::ScopeFrame;
@@ -335,6 +335,12 @@ pub enum GameEventKind {
         #[serde(default)]
         elevation: CueElevation,
     },
+    /// The dive ended (P3-06): the sub takes no more commands. Details in
+    /// `Observation.dive_end`.
+    DiveEnded {
+        /// Why.
+        cause: DiveEndCause,
+    },
 }
 
 /// The true world state, only on the oracle channel (ADR 0008 R4): the sub,
@@ -481,6 +487,9 @@ pub struct Observation {
     /// that ended recently, during a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heard: Option<HearingReadout>,
+    /// The dive is over, and why (P3-06), once it has happened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dive_end: Option<DiveEnd>,
     /// The sonar scope (P1-13): fair phosphor persistence, downsampled and
     /// quantised. Absent when the backend has none to give (the GPU backend
     /// shows its scope as screenshots, P1-14).

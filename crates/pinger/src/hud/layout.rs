@@ -21,6 +21,7 @@
 //! the fathometer strip (tested).
 
 use bevy::math::{Rect, Vec2};
+use pinger_agent_protocol::DiveEndCause;
 use pinger_vessel::Severity;
 
 use super::tuning::HudTuning;
@@ -70,8 +71,8 @@ impl HudPanel {
     pub fn rows(self) -> usize {
         match self {
             HudPanel::Nav => 6,
-            // Six warning kinds and the impact lamp.
-            HudPanel::Alerts => 7,
+            // Dive over, six warning kinds and the impact lamp.
+            HudPanel::Alerts => 8,
             HudPanel::Trim => 2,
             HudPanel::Life => 6,
             HudPanel::Systems => 4,
@@ -168,16 +169,22 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
             ]
         }
         HudPanel::Alerts => {
-            let mut lines: Vec<HudLine> = hud
-                .warnings
-                .iter()
-                .map(|w| {
+            // A dive that is over says so first (never pushed off the panel).
+            let over = hud.dive_over.map(|cause| {
+                let text = match cause {
+                    DiveEndCause::HullBreached => "DIVE OVER: HULL",
+                };
+                HudLine::new("", text, Tone::Danger)
+            });
+            let mut lines: Vec<HudLine> = over
+                .into_iter()
+                .chain(hud.warnings.iter().map(|w| {
                     HudLine::new(
                         "",
                         alarm_text(w.kind, w.severity),
                         Tone::of(Some(w.severity)),
                     )
-                })
+                }))
                 .collect();
             if let Some(hit) = hud.impact {
                 let (what, tone) = match hit.severity {
@@ -509,6 +516,7 @@ mod tests {
                     pulse: false,
                 },
             }),
+            dive_over: Some(DiveEndCause::HullBreached),
         }
     }
 
@@ -536,9 +544,10 @@ mod tests {
         assert_eq!(nav[4].value, "-100%");
         assert_eq!(nav[5].value, "CAVITATING");
         let alerts = panel_lines(HudPanel::Alerts, &hud);
-        assert_eq!(alerts[2].value, "! CO2 CRITICAL");
-        assert_eq!(alerts[5].value, "! OVER DEPTH");
-        assert_eq!(alerts[6].value, "IMPACT STBD");
+        assert_eq!(alerts[0].value, "DIVE OVER: HULL");
+        assert_eq!(alerts[3].value, "! CO2 CRITICAL");
+        assert_eq!(alerts[6].value, "! OVER DEPTH");
+        assert_eq!(alerts[7].value, "IMPACT STBD");
         assert!(alerts.iter().all(|l| l.tone == Tone::Danger));
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
@@ -551,6 +560,7 @@ mod tests {
         }];
         hud.impact = None;
         hud.sonar = None;
+        hud.dive_over = None;
         let life = panel_lines(HudPanel::Life, &hud);
         assert_eq!(life[3].value, "12.5%");
         assert_eq!(life[3].tone, Tone::Warning);

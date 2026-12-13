@@ -19,9 +19,11 @@
 //! depth `z` positive down), a compass heading (radians, clockwise from
 //! north, like the sub's) and an elliptical [`Footprint`] (30 × 12 m by
 //! default, the long axis along the heading) with a height (6 m). Tests move
-//! it by script; the Listener's brain moves it (P3-06), in `FixedUpdate`
-//! before [`ListenerBodySystems::Contact`]. Several bodies may exist; every
-//! system visits them in id order.
+//! it by script; in a dive it rides on the Listener creature's entity (same
+//! id), which moves it in `AiSystems::Move` (`ai::sync_listener_bodies`,
+//! P3-06), before [`ListenerBodySystems::Contact`] and
+//! [`ListenerBodySystems::Overlay`]. Several bodies may exist; every system
+//! visits them in id order.
 //!
 //! # Per fixed tick
 //!
@@ -87,15 +89,19 @@
 //! half the beam. It touches the body when one of 5 points along it lies in
 //! the footprint grown by that radius (each semi-axis plus the radius: a
 //! slight overestimate at the ellipse's flanks) and the depths are within
-//! `absence_band_m`. A touch at or after the body's `contact_ready_tick`
-//! costs `contact_damage_pct` of a full hull (capped at what is left), sends
+//! `absence_band_m`. A body on a creature's entity hits only while its
+//! brain investigates or hunts (a resting, striking or recoiling Listener
+//! does not; open question Q51); a scripted body always can. A touch at or
+//! after the body's `contact_ready_tick` costs `contact_damage_pct` of a full hull (capped at what is left), sends
 //! a [`HullImpact`] felt as a `contact_feel_speed_mps` ram (from the body's
 //! side, at the nearest hull point), emits the impact thud of that speed
 //! (`NoiseTuning`), writes [`ListenerContact`], and arms the cooldown
 //! (`contact_cooldown_s`). The hull loss is applied directly to
 //! `ResourceState::hull_pct`; the resources model raises its alarms on the
-//! next step. **There is no hull-failure path yet** (B3: "at low hull it
-//! ends the dive"): a hull at 0 % keeps diving (open question Q48).
+//! next step, and a hull at 0 % ends the dive there
+//! ([`DiveEnded`](crate::vessel::DiveEnded), B3, open question Q52). This
+//! is the Listener's only way to hurt the hull: its brain's strike is the
+//! notification that follows the hit (Q51).
 //!
 //! # Determinism
 //! Everything runs in `FixedUpdate` from the bodies and the stream, so both
@@ -115,6 +121,7 @@ use pinger_vessel::{MotionTuning, NoiseTuning};
 use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
+use crate::ai::creature::Creature;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
 use crate::perception::{EchoSurface, Fathometer, FathometerTuning, PerceptionSystems};
@@ -125,6 +132,7 @@ use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 use crate::wave::cpu::digest;
 use crate::wave::{StreamedMaterial, WaveSimSettings, WaveSystems, WaveWindow};
+use pinger_fauna::Brain;
 
 /// The cell an absorbed footprint cell becomes: water-density absorber.
 pub const ABSORBER_CELL: Cell = Cell {
@@ -788,6 +796,7 @@ impl Plugin for ListenerBodyPlugin {
                         .before(PerceptionSystems::Impact)
                         .before(PerceptionSystems::Hud)
                         .before(PerceptionSystems::Fathometer)
+                        .before(PerceptionSystems::Passive)
                         .before(AcousticsSystems::Record),
                     ListenerBodySystems::Overlay
                         .after(TrenchSystems::Stream)
@@ -866,7 +875,7 @@ fn listener_contact(
     motion: Res<Tuned<MotionTuning>>,
     noise: Res<Tuned<NoiseTuning>>,
     mut subs: Query<&mut Vessel>,
-    mut bodies: Query<&mut ListenerBody>,
+    mut bodies: Query<(&mut ListenerBody, Option<&Creature>)>,
     mut impacts: MessageWriter<HullImpact>,
     mut sounds: MessageWriter<SoundEmitted>,
     mut contacts: MessageWriter<ListenerContact>,
@@ -874,10 +883,17 @@ fn listener_contact(
     let Ok(mut sub) = subs.single_mut() else {
         return;
     };
-    let mut all: Vec<Mut<ListenerBody>> = bodies.iter_mut().collect();
-    all.sort_by_key(|b| b.id);
-    for mut body in all {
+    let mut all: Vec<(Mut<ListenerBody>, Option<&Creature>)> = bodies.iter_mut().collect();
+    all.sort_by_key(|(b, _)| b.id);
+    for (mut body, creature) in all {
         if tick.0 < body.contact_ready_tick {
+            continue;
+        }
+        // A body with a brain hits only while it is homing on a sound
+        // (investigating or hunting): resting, patrolling, striking or
+        // recoiling, a hull that drifts into it is not struck (open
+        // question Q51; the Latcher's rule, Q40).
+        if creature.is_some_and(|c| !c.brain.state().engaged()) {
             continue;
         }
         let Some((point, normal)) = hull_contact(&body, &sub.state, &motion, &tuning) else {

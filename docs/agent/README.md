@@ -236,6 +236,7 @@ or simply `scripts/watch-bot.sh 16`.
 
 Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; HUD, fathometer and impacts in phase 2; `passive` in P2-18: the ambient sweep's beam bearing, range and faint dots relative to the sub, also drawn into the scope's PNG raster, dots optional with `obs.passive_dots`;
 `heard` in P3-10: what the hydrophone hears, `active` and `recent` cues with a signature, band, whole-dB level and SNR, a bearing jittered and rounded to 5°, `above`/`level`/`below`, onset tick and duration; a world sound appears only after its travel time and only if it beats the ambient plus the sub's own noise, so running dark hears more; the sub's own systems, pings and impacts are `is_self` cues with no bearing; a new cue that is not the sub's own also raises a `heard` event (salient by default; `wait_until` `heard_new_cue`); never an origin or a range;
+`dive_end` in P3-06: present once the dive is over (`tick`, `cause`: `hull_breached` when the hull reaches 0 %), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0), so an agent should `reset`;
 `UiScreen` in P6-01). Every new field is optional.
 
 ## Examples

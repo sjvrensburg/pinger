@@ -20,7 +20,8 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger::ai::{
-    ListenerBody, ListenerBodySystems, ListenerBodyTuning, ListenerContact, ListenerOverlay,
+    CreatureTuning, ListenerBody, ListenerBodySystems, ListenerBodyTuning, ListenerContact,
+    ListenerOverlay, set_creature_tuning,
 };
 use pinger::command::PendingCommands;
 use pinger::crt::CrtTuning;
@@ -51,13 +52,20 @@ fn chamber_b() -> TrenchPos {
     TrenchPos::new(c.x, c.y, 3055.0)
 }
 
+/// A dive with no creatures: these tests move their own body by script (the
+/// default world's Listener, P3-06, would be a second body).
 fn launch(mode: RuntimeMode, seed: u64) -> App {
-    headless_app_with(&LaunchOptions {
+    creature_free(headless_app_with(&LaunchOptions {
         mode,
         seed,
         dive: true,
         ..Default::default()
-    })
+    }))
+}
+
+fn creature_free(mut app: App) -> App {
+    set_creature_tuning(app.world_mut(), &CreatureTuning::none()).expect("creatures.ron");
+    app
 }
 
 /// Enter the dive and put the sub at rest at `pos`, facing north, then let
@@ -496,12 +504,12 @@ fn script(
 }
 
 fn scripted(seed: u64, dive: bool) -> App {
-    let mut app = headless_app_with(&LaunchOptions {
+    let mut app = creature_free(headless_app_with(&LaunchOptions {
         mode: RuntimeMode::HeadlessCpu,
         seed,
         dive,
         ..Default::default()
-    });
+    }));
     app.add_systems(
         FixedUpdate,
         script
@@ -541,12 +549,12 @@ fn determinism_and_replay_with_a_body() {
     let stats = a.world().resource::<ListenerOverlay>().stats();
     assert!(stats.rebuilds > 5 && stats.ghost_rebuilds > 0, "{stats:?}");
     // Without the body the checksums differ from its first tick on (40).
-    let mut plain = headless_app_with(&LaunchOptions {
+    let mut plain = creature_free(headless_app_with(&LaunchOptions {
         mode: RuntimeMode::HeadlessCpu,
         seed: 5,
         dive: true,
         ..Default::default()
-    });
+    }));
     let cp = drive(&mut plain);
     assert!(ca.iter().zip(&cp).all(|(x, y)| x.checksum != y.checksum));
 

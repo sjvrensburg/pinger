@@ -243,6 +243,9 @@ pub struct HudState {
     /// The sonar capacitor gauge (P2-17); `Some` in a dive, `None` where
     /// there is no capacitor (the sandbox's unlimited pings).
     pub sonar: Option<SonarGauge>,
+    /// The dive is over (P3-06), and why: the alerts panel leads with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dive_over: Option<pinger_agent_protocol::DiveEndCause>,
 }
 
 /// `x` rounded to a multiple of `step` (deterministic: plain `f32` ops).
@@ -341,6 +344,7 @@ impl HudState {
                 severity: f.severity,
             }),
             sonar: Some(SonarGauge::read(vessel, sonar)),
+            dive_over: None,
         }
     }
 
@@ -364,16 +368,18 @@ pub(super) fn read_gauges(
     resources: Res<Tuned<ResourceTuning>>,
     hud: Res<Tuned<HudTuning>>,
     sonar: Res<Tuned<SonarTuning>>,
+    ended: Option<Res<crate::vessel::DiveEnded>>,
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
-        let next = HudState::read(
+        let mut next = HudState::read(
             vessel,
             &cmds.pilot,
             &impacts,
             tick.0,
             (&resources, &hud, &sonar),
         );
+        next.dive_over = ended.map(|e| e.cause);
         state.set_if_neq(next);
     }
 }

@@ -332,7 +332,14 @@ fn oracle_matches_the_true_state() {
             (got.home.x_m, got.home.y_m, got.home.z_m),
             (m.territory.home.x, m.territory.home.y, m.territory.home.z)
         );
-        assert!(got.footprint.is_none(), "no creature has a body yet");
+        // Only the Listener has a body (P3-06: on its own entity).
+        let f = got.footprint.map(|f| (f.x_m, f.y_m, f.heading_rad));
+        let want = (c.species == Species::Listener).then_some((
+            c.body.pos.x,
+            c.body.pos.y,
+            c.body.heading,
+        ));
+        assert_eq!(f, want, "{}'s footprint", got.kind);
     }
     let latcher = &o.creatures[0];
     assert_eq!(
@@ -445,12 +452,18 @@ fn only_oracle_sessions_get_the_oracle() {
     assert_eq!(msg.channel, Channel::Oracle);
     let o = msg.oracle.expect("oracle");
     assert_eq!(Some(&o), oracle.oracle().as_ref());
-    // The default world: one Latcher, resting at home on C's silt bed.
-    assert_eq!(o.creatures.len(), 1);
+    // The default world: a Latcher resting at home on C's silt bed and a
+    // Listener patrolling the deep side (P3-06, Q53), its body linked.
+    assert_eq!(o.creatures.len(), 2);
     assert_eq!(
         (o.creatures[0].kind.as_str(), o.creatures[0].state.as_str()),
         ("latcher", "idle")
     );
+    assert_eq!(
+        (o.creatures[1].kind.as_str(), o.creatures[1].state.as_str()),
+        ("listener", "patrol")
+    );
+    assert!(o.creatures[1].footprint.is_some());
     assert!(o.nav.is_some());
     assert_eq!(oracle.recording().header.channel, "oracle");
     // The fair part is the same whichever the channel.

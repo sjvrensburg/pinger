@@ -16,6 +16,7 @@
 //! | `warning` `ceiling_proximity` / `floor_proximity` | [`Fathometer`] warnings | on the rising edge |
 //! | `impact` | [`ImpactObservation`] | on the tick of the hit |
 //! | `heard` | [`HearingState`] (P3-10) | on the onset tick of each new cue that is not one of the sub's own (`is_self` cues never fire) |
+//! | `dive_ended` | [`DiveEnded`] (P3-06) | once, when the dive ends (the hull breached) |
 //!
 //! It also remembers the tick of the last own ping (from [`CurrentCommands`]:
 //! the agent's own command), for `wait_until(ping_faded)`.
@@ -35,7 +36,7 @@ use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
 use crate::vessel::impact::ImpactSeen;
-use crate::vessel::{ResourceAlarm, Vessel};
+use crate::vessel::{DiveEnded, ResourceAlarm, Vessel};
 
 /// Every agent event of the run, oldest first, plus the edge detectors.
 #[derive(Resource, Debug, Default)]
@@ -47,6 +48,7 @@ pub struct AgentEvents {
     ceiling_warning: bool,
     floor_warning: bool,
     last_ping_tick: Option<u64>,
+    dive_ended: bool,
 }
 
 impl AgentEvents {
@@ -156,6 +158,7 @@ pub fn collect_events(
     hearing: Option<Res<HearingState>>,
     subs: Query<&Vessel>,
     resources: Res<Tuned<ResourceTuning>>,
+    ended: Option<Res<DiveEnded>>,
     mut events: ResMut<AgentEvents>,
 ) {
     let t = tick.0;
@@ -250,6 +253,13 @@ pub fn collect_events(
             },
         );
     }
+
+    if let Some(end) = ended.as_deref()
+        && !events.dive_ended
+    {
+        events.push(end.tick, GameEventKind::DiveEnded { cause: end.cause });
+    }
+    events.dive_ended = ended.is_some();
 }
 
 #[cfg(test)]
