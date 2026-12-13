@@ -378,6 +378,15 @@ pub struct OracleObservation {
     /// dive; sent each time so any observation stands on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nav: Option<OracleNav>,
+    /// The sub's navigation graph (P4-11), with `nav`: the same nodes, and
+    /// **every** link of the sector. In a generated sector `nav` is the
+    /// Listener's graph, which leaves out the tunnels that cross a
+    /// thermocline (the Listener changes layer only through chimneys, open
+    /// question Q86); the sub may take them, so an oracle bot that plans a
+    /// route for the sub reads this one. In the test sector both are the
+    /// same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_nav: Option<OracleNav>,
     /// Every clatter charge thrown this dive, in launch order (P3-07).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub decoys: Vec<OracleDecoy>,

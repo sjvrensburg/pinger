@@ -224,8 +224,14 @@ pub struct SectorLayout {
     pub spawn: TrenchPos,
     /// The sub's heading there, compass radians.
     pub spawn_heading: f32,
-    /// The creatures' nav graph.
+    /// The creatures' nav graph (a generated sector's is the Listener's:
+    /// without the tunnels that cross a thermocline, open question Q86).
     pub nav: NavGraph,
+    /// The sub's nav graph: every link of the sector, the tunnels across a
+    /// thermocline too (the sub may take them). The test sector's is
+    /// [`nav`](Self::nav). Oracle data only (`OracleObservation.sub_nav`,
+    /// P4-11); derived from the sector, so not hashed apart from it.
+    pub sub_nav: NavGraph,
     /// Who spawns where; `None`: `creatures.ron` `spawns` (the test sector's).
     pub creatures: Option<Vec<SpawnPoint>>,
     /// The flight recorders (P6-02 places them, `recorders.rs`).
@@ -241,12 +247,14 @@ impl SectorLayout {
     /// north, `test_sector_nav`, the `creatures.ron` spawn list.
     pub fn test() -> Self {
         let s = shared_test_sector();
+        let nav = test_sector_nav(s);
         Self {
             source: SectorSource::Test,
             volume: Arc::new(s.volume.clone()),
             spawn: s.spawn,
             spawn_heading: SPAWN_HEADING_RAD,
-            nav: test_sector_nav(s),
+            sub_nav: nav.clone(),
+            nav,
             creatures: None,
             recorders: Vec::new(),
             extraction: None,
@@ -280,6 +288,7 @@ impl SectorLayout {
             spawn: p.spawn.at,
             spawn_heading: spawn_heading(&sector),
             nav: sector.nav.listener_nav_graph(),
+            sub_nav: sector.nav.nav_graph(),
             creatures: Some(creatures),
             recorders: p.recorders.iter().map(|r| r.at).collect(),
             extraction: Some(p.extraction.at),

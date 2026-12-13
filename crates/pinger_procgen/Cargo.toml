@@ -22,6 +22,9 @@ rayon.workspace = true
 image.workspace = true
 # metrics.json for the `trenchgen` binary only (P4-08).
 serde_json.workspace = true
+# `trenchgen --playability` only (P4-11): the completionist bot drives the
+# game binary over the agent protocol (engine-free, like this crate).
+pinger_bots.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

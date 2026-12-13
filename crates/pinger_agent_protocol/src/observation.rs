@@ -47,10 +47,11 @@ pub struct ObsConfig {
     /// ([`PassiveReadout::dots`], P2-18; a few hundred near walls). Without
     /// them the readout still carries the beam bearing and range. Default on.
     pub passive_dots: bool,
-    /// On the oracle channel, include the dive's navigation graph
-    /// ([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11) in
-    /// every observation during a dive. Ignored on the fair channel.
-    /// Default on.
+    /// On the oracle channel, include the dive's navigation graphs
+    /// ([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11, and
+    /// [`OracleObservation::sub_nav`](crate::OracleObservation::sub_nav),
+    /// P4-11) in every observation during a dive. Ignored on the fair
+    /// channel. Default on.
     pub oracle_nav: bool,
 }
 

@@ -24,6 +24,9 @@
 //! * `nav`: the dive's nav graph ([`CreatureNav`]), with
 //!   `ObsConfig.oracle_nav` (default on). The same in every observation of a
 //!   dive; sent each time so any one observation stands alone (Q56).
+//! * `sub_nav` (P4-11): with `nav`, the sub's graph
+//!   ([`SectorLayout::sub_nav`]): every link of the sector, the tunnels
+//!   across a thermocline that the Listener's graph leaves out too.
 //!
 //! * `recorders` and `buoy` (P6-02): every recorder of the dive in
 //!   placement order (position, recovered, being recovered) and the
@@ -45,7 +48,7 @@ use pinger_vessel::{ResourceTuning, SystemSwitches, TrimState};
 use super::observe::the_sub;
 use crate::ai::{Creature, CreatureNav, ListenerBody};
 use crate::recorders::{Arm, RecorderState};
-use crate::trench::CurrentSector;
+use crate::trench::{CurrentSector, SectorLayout};
 use crate::tuning::Tuned;
 use crate::vessel::{ClatterCharge, ClatterState, Vessel};
 
@@ -64,17 +67,24 @@ pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
             cycle_factor: o.cycle_factor,
         }
     });
-    let nav = cfg
+    let creature_nav = cfg
         .oracle_nav
         .then(|| world.get_resource::<CreatureNav>())
-        .flatten()
-        .map(|n| oracle_nav(&n.0));
+        .flatten();
+    let nav = creature_nav.map(|n| oracle_nav(&n.0));
+    // The sub's graph: the layout's (every link), else the creatures'.
+    let sub_nav = creature_nav.map(|n| {
+        world
+            .get_resource::<SectorLayout>()
+            .map_or_else(|| oracle_nav(&n.0), |l| oracle_nav(&l.sub_nav))
+    });
     OracleObservation {
         vessel,
         sector,
         sonar,
         creatures: creatures(world),
         nav,
+        sub_nav,
         decoys: world
             .get_resource::<ClatterState>()
             .map_or_else(Vec::new, |s| s.charges.iter().map(oracle_decoy).collect()),

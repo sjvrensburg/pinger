@@ -882,26 +882,50 @@ impl OraclePilot {
     }
 }
 
-/// The graph the harness routes on. In a generated sector, the generator's
-/// graph over **every** link: the
-/// oracle's is the Listener's, which leaves out the tunnels across a
-/// thermocline (Q86), and the sub may take them. The harness regenerates
-/// the dive's sector for it (harness knowledge, never a command).
+/// The graph the harness routes on: the oracle's `sub_nav` (P4-11), every
+/// link of the sector. (Its `nav` is the Listener's, which in a generated
+/// sector leaves out the tunnels across a thermocline, Q86; the sub may
+/// take them.)
 fn sub_nav(s: &AgentSession) -> Option<OracleNav> {
-    let layout = s.world().get_resource::<SectorLayout>()?;
+    oracle(s).sub_nav
+}
+
+#[test]
+fn the_oracle_gives_the_sub_every_link_of_a_generated_sector() {
+    let mut cfg = config(23, &[]);
+    cfg.tunables.insert(
+        "dive".into(),
+        "(sector: Generated(campaign: Some(42), index: 0, retries: 8))".into(),
+    );
+    let mut s = AgentSession::new(cfg).expect("session");
+    enter_quick_dive(&mut s);
+    let o = oracle(&s);
+    let (nav, sub) = (o.nav.expect("nav"), o.sub_nav.expect("sub_nav"));
+    // The generator's two graphs of the dive's sector, regenerated here.
+    let layout = s.world().resource::<SectorLayout>();
     let SectorSource::Generated {
         campaign,
         index,
         attempt,
     } = layout.source
     else {
-        // The test sector: its one graph (the oracle's too).
-        return Some(oracle_nav(&layout.nav));
+        panic!("a generated sector, got {:?}", layout.source);
     };
-    let cfg = s.world().resource::<Tuned<GenConfig>>();
-    let sector = pinger_procgen::generate(attempt_seed(campaign, attempt), index, cfg)
+    let gen_cfg = s.world().resource::<Tuned<GenConfig>>();
+    let sector = pinger_procgen::generate(attempt_seed(campaign, attempt), index, gen_cfg)
         .expect("the dive's sector regenerates");
-    Some(oracle_nav(&sector.nav.nav_graph()))
+    assert_eq!(sub, oracle_nav(&sector.nav.nav_graph()));
+    assert_eq!(nav, oracle_nav(&sector.nav.listener_nav_graph()));
+    // Same nodes; the sub's links are a superset, here with the tunnels
+    // across the thermocline that the Listener may not take.
+    assert_eq!(sub.nodes, nav.nodes);
+    assert!(nav.edges.iter().all(|e| sub.edges.contains(e)));
+    assert!(
+        sub.edges
+            .iter()
+            .any(|e| e.kind == "tunnel" && e.thermocline_crossings > 0 && !nav.edges.contains(e)),
+        "campaign 42 has a tunnel across the thermocline"
+    );
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -919,8 +943,6 @@ fn full_dive(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
     cfg.obs.scope = false;
     cfg.obs.passive_dots = false;
     cfg.obs.fathometer_trace = false;
-    // The harness takes the graph once (`sub_nav`), not every observation.
-    cfg.obs.oracle_nav = false;
     let mut s = AgentSession::new(cfg).expect("session");
     for _ in 0..10 {
         if s.observe().screen == "title" {

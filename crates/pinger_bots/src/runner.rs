@@ -29,7 +29,7 @@ use pinger_agent_protocol::{
     PilotAction, PingKind, Request, Response, SalientEvent,
 };
 
-use crate::policy::{Policy, PolicyStatus, advances_time};
+use crate::policy::{OraclePolicy, Policy, PolicyStatus, advances_time};
 use crate::transport::Transport;
 
 /// When a run counts as failed.
@@ -176,6 +176,27 @@ pub struct RunReport {
 }
 
 impl RunReport {
+    /// A report of a run that has not started, for `policy`: completed (until
+    /// told otherwise), nothing played.
+    pub fn empty(policy: &str) -> Self {
+        Self {
+            policy: policy.to_owned(),
+            channel: Channel::Fair,
+            outcome: RunOutcome::Completed,
+            replay_path: None,
+            replay_error: None,
+            game_s: 0.0,
+            wall_s: 0.0,
+            requests: 0,
+            pings_requested: PingCounts::default(),
+            pings_refused: 0,
+            impacts: 0,
+            hull_pct: 100.0,
+            progress: 0.0,
+            last_observation: None,
+        }
+    }
+
     /// Whether the policy completed its task.
     pub fn is_success(&self) -> bool {
         self.outcome == RunOutcome::Completed
@@ -241,22 +262,90 @@ pub fn run_with_hook(
     config: &RunConfig,
     hook: &mut dyn FnMut(&Observation) -> Option<String>,
 ) -> RunReport {
+    run_driver(transport, &mut FairDriver(policy), config, hook)
+}
+
+/// [`run`] for an [`OraclePolicy`]: the game is reset on the oracle channel
+/// and the policy gets every observation with its oracle data (P4-11).
+pub fn run_oracle(
+    transport: &mut dyn Transport,
+    policy: &mut dyn OraclePolicy,
+    config: &RunConfig,
+) -> RunReport {
+    run_oracle_with_hook(transport, policy, config, &mut |_| None)
+}
+
+/// [`run_oracle`] with an observation hook, as [`run_with_hook`].
+pub fn run_oracle_with_hook(
+    transport: &mut dyn Transport,
+    policy: &mut dyn OraclePolicy,
+    config: &RunConfig,
+    hook: &mut dyn FnMut(&Observation) -> Option<String>,
+) -> RunReport {
+    run_driver(transport, &mut OracleDriver(policy), config, hook)
+}
+
+/// A fair or an oracle policy, as the run loop sees it.
+trait Driver {
+    fn name(&self) -> &str;
+    fn channel(&self) -> Channel;
+    fn act(&mut self, msg: &ObservationMsg) -> Vec<Request>;
+    fn status(&self) -> PolicyStatus;
+    fn progress(&self) -> f64;
+}
+
+/// A fair policy: handed the fair part of each message only.
+struct FairDriver<'a>(&'a mut dyn Policy);
+
+impl Driver for FairDriver<'_> {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn channel(&self) -> Channel {
+        self.0.channel()
+    }
+    fn act(&mut self, msg: &ObservationMsg) -> Vec<Request> {
+        self.0.act(&msg.fair)
+    }
+    fn status(&self) -> PolicyStatus {
+        self.0.status()
+    }
+    fn progress(&self) -> f64 {
+        self.0.progress()
+    }
+}
+
+/// An oracle policy: handed the whole message.
+struct OracleDriver<'a>(&'a mut dyn OraclePolicy);
+
+impl Driver for OracleDriver<'_> {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn channel(&self) -> Channel {
+        Channel::Oracle
+    }
+    fn act(&mut self, msg: &ObservationMsg) -> Vec<Request> {
+        self.0.act(msg)
+    }
+    fn status(&self) -> PolicyStatus {
+        self.0.status()
+    }
+    fn progress(&self) -> f64 {
+        self.0.progress()
+    }
+}
+
+fn run_driver(
+    transport: &mut dyn Transport,
+    policy: &mut dyn Driver,
+    config: &RunConfig,
+    hook: &mut dyn FnMut(&Observation) -> Option<String>,
+) -> RunReport {
     let mut state = RunState {
         report: RunReport {
-            policy: policy.name().to_owned(),
             channel: policy.channel(),
-            outcome: RunOutcome::Completed,
-            replay_path: None,
-            replay_error: None,
-            game_s: 0.0,
-            wall_s: 0.0,
-            requests: 0,
-            pings_requested: PingCounts::default(),
-            pings_refused: 0,
-            impacts: 0,
-            hull_pct: 100.0,
-            progress: 0.0,
-            last_observation: None,
+            ..RunReport::empty(policy.name())
         },
         start_hull: None,
     };
@@ -311,7 +400,7 @@ impl RunState {
     fn play(
         &mut self,
         transport: &mut dyn Transport,
-        policy: &mut dyn Policy,
+        policy: &mut dyn Driver,
         config: &RunConfig,
         hook: &mut dyn FnMut(&Observation) -> Option<String>,
     ) -> RunOutcome {
@@ -686,6 +775,54 @@ mod tests {
         );
         assert!(r.replay_path.is_none());
         assert!(r.replay_error.is_some());
+    }
+
+    #[test]
+    fn an_oracle_policy_is_reset_on_the_oracle_channel_and_sees_it() {
+        use crate::policy::OraclePolicy;
+        // A game that answers with oracle data on an oracle reset only.
+        let mut game = fake_game(0.0);
+        let mut oracle = false;
+        let mut t = FnTransport(move |req: &Request| {
+            if let Request::Reset { channel, .. } = req {
+                oracle = *channel == Channel::Oracle;
+            }
+            let mut resp = game(req)?;
+            if let Response::Observation(obs) = &mut resp
+                && oracle
+            {
+                obs.oracle = Some(Default::default());
+            }
+            Ok(resp)
+        });
+        struct Seer {
+            seen: u32,
+        }
+        impl OraclePolicy for Seer {
+            fn name(&self) -> &str {
+                "seer"
+            }
+            fn act(&mut self, msg: &ObservationMsg) -> Vec<Request> {
+                self.seen += u32::from(msg.oracle.is_some());
+                vec![Request::Step { ticks: 60 }]
+            }
+            fn status(&self) -> PolicyStatus {
+                if self.seen >= 5 {
+                    PolicyStatus::Done
+                } else {
+                    PolicyStatus::Running
+                }
+            }
+            fn progress(&self) -> f64 {
+                f64::from(self.seen)
+            }
+        }
+        let mut p = Seer { seen: 0 };
+        let r = run_oracle(&mut t, &mut p, &config());
+        assert_eq!(r.outcome, RunOutcome::Completed, "{r}");
+        assert_eq!(r.channel, Channel::Oracle);
+        assert_eq!(p.seen, 5);
+        assert!(r.to_string().starts_with("seer [oracle]: "), "{r}");
     }
 
     #[test]

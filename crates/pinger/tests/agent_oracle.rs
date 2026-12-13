@@ -469,13 +469,16 @@ fn only_oracle_sessions_get_the_oracle() {
     );
     assert!(o.creatures[1].footprint.is_some());
     assert!(o.nav.is_some());
+    // The test sector has one graph: the sub's is the creatures' (P4-11).
+    assert_eq!(o.sub_nav, o.nav);
     assert_eq!(oracle.recording().header.channel, "oracle");
     // The fair part is the same whichever the channel.
     assert_eq!(oracle.observe().hud, fair.observe().hud);
 
     let no_nav = session(Channel::Oracle, false);
     let o = no_nav.oracle().expect("oracle");
-    assert!(o.nav.is_none() && o.vessel.is_some() && !o.creatures.is_empty());
+    assert!(o.nav.is_none() && o.sub_nav.is_none());
+    assert!(o.vessel.is_some() && !o.creatures.is_empty());
 }
 
 /// The binary as an agent server (`--agent stdio`, no recording).

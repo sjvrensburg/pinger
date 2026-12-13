@@ -1,6 +1,6 @@
 //! The [`Policy`] trait: what a bot decides, given what it perceives.
 
-use pinger_agent_protocol::{Channel, Observation, Request, UiCommand};
+use pinger_agent_protocol::{Channel, Observation, ObservationMsg, Request, UiCommand};
 
 /// Where a policy stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +77,33 @@ pub trait Policy {
     /// A number that grows while the policy gets somewhere (waypoints
     /// passed, metres made good). The runner calls the run stalled when it
     /// stops growing for `RunLimits::stall_s` game seconds.
+    fn progress(&self) -> f64 {
+        0.0
+    }
+}
+
+/// A bot that plays on the **oracle** channel (P4-11): it is handed the
+/// whole [`ObservationMsg`], the fair observation and the true world state
+/// beside it. For playability checks (can the sector be done at all?), never
+/// for judging what a player can do: that is a fair [`Policy`]'s job.
+///
+/// The runner ([`run_oracle`](crate::run_oracle)) resets the game on
+/// [`Channel::Oracle`] and otherwise judges the run as it judges a fair one.
+pub trait OraclePolicy {
+    /// Short name, recorded as the protocol client name.
+    fn name(&self) -> &str;
+
+    /// The requests to send next, given the newest observation (with its
+    /// oracle data, when the game sent it).
+    fn act(&mut self, msg: &ObservationMsg) -> Vec<Request>;
+
+    /// Running, done or failed. Checked after every [`act`](Self::act).
+    fn status(&self) -> PolicyStatus {
+        PolicyStatus::Running
+    }
+
+    /// A number that grows while the policy gets somewhere; see
+    /// [`Policy::progress`].
     fn progress(&self) -> f64 {
         0.0
     }

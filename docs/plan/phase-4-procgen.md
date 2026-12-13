@@ -15,6 +15,15 @@ readability dead zone, 5 for readability coverage, 2 for recorder spacing. A ban
 readability check 0.02 s of it) on the dev box; the 200-seed batch takes 59 s. Identical on one thread and on the
 default pool, pinned by snapshots (P4-09). Thresholds and distributions: open questions Q97–Q100.
 
+**Agent gate, P4-11 batch, 2026-12-13:** **met for the generator (creature-free); not met with the creatures on.**
+`trenchgen --seed 0 --batch 100 --playability --no-creatures`: the oracle `completionist` recovers all three recorders
+and extracts on **98 of 98 accepted seeds (100 %)** (rejected: 19, 38), in 531–1217 game s with ≥ 70 % battery and
+≥ 75 % O2 left; the batch takes **3 min 5 s** wall (16 dives at once). No accepted seed is unwinnable: no generator
+bugs to file. With the generated creatures on (`trenchgen --seed 0 --batch 100 --playability`, 6 min 2 s) it completes
+**21 of 98 (21.4 %)**: 56 Listener strikes, 11 stalls, 5 one-hour timeouts, 4 accidental docks with 1/3 recorders
+(seeds 6, 37, 76, 93), 1 CO2 blackout (seed 69). Those are stealth and balance findings, not generator bugs: open question Q134 (which
+rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generated seeds was not measured.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |
@@ -27,7 +36,7 @@ default pool, pinned by snapshots (P4-09). Thresholds and distributions: open qu
 | P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | done (148907e) |
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
-| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | todo |
+| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (sha) |
 
 ---
 

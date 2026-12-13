@@ -1332,7 +1332,7 @@
           "minimum": 0
         },
         "oracle_nav": {
-          "description": "On the oracle channel, include the dive's navigation graph\n([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11) in\nevery observation during a dive. Ignored on the fair channel.\nDefault on.",
+          "description": "On the oracle channel, include the dive's navigation graphs\n([`OracleObservation::nav`](crate::OracleObservation::nav), P3-11, and\n[`OracleObservation::sub_nav`](crate::OracleObservation::sub_nav),\nP4-11) in every observation during a dive. Ignored on the fair\nchannel. Default on.",
           "type": "boolean",
           "default": true
         },
@@ -2033,6 +2033,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/OracleSonar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sub_nav": {
+          "description": "The sub's navigation graph (P4-11), with `nav`: the same nodes, and\n**every** link of the sector. In a generated sector `nav` is the\nListener's graph, which leaves out the tunnels that cross a\nthermocline (the Listener changes layer only through chimneys, open\nquestion Q86); the sub may take them, so an oracle bot that plans a\nroute for the sub reads this one. In the test sector both are the\nsame.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OracleNav"
             },
             {
               "type": "null"

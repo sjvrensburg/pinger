@@ -1,5 +1,6 @@
 //! `cargo trenchgen --seed <u64> [--sector <n>] [--config <path>] [--out <dir>]
-//! [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]`
+//! [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]
+//! [--playability [--jobs <N>] [--game <pinger>] [--trace <S>] [--no-creatures]]`
 //!
 //! Development CLI for the generator (P4-08).
 //!
@@ -18,11 +19,28 @@
 //! With `--out DIR` it writes `batch.json` (one record per seed) and images
 //! of the `--worst M` (default 4) chambers by coverage, clutter and longest
 //! dead run.
+//!
+//! **Playability** (`--playability`, P4-11, with `--batch K` or one seed):
+//! every accepted seed is dived by the oracle `completionist` bot
+//! (`pinger_bots::playability`): the game binary (`--game`, default `pinger`
+//! next to this executable: `cargo build --release -p pinger` first) runs
+//! headless-cpu as an agent server, one process per dive, `--jobs N` at once
+//! (default: half the cores). Prints a table per seed (completed?, game and
+//! wall time, battery and O2 at the end and lowest, hull, the closest
+//! creature, impacts, re-plans, the failure cause), the completion rate
+//! against the phase-4 gate (>= 95 %) and every failing seed: a seed even
+//! the oracle cannot finish is a generator bug. With `--out DIR` it writes
+//! `playability.json` (with each dive's log; `--trace S` adds every
+//! creature's state to it every S game seconds) and each dive's `.pingrec`. `--config` reaches the
+//! game as its `procgen` tunables override. Exits 1 when the gate is missed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use pinger_bots::playability::{DiveResult, DiveSpec, play};
 use pinger_core::Seed;
 use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M};
 use pinger_procgen::dump::{Raster, SectionAxis};
@@ -34,7 +52,12 @@ use pinger_procgen::{
 use serde::Serialize;
 
 const USAGE: &str = "usage: trenchgen --seed <u64> [--sector <n>] [--config <procgen.ron>] \
-[--out <dir>] [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>]";
+[--out <dir>] [--slices <a..b>] [--graph <out.svg>] [--png <dir>] [--batch <K>] [--worst <M>] \
+[--playability [--jobs <N>] [--game <pinger>] [--trace <S>] [--no-creatures]]";
+
+/// The phase-4 agent gate: the completionist finishes this share of the
+/// accepted seeds.
+const PLAYABILITY_GATE: f64 = 0.95;
 
 struct Args {
     seed: u64,
@@ -46,6 +69,11 @@ struct Args {
     slices: Option<(u32, u32)>,
     batch: Option<u64>,
     worst: usize,
+    playability: bool,
+    jobs: Option<usize>,
+    game: Option<PathBuf>,
+    trace: Option<f64>,
+    no_creatures: bool,
 }
 
 fn main() {
@@ -59,6 +87,11 @@ fn main() {
         slices: None,
         batch: None,
         worst: 4,
+        playability: false,
+        jobs: None,
+        game: None,
+        trace: None,
+        no_creatures: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -78,6 +111,11 @@ fn main() {
             }
             "--batch" => a.batch = Some(parse_next(&mut args, "--batch")),
             "--worst" => a.worst = parse_next(&mut args, "--worst"),
+            "--playability" => a.playability = true,
+            "--jobs" => a.jobs = Some(parse_next(&mut args, "--jobs")),
+            "--game" => a.game = Some(parse_next(&mut args, "--game")),
+            "--trace" => a.trace = Some(parse_next(&mut args, "--trace")),
+            "--no-creatures" => a.no_creatures = true,
             "--" => {} // tolerate `cargo trenchgen -- --seed N`
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -90,9 +128,10 @@ fn main() {
         }
     }
     let cfg = load_config(a.config.as_deref());
-    match a.batch {
-        Some(k) => batch(&a, &cfg, k),
-        None => single(&a, &cfg),
+    match (a.playability, a.batch) {
+        (true, k) => playability(&a, &cfg, k.unwrap_or(1)),
+        (false, Some(k)) => batch(&a, &cfg, k),
+        (false, None) => single(&a, &cfg),
     }
 }
 
@@ -399,6 +438,316 @@ fn batch(a: &Args, cfg: &GenConfig, k: u64) {
         worst("dead_run", &|c| c.longest_dead_arc_m);
         println!("batch.json and images written to {}", dir.display());
     }
+}
+
+/// One seed of a playability batch.
+#[derive(Serialize)]
+struct PlayRow {
+    campaign: u64,
+    sector: u32,
+    /// `None`: accepted.
+    rejection: Option<String>,
+    completed: bool,
+    failure: Option<String>,
+    game_s: f64,
+    wall_s: f64,
+    recovered: u32,
+    recorders: u32,
+    battery_end_pct: f64,
+    battery_min_pct: f64,
+    o2_end_pct: f64,
+    o2_min_pct: f64,
+    hull_end_pct: f64,
+    closest_creature_m: Option<f32>,
+    closest_creature: Option<String>,
+    impacts: u32,
+    replans: u32,
+    hides: u32,
+    dark_s: f64,
+    latched: u32,
+    checksum: Option<String>,
+    replay: Option<String>,
+    log: Vec<String>,
+}
+
+impl PlayRow {
+    fn rejected(campaign: u64, sector: u32, reason: String) -> Self {
+        Self {
+            campaign,
+            sector,
+            rejection: Some(reason),
+            completed: false,
+            failure: None,
+            game_s: 0.0,
+            wall_s: 0.0,
+            recovered: 0,
+            recorders: 0,
+            battery_end_pct: 0.0,
+            battery_min_pct: 0.0,
+            o2_end_pct: 0.0,
+            o2_min_pct: 0.0,
+            hull_end_pct: 0.0,
+            closest_creature_m: None,
+            closest_creature: None,
+            impacts: 0,
+            replans: 0,
+            hides: 0,
+            dark_s: 0.0,
+            latched: 0,
+            checksum: None,
+            replay: None,
+            log: Vec::new(),
+        }
+    }
+
+    fn dived(r: &DiveResult, sector: &GeneratedSector) -> Self {
+        let s = &r.stats;
+        let mut failure = r.failure_cause();
+        // The game must have dived this very sector (no fallback).
+        let sites: Vec<[f32; 3]> = sector
+            .placements
+            .recorders
+            .iter()
+            .map(|p| [p.at.x, p.at.y, p.at.z])
+            .collect();
+        let near = |a: &[f32; 3], b: &[f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01);
+        let same = s.recorder_sites.len() == sites.len()
+            && s.recorder_sites.iter().zip(&sites).all(|(a, b)| near(a, b));
+        if r.spawn_error.is_none() && !same {
+            failure = Some(format!(
+                "the game dived another sector (recorders {:?}, generator {:?})",
+                s.recorder_sites, sites
+            ));
+        }
+        Self {
+            campaign: r.seed,
+            sector: r.sector,
+            rejection: None,
+            completed: failure.is_none() && r.completed(),
+            failure,
+            game_s: r.report.game_s,
+            wall_s: r.report.wall_s,
+            recovered: s.recovered,
+            recorders: s.recorders_total,
+            battery_end_pct: s.battery_end_pct,
+            battery_min_pct: s.battery_min_pct,
+            o2_end_pct: s.o2_end_pct,
+            o2_min_pct: s.o2_min_pct,
+            hull_end_pct: s.hull_end_pct,
+            closest_creature_m: s.closest_creature.as_ref().map(|c| c.0),
+            closest_creature: s.closest_creature.as_ref().map(|c| c.1.clone()),
+            impacts: s.impacts,
+            replans: s.replans,
+            hides: s.hides,
+            dark_s: s.dark_s,
+            latched: s.latched,
+            checksum: r.checksum.clone(),
+            replay: r.report.replay_path.clone(),
+            log: s.log.clone(),
+        }
+    }
+}
+
+/// The pinger binary next to this executable.
+fn default_game() -> PathBuf {
+    let name = format!("pinger{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(&name)))
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+fn playability(a: &Args, cfg: &GenConfig, k: u64) {
+    let game = a.game.clone().unwrap_or_else(default_game);
+    if !game.exists() {
+        fail(&format!(
+            "{} not found: build it (cargo build --release -p pinger) or pass --game",
+            game.display()
+        ));
+    }
+    let mut tunables = BTreeMap::new();
+    if let Some(path) = &a.config {
+        let text = std::fs::read_to_string(path)
+            .unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
+        tunables.insert("procgen".to_string(), text);
+    }
+    if a.no_creatures {
+        tunables.insert(
+            "creatures".to_string(),
+            pinger_bots::playability::NO_CREATURES.to_string(),
+        );
+    }
+    if let Some(dir) = &a.out {
+        std::fs::create_dir_all(dir).unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display())));
+    }
+    let jobs = a
+        .jobs
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get() / 2)
+                .unwrap_or(1)
+        })
+        .max(1);
+    println!(
+        "trenchgen: playability of {k} seeds from {}, sector {}: completionist, {jobs} games at once ({})",
+        a.seed,
+        a.sector,
+        game.display()
+    );
+    let started = Instant::now();
+    let seeds: Vec<u64> = (a.seed..a.seed + k).collect();
+    let next = AtomicUsize::new(0);
+    let rows: Mutex<Vec<PlayRow>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.min(seeds.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&seed) = seeds.get(i) else { break };
+                    let o = run(cfg, Seed(seed), a.sector);
+                    let row = match (&o.rejection, &o.sector) {
+                        (Some(e), _) => PlayRow::rejected(seed, a.sector, reason(e)),
+                        (None, None) => PlayRow::rejected(seed, a.sector, "no sector".into()),
+                        (None, Some(sector)) => {
+                            let mut spec = DiveSpec::new(&game, seed, a.sector);
+                            spec.tunables = tunables.clone();
+                            spec.bot.trace_every_s = a.trace;
+                            spec.replay = a.out.as_ref().map(|d| {
+                                d.join(format!(
+                                    "completionist_seed{seed}_sector{}.pingrec",
+                                    a.sector
+                                ))
+                            });
+                            PlayRow::dived(&play(&spec), sector)
+                        }
+                    };
+                    println!("  {}", play_line(&row));
+                    rows.lock()
+                        .expect("no worker panics holding the lock")
+                        .push(row);
+                }
+            });
+        }
+    });
+    let wall = started.elapsed().as_secs_f64();
+    let mut rows = rows
+        .into_inner()
+        .expect("no worker panicked holding the lock");
+    rows.sort_by_key(|r| r.campaign);
+
+    println!("\nper seed (sorted):");
+    println!(
+        "  {:>8} {:<10} {:>7} {:>7} {:>13} {:>13} {:>6} {:>16} {:>4} {:>4} {:>4}  cause",
+        "seed",
+        "result",
+        "game s",
+        "wall s",
+        "battery end/min",
+        "O2 end/min",
+        "hull",
+        "closest creature",
+        "hits",
+        "repl",
+        "hide"
+    );
+    for r in &rows {
+        println!("  {}", play_line(r));
+    }
+    let dived: Vec<&PlayRow> = rows.iter().filter(|r| r.rejection.is_none()).collect();
+    let done = dived.iter().filter(|r| r.completed).count();
+    let rate = done as f64 / dived.len().max(1) as f64;
+    let pct = |f: &dyn Fn(&PlayRow) -> f64| -> Vec<f64> {
+        dived.iter().filter(|r| r.completed).map(|r| f(r)).collect()
+    };
+    println!(
+        "\naccepted {} of {k} seeds; the completionist completed {done} of {} ({:.1} %) in {wall:.0} s wall ({jobs} at once)",
+        dived.len(),
+        dived.len(),
+        100.0 * rate
+    );
+    println!(
+        "  {:<26} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "completed dives", "min", "p1", "p5", "p10", "p50", "p90", "max"
+    );
+    print_dist("game time, s", pct(&|r| r.game_s));
+    print_dist("wall time, s", pct(&|r| r.wall_s));
+    print_dist("battery at the end, %", pct(&|r| r.battery_end_pct));
+    print_dist("O2 at the end, %", pct(&|r| r.o2_end_pct));
+    print_dist("hull at the end, %", pct(&|r| r.hull_end_pct));
+    print_dist(
+        "closest creature, m",
+        pct(&|r| r.closest_creature_m.map_or(f64::INFINITY, f64::from)),
+    );
+    let failed: Vec<&&PlayRow> = dived.iter().filter(|r| !r.completed).collect();
+    if failed.is_empty() {
+        println!("no failures");
+    } else {
+        println!(
+            "\n{} seeds the oracle could not finish (generator bugs until shown otherwise):",
+            failed.len()
+        );
+        for r in failed {
+            println!(
+                "  seed {} sector {}: {}{}",
+                r.campaign,
+                r.sector,
+                r.failure.as_deref().unwrap_or("?"),
+                r.replay
+                    .as_deref()
+                    .map_or(String::new(), |p| format!(" (replay {p})"))
+            );
+            if let Some(last) = r.log.last() {
+                println!("      last: {last}");
+            }
+        }
+    }
+    let met = rate >= PLAYABILITY_GATE && !dived.is_empty();
+    println!(
+        "phase-4 agent gate (completionist >= {:.0} % of accepted seeds): {}",
+        100.0 * PLAYABILITY_GATE,
+        if met { "MET" } else { "NOT MET" }
+    );
+    if let Some(dir) = &a.out {
+        let json = serde_json::to_string_pretty(&rows).unwrap_or_else(|e| fail(&e.to_string()));
+        write_file(&dir.join("playability.json"), json.as_bytes());
+        println!("playability.json and replays written to {}", dir.display());
+    }
+    if !met {
+        std::process::exit(1);
+    }
+}
+
+/// One row of the playability table.
+fn play_line(r: &PlayRow) -> String {
+    if let Some(why) = &r.rejection {
+        return format!("{:>8} {:<10} {why}", r.campaign, "rejected");
+    }
+    let result = if r.completed {
+        "completed".to_string()
+    } else {
+        format!("FAILED {}/{}", r.recovered, r.recorders)
+    };
+    let closest = match (&r.closest_creature_m, &r.closest_creature) {
+        (Some(d), Some(k)) => format!("{d:.0} m {k}"),
+        _ => "-".into(),
+    };
+    format!(
+        "{:>8} {:<10} {:>7.0} {:>7.0} {:>6.0}/{:<6.0} {:>6.0}/{:<6.0} {:>6.0} {:>16} {:>4} {:>4} {:>4}  {}",
+        r.campaign,
+        result,
+        r.game_s,
+        r.wall_s,
+        r.battery_end_pct,
+        r.battery_min_pct,
+        r.o2_end_pct,
+        r.o2_min_pct,
+        r.hull_end_pct,
+        closest,
+        r.impacts,
+        r.replans,
+        r.hides,
+        r.failure.as_deref().unwrap_or("")
+    )
 }
 
 /// A rejection reason without its numbers, for tallying.

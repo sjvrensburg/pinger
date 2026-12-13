@@ -12,7 +12,11 @@
 //!   the fair channel only;
 //! * [`cautious`] and [`reckless`]: the phase-3 gate bots (P3-12), the same
 //!   route flown quietly (running dark on a heard threat, crossing the
-//!   thermocline by the drop) and loudly.
+//!   thermocline by the drop) and loudly;
+//! * [`completionist`]: the phase-4 playability bot (P4-11), an
+//!   [`OraclePolicy`] that plans over the oracle's nav graph and recovers
+//!   every recorder, then extracts; [`playability`] runs it against a
+//!   game binary in a generated sector.
 //!
 //! ```no_run
 //! use std::process::Command;
@@ -35,9 +39,11 @@
 
 pub mod briefing;
 pub mod cautious;
+pub mod completionist;
 pub mod geom;
 pub mod map;
 pub mod nav;
+pub mod playability;
 pub mod policy;
 pub mod reckless;
 pub mod runner;
@@ -46,10 +52,14 @@ pub mod waypoint_pilot;
 
 pub use briefing::{Briefing, Leg, LegKind, Waypoint};
 pub use cautious::{Cautious, CautiousConfig, CautiousStats, ThreatEars};
+pub use completionist::{Completionist, CompletionistConfig, CompletionistStats};
 pub use geom::Xy;
 pub use map::{MapConfig, Occupancy, OccupancyMap};
-pub use policy::{Policy, PolicyStatus};
+pub use policy::{OraclePolicy, Policy, PolicyStatus};
 pub use reckless::{Reckless, reckless_config};
-pub use runner::{RunConfig, RunLimits, RunOutcome, RunReport, run, run_with_hook};
+pub use runner::{
+    RunConfig, RunLimits, RunOutcome, RunReport, run, run_oracle, run_oracle_with_hook,
+    run_with_hook,
+};
 pub use transport::{FnTransport, Transport, TransportError};
 pub use waypoint_pilot::{PilotConfig, WaypointPilot};

@@ -111,6 +111,11 @@ replay and bot report, so oracle runs never pass as fair ones.
   position, depth band, layer) and `edges` (`a`, `b`, kind, length,
   thermocline crossings). The same all dive; it is in every observation so
   each stands alone. `"obs":{"oracle_nav":false}` leaves it out.
+- `sub_nav` (P4-11): the sub's navigation graph, with `nav`: the same
+  nodes and **every** link of the sector. In a generated sector `nav` is the
+  Listener's, which leaves out the tunnels across a thermocline (Q86); the
+  sub may take them, so a bot routing the sub reads `sub_nav`. In the test
+  sector the two are equal.
 
 - `recorders` (P6-02): every recorder of the dive in placement order,
   `index`, position, `recovered` and `being_recovered` (the arm is on it);
@@ -123,7 +128,10 @@ strings: skip values you do not know.
 
 In Rust, the fair `Observation` type has no oracle data at all: it travels
 beside it in `ObservationMsg`, and a `pinger_bots::Policy` is handed only
-`&Observation`, so a fair bot that reads the truth does not compile.
+`&Observation`, so a fair bot that reads the truth does not compile. An
+oracle bot implements `pinger_bots::OraclePolicy` instead (handed the whole
+`ObservationMsg`) and runs with `run_oracle`, which resets on the oracle
+channel.
 
 ## Macros
 
@@ -160,7 +168,8 @@ generator reads `procgen.ron`, which a `procgen` override changes too. The
 sector is generated synchronously when the dive is entered (`ui` `select`
 `dive`), between ticks, so it never costs game time. Both tunables are in the
 replay, which re-generates the same sector. A generated sector has no route
-briefing for the bots yet (P4-11); its recorders and extraction buoy are the
+briefing for the fair bots yet (the oracle `completionist` routes on
+`sub_nav`, P4-11); its recorders and extraction buoy are the
 generator's placements (P6-02). `--sector` is for humans and plain headless
 runs (`pinger --headless cpu --dive --sector generated:2 --ticks N`); the
 agent server refuses it.
@@ -296,6 +305,43 @@ Listener did (each replay re-run in an oracle session by the harness only;
 `pinger --replay` of one run per bot. Replays land in
 `target/tmp/agent-threat-bots/`. `threat_bots_smoke` (always on) plays one
 seed of each.
+
+### The completionist (playability, P4-11)
+
+`Completionist` (`pinger_bots::completionist`, `CompletionistConfig`) is an
+**oracle** bot (`OraclePolicy`): it plans over `oracle.sub_nav` the shortest
+order through the waiting recorders to the buoy (every order up to seven
+recorders, by path length; again after each recovery), flies it on the true
+pose (yaw, throttle, trim lever), settles over each recorder, works the arm,
+docks at the buoy and reads the debrief. It never pings and cruises at most
+2 m/s. Its stealth is an open-water estimate of what each Listener would hear
+(the source levels of `noise.ron`, spreading, absorption and thermoclines,
+less a margin): it caps the throttle, waits dark when nothing is allowed,
+changes depth or works the arm only when unheard, takes some margin off after
+long waits (the estimate knows no rock), hides when a Listener has just heard
+something and slips away from a point a Listener is coming to; a Latcher on
+the hull: everything off until it lets go.
+`stats()` reports recorders recovered, the debrief, game time, battery and O2
+(end and lowest), hull, the closest creature, impacts, re-plans, the failure
+cause and a log; every decision is also a replay `note`.
+
+`pinger_bots::playability::play` dives one generated sector with it through a
+game binary (`--agent stdio --headless cpu --no-record --wave-threads 1`;
+sector via the `dive` override `Generated(campaign: Some(seed), retries: 0)`).
+The batch is `trenchgen`:
+
+```bash
+cargo build --release -p pinger
+cargo trenchgen --seed 0 --batch 100 --playability [--jobs N] [--out DIR]
+```
+
+It prints a row per seed, the completion rate against the phase-4 gate
+(≥ 95 % of accepted seeds) and the failing seeds with their causes (and
+replays, with `--out`). `--no-creatures` dives without creatures (the
+generator's half: routes, reach, resources); `--trace S` logs every creature
+each S game seconds into the rows. The ignored tests `agent_completionist_*`
+(`crates/pinger/tests/agent_completionist.rs`) dive a few seeds and check
+determinism. Defaults: open questions Q133 and Q134.
 
 ## Screens
 
