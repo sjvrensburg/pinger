@@ -11,11 +11,12 @@ use bevy::state::app::StatesPlugin;
 use bevy_seedling::node::DiffRate;
 use bevy_seedling::prelude::{FirewheelNode, MainBus};
 use pinger::audio::backend::OFFLINE_CHANNELS;
+use pinger::audio::foley::DripState;
 use pinger::audio::settings::MUTE_DB;
 use pinger::audio::test_tone::{TestItem, TestPlacement, play_test_item, test_sequence};
 use pinger::audio::{
-    AudioOutput, AudioSettings, HullBus, HydrophoneBus, OfflineAudio, PingerAudioPlugin, Sound,
-    SoundBank, audio_enabled,
+    AudioOutput, AudioSettings, FoleyPlugin, HullBus, HydrophoneBus, OfflineAudio,
+    PingerAudioPlugin, Sound, SoundBank, audio_enabled,
 };
 use pinger::cli::LaunchOptions;
 use pinger::runtime::{HeadlessRunner, RuntimeMode, build_app};
@@ -46,7 +47,10 @@ fn headless_cpu_app_has_no_audio_plugin() {
     let app = runner.app();
     assert!(!app.is_plugin_added::<PingerAudioPlugin>());
     assert!(!app.is_plugin_added::<bevy_seedling::SeedlingCorePlugin>());
+    // No hull foley either, so no condensation drips (P5-11).
+    assert!(!app.is_plugin_added::<FoleyPlugin>());
     let world = app.world();
+    assert!(world.get_resource::<DripState>().is_none());
     assert!(
         world
             .get_resource::<bevy_seedling::context::AudioContext>()

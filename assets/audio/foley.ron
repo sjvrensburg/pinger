@@ -24,10 +24,38 @@
     // faster). Within the rating there are no creaks.
     creak: (level_db: -14.0, full_db: -3.0, speed: 0.85, full_speed: 1.5),
     impact_db: -4.0,
-    ping_tick_db: -14.0,
+    // -20 (was -14 for the synthesised blip): the MOSS tick (P5-11) is a
+    // 0.15 s beep, ~8 dB louder (A-weighted) at the same peak, so it kept
+    // the Tick from being the smallest of the three pings.
+    ping_tick_db: -20.0,
     ping_sweep_db: -12.0,
     ping_pulse_db: -9.0,
     clatter_launch_db: -10.0,
     // By leak severity 0..1. A hook: there is no leak model yet.
     leak: (level_db: -22.0, full_db: -8.0, speed: 0.9, full_speed: 1.2),
+    // Condensation drips (P5-11, open question Q140): hull feel, not a cue.
+    // Driven by the cabin thermometer and a leak only; presentation-side
+    // randomness seeded from the run seed, never the simulation's.
+    drip: (
+        // Below this cabin temperature, °C, drops start to fall (the
+        // heater holds 14 °C; the cold-cabin warning is at 8 °C).
+        start_temp_c: 12.0,
+        // At and below this, °C, they fall fastest (the critical alarm).
+        full_temp_c: 4.0,
+        // Mean gap between drops just below start_temp_c, and at
+        // full_temp_c, seconds (evenly in ratio between).
+        slow_interval_s: 25.0,
+        fast_interval_s: 3.0,
+        // A leak adds its own drops: mean gap at a trickle and at a burst
+        // seam, seconds. A hook like the leak hiss.
+        leak_slow_interval_s: 6.0,
+        leak_fast_interval_s: 1.0,
+        // Each gap is the mean gap times 1 ± up to this.
+        jitter: 0.6,
+        // Level of a drop, dB, and its random spread, ± dB.
+        level_db: -18.0,
+        level_jitter_db: 4.0,
+        // Playback speed spread (pitch: drops differ in size), ±.
+        speed_jitter: 0.12,
+    ),
 )

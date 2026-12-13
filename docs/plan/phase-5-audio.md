@@ -19,6 +19,7 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 | P5-08 | Audio scheduling tests | P5-03 | F | done (d0b04cf) |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (6a65335) |
 | P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (d0b04cf) |
+| P5-11 | Fit the approved MOSS-SoundEffect sounds; condensation-drip foley | P5-09, P5-05, P5-02 | F | done (SHA) |
 
 ---
 
@@ -140,3 +141,31 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
   equal those without (audio never feeds back). **Hull side (lead, after the P5-02 merge):** `FoleyVoice` is
   `CueTagged` too, and `assert_one_to_one("hull", .., self cues, Pool::Hull)` passes: every self cue (pings, the launch
   thunk, machinery) has exactly one foley sampler in the `HullPool` within ±1 tick, and back.
+
+### P5-11 · MOSS sounds and condensation drips
+- **Depends:** P5-09, P5-05, P5-02
+- **Paths:** `assets/audio/*.wav`, `assets/audio/foley.ron`, `assets/LICENSES.md`, `scripts/fit-sounds.py`,
+  `crates/pinger/src/audio/{synth,foley,wav}.rs`, `docs/design/signatures.md`
+- **Spec:** fit the 19 MOSS-SoundEffect takes the user approved (2026-12-13; 15 seed-1 takes of the sheet's
+  prompts, three re-prompted ones and a new drip) into `assets/audio/<name>.wav`, reproducibly: one-shots trimmed to
+  the sheet, loops seamless. Add a condensation-drip hull sound driven by the perceived cabin temperature and a leak,
+  presentation only (Q140).
+- **Acceptance:** every file has a licence row; loops wrap without a seam (tested); drips: none when warm and dry, more
+  when colder, more with a leak, no foley headless, replays and checksums unchanged (tested).
+- **Built:** `scripts/fit-sounds.py` (numpy) turns the raw takes into the shipped files: onset trims and fades for
+  one-shots, best-matching cuts with a 50–250 ms crossfade for loops (whole seconds, pump cycles, 0.8 s Latcher cycles,
+  4 s Listener swells), the cleanest single drop of the drip take; lengths and loop points are in the signature sheet's
+  "Fitted files" table, which also lists where a take departs from the sheet's bands (Q141). `audio::wav`'s
+  `shipped_files_fit_the_sheet` checks every shipped file (decodes, one-shots start at once and end quietly, loops are
+  whole cycles with no wrap step and no loudness jump beyond the loop's own). `Sound::CondensationDrip` (synth
+  fallback: a rising 1.1 → 1.9 kHz plink) plays on the hull bus with `cue_id: None`; `DripTuning` (`drip` in
+  `foley.ron`) gives the rate from `HullFeel::cabin_temp_c` (the HUD thermometer) and `HullFeel::leak`, and
+  `DripClock` drops them at jittered gaps with a seeded presentation RNG advanced by sim ticks. One level changed:
+  `ping_tick_db` −14 → −20. The Latcher loop starts just before a scrape so the bearing test's contact sounds at once
+  (Q142).
+- **Tests:** `audio::foley` (`drips_follow_the_cabin_thermometer_and_the_leak`,
+  `the_drip_clock_drops_irregularly_at_its_rate`, `the_drip_clock_waits_for_time_and_never_pours`,
+  `bad_drip_tunings_are_rejected`), `audio::wav::shipped_files_fit_the_sheet`, the synth tests over the new sound,
+  `tests/audio_parity.rs::condensation_drips_are_presentation_only` (a 3 °C cabin drips on the hull bus with no cue,
+  checksums equal the same dive without audio, the default cabin stays dry), `tests/audio.rs` (no foley headless).
+

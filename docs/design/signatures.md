@@ -75,6 +75,7 @@ Levels and curves: `assets/audio/foley.ron` (Q120).
 | `hull_creak` | `hull_creak` | `Low`, 120–500 Hz: a stick-slip groan rung at 240 and 410 Hz | One 1.3 s groan per creak. Creaks come every 8 s just past the rating, down to every 1.5 s at 25 % over | Depth past the rating: rate (noise model), pitch ×0.85 → ×1.5 and level +11 dB (foley) |
 | `impact` | `impact_thud` | `Low`, 40–400 Hz: a 70 → 45 Hz body, a thump, a faint 520 Hz ring | One 0.7 s thud per impact | Each impact |
 | (none yet) | `leak_hiss` | `High`, 3–10 kHz: a narrow, hard jet with a flutter | Steady loop | **Hook only**: no leak model yet (Q120) |
+| (none: hull feel) | `condensation_drip` | `Mid`, 0.8–2.5 kHz: one small resonant plink of a drop on steel | One 0.3 s drop at irregular gaps (each ×0.4–1.6 the mean), each with its own pitch (±12 %) and level (±4 dB). None at a cabin of 12 °C and warmer; a drop every ~25 s just below 12 °C, down to every ~3 s at 4 °C and colder; a leak adds more | The cabin thermometer and a leak, as the HUD shows them (P5-11, Q140). Never a cue: creatures and the hydrophone cannot hear it |
 
 ## Recorder lines (phase 9)
 
@@ -92,8 +93,15 @@ sheet, not the placeholder, so they stay true when the sounds are replaced.
 
 Prompts for generating real versions with **MOSS-SoundEffect-v2.0** (see
 `assets/LICENSES.md`, "Generated audio"). For each sound: the file name the
-bank loads, the bus it plays on, the length to generate (at most 30 s), and
-the prompt.
+bank loads, the bus it plays on, the length to generate (at most 30 s), the
+seed of the take the game ships (P5-11), and the prompt.
+
+The shipped takes (P5-11, approved by the user 2026-12-13) were generated on
+the user's local MOSS-SoundEffect v2.0 server (audio.cpp, Q8_0 GGUF), 100
+steps, 48 kHz mono, at the length in the table, with the negative prompt
+`music, melody, speech, voices, singing, reverb, ambience` unless the row
+gives another. They were fitted (trimmed, looped) by `scripts/fit-sounds.py`;
+see "Fitted files" below.
 
 How to use a result:
 
@@ -116,24 +124,61 @@ How to use a result:
 All prompts describe a **dry, close, clean** sound: no music, no voices, no
 reverb tail beyond what is written, no ambience bed.
 
-| File | Bus | Length | Loop | Prompt |
-|---|---|---|---|---|
-| `test_tone` | hull | 0.8 s | no | *Keep synthesised.* (calibration tone, 440 Hz sine) |
-| `ping_tick` | hull | 0.5 s (trim to ~0.15 s) | no | "A single short bright electronic sonar blip at about 3 kHz, very short and dry, like a tiny metal tick through a submarine hull, quick decay, no echo." |
-| `ping_sweep` | hull | 1 s (trim to ~0.6 s) | no | "A single sonar chirp sweeping quickly downward in pitch from high to mid, a clean electronic 'peeew' about half a second long, heard from inside a small metal submarine, dry." |
-| `ping_pulse` | hull | 2 s | no | "One deep powerful sonar ping, a low resonant metallic 'bwong' that rings and slowly decays over a second and a half, heard from inside a small submarine hull, no music." |
-| `clatter_launch` | hull | 1 s (trim to ~0.4 s) | no | "A muffled heavy thunk of a small canister being launched from a tube on a submarine hull, low and dull, short, felt through steel, no explosion." |
-| `scrubber_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | "Steady low electrical hum of a CO2 scrubber fan inside a cramped submarine, 60 Hz mains hum with a soft fan rumble, constant, no changes, close and dry." |
-| `heater_tick` | hull | 10 s | yes: crossfade 50 ms between ticks | "Small electric heater element ticking and clicking as it warms up in a tiny metal cabin, sparse dry ticks about three per second, unevenly spaced, faint sizzle, quiet, close." |
-| `thruster_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | "Constant electric motor hum of a small submarine thruster heard from inside the hull, low 90 Hz drone with harmonics, a steady propeller beat, water rush, no revving, no changes." |
-| `cavitation` | hull | 10 s | yes: crossfade 100 ms | "Dense crackling and fizzing of propeller cavitation, bubbles collapsing against a submarine propeller, bright random crackle like frying, steady, heard through the hull." |
-| `pump_loop` | hull | 8 s | yes: cut to whole seconds (4 strokes each), crossfade | "A ballast water pump running inside a small submarine, an electric motor whine with a rhythmic piston chug four times per second, mechanical and steady, close." |
-| `vent_hiss` | hull | 3 s (trim to ~2 s) | no | "Compressed air blasting out of a ballast tank valve on a submarine, a sudden hard hiss that thins out and fades over two seconds, heard from inside the hull, no voices." |
-| `flood_rush` | hull | 3 s (trim to ~2 s) | no | "Seawater rushing into a submarine ballast tank through an open valve, a loud gushing rush with bubbling and gurgling, swelling then easing off over two seconds, heard through the hull." |
-| `manipulator_whine` | hull | 2 s (trim to ~1.5 s) | no | "A small robotic arm servo motor moving, a mechanical whine that rises in pitch and falls back, gear buzz, a relay click at the start and end, inside a small submarine." |
-| `hull_creak` | hull | 2 s (trim to ~1.3 s) | no | "A deep groaning creak of a steel submarine hull under crushing water pressure, slow stick-slip metal stress, low and ominous, one creak only, heard from inside." |
-| `impact_thud` | hull | 1.5 s (trim to ~0.7 s) | no | "A small metal submarine hull bumping hard into underwater rock, a heavy dull thud with a short low metallic ring, heard from inside, no splash, no music." |
-| `leak_hiss` | hull | 10 s | yes: crossfade 100 ms | "A thin jet of high-pressure seawater spraying through a pinhole leak inside a submarine, a narrow hard hiss with a fast flutter, constant, close." |
-| `latcher_scrape` | hydrophone | 12.8 s (16 knock cycles) | yes: cut to a whole number of 0.8 s cycles starting on a knock, crossfade only the scrape | "Something wet and alive scraping slowly and irregularly across a steel hull underwater, gritty uneven scratching strokes of different lengths, with a low muffled double knock 'tk-tk' repeating steadily every 0.8 seconds like a slow heartbeat, heard through a hydrophone, eerie, no music." |
-| `listener_presence` | hydrophone | 16 s (four 4 s swells) | yes: cut to whole 4 s swells, crossfade | "An enormous presence moving through deep water, a sub-bass drone around 30 Hz that throbs and beats slowly and swells and fades every four seconds, felt more than heard, no clicks, no melody, heard through a hydrophone." |
-| `clatter_click` | hydrophone | 0.5 s (trim to ~0.1 s) | no | "One sharp metallic click of a small object knocking underwater, bright and ringing at a few kHz, very short, dry, like a coin tapped on steel heard through a hydrophone." |
+| File | Bus | Length | Loop | Seed | Prompt |
+|---|---|---|---|---|---|
+| `test_tone` | hull | 0.8 s | no | n/a | *Keep synthesised.* (calibration tone, 440 Hz sine) |
+| `ping_tick` | hull | 0.5 s (trim to ~0.15 s) | no | 1 | "A single short bright electronic sonar blip at about 3 kHz, very short and dry, like a tiny metal tick through a submarine hull, quick decay, no echo." |
+| `ping_sweep` | hull | 1 s (trim to ~0.6 s) | no | 1 | "A single sonar chirp sweeping quickly downward in pitch from high to mid, a clean electronic 'peeew' about half a second long, heard from inside a small metal submarine, dry." |
+| `ping_pulse` | hull | 2 s | no | 2 | "One long deep electronic sonar ping, a pure low tone around 420 Hz with a sharp start that rings out and decays over a second and a half, the classic submarine sonar ping but lower and heavier, a clean electronic tone like a bigger version of a short sonar blip, heard from inside a small submarine, dry, no echo." Negative: `music, melody, speech, voices, singing, reverb, ambience, gong, bell, drum, thud`. (Re-prompted after the user rejected the seed-1 take of the first prompt, "One deep powerful sonar ping, a low resonant metallic 'bwong' that rings …"; the negatives steer away from gongs and thuds.) |
+| `clatter_launch` | hull | 1 s (trim to ~0.4 s) | no | 1 | "A muffled heavy thunk of a small canister being launched from a tube on a submarine hull, low and dull, short, felt through steel, no explosion." |
+| `scrubber_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | 1 | "Steady low electrical hum of a CO2 scrubber fan inside a cramped submarine, 60 Hz mains hum with a soft fan rumble, constant, no changes, close and dry." |
+| `heater_tick` | hull | 10 s | yes: crossfade 50 ms between ticks | 1 | "Small electric heater element ticking and clicking as it warms up in a tiny metal cabin, sparse dry ticks about three per second, unevenly spaced, faint sizzle, quiet, close." |
+| `thruster_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | 1 | "Constant electric motor hum of a small submarine thruster heard from inside the hull, low 90 Hz drone with harmonics, a steady propeller beat, water rush, no revving, no changes." |
+| `cavitation` | hull | 10 s | yes: crossfade 100 ms | 1 | "Dense crackling and fizzing of propeller cavitation, bubbles collapsing against a submarine propeller, bright random crackle like frying, steady, heard through the hull." |
+| `pump_loop` | hull | 8 s | yes: cut to whole seconds (4 strokes each), crossfade | 1 | "A ballast water pump running inside a small submarine, an electric motor whine with a rhythmic piston chug four times per second, mechanical and steady, close." |
+| `vent_hiss` | hull | 3 s (trim to ~2 s) | no | 2 | "A hard steady hiss of compressed air escaping fast from an open valve inside a submarine, pure rushing air noise that starts abruptly at full strength, then thins out and fades away over two seconds, smooth white noise, no rattling, no knocking, no machinery." Negative: `music, speech, voices, reverb, ambience, jackhammer, drill, rattle, knocking, engine, motor, clatter`. (Re-prompted after the user rejected the seed-1 take of the first prompt, "Compressed air blasting out of a ballast tank valve on a submarine …"; the negatives steer away from rattling machinery.) |
+| `flood_rush` | hull | 3 s (trim to ~2 s) | no | 1 | "Seawater rushing into a submarine ballast tank through an open valve, a loud gushing rush with bubbling and gurgling, swelling then easing off over two seconds, heard through the hull." |
+| `manipulator_whine` | hull | 2 s (trim to ~1.5 s) | no | 1 | "A small robotic arm servo motor moving, a mechanical whine that rises in pitch and falls back, gear buzz, a relay click at the start and end, inside a small submarine." |
+| `hull_creak` | hull | 2 s (trim to ~1.3 s) | no | 1 | "A deep groaning creak of a steel submarine hull under crushing water pressure, slow stick-slip metal stress, low and ominous, one creak only, heard from inside." |
+| `impact_thud` | hull | 1.5 s (trim to ~0.7 s) | no | 1 | "A small metal submarine hull bumping hard into underwater rock, a heavy dull thud with a short low metallic ring, heard from inside, no splash, no music." |
+| `leak_hiss` | hull | 10 s | yes: crossfade 100 ms | 1 | "A thin jet of high-pressure seawater spraying through a pinhole leak inside a submarine, a narrow hard hiss with a fast flutter, constant, close." |
+| `latcher_scrape` | hydrophone | 12.8 s (16 knock cycles) | yes: cut to a whole number of 0.8 s cycles starting on a knock, crossfade only the scrape | 1 | "Something wet and alive scraping slowly and irregularly across a steel hull underwater, gritty uneven scratching strokes of different lengths, with a low muffled double knock 'tk-tk' repeating steadily every 0.8 seconds like a slow heartbeat, heard through a hydrophone, eerie, no music." |
+| `listener_presence` | hydrophone | 16 s (four 4 s swells) | yes: cut to whole 4 s swells, crossfade | 1 | "An enormous presence moving through deep water, a sub-bass drone around 30 Hz that throbs and beats slowly and swells and fades every four seconds, felt more than heard, no clicks, no melody, heard through a hydrophone." |
+| `clatter_click` | hydrophone | 1 s (trim to ~0.1 s) | no | 4 | "One single short electronic sonar click from a small transponder underwater, a bright hollow metallic tick at a few kHz, like a tiny sonar blip, very short and dry, then silence, heard through a hydrophone." Negative: `music, speech, voices, reverb, ambience, footsteps, typing, clock, multiple clicks`. (Re-prompted after the user rejected the seed-1 take of the first prompt, "One sharp metallic click of a small object knocking underwater …", 0.5 s; the negatives steer away from several clicks.) |
+| `condensation_drip` | hull | 10 s (cut one drop, ~0.3 s) | no | 4 | "Slow single water drops falling from a cold steel ceiling onto metal inside a cramped quiet submarine cabin, a few clear irregular drips with a tiny resonant plink, several seconds apart, close and dry, nothing else." Negative: `music, speech, voices, reverb, rain, stream, running water, ambience, splashing`. |
+
+## Fitted files (P5-11)
+
+What `scripts/fit-sounds.py` made of each approved take (all 48 kHz mono 16-bit, peak −1 dBFS; the game
+re-normalises to −6 dBFS on load). One-shots start 2 ms before the onset and end in a raised-cosine fade; loops
+are cut where the seam matches best and the 50–250 ms after the cut is crossfaded into the start (equal-gain
+where the two sides correlate, equal-power otherwise). `audio::wav` tests check every shipped file: one-shots
+start at once and end quietly, loops are whole cycles and wrap without a step or a loudness jump larger than
+the loop's own.
+
+The measured spectral centroid is not always where the sheet's band column puts it: the user approved the
+takes by ear, so the files stand, and the band column still describes the synthesised fallback (checked by
+the `audio::synth` tests). Departures are marked; the simulation bands (gameplay) do not change.
+
+| File | Take | Kept | Length | Centroid (sheet) | Notes |
+|---|---|---|---|---|---|
+| `ping_tick` | seed 1 | 0.008 s on, 30 ms fade | 0.15 s | 1.5 kHz (2.6–4.5) **lower** | a 1.5 kHz beep, not a 3 kHz blip; foley level −20 dB (was −14) so the Tick stays the smallest ping |
+| `ping_sweep` | seed 1 | from the start, its own decay | 0.62 s | 1.3 kHz (1.0–2.4) | |
+| `ping_pulse` | seed 2 (redo) | from the start, its own decay | 1.6 s | 484 Hz (250–500) | |
+| `clatter_launch` | seed 1 | 0.006 s on, 100 ms fade | 0.45 s | 224 Hz (40–300) | |
+| `vent_hiss` | seed 2 (redo) | 0.244 s on | 2.0 s | 10.3 kHz (2.6–9) **higher** | the take holds steady; shaped to the sheet's "thins out": full for 0.3 s, then (1 − u)^1.5 to silence |
+| `flood_rush` | seed 1 | 0.011 s on, 0.5 s fade ("easing off") | 2.0 s | 5.6 kHz (0.5–2) **higher** | brighter than the sheet's rush |
+| `manipulator_whine` | seed 1 | 0.021 s on, 80 ms fade | 1.5 s | 14 kHz (0.7–2.4) **higher** | nearly all its energy is above 12 kHz: a thin high whine; quiet for listeners with high-frequency loss |
+| `hull_creak` | seed 1 | 0.007 s on, 0.3 s fade | 1.6 s | 65 Hz (120–500) **lower** | a deep groan |
+| `impact_thud` | seed 1 | 0.005 s on, 0.2 s fade | 0.8 s | 99 Hz (40–400) | |
+| `clatter_click` | seed 4 (redo) | from the start, 30 ms fade | 0.12 s | 1.1 kHz (3.5–9) **lower** | a short 1 kHz sonar blip rather than a metallic click; still sparse and irregular (the sim spaces them) |
+| `condensation_drip` | seed 4 (new) | the cleanest of the take's 7 drops (at 4.518 s, 43 dB over the noise), 0.12 s fade | 0.3 s | 1.4 kHz (0.8–2.5) | the foley varies each drop's pitch and level |
+| `scrubber_hum` | seed 1 | 0.500–8.507 s, 100 ms equal-gain | 8.007 s | 133 Hz (50–400) | |
+| `heater_tick` | seed 1 | 0.450–8.445 s (cut in a quiet gap), 50 ms equal-power | 7.995 s | 2.3 kHz (2.6–8) **lower** | the take ticks once a second, regularly, not ~3 a second unevenly |
+| `thruster_hum` | seed 1 | 0.500–8.510 s, 100 ms equal-gain | 8.010 s | 319 Hz (50–400) | |
+| `cavitation` | seed 1 | 0.500–8.500 s, 100 ms equal-power | 8.000 s | 12.2 kHz (2.6–9) **higher** | |
+| `pump_loop` | seed 1 | 1.750–7.752 s (cut in a rest), 50 ms equal-gain | 6.002 s | 1.8 kHz (120–500) **higher** | the take runs 1.5 s and rests 0.5 s, so the loop is three 2 s cycles; chug ~9 a second, not 4 |
+| `leak_hiss` | seed 1 | 0.500–8.500 s, 100 ms equal-power | 8.000 s | 13.9 kHz (3–10) **higher** | hook only, never plays yet |
+| `latcher_scrape` | seed 1 | 0.020–11.220 s (14 × 0.8 s), 100 ms equal-power | 11.2 s | 1.8 kHz (0.7–2.0) | sparse: scrapes and knocks every 0.5–1.3 s over a near-silent bed, no audible 0.8 s double knock; cut so the loop starts just before a scrape (the sheet's "starting on a knock", and the bearing test hears the contact at once) |
+| `listener_presence` | seed 1 | 2.800–14.787 s (3 × 4 s), 250 ms equal-power | 11.987 s | 31 Hz (20–80) | a steady drone; the 4 s swell is faint |
+

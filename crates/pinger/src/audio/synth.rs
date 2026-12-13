@@ -96,6 +96,9 @@ pub enum Sound {
     ClatterClick,
     /// Clatter charge launch: a muffled thunk.
     ClatterLaunch,
+    /// A condensation drop falling in the cold cabin: a small resonant
+    /// plink. Hull feel, no cue (P5-11, Q140).
+    CondensationDrip,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -110,7 +113,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 19] = [
+    pub const ALL: [Sound; 20] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -130,6 +133,7 @@ impl Sound {
         Sound::ListenerPresence,
         Sound::ClatterClick,
         Sound::ClatterLaunch,
+        Sound::CondensationDrip,
     ];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
@@ -155,6 +159,7 @@ impl Sound {
             Sound::ListenerPresence => "listener_presence",
             Sound::ClatterClick => "clatter_click",
             Sound::ClatterLaunch => "clatter_launch",
+            Sound::CondensationDrip => "condensation_drip",
         }
     }
 
@@ -210,6 +215,7 @@ impl Sound {
             Sound::ListenerPresence => (20.0, 80.0),
             Sound::ClatterClick => (3500.0, 9000.0),
             Sound::ClatterLaunch => (40.0, 300.0),
+            Sound::CondensationDrip => (800.0, 2500.0),
         }
     }
 
@@ -265,6 +271,7 @@ impl Sound {
             Sound::ListenerPresence => listener_presence(sr),
             Sound::ClatterClick => clatter_click(sr, &mut rng),
             Sound::ClatterLaunch => clatter_launch(sr, &mut rng),
+            Sound::CondensationDrip => condensation_drip(sr, &mut rng),
         };
         normalize(&mut out, PEAK);
         out
@@ -654,6 +661,24 @@ fn clatter_launch(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             let body = phase.sin() * attack(t, 0.003) * (-t / 0.12).exp();
             let thump = lp.process(noise(rng)) * (-t / 0.03).exp();
             (body + 4.0 * thump) * fade(i, n, frames(sr, 0.01))
+        })
+        .collect()
+}
+
+fn condensation_drip(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // A drop landing on steel: a faint tick, then the bubble's "plink", a
+    // short tone whose pitch rises (1.1 → 1.9 kHz) as it rings out.
+    let n = frames(sr, 0.3);
+    let mut tick = Biquad::bandpass(3000.0, 1.5, sr);
+    let mut phase = 0.0_f32;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let f = 1900.0 - 800.0 * (-t / 0.02).exp();
+            phase = (phase + TAU * f / sr) % TAU;
+            let plink = phase.sin() * attack(t, 0.002) * (-t / 0.035).exp();
+            let hit = tick.process(noise(rng)) * (-t / 0.003).exp();
+            (plink + 0.5 * hit) * fade(i, n, frames(sr, 0.01))
         })
         .collect()
 }

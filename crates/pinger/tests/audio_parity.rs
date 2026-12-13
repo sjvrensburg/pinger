@@ -40,7 +40,7 @@ use bevy_seedling::pool::Sampler;
 use pinger::AppState;
 use pinger::LaunchOptions;
 use pinger::audio::{
-    FoleyVoice, HullPool, HydrophonePool, OfflineAudio, PingerAudioPlugin, VoiceLog, VoiceOf,
+    FoleyVoice, HullPool, HydrophonePool, OfflineAudio, PingerAudioPlugin, Sound, VoiceLog, VoiceOf,
 };
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
@@ -53,6 +53,7 @@ use pinger::vessel::{DiveStart, DiveTuning};
 use pinger_agent_protocol::{Checkpoint, PilotAction, PingKind};
 use pinger_core::TrenchPos;
 use pinger_trench::shared_test_sector;
+use pinger_vessel::ResourceTuning;
 
 /// Ticks per second.
 const HZ: u64 = 60;
@@ -247,6 +248,30 @@ fn in_dive(w: &World) -> bool {
 
 /// The scripted dive, with the audio plugin (offline) or without.
 fn dive(seed: u64, audio: bool, secs: u64) -> App {
+    dive_at(seed, audio, secs, None)
+}
+
+/// Condensation drips started (P5-11): hull-feel voices with no cue.
+#[derive(Resource, Default, Debug, Clone)]
+struct Drips(Vec<u64>);
+
+fn on_drip(
+    add: On<Add<FoleyVoice>>,
+    voices: Query<&FoleyVoice>,
+    tick: Res<SimTick>,
+    mut log: ResMut<Drips>,
+) {
+    if let Ok(v) = voices.get(add.entity)
+        && v.sound == Sound::CondensationDrip
+    {
+        assert_eq!(v.cue_id, None, "a drip voices no cue");
+        log.0.push(tick.0);
+    }
+}
+
+/// [`dive`], with the cabin starting (and the heater holding) at
+/// `cabin_c` °C if given.
+fn dive_at(seed: u64, audio: bool, secs: u64, cabin_c: Option<f32>) -> App {
     let st = setup();
     let mut app = build_app(&LaunchOptions {
         mode: RuntimeMode::HeadlessCpu,
@@ -264,6 +289,8 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
             .init_resource::<Peaks>()
             .init_resource::<Starts<VoiceOf>>()
             .init_resource::<Starts<FoleyVoice>>()
+            .init_resource::<Drips>()
+            .add_observer(on_drip)
             .add_observer(on_assigned)
             .add_observer(on_start::<VoiceOf>)
             .add_observer(on_start::<FoleyVoice>);
@@ -279,6 +306,14 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
     })
     .expect("dive RON");
     apply_tunable_text(app.world_mut(), DiveTuning::NAME, &text).expect("dive.ron");
+    if let Some(c) = cabin_c {
+        let text = ron::to_string(&ResourceTuning {
+            heater_setpoint_c: c,
+            ..Default::default()
+        })
+        .expect("resources RON");
+        apply_tunable_text(app.world_mut(), ResourceTuning::NAME, &text).expect("resources.ron");
+    }
     app.init_resource::<CueLog>()
         .init_resource::<CueLast>()
         .add_systems(FixedPostUpdate, log_cues);
@@ -443,4 +478,28 @@ fn audio_never_feeds_back_into_the_sim() {
     let (a, b) = (checksums(&with), checksums(&without));
     assert!(!a.is_empty());
     assert_eq!(a, b, "audio changed the simulation");
+}
+
+/// P5-11: condensation drips are hull feel, not perception or simulation.
+/// In a cold cabin they fall on the hull bus with no cue (so the 1:1 check
+/// above ignores them, like the leak hiss), the warm dive above has none,
+/// and they never feed back: the cold dive's checksums equal those of the
+/// same dive without audio.
+#[test]
+fn condensation_drips_are_presentation_only() {
+    let cold = dive_at(3, true, FEEDBACK_S, Some(3.0));
+    let drips = &cold.world().resource::<Drips>().0;
+    // ~3 s apart at 3 °C (foley.ron), after the first gap.
+    assert!(drips.len() >= 3, "drips at ticks {drips:?}");
+    assert!(
+        drips.windows(2).all(|w| w[1] > w[0]),
+        "drips at ticks {drips:?}"
+    );
+    let without = dive_at(3, false, FEEDBACK_S, Some(3.0));
+    let (a, b) = (checksums(&cold), checksums(&without));
+    assert!(!a.is_empty());
+    assert_eq!(a, b, "drips changed the simulation");
+    // The default cabin (14 °C, heated) stays dry.
+    let warm = dive_at(3, true, 10, None);
+    assert!(warm.world().resource::<Drips>().0.is_empty());
 }

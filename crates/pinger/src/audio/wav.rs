@@ -23,7 +23,8 @@
 //!   foley and emitter levels hold whatever the file's gain.
 //!
 //! Loops must already be seamless (the sheet's prompts say how): nothing
-//! here crossfades them.
+//! here crossfades them. The shipped files (P5-11) were fitted by
+//! `scripts/fit-sounds.py`, and `shipped_files_fit_the_sheet` checks them.
 //!
 //! Audio files never reach the simulation: swapping one changes no replay or
 //! checksum.
@@ -279,6 +280,103 @@ mod tests {
             }
             w.finalize().expect("finalize");
             println!("{}", path.display());
+        }
+    }
+
+    /// RMS of `buf`, dB (floored at −80).
+    fn rms_db(buf: &[f32]) -> f32 {
+        let ms = buf.iter().map(|x| x * x).sum::<f32>() / buf.len().max(1) as f32;
+        (10.0 * ms.max(1e-8).log10()).max(-80.0)
+    }
+
+    /// The cycle a shipped loop's length is a whole number of, seconds
+    /// (`scripts/fit-sounds.py`, the sheet's loop column).
+    fn loop_cycle_s(sound: Sound) -> f32 {
+        match sound {
+            Sound::LatcherScrape => crate::audio::synth::LATCHER_TICK_CYCLE_S,
+            Sound::ListenerPresence => 4.0,
+            // The take's pump runs 1.5 s and rests 0.5 s.
+            Sound::PumpLoop => 2.0,
+            _ => 1.0,
+        }
+    }
+
+    /// The files shipped in `assets/audio` (P5-11, fitted by
+    /// `scripts/fit-sounds.py`): every bank sound but the test tone has one,
+    /// each decodes (a git-lfs pointer would not: `git lfs pull`), no file is
+    /// named after a sound that does not exist, one-shots start at once and
+    /// end quietly, and loops are whole cycles that wrap without a seam.
+    #[test]
+    fn shipped_files_fit_the_sheet() {
+        let sr = 48_000;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio");
+        let names: Vec<&str> = Sound::ALL.iter().map(|s| s.name()).collect();
+        for entry in std::fs::read_dir(&dir).expect("assets/audio") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().is_some_and(|e| e == "wav") {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                assert!(names.contains(&stem), "{}: no such sound", path.display());
+            }
+        }
+        for sound in Sound::ALL.into_iter().filter(|s| *s != Sound::TestTone) {
+            let path = file_for(&dir, sound);
+            let buf = load_mono(&path, sr)
+                .unwrap_or_else(|e| panic!("{}: {e} (git lfs pull?)", path.display()));
+            let (_, src) = load_or_synthesize(sound, sr, Some(&dir));
+            assert_eq!(src, SoundSource::File(path.clone()));
+            let len_s = buf.len() as f32 / sr as f32;
+            let name = sound.name();
+            if !sound.loops() {
+                assert!(len_s <= 2.1, "{name}: {len_s} s");
+                let first = buf.iter().position(|x| x.abs() > 0.1 * PEAK);
+                assert!(
+                    first.is_some_and(|i| i < sr as usize / 10),
+                    "{name} starts late: {first:?}"
+                );
+                let end = buf[buf.len() - 1].abs();
+                assert!(end < 0.02 * PEAK, "{name} ends at {end}");
+                continue;
+            }
+            let cycles = len_s / loop_cycle_s(sound);
+            assert!(
+                (cycles - cycles.round()).abs() * loop_cycle_s(sound) < 0.03 && cycles >= 2.5,
+                "{name}: {len_s} s is not whole cycles"
+            );
+            // The wrap step looks like any other step.
+            let max_step = buf
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0_f32, f32::max);
+            let wrap = (buf[0] - buf[buf.len() - 1]).abs();
+            assert!(
+                wrap <= max_step * 1.5 + 1e-4,
+                "{name}: wrap step {wrap} vs largest step {max_step}"
+            );
+            // The loudness across the wrap jumps no more than between
+            // neighbouring 10 ms windows elsewhere in the loop.
+            let n = sr as usize / 100;
+            let twice: Vec<f32> = buf.iter().chain(buf.iter()).copied().collect();
+            let wrap_at = buf.len() - n / 2;
+            let first = wrap_at % n;
+            let db: Vec<f32> = (first..twice.len() - n)
+                .step_by(n)
+                .map(|a| rms_db(&twice[a..a + n]))
+                .collect();
+            let k = (wrap_at - first) / n;
+            let jumps: Vec<f32> = db.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+            let at_wrap = jumps[k - 1].max(jumps[k]);
+            let mut others: Vec<f32> = jumps
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i + 1 != k && *i != k)
+                .map(|(_, j)| *j)
+                .collect();
+            others.sort_by(f32::total_cmp);
+            let p99 = others[others.len() * 99 / 100];
+            assert!(
+                at_wrap <= p99.max(3.0) + 1.0,
+                "{name}: {at_wrap} dB across the wrap vs {p99} dB elsewhere"
+            );
         }
     }
 
