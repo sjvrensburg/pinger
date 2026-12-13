@@ -56,7 +56,7 @@ knows no rock and no Listener route, Q133) and creature balance, judged in P6-08
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
 | P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (736fff1) |
-| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | done (SHA) |
+| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | done (8391ce7) |
 
 ---
 
