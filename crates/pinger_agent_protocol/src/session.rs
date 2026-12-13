@@ -29,7 +29,7 @@ use crate::observation::{
     ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel,
     PassiveReadout, Severity, SonarReadout,
 };
-use crate::oracle::{OracleCreature, OracleDecoy, OracleNav};
+use crate::oracle::{OracleCreature, OracleDecoy, OracleNav, OraclePoint, OracleRecorder};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
 use crate::ui::{DebriefReport, UiScreen};
@@ -371,6 +371,13 @@ pub struct OracleObservation {
     /// Every clatter charge thrown this dive, in launch order (P3-07).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub decoys: Vec<OracleDecoy>,
+    /// The dive's acoustic recorders, in placement order (P6-02), recovered
+    /// or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recorders: Vec<OracleRecorder>,
+    /// The extraction buoy (P6-02): where to dock with the recorders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buoy: Option<OraclePoint>,
 }
 
 /// One observation as a session sends it ([`Response::Observation`],

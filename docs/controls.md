@@ -51,7 +51,7 @@ select the highlighted one; agents select by id.
 | CO2 scrubber on/off | `Z` | D-pad left | `scrubber` lever |
 | Heater on/off | `X` | D-pad right | `heater` lever |
 | Thrusters on/off | `C` | Select | `thrusters` lever |
-| Manipulator arm | `E` | South (A) | `PilotAction::Manipulator` |
+| Manipulator arm (recover a recorder) | `E` | South (A) | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
 | Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
 
@@ -68,6 +68,13 @@ Notes:
   `assets/tuning/motion.ron`), so the propeller never cavitates.
 * Toggles act on press; holding a button does not repeat it. A held ping key
   fires one ping.
+* **The manipulator arm** (P6-02, Q123) works on the nearest recorder within
+  6 m (`RECORDER IN REACH` on the HUD) for 3 s. Keep off the throttle and
+  the turn keys and press nothing else meanwhile, or it cancels; trim and the
+  switches are fine. Find recorders by their beacon clicks (bearing on the
+  ring and the sweep smear). **Dock** by holding still within 8 m of the
+  extraction buoy (its slower, louder ping) for 5 s with at least one
+  recorder aboard.
 * **Bearing ring** (P5-06): an accessibility aid that shows where heard
   contacts are as faint arcs just inside the scope's rim, one per 30° sector,
   brighter for louder sounds, fading over 3 s. It shows only what the

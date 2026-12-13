@@ -247,6 +247,53 @@ pub struct HudFrame {
     /// `PilotAction::Decoy` can still throw. Absent outside a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decoys: Option<u8>,
+    /// The recorders aboard, the manipulator arm and the buoy dock (P6-02).
+    /// Absent outside a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cargo: Option<CargoFrame>,
+}
+
+/// What the manipulator arm is doing, as its lamp shows it (P6-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArmLamp {
+    /// Stowed.
+    #[default]
+    Idle,
+    /// Working on a recorder (`arm_pct` says how far).
+    Working,
+    /// It just secured a recorder (shown for a moment).
+    Recovered,
+    /// It just stopped short: the pilot moved the levers or acted, or the
+    /// recorder drifted out of reach (shown for a moment).
+    Cancelled,
+    /// `Manipulator` with no recorder in reach (shown for a moment).
+    NothingInReach,
+}
+
+/// The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only
+/// what the cockpit shows: never where a recorder or the buoy is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct CargoFrame {
+    /// Recorders aboard (recovered by the arm this dive).
+    pub recorders_aboard: u8,
+    /// Recorders the contract asks for.
+    pub recorders_total: u8,
+    /// A recorder is within the arm's reach: `Manipulator` would start on it
+    /// ("RECORDER IN REACH").
+    pub in_reach: bool,
+    /// The arm.
+    pub arm: ArmLamp,
+    /// How far the arm's work has got, whole percent (0 unless working).
+    pub arm_pct: u8,
+    /// The hull is at the buoy's dock (within the dock radius).
+    pub at_buoy: bool,
+    /// Docking at the buoy, whole percent: present while the sub holds
+    /// still at the dock with at least one recorder aboard; at 100 the dive
+    /// ends in extraction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docking_pct: Option<u8>,
 }
 
 /// One fathometer sounding. Mirrors `pinger::perception::TraceSample`.
@@ -472,10 +519,11 @@ pub struct HeardCue {
     /// its id while it lasts.
     pub id: u64,
     /// What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,
-    /// `pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,
-    /// `ping.tick`, `ping.sweep`, `ping.pulse`, and the creatures'
-    /// `latcher.scrape` and `listener.presence` (the signature sheet of P5-05
-    /// adds more; skip unknown ones).
+    /// `pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,
+    /// `ping.tick`, `ping.sweep`, `ping.pulse`, `manipulator.whine` (the arm
+    /// at work), the creatures' `latcher.scrape` and `listener.presence`, and
+    /// the contract's locator beacons `recorder.beacon` and `buoy.beacon`
+    /// (P6-02; the signature sheet of P5-05 adds more; skip unknown ones).
     pub signature_id: String,
     /// Its band.
     pub band: SoundBand,

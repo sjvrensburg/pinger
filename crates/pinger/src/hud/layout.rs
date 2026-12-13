@@ -11,7 +11,7 @@
 //! | NAV                                  LIFE |      |
 //! | ALERTS          ( PPI scope )             | FATH |
 //! |                                           | OMET |
-//! | TRIM                              SYSTEMS |  ER  |
+//! | TRIM/CARGO                        SYSTEMS |  ER  |
 //! +-------------------------------------------+------+
 //! ```
 //!
@@ -30,6 +30,7 @@ use crate::perception::hud::{
     HudState, HudTrim, PumpActivity, SonarGauge, SwitchLamp, WarningKind,
 };
 use crate::perception::{ImpactSeverity, ImpactSide};
+use crate::recorders::{ArmLamp, HudCargo};
 
 /// Advance width of one glyph of the HUD font (VT323: 400 of 1000 units per
 /// em), as a fraction of the font size.
@@ -49,7 +50,8 @@ pub enum HudPanel {
     Nav,
     /// Left, under [`HudPanel::Nav`]: lit alarms and the impact lamp.
     Alerts,
-    /// Bottom left: trim lever and pumps.
+    /// Bottom left: trim lever and pumps, then the recorders aboard and the
+    /// arm / buoy prompt (P6-02).
     Trim,
     /// Top right of the tube: battery, load, O2, CO2, temperature, hull.
     Life,
@@ -74,7 +76,7 @@ impl HudPanel {
             HudPanel::Nav => 6,
             // Dive over, six warning kinds and the impact lamp.
             HudPanel::Alerts => 8,
-            HudPanel::Trim => 2,
+            HudPanel::Trim => 4,
             HudPanel::Life => 6,
             HudPanel::Systems => 5,
         }
@@ -215,7 +217,11 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
                 PumpActivity::Filling => HudLine::new("PUMPS", "FILLING", Tone::Normal),
                 PumpActivity::Emptying => HudLine::new("PUMPS", "EMPTYING", Tone::Normal),
             };
-            vec![HudLine::new("TRIM", trim, Tone::Normal), pumps]
+            let mut lines = vec![HudLine::new("TRIM", trim, Tone::Normal), pumps];
+            if let Some(c) = hud.cargo {
+                lines.extend([cargo_line(c), prompt_line(c)]);
+            }
+            lines
         }
         HudPanel::Life => vec![
             HudLine::new(
@@ -288,6 +294,40 @@ fn sonar_line(g: SonarGauge) -> HudLine {
         Tone::Dim
     };
     HudLine::new("SONAR", format!("{bar} {lamps}"), tone)
+}
+
+/// The recorders aboard (P6-02): `RECORD 1/3`, dim with none.
+fn cargo_line(c: HudCargo) -> HudLine {
+    let tone = if c.recorders > 0 {
+        Tone::Normal
+    } else {
+        Tone::Dim
+    };
+    HudLine::new(
+        "RECORD",
+        format!("{}/{}", c.recorders, c.recorders_total),
+        tone,
+    )
+}
+
+/// The arm / buoy prompt (P6-02), the most urgent first: the arm working or
+/// its last result, docking, a recorder in reach, at the buoy with nothing
+/// to deliver.
+fn prompt_line(c: HudCargo) -> HudLine {
+    let (text, tone) = match c.arm {
+        ArmLamp::Working => (format!("ARM WORKING {:>3}%", c.arm_pct), Tone::Normal),
+        ArmLamp::Recovered => ("RECORDER SECURED".into(), Tone::Normal),
+        ArmLamp::Cancelled => ("ARM CANCELLED".into(), Tone::Warning),
+        ArmLamp::NothingInReach => ("NOTHING IN REACH".into(), Tone::Dim),
+        ArmLamp::Idle => match c.docking_pct {
+            Some(p) => (format!("DOCKING {p:>3}%"), Tone::Normal),
+            None if c.in_reach => ("RECORDER IN REACH".into(), Tone::Normal),
+            None if c.at_buoy && c.recorders == 0 => ("BUOY: NO RECORDERS".into(), Tone::Dim),
+            None if c.at_buoy => ("AT BUOY: HOLD STILL".into(), Tone::Normal),
+            None => return HudLine::blank(),
+        },
+    };
+    HudLine::new("", text, tone)
 }
 
 /// The clatter charge rack (P3-07): `DECOYS 3`, dim when empty.
@@ -530,6 +570,15 @@ mod tests {
             }),
             dive_over: Some(DiveEndCause::HullBreached),
             decoys: Some(3),
+            cargo: Some(HudCargo {
+                recorders: 2,
+                recorders_total: 3,
+                in_reach: true,
+                arm: ArmLamp::Working,
+                arm_pct: 100,
+                at_buoy: true,
+                docking_pct: Some(100),
+            }),
         }
     }
 
@@ -594,5 +643,58 @@ mod tests {
         assert_eq!((sys[4].value.as_str(), sys[4].tone), ("0", Tone::Dim));
         hud.decoys = None;
         assert_eq!(panel_lines(HudPanel::Systems, &hud)[4], HudLine::blank());
+    }
+
+    #[test]
+    fn the_cargo_rows_prompt_the_pilot() {
+        let mut hud = busy_state();
+        let rows = |hud: &HudState| {
+            let t = panel_lines(HudPanel::Trim, hud);
+            (t[2].clone(), t[3].clone())
+        };
+        let (cargo, prompt) = rows(&hud);
+        assert_eq!(
+            (cargo.label.trim(), cargo.value.as_str()),
+            ("RECORD", "2/3")
+        );
+        assert_eq!(prompt.value, "ARM WORKING 100%");
+        let mut c = hud.cargo.expect("cargo");
+        let prompt_of = |hud: &mut HudState, c: HudCargo| {
+            hud.cargo = Some(c);
+            let (_, p) = rows(hud);
+            (p.value, p.tone)
+        };
+        c.arm = ArmLamp::Idle;
+        assert_eq!(
+            prompt_of(&mut hud, c),
+            ("DOCKING 100%".into(), Tone::Normal)
+        );
+        c.docking_pct = None;
+        assert_eq!(
+            prompt_of(&mut hud, c),
+            ("RECORDER IN REACH".into(), Tone::Normal)
+        );
+        c.in_reach = false;
+        assert_eq!(prompt_of(&mut hud, c).0, "AT BUOY: HOLD STILL");
+        c.recorders = 0;
+        assert_eq!(
+            prompt_of(&mut hud, c),
+            ("BUOY: NO RECORDERS".into(), Tone::Dim)
+        );
+        c.at_buoy = false;
+        assert_eq!(prompt_of(&mut hud, c).0, "");
+        c.arm = ArmLamp::Cancelled;
+        assert_eq!(
+            prompt_of(&mut hud, c),
+            ("ARM CANCELLED".into(), Tone::Warning)
+        );
+        c.arm = ArmLamp::Recovered;
+        assert_eq!(prompt_of(&mut hud, c).0, "RECORDER SECURED");
+        c.arm = ArmLamp::NothingInReach;
+        assert_eq!(prompt_of(&mut hud, c).0, "NOTHING IN REACH");
+        // Outside a dive the rows are dark.
+        hud.cargo = None;
+        let (cargo, prompt) = rows(&hud);
+        assert_eq!((cargo, prompt), (HudLine::blank(), HudLine::blank()));
     }
 }

@@ -247,6 +247,14 @@ impl Tunable for crate::flow::FlowTuning {
     }
 }
 
+impl Tunable for crate::recorders::RecorderTuning {
+    const NAME: &'static str = "recorders";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::recorders::RecorderTuning::validate(self)
+    }
+}
+
 impl Tunable for ImpactTuning {
     const NAME: &'static str = "impact";
 
@@ -611,7 +619,10 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<BearingRingTuning>::default(),
             TunablesPlugin::<crate::audio::CueAudioTuning>::default(),
         ))
-        .add_plugins(TunablesPlugin::<crate::flow::FlowTuning>::default());
+        .add_plugins((
+            TunablesPlugin::<crate::flow::FlowTuning>::default(),
+            TunablesPlugin::<crate::recorders::RecorderTuning>::default(),
+        ));
     }
 }
 
@@ -782,6 +793,11 @@ mod tests {
             crate::flow::FlowTuning::default()
         );
         assert!(parse_tunable::<crate::flow::FlowTuning>("(death_sequence_s: -1.0)").is_err());
+        assert_eq!(
+            parse_tunable::<crate::recorders::RecorderTuning>(&read("recorders")).expect("parse"),
+            crate::recorders::RecorderTuning::default()
+        );
+        assert!(parse_tunable::<crate::recorders::RecorderTuning>("(reach_m: 0.0)").is_err());
     }
 
     #[test]

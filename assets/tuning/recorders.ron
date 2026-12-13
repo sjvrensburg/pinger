@@ -1,0 +1,54 @@
+// Acoustic recorders, the manipulator arm and the extraction buoy
+// (pinger::recorders::RecorderTuning, P6-02). Hot-reloads under `cargo dev`.
+// Ranges in metres, levels in dB at 1 m, times in seconds (nothing here depends on
+// the sound speed, ADR 0004). The arm's whine is noise.ron `manipulator`, its power
+// resources.ron `manipulator_w`. Defaults: open questions Q122-Q125.
+(
+    // The arm reaches a recorder within this of the hull centre (3D), metres.
+    reach_m: 6.0,
+    // It works this long on one, seconds; then the recorder is aboard.
+    work_s: 3.0,
+    // While it works, a throttle or yaw lever beyond this (or any action but
+    // Manipulator) cancels it. Switches and the trim lever do not.
+    lever_deadzone: 0.05,
+    // The cockpit shows the arm's last result (SECURED / CANCELLED / NOTHING IN
+    // REACH) this long, seconds.
+    notice_s: 2.0,
+    // At the buoy: the hull centre within this of it, metres.
+    dock_radius_m: 8.0,
+    // Docking: at the buoy, no faster than this (m/s), with a recorder aboard ...
+    dock_max_speed_mps: 0.3,
+    // ... this long in a row ends the dive by extraction, seconds.
+    dock_s: 5.0,
+    // A recorder's locator beacon: a faint click from each recorder still on the
+    // floor. High band, which the Listener's ears hear poorly: the hydrophone hears
+    // it within ~40 m (~47 m running dark), the Listener within ~17 m.
+    recorder_beacon: (
+        level_db: 94.0,
+        band: High,
+        duration_s: 0.1,
+        period_s: 1.5,
+    ),
+    // The buoy's homing beacon: louder and slower. Heard within ~90 m (~105 m
+    // running dark); the Listener within ~48 m.
+    buoy_beacon: (
+        level_db: 105.0,
+        band: High,
+        duration_s: 0.3,
+        period_s: 2.5,
+    ),
+    // The hand-built test sector has no placements of its own (generated sectors
+    // bring theirs): one recorder in each of chambers B, C and D, 3 m above the
+    // floor, and the buoy high in A, where the dive starts (open question Q125).
+    test_sector: (
+        recorders: [
+            // B, on the floor (3095 m) between the centre and the chimney's mouth.
+            (x: 300.0, y: 350.0, z: 3092.0),
+            // C, on the silt (3152 m) east of the centre, away from the Latcher's bed.
+            (x: 335.0, y: 300.0, z: 3149.0),
+            // D, on the silt (3185 m) beside the wreck's hull.
+            (x: 384.0, y: 128.0, z: 3182.0),
+        ],
+        buoy: Some((x: 100.0, y: 250.0, z: 3030.0)),
+    ),
+)

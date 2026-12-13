@@ -78,6 +78,11 @@ pub struct DebriefText {
     pub extraction_line: String,
     /// The debrief's line after an extraction.
     pub extracted_line: String,
+    /// The debrief's headline after an extraction short of the contract
+    /// (P6-02: some recorders left behind).
+    pub partial_title: String,
+    /// The debrief's line after a partial extraction.
+    pub partial_line: String,
     /// [`DiveEndCause::HullBreached`].
     pub hull_breached: CauseText,
     /// [`DiveEndCause::Listener`].
@@ -187,6 +192,7 @@ mod tests {
             assert!(!t.headline.is_empty() && !t.line.is_empty(), "{cause:?}");
         }
         assert!(!debrief.lost_title.is_empty() && !debrief.extracted_title.is_empty());
+        assert!(!debrief.partial_title.is_empty() && !debrief.partial_line.is_empty());
     }
 
     #[test]

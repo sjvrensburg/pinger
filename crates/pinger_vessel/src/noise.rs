@@ -19,14 +19,14 @@
 //! | `Pump` | pumps moving water (`pump_flow ≠ 0`) | 120 | Low (thrum) | tick |
 //! | `VentHiss` | a blow fired | 115 | High (hiss) | 2.0 s |
 //! | `Flood` | a flood fired | 115 | Mid (rushing water) | 2.0 s |
-//! | `Manipulator` | the arm was used | 105 | Mid (whine) | 1.5 s |
+//! | `ManipulatorWhine` | the arm is working (P6-02) | 105 | Mid (whine) | tick |
 //! | `HullCreak` | below the rated depth, on the creak timer | 110 → 130 | Low (groan) | 1.0 s |
 //! | `Impact` | the hull hit rock | 120 + 10·v | Low (thud) | 0.3 s |
 //! | `Ping(Tick)` | a Tick fired | 150 | High | 0.05 s |
 //! | `Ping(Sweep)` | a Sweep fired | 170 | Mid | 0.08 s, cone ±45° |
 //! | `Ping(Pulse)` | a Pulse fired | 190 | Low | 0.15 s |
 //!
-//! * **Continuous sources** (the first five) are aggregated per tick: one
+//! * **Continuous sources** (the first five, and the arm's whine) are aggregated per tick: one
 //!   emission per running source per tick, starting at `t` with
 //!   `duration_s = dt`. A consumer that wants "the scrubber is on" looks for
 //!   its emission on the latest tick.
@@ -61,8 +61,9 @@
 //! and no events, emits **nothing**.
 //!
 //! # Order
-//! The output is in [`EmissionKind`] order (`Scrubber` first, `Impact` last
-//! before the pings), then the pings in the order given. Given equal inputs
+//! The output is in [`EmissionKind`] order (`Scrubber` first, then `Impact`
+//! and the arm's `ManipulatorWhine` last before the pings), then the pings
+//! in the order given. Given equal inputs
 //! and state, the output and the new state are bit-identical.
 
 use std::f32::consts::{PI, TAU};
@@ -118,8 +119,8 @@ pub struct NoiseTuning {
     pub blow: ImpulseSpec,
     /// Ballast flood (water rushing in).
     pub flood: ImpulseSpec,
-    /// Manipulator arm, per use.
-    pub manipulator: ImpulseSpec,
+    /// Manipulator arm whine while it works (P6-02; continuous).
+    pub manipulator: ContinuousSpec,
     /// Hull impact; `level_db` is the level at 0 m/s.
     pub impact: ImpulseSpec,
     /// Impact level added per m/s of impact speed, dB.
@@ -165,7 +166,7 @@ impl Default for NoiseTuning {
             pump: cont(120.0, Band::Low),
             blow: imp(115.0, Band::High, 2.0),
             flood: imp(115.0, Band::Mid, 2.0),
-            manipulator: imp(105.0, Band::Mid, 1.5),
+            manipulator: cont(105.0, Band::Mid),
             impact: imp(120.0, Band::Low, 0.3),
             impact_db_per_mps: 10.0,
             creak: imp(110.0, Band::Low, 1.0),
@@ -239,6 +240,7 @@ impl NoiseTuning {
             ("heater", self.heater),
             ("thrusters", self.thrusters),
             ("pump", self.pump),
+            ("manipulator", self.manipulator),
         ];
         for (name, s) in continuous {
             if !s.level_db.is_finite() {
@@ -248,7 +250,6 @@ impl NoiseTuning {
         let impulses = [
             ("blow", self.blow),
             ("flood", self.flood),
-            ("manipulator", self.manipulator),
             ("impact", self.impact),
             ("creak", self.creak),
             ("ping_tick", self.ping_tick),
@@ -333,7 +334,8 @@ pub struct NoiseInput<'a> {
     /// `(z − rated) / rated` (P2-06 owns the rating). `<= 0` = within the
     /// rating; NaN counts as 0.
     pub over_depth: f32,
-    /// The manipulator arm was used this tick.
+    /// The manipulator arm is working this tick (P6-02: the game's recorder
+    /// rules decide when it works).
     pub manipulator: bool,
     /// Pings fired this tick, in firing order.
     pub pings: &'a [PingFired],
@@ -434,10 +436,6 @@ pub fn emissions(
         let s = &tuning.flood;
         out.push(impulse(EmissionKind::Flood, s.level_db, s, state.pos));
     }
-    if input.manipulator {
-        let s = &tuning.manipulator;
-        out.push(impulse(EmissionKind::Manipulator, s.level_db, s, state.pos));
-    }
     let over = if input.over_depth.is_nan() {
         0.0
     } else {
@@ -466,6 +464,16 @@ pub fn emissions(
             level,
             &tuning.impact,
             hit.point,
+        ));
+    }
+    // The arm's whine: continuous, but after the impulses so the output
+    // stays in kind order.
+    if input.manipulator && dt > 0.0 {
+        let s = tuning.manipulator;
+        out.push(continuous(
+            EmissionKind::ManipulatorWhine,
+            s.level_db,
+            s.band,
         ));
     }
 
@@ -665,7 +673,7 @@ mod tests {
             },
             Case {
                 manipulator: true,
-                expect: vec![(K::Manipulator, 105.0, Mid)],
+                expect: vec![(K::ManipulatorWhine, 105.0, Mid)],
                 ..case("manipulator")
             },
             Case {
@@ -750,7 +758,6 @@ mod tests {
                     let spec = match e.kind {
                         EmissionKind::VentHiss => tuning.blow,
                         EmissionKind::Flood => tuning.flood,
-                        EmissionKind::Manipulator => tuning.manipulator,
                         EmissionKind::HullCreak => tuning.creak,
                         EmissionKind::Impact => tuning.impact,
                         EmissionKind::Ping(k) => *tuning.ping(k),
@@ -918,9 +925,9 @@ mod tests {
                 K::Pump,
                 K::VentHiss,
                 K::Flood,
-                K::Manipulator,
                 K::HullCreak,
                 K::Impact,
+                K::ManipulatorWhine,
                 K::Ping(PingKind::Pulse),
                 K::Ping(PingKind::Tick),
                 K::Ping(PingKind::Sweep),

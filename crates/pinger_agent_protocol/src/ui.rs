@@ -130,10 +130,14 @@ pub struct DebriefReport {
     pub duration_s: u32,
     /// Hull integrity at the end, whole percent.
     pub hull_pct: f32,
-    /// Recorders recovered.
+    /// Recorders the arm recovered this dive (aboard at the end, whether
+    /// the sub was extracted or lost with them; P6-02).
     pub recorders_recovered: u32,
     /// Recorders the contract asks for.
     pub recorders_total: u32,
+    /// The contract is fulfilled: extracted with every recorder it asks for
+    /// (P6-02). An extraction with fewer is a partial haul.
+    pub success: bool,
 }
 
 #[cfg(test)]
@@ -187,6 +191,7 @@ mod tests {
             hull_pct: 80.0,
             recorders_recovered: 0,
             recorders_total: 3,
+            success: false,
         };
         let text = serde_json::to_string(&r).expect("encode");
         assert!(text.contains(r#""cause":"co2_blackout""#), "{text}");

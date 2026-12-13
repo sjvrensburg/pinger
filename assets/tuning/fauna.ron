@@ -84,9 +84,13 @@
             sigma_max_m: 60.0,
             depth_sigma_scale: 1.0,
             continuous_integration_s: 1.0,
-            // Hears everything, at any range the ledger allows.
+            // Hears everything, at any range the ledger allows ...
             max_range_m: None,
             kinds: None,
+            // ... but the recorders' and the buoy's locator beacons (P6-02,
+            // Q122): steady machine clicks it has learned are not prey. The
+            // manipulator's whine still draws it.
+            ignores: [RecorderBeacon, BuoyBeacon],
         ),
         brain: (
             min_snr_db: 6.0,

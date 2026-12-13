@@ -53,7 +53,7 @@ impl Plugin for PingerCorePlugin {
             crate::ai::ListenerBodyPlugin,
             crate::ai::AiPlugin,
         ))
-        .add_plugins(crate::flow::FlowPlugin)
+        .add_plugins((crate::flow::FlowPlugin, crate::recorders::RecorderPlugin))
         .init_state::<AppState>()
         .add_systems(
             FixedFirst,

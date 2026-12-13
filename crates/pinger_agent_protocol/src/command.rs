@@ -59,7 +59,9 @@ pub enum PilotAction {
     /// fill here, so the pumps settle the sub where it is. Moving the lever
     /// re-calibrates too.
     Retrim,
-    /// Use the manipulator arm (pick up a recorder, phase 6).
+    /// Use the manipulator arm (P6-02): starts recovering the nearest
+    /// recorder within reach (6 m); the sub must then hold still, no
+    /// throttle, no yaw, no other action, for 3 s. Anything else cancels it.
     Manipulator,
     /// Throw a clatter charge (a decoy, P3-07) along the heading: it sinks,
     /// lands and then clicks like a ping for about 10 s, so creatures that

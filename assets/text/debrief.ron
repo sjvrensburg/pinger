@@ -8,6 +8,9 @@
     extraction_title: "EXTRACTION",
     extraction_line: "THE WINCH TAKES THE STRAIN. ASCENDING.",
     extracted_line: "RECOVERED AT THE BUOY.",
+    // An extraction with some recorders left in the trench (P6-02).
+    partial_title: "DIVE ENDED: CONTRACT SHORT",
+    partial_line: "RECOVERED AT THE BUOY. RECORDERS LEFT BEHIND.",
     hull_breached: (
         headline: "HULL BREACH",
         line: "THE HULL GAVE WAY. THE TRENCH CAME IN.",

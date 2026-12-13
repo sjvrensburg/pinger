@@ -10,7 +10,7 @@
 //! | `briefing` | `briefing.ron` `title` | the contract for the sector | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
-//! | `debrief` | lost / extracted title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
+//! | `debrief` | lost / extracted / partial title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
 //!
 //! Every screen but `boot` lists the [`Settings`] (they apply anywhere).
 //! The model holds only what the screen shows: no hidden state.
@@ -140,9 +140,13 @@ pub fn screen_model(world: &World) -> UiScreen {
         AppState::Debrief => {
             let report = world.get_resource::<DiveReport>().map(|r| r.0);
             let (title, line) = match report {
-                Some(r) if r.outcome == DiveOutcome::Extracted => (
+                Some(r) if r.outcome == DiveOutcome::Extracted && r.success => (
                     text.debrief.extracted_title.clone(),
                     text.debrief.extracted_line.clone(),
+                ),
+                Some(r) if r.outcome == DiveOutcome::Extracted => (
+                    text.debrief.partial_title.clone(),
+                    text.debrief.partial_line.clone(),
                 ),
                 Some(r) => (
                     text.debrief.lost_title.clone(),

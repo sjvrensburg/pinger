@@ -38,9 +38,9 @@
 use bevy::prelude::*;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
-    Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame, FathometerSample,
-    HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt,
-    ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg, PassiveDot,
+    ArmLamp, CargoFrame, Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame,
+    FathometerSample, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide,
+    ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg, PassiveDot,
     PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
     SoundBand, SwitchLamp, TrimSetting, WarningKind,
 };
@@ -184,6 +184,27 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
             },
         }),
         decoys: h.decoys,
+        cargo: h.cargo.map(cargo_frame),
+    }
+}
+
+/// The cargo panel on the wire (P6-02).
+pub fn cargo_frame(c: crate::recorders::HudCargo) -> CargoFrame {
+    use crate::recorders::ArmLamp as A;
+    CargoFrame {
+        recorders_aboard: c.recorders,
+        recorders_total: c.recorders_total,
+        in_reach: c.in_reach,
+        arm: match c.arm {
+            A::Idle => ArmLamp::Idle,
+            A::Working => ArmLamp::Working,
+            A::Recovered => ArmLamp::Recovered,
+            A::Cancelled => ArmLamp::Cancelled,
+            A::NothingInReach => ArmLamp::NothingInReach,
+        },
+        arm_pct: c.arm_pct,
+        at_buoy: c.at_buoy,
+        docking_pct: c.docking_pct,
     }
 }
 

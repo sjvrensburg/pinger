@@ -153,6 +153,19 @@ fn inaudible_and_skipped_receptions_are_never_heard() {
 }
 
 #[test]
+fn the_listener_ignores_the_beacons() {
+    let listener = crate::FaunaTuning::default().listener.perception;
+    for kind in [EmissionKind::RecorderBeacon, EmissionKind::BuoyBeacon] {
+        assert!(!listener.hears_kind(kind), "{kind:?}");
+        let e = emission(kind, 125.0, TrenchPos::new(20.0, 0.0, 3050.0));
+        assert!(receive(&e).audible);
+        assert!(perceive(&receive(&e), &e, &listener, &mut rng(1)).is_none());
+    }
+    // The arm's whine is prey noise.
+    assert!(listener.hears_kind(EmissionKind::ManipulatorWhine));
+}
+
+#[test]
 fn species_filters_kind_and_range() {
     let latcher = PerceptionTuning {
         max_range_m: Some(60.0),

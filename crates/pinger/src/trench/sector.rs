@@ -228,9 +228,9 @@ pub struct SectorLayout {
     pub nav: NavGraph,
     /// Who spawns where; `None`: `creatures.ron` `spawns` (the test sector's).
     pub creatures: Option<Vec<SpawnPoint>>,
-    /// The acoustic recorders (data only until P6-02).
+    /// The flight recorders (P6-02 places them, `recorders.rs`).
     pub recorders: Vec<TrenchPos>,
-    /// The extraction buoy (data only until P6-02).
+    /// The extraction buoy (P6-02 docks at it).
     pub extraction: Option<TrenchPos>,
     /// `GeneratedSector::content_hash` (0 for the test sector).
     pub content_hash: u64,

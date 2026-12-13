@@ -25,9 +25,10 @@
 //! descent (pumps, thrusters, pings) is what a hunter follows down.
 //!
 //! # How it listens
-//! A [`ThreatEars`] keeps the non-self cues ([`HeardCue::is_self`] false):
-//! any of them is an **unknown or threat** signature (nothing in the trench
-//! is known to be harmless yet). On one it **runs dark** (thrusters,
+//! A [`ThreatEars`] keeps the non-self cues ([`HeardCue::is_self`] false)
+//! except the [`KNOWN_HARMLESS`] beacons of the contract (P6-02, the
+//! recorders' and the buoy's): any other is an **unknown or threat**
+//! signature. On one it **runs dark** (thrusters,
 //! scrubber and heater off, throttle 0, trim neutral) and listens. The threat
 //! is **closing in** ([`ThreatEars::closing`]) when the loudest threat cue
 //! * rose by at least [`CautiousConfig::rise_db`] within
@@ -147,11 +148,16 @@ pub struct ThreatEars {
     last_signature: String,
 }
 
+/// Signatures the pilot knows are harmless: the recorders' locator beacons
+/// and the extraction buoy's (P6-02, open question Q126). Machines, not
+/// creatures, so a cautious pilot does not run dark on them.
+pub const KNOWN_HARMLESS: [&str; 2] = ["recorder.beacon", "buoy.beacon"];
+
 impl ThreatEars {
     /// Whether `cue` is an unknown or threat signature: anything not the
-    /// sub's own.
+    /// sub's own and not [`KNOWN_HARMLESS`].
     pub fn is_threat(cue: &HeardCue) -> bool {
-        !cue.is_self
+        !cue.is_self && !KNOWN_HARMLESS.contains(&cue.signature_id.as_str())
     }
 
     /// Take in an observation's hearing.
@@ -892,6 +898,18 @@ mod tests {
         ears.hear(&obs(1.5, vec![cue(1, 90, 0, true), cue(2, 70, 40, false)]));
         assert_eq!(ears.quiet_for_s(1.5), 0.0);
         assert_eq!(ears.signature(), "listener.presence");
+    }
+
+    #[test]
+    fn contract_beacons_are_no_threat() {
+        let mut ears = ThreatEars::default();
+        for (id, sig) in [(3, "recorder.beacon"), (4, "buoy.beacon")] {
+            let mut c = cue(id, 80, 90, false);
+            c.signature_id = sig.into();
+            assert!(!ThreatEars::is_threat(&c), "{sig}");
+            ears.hear(&obs(1.0, vec![c]));
+        }
+        assert!(ears.quiet_for_s(1.0).is_infinite());
     }
 
     #[test]

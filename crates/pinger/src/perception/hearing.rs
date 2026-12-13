@@ -72,7 +72,8 @@
 //!   | `VentHiss` | `vent_hiss` | `Ping(Pulse)` | `ping.pulse` |
 //!   | `Flood` | `flood` | `LatcherScrape` | `latcher.scrape` |
 //!   | `ClatterClick` | `clatter.click` | `ListenerPresence` | `listener.presence` |
-//!   | `ClatterLaunch` | `clatter.launch` | | |
+//!   | `ClatterLaunch` | `clatter.launch` | `ManipulatorWhine` | `manipulator.whine` |
+//!   | `RecorderBeacon` | `recorder.beacon` | `BuoyBeacon` | `buoy.beacon` |
 //!
 //! * `level_db`, `snr_db`: received level and its margin over the noise,
 //!   whole dB.
@@ -98,7 +99,13 @@
 //! tick's arrivals; it ends when nothing audible of it arrived for more than
 //! `continuous_hold_s` (a moving sub can miss a tick of arrivals). Two
 //! identical continuous sources heard at once share a cue. **Impulses** are
-//! one cue each, lasting their `duration_s`.
+//! one cue each, lasting their `duration_s`. **Periodic** impulses (the
+//! beacons of P6-02, [`EmissionKind::is_periodic`]) coalesce like continuous
+//! sources, each pulse refreshing the cue's level and bearing, and end
+//! after `periodic_hold_s` without an audible pulse (longer than the
+//! slowest beacon's period): a beacon is one steady cue while it is heard,
+//! not a new cue (and a new `heard` event) every few seconds (open question
+//! Q122).
 //!
 //! A cue never carries the true origin, the range, the emitter's identity
 //! beyond the signature, or anything inaudible.
@@ -169,6 +176,10 @@ pub struct HydrophoneTuning {
     /// A continuous world cue ends after this long without an audible
     /// arrival, seconds (>= 0).
     pub continuous_hold_s: f32,
+    /// A periodic world cue (a beacon) ends after this long without an
+    /// audible pulse, seconds (>= 0; keep it above the slowest beacon's
+    /// period, `recorders.ron`).
+    pub periodic_hold_s: f32,
     /// Ended cues are kept this long, seconds (>= 0).
     pub recent_s: f32,
     /// ... and at most this many (`<= 1024`).
@@ -185,6 +196,7 @@ impl Default for HydrophoneTuning {
             bearing_step_deg: 5.0,
             elevation_level_deg: 10.0,
             continuous_hold_s: 0.25,
+            periodic_hold_s: 4.0,
             recent_s: 10.0,
             max_recent: 32,
         }
@@ -205,6 +217,7 @@ impl HydrophoneTuning {
             ("bearing_step_deg", self.bearing_step_deg),
             ("elevation_level_deg", self.elevation_level_deg),
             ("continuous_hold_s", self.continuous_hold_s),
+            ("periodic_hold_s", self.periodic_hold_s),
             ("recent_s", self.recent_s),
         ] {
             if !v.is_finite() {
@@ -232,8 +245,8 @@ impl HydrophoneTuning {
                 self.elevation_level_deg
             ));
         }
-        if self.continuous_hold_s < 0.0 || self.recent_s < 0.0 {
-            return Err("continuous_hold_s and recent_s must be >= 0".into());
+        if self.continuous_hold_s < 0.0 || self.periodic_hold_s < 0.0 || self.recent_s < 0.0 {
+            return Err("continuous_hold_s, periodic_hold_s and recent_s must be >= 0".into());
         }
         if self.max_recent > MAX_RECENT_LIMIT {
             return Err(format!(
@@ -247,6 +260,11 @@ impl HydrophoneTuning {
     /// `continuous_hold_s` in whole ticks.
     fn hold_ticks(&self) -> u64 {
         (f64::from(self.continuous_hold_s) * FIXED_TICK_HZ).round() as u64
+    }
+
+    /// `periodic_hold_s` in whole ticks.
+    fn periodic_hold_ticks(&self) -> u64 {
+        (f64::from(self.periodic_hold_s) * FIXED_TICK_HZ).round() as u64
     }
 
     /// `recent_s` in whole ticks.
@@ -325,6 +343,9 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
         EmissionKind::ListenerPresence => "listener.presence",
         EmissionKind::ClatterClick => "clatter.click",
         EmissionKind::ClatterLaunch => "clatter.launch",
+        EmissionKind::RecorderBeacon => "recorder.beacon",
+        EmissionKind::BuoyBeacon => "buoy.beacon",
+        EmissionKind::ManipulatorWhine => "manipulator.whine",
     }
 }
 
@@ -418,9 +439,10 @@ impl HeardCue {
 struct Track {
     cue: HeardCue,
     kind: EmissionKind,
-    /// A continuous source (else an impulse of fixed duration).
+    /// A continuous or periodic source (else an impulse of fixed duration):
+    /// one cue while it keeps arriving.
     continuous: bool,
-    /// The last tick it was heard (continuous).
+    /// The last tick it was heard (continuous, periodic).
     last_tick: u64,
 }
 
@@ -640,7 +662,7 @@ impl HearingState {
         tuning: &HydrophoneTuning,
     ) {
         let tick = input.tick;
-        let continuous = h.kind.is_continuous();
+        let continuous = h.kind.is_continuous() || h.kind.is_periodic();
         let existing = continuous
             .then(|| {
                 self.active.iter().position(|t| {
@@ -718,6 +740,7 @@ impl HearingState {
     /// and forget the old ones.
     fn end_cues(&mut self, tick: u64, tuning: &HydrophoneTuning) {
         let hold = tuning.hold_ticks();
+        let periodic_hold = tuning.periodic_hold_ticks();
         let mut i = 0;
         while i < self.active.len() {
             let t = self.active[i];
@@ -725,6 +748,8 @@ impl HearingState {
                 t.cue.last_tick() < tick
             } else if t.cue.is_self {
                 t.last_tick < tick
+            } else if t.kind.is_periodic() {
+                tick - t.last_tick > periodic_hold
             } else {
                 tick - t.last_tick > hold
             };

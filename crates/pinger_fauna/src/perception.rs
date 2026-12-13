@@ -38,7 +38,9 @@
 //!   [`OcclusionStatus::Skipped`] one (the ledger never marks those audible;
 //!   [`perceive`] checks both).
 //! * Kinds outside the species' `kinds` list (the Latcher hears only hull
-//!   vibration, P3-05).
+//!   vibration, P3-05), and kinds on its `ignores` list (the Listener has
+//!   learned the contract's locator beacons are not prey, P6-02, open
+//!   question Q122).
 //! * Sounds from farther than the species' `max_range_m` (the true
 //!   straight-line distance the ledger measured; a property of the species'
 //!   ears, not knowledge the creature gets).
@@ -124,6 +126,9 @@ pub(crate) fn kind_code(kind: EmissionKind) -> u8 {
         EmissionKind::ListenerPresence => 14,
         EmissionKind::ClatterClick => 15,
         EmissionKind::ClatterLaunch => 16,
+        EmissionKind::RecorderBeacon => 17,
+        EmissionKind::BuoyBeacon => 18,
+        EmissionKind::ManipulatorWhine => 19,
     }
 }
 
@@ -147,6 +152,9 @@ pub struct PerceptionTuning {
     pub max_range_m: Option<f32>,
     /// The kinds this species hears (`None`: all).
     pub kinds: Option<Vec<EmissionKind>>,
+    /// Kinds it ignores even when `kinds` allows them (P6-02: the steady
+    /// locator beacons, which never move and are never prey).
+    pub ignores: Vec<EmissionKind>,
 }
 
 impl Default for PerceptionTuning {
@@ -159,6 +167,7 @@ impl Default for PerceptionTuning {
             continuous_integration_s: 1.0,
             max_range_m: None,
             kinds: None,
+            ignores: Vec::new(),
         }
     }
 }
@@ -193,7 +202,7 @@ impl PerceptionTuning {
 
     /// Whether this species hears sounds of `kind` at all.
     pub fn hears_kind(&self, kind: EmissionKind) -> bool {
-        self.kinds.as_ref().is_none_or(|ks| ks.contains(&kind))
+        !self.ignores.contains(&kind) && self.kinds.as_ref().is_none_or(|ks| ks.contains(&kind))
     }
 
     /// Reject values perception cannot run with.

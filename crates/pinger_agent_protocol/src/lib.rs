@@ -10,7 +10,7 @@
 //!
 //! * [`session`]: requests, responses and observations of an agent session;
 //! * [`observation`]: cockpit readouts, fathometer, impacts, the passive ambient sweep (P2-18), heard cues (P3-10) and oracle data in observations (P2-14);
-//! * [`oracle`]: oracle-only creatures, nav graph and sub systems (P3-11);
+//! * [`oracle`]: oracle-only creatures, nav graph and sub systems (P3-11), recorders (P6-02);
 //! * [`scope`]: the scope image in observations (P1-13);
 //! * [`screenshot`]: the full CRT screen in observations (P1-14, `headless-gpu`);
 //! * [`bytes`]: base64 byte arrays on the wire;
@@ -47,15 +47,15 @@ pub use command::{
 };
 pub use log::{CommandLog, CommandRun};
 pub use observation::{
-    CueElevation, DiveEnd, DiveEndCause, EchoSurface, FathometerBlip, FathometerFrame,
-    FathometerSample, HeardCue, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning,
-    HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar,
-    OracleVessel, PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge,
-    SonarReadout, SonarReady, SoundBand, SwitchLamp, WarningKind,
+    ArmLamp, CargoFrame, CueElevation, DiveEnd, DiveEndCause, EchoSurface, FathometerBlip,
+    FathometerFrame, FathometerSample, HeardCue, HearingReadout, HudFrame, HudImpact, HudSystems,
+    HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
+    OracleSonar, OracleVessel, PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity,
+    SonarGauge, SonarReadout, SonarReady, SoundBand, SwitchLamp, WarningKind,
 };
 pub use oracle::{
     OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,
-    OracleNavNode, OraclePoint, OracleResources, OracleSwitches,
+    OracleNavNode, OraclePoint, OracleRecorder, OracleResources, OracleSwitches,
 };
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};

@@ -1,7 +1,8 @@
 //! The spectator log (sim side of the replay viewer): the sub's **true**
-//! track and where it pinged, hit walls and dry-clicked, and where the
-//! creatures are and what they are doing (P3-05), collected tick by tick
-//! from world truth for the spectator map.
+//! track and where it pinged, hit walls and dry-clicked, where the
+//! creatures are and what they are doing (P3-05), and where the recorders
+//! and the extraction buoy lie (P6-02), collected tick by tick from world
+//! truth for the spectator map.
 //!
 //! **Oracle presentation, human viewer only** (see the [`viewer`](super)
 //! module docs): this reads the true sub position and the game-internal
@@ -15,6 +16,7 @@ use bevy::prelude::*;
 use pinger_core::PingKind;
 
 use crate::ai::{Creature, Species};
+use crate::recorders::{Arm, RecorderState};
 use crate::sim::SimTick;
 use crate::vessel::{ClatterState, DryClick, HullImpact};
 use crate::wave::{PingRequest, WaveFocus};
@@ -98,6 +100,19 @@ pub struct ChargeMark {
     pub state: &'static str,
 }
 
+/// A flight recorder on the map now (oracle presentation, P6-02).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecorderMark {
+    /// Its index in the dive's placements.
+    pub index: u32,
+    /// World metres.
+    pub pos: Vec2,
+    /// Depth, metres.
+    pub depth: f32,
+    /// `waiting`, `working` (the arm is on it) or `recovered`.
+    pub state: &'static str,
+}
+
 /// Everything the spectator map draws besides the walls, in tick order.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct SpectatorLog {
@@ -111,6 +126,10 @@ pub struct SpectatorLog {
     pub creatures: Vec<CreatureMark>,
     /// The clatter charges thrown this dive, in launch order.
     pub charges: Vec<ChargeMark>,
+    /// The dive's recorders, in index order.
+    pub recorders: Vec<RecorderMark>,
+    /// The extraction buoy (world metres, depth), if the dive has one.
+    pub buoy: Option<(Vec2, f32)>,
     /// Bumped whenever anything above changes (redraw trigger).
     pub generation: u64,
 }
@@ -175,6 +194,7 @@ pub(super) fn record_spectator_log(
     mut dry: MessageReader<DryClick>,
     creatures: Query<&Creature>,
     rack: Option<Res<ClatterState>>,
+    cargo: Option<Res<RecorderState>>,
     mut log: ResMut<SpectatorLog>,
 ) {
     let now = focus.iter().next().copied();
@@ -258,7 +278,39 @@ pub(super) fn record_spectator_log(
         log.charges = charges;
         changed = true;
     }
+    let (recorders, buoy) = cargo.map_or_else(
+        || (Vec::new(), None),
+        |c| {
+            (
+                recorder_marks(&c),
+                c.buoy.map(|b| (Vec2::new(b.x, b.y), b.z)),
+            )
+        },
+    );
+    if recorders != log.recorders || buoy != log.buoy {
+        log.recorders = recorders;
+        log.buoy = buoy;
+        changed = true;
+    }
     if changed {
         log.generation += 1;
     }
+}
+
+/// The recorders of `state` as map marks.
+fn recorder_marks(state: &RecorderState) -> Vec<RecorderMark> {
+    state
+        .recorders
+        .iter()
+        .map(|r| RecorderMark {
+            index: r.index,
+            pos: Vec2::new(r.pos.x, r.pos.y),
+            depth: r.pos.z,
+            state: match state.arm {
+                _ if !r.waiting() => "recovered",
+                Arm::Working { target, .. } if target == r.index => "working",
+                _ => "waiting",
+            },
+        })
+        .collect()
 }

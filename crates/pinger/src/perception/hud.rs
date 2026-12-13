@@ -24,6 +24,7 @@
 //! | Impact lamp | `impact` | side + scrape/damaging, for `impact_window_s` |
 //! | Sonar capacitor gauge (P2-17) | `sonar` | lit segments + ready lamps |
 //! | Clatter charge rack (P3-07) | `decoys` | charges left |
+//! | Cargo panel (P6-02) | `cargo` | recorders aboard / contract, the arm's lamp and whole-percent progress, "recorder in reach", at the buoy, docking progress |
 //!
 //! Values are rounded to that precision here, so an observation carries no
 //! more than the gauge shows. Warnings come from the resource model's latched
@@ -250,6 +251,9 @@ pub struct HudState {
     /// Clatter charges left in the rack (P3-07); `Some` in a dive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decoys: Option<u8>,
+    /// Recorders aboard, the arm and the buoy dock (P6-02); `Some` in a dive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cargo: Option<crate::recorders::HudCargo>,
 }
 
 /// `x` rounded to a multiple of `step` (deterministic: plain `f32` ops).
@@ -350,6 +354,7 @@ impl HudState {
             sonar: Some(SonarGauge::read(vessel, sonar)),
             dive_over: None,
             decoys: None,
+            cargo: None,
         }
     }
 
@@ -375,6 +380,11 @@ pub(super) fn read_gauges(
     sonar: Res<Tuned<SonarTuning>>,
     ended: Option<Res<crate::vessel::DiveEnded>>,
     rack: Option<Res<crate::vessel::ClatterState>>,
+    (cargo, cargo_tuning, flow): (
+        Option<Res<crate::recorders::RecorderState>>,
+        Res<Tuned<crate::recorders::RecorderTuning>>,
+        Res<Tuned<crate::flow::FlowTuning>>,
+    ),
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
@@ -387,6 +397,15 @@ pub(super) fn read_gauges(
         );
         next.dive_over = ended.map(|e| e.cause);
         next.decoys = rack.map(|r| r.remaining);
+        next.cargo = cargo.map(|c| {
+            crate::recorders::HudCargo::read(
+                &c,
+                vessel.state.pos,
+                tick.0,
+                flow.recorders_contract,
+                &cargo_tuning,
+            )
+        });
         state.set_if_neq(next);
     }
 }

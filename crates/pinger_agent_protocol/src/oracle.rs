@@ -12,9 +12,10 @@
 //! kinds) are strings, not enums, so an older agent reads a newer game's
 //! observations (unknown values are data, not decode errors).
 //!
-//! Not here yet: **recorders and extraction points**. Nothing in the game
-//! places them before phase 4, so there are no fields for them (open
-//! question Q57); they arrive as optional fields of `OracleObservation`.
+//! The acoustic recorders and the extraction buoy (P6-02) are oracle data
+//! too: [`OracleRecorder`] and `OracleObservation.buoy`. A fair observation
+//! never says where they are; the pilot finds them by ear (their beacons)
+//! and by the metal wreckage around them on the scope (open question Q122).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -181,6 +182,24 @@ pub struct OracleDecoy {
     /// The fixed tick of its next click, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_click_tick: Option<u64>,
+}
+
+/// An acoustic recorder placed in the sector (P6-02), as it truly is.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OracleRecorder {
+    /// Its index in the sector's placements, from 0.
+    pub index: u32,
+    /// Metres east.
+    pub x_m: f32,
+    /// Metres north.
+    pub y_m: f32,
+    /// Depth, metres (positive down).
+    pub z_m: f32,
+    /// The arm has recovered it (it is aboard; it no longer beacons).
+    pub recovered: bool,
+    /// The arm is working on it now.
+    pub being_recovered: bool,
 }
 
 /// One node of the navigation graph.

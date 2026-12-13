@@ -48,7 +48,7 @@ const BARE_BODY_ID: u32 = 9;
 
 /// Keys only the oracle may carry: positions and motion of anything, the
 /// map, creature minds, hidden model state.
-const ORACLE_ONLY: [&str; 40] = [
+const ORACLE_ONLY: [&str; 44] = [
     "oracle",
     "creatures",
     "nav",
@@ -89,6 +89,10 @@ const ORACLE_ONLY: [&str; 40] = [
     "density_at_sub",
     "charge",
     "cycle_factor",
+    "recorders",
+    "recovered",
+    "being_recovered",
+    "buoy",
 ];
 
 /// Names the fair observation also uses, for its own (gauge-precision or

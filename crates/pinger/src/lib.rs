@@ -55,7 +55,9 @@
 //!   `bevy_seedling` hull and hydrophone buses into a master, and the
 //!   placeholder sound bank (P5-01, P5-09). Presentation only.
 //!
-//! Planned plugin modules (see `docs/architecture.md`): `dive` (phase 6).
+//! * [`flow::FlowPlugin`] and [`recorders::RecorderPlugin`] (part of the
+//!   core plugin): the dive flow's screens and fail states (P6-01), the
+//!   recorders, the manipulator arm and the extraction buoy (P6-02).
 
 pub mod acoustics;
 pub mod agent;
@@ -73,6 +75,7 @@ pub mod input;
 pub mod palette;
 pub mod perception;
 pub mod presentation;
+pub mod recorders;
 pub mod runtime;
 pub mod sandbox;
 pub mod settings;

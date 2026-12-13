@@ -15,7 +15,7 @@
 //! | `briefing` | `Select("start_dive")`, `Advance` | `dive` (a generated sector loads first in the windowed game) |
 //! | `briefing` | `Select("back")`, `Back` | `title` |
 //! | `dive` | the dive ends ([`DiveEnded`]) | the death sequence, then `debrief` after `death_sequence_s` |
-//! | `dive` | [`ExtractionRequested`] (P6-02) | `extraction` |
+//! | `dive` | docked at the buoy ([`ExtractionRequested`], P6-02) | `extraction` |
 //! | `extraction` | `Select("continue")`, `Advance`, or `extraction_s` pass | `debrief` |
 //! | `debrief` | `Select("title")`, `Advance`, `Back` | `title` |
 //! | `debrief` | `Select("new_dive")` | `briefing` |
@@ -34,9 +34,12 @@
 //! debrief shows.
 //!
 //! # Extraction
-//! [`ExtractionRequested`] is the hook P6-02 (docking at the buoy) inserts;
-//! until then only tests insert it. A dive that has ended cannot be
-//! extracted.
+//! [`ExtractionRequested`] is inserted when the sub has docked at the buoy
+//! with at least one recorder aboard ([`crate::recorders`], P6-02). A dive
+//! that has ended cannot be extracted. The [`DiveReport`] counts the
+//! recorders aboard at the end (also when the sub was lost with them) and
+//! is a `success` only for an extraction with all the contract's
+//! recorders (open question Q124).
 //!
 //! # Determinism
 //! [`DiveReport`] is hashed while it exists. The death sequence and the
@@ -250,9 +253,9 @@ pub struct DeathSequenceStarted {
     pub duration_ticks: u64,
 }
 
-/// The hook for P6-02: insert this in a dive to end it by extraction (the
-/// sub docked at the buoy). Ignored once the dive has ended; removed on
-/// entering a dive.
+/// Ends a dive by extraction: inserted when the sub has docked at the buoy
+/// with recorders aboard ([`crate::recorders`], P6-02; tests may insert it
+/// too). Ignored once the dive has ended; removed on entering a dive.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ExtractionRequested {
     /// Recorders aboard.
@@ -290,7 +293,8 @@ impl DiveReport {
             .write_u64(u64::from(r.duration_s))
             .write_f32s(&[r.hull_pct])
             .write_u64(u64::from(r.recorders_recovered))
-            .write_u64(u64::from(r.recorders_total));
+            .write_u64(u64::from(r.recorders_total))
+            .write_bool(r.success);
     }
 }
 
@@ -305,7 +309,9 @@ pub fn cause_code(cause: DiveEndCause) -> u8 {
     }
 }
 
-/// The report of a dive that began at `started_tick` and ends at `end_tick`.
+/// The report of a dive that began at `started_tick` and ends at `end_tick`,
+/// with `recorders_recovered` aboard. A success is an extraction with every
+/// recorder the contract asks for (P6-02, open question Q124).
 pub fn report(
     outcome: DiveOutcome,
     cause: Option<DiveEndCause>,
@@ -322,6 +328,9 @@ pub fn report(
         hull_pct: hull_pct.clamp(0.0, 100.0).round() as f32,
         recorders_recovered,
         recorders_total: flow.recorders_contract,
+        success: outcome == DiveOutcome::Extracted
+            && flow.recorders_contract > 0
+            && recorders_recovered >= flow.recorders_contract,
     }
 }
 
@@ -455,6 +464,7 @@ fn dive_rules(
     extraction: Option<Res<ExtractionRequested>>,
     clock: Option<Res<DiveClock>>,
     subs: Query<&Vessel>,
+    cargo: Option<Res<crate::recorders::RecorderState>>,
     mut death: Option<ResMut<DeathSequence>>,
     mut started: MessageWriter<DeathSequenceStarted>,
     mut next: ResMut<NextState<AppState>>,
@@ -489,7 +499,7 @@ fn dive_rules(
                 started_tick,
                 end.tick,
                 hull,
-                0,
+                cargo.map_or(0, |c| c.aboard()),
                 &flow,
             )));
             next.set(AppState::Debrief);

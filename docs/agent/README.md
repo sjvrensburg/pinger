@@ -112,8 +112,14 @@ replay and bot report, so oracle runs never pass as fair ones.
   thermocline crossings). The same all dive; it is in every observation so
   each stands alone. `"obs":{"oracle_nav":false}` leaves it out.
 
-Recorders and extraction points are not in it yet (nothing places them
-before phase 4). Kinds and states are strings: skip values you do not know.
+- `recorders` (P6-02): every recorder of the dive in placement order,
+  `index`, position, `recovered` and `being_recovered` (the arm is on it);
+- `buoy`: the extraction buoy's position.
+
+The fair channel never says where a recorder or the buoy is: only their
+beacons (heard cues) and the cockpit's cargo panel, see
+[Recorders and extraction](#recorders-and-extraction). Kinds and states are
+strings: skip values you do not know.
 
 In Rust, the fair `Observation` type has no oracle data at all: it travels
 beside it in `ObservationMsg`, and a `pinger_bots::Policy` is handed only
@@ -154,8 +160,8 @@ generator reads `procgen.ron`, which a `procgen` override changes too. The
 sector is generated synchronously when the dive is entered (`ui` `select`
 `dive`), between ticks, so it never costs game time. Both tunables are in the
 replay, which re-generates the same sector. A generated sector has no route
-briefing for the bots yet (P4-11), and its recorders and extraction buoy are
-not in observations yet (P6-02). `--sector` is for humans and plain headless
+briefing for the bots yet (P4-11); its recorders and extraction buoy are the
+generator's placements (P6-02). `--sector` is for humans and plain headless
 runs (`pinger --headless cpu --dive --sector generated:2 --ticks N`); the
 agent server refuses it.
 
@@ -322,8 +328,28 @@ Latcher), `listener` (the hull breached within 3 s of a Listener's ram),
 `battery_dead` (battery 0 %). During the death sequence `ui.title` is
 `DIVE OVER` and `ui.body` the cause's headline. On the `extraction` and
 `debrief` screens `debrief` carries the numbers:
-`{"outcome":"lost"|"extracted","cause","duration_s","hull_pct","recorders_recovered","recorders_total"}`,
-and the debrief's `ui.body` starts with the cause line (`assets/text/debrief.ron`).
+`{"outcome":"lost"|"extracted","cause","duration_s","hull_pct","recorders_recovered","recorders_total","success"}`
+(`success`: extracted with every recorder; a partial haul is `extracted` but not a success, with its
+own debrief title), and the debrief's `ui.body` starts with the cause line (`assets/text/debrief.ron`).
+
+## Recorders and extraction
+
+The contract (P6-02, open questions Q122–Q127): recover the 3 recorders with the manipulator arm,
+then dock at the extraction buoy.
+
+- **Finding them:** each waiting recorder's locator beacon is a non-self `recorder.beacon` cue (High
+  band, a click every 1.5 s, heard from about 40 m), the buoy's a `buoy.beacon` cue (every 2.5 s, about
+  100 m; only once a recorder is aboard: the dive starts beside the buoy). A beacon is one ongoing cue while its clicks keep coming (`hearing.ron` `periodic_hold_s`), so
+  it raises one `heard` event, not one per click. Both carry a bearing. Creatures ignore them.
+- **The arm:** `PilotAction::Manipulator` starts on the nearest waiting recorder within 6 m. Hold
+  still for 3 s: throttle and yaw within 0.05 of 0 and no other action (trim and the switches are
+  fine), or the arm cancels. It whines while it works (`manipulator.whine`, a self cue; creatures hear
+  it). A recovered recorder stops beaconing.
+- **Docking:** within 8 m of the buoy, at most 0.3 m/s, with at least one recorder aboard and the arm
+  idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`).
+- **`hud.cargo`** (fair, during a dive): `recorders_aboard`, `recorders_total`, `in_reach` (the arm
+  would start), `arm` (`idle`, `working`, `recovered`, `cancelled`, `nothing_in_reach`; the last three
+  for 2 s after the event), `arm_pct`, `at_buoy`, `docking_pct` (while docking).
 
 ## Files
 
@@ -337,7 +363,8 @@ and the debrief's `ui.body` starts with the cause line (`assets/text/debrief.ron
 Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; HUD, fathometer and impacts in phase 2; `passive` in P2-18: the ambient sweep's beam bearing, range and faint dots relative to the sub, also drawn into the scope's PNG raster, dots optional with `obs.passive_dots`;
 `heard` in P3-10: what the hydrophone hears, `active` and `recent` cues with a signature, band, whole-dB level and SNR, a bearing jittered and rounded to 5°, `above`/`level`/`below`, onset tick and duration; a world sound appears only after its travel time and only if it beats the ambient plus the sub's own noise, so running dark hears more; the sub's own systems, pings and impacts are `is_self` cues with no bearing; a new cue that is not the sub's own also raises a `heard` event (salient by default; `wait_until` `heard_new_cue`); never an origin or a range;
 `listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `hud.decoys` in P3-07: clatter charges left (3 per dive), thrown along the heading by `PilotAction::Decoy` (a no-op with none left), heard as the self cue `clatter.launch` and, once the charge lands, as 3–6 non-self `clatter.click` cues over ~10 s (they never light the scope; where a charge lies is oracle-only, `oracle.decoys`, Q68–Q70); `dive_end` in P3-06: present once the dive is over (`tick`, `cause`), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0); since P6-01 it stays through the debrief;
-`ui` and `debrief` in P6-01, see [Screens](#screens)). Every new field is optional.
+`ui` and `debrief` in P6-01, see [Screens](#screens); `hud.cargo` and the beacon cues in P6-02, see
+[Recorders and extraction](#recorders-and-extraction)). Every new field is optional.
 
 Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in replays):
 `access.bearing_ring` (P5-06, bool, off by default) turns on the accessibility bearing ring, faint arcs at
@@ -422,11 +449,11 @@ Shown without ids; on the wire each may carry one.
 {"type":"error","code":"not_ready","message":"step before reset"}
 {"type":"error","code":"version_mismatch","message":"protocol version 2, this build speaks 1"}
 {"type":"closed"}
-{"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"fair","screen":"dive","events":[{"tick":1777,"type":"warning","id":"co2_warning","text":"CO2 HIGH","severity":"warning"},{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}],"macro_result":{"ticks":412,"stop":"salient","trigger":{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}},"hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":99.0,"co2_pct":2.0,"cabin_temp_c":14.0,"hull_pct":85.0,"systems":{"scrubber":"off","heater":"on","thrusters":"on"},"warnings":[{"kind":"co2","severity":"warning"}],"impact":{"side":"bow","severity":"damaging"}},"fathometer":{"now_s":30.566666666666666,"sample_period_s":0.1,"history_s":60.0,"trace":[{"t_s":30.5,"depth_m":3040.1,"ceiling_m":3021.2,"floor_m":3059.4}],"depth_m":3040.1,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"floor","depth_m":3059.4,"ping_t_s":29.0,"heard_t_s":29.43}],"ceiling_warning":false,"floor_warning":false},"impact":{"last":{"tick":1834,"speed_mps":2.9,"severity":"damaging","side":"bow"},"count":1}}
+{"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"fair","screen":"dive","events":[{"tick":1777,"type":"warning","id":"co2_warning","text":"CO2 HIGH","severity":"warning"},{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}],"macro_result":{"ticks":412,"stop":"salient","trigger":{"tick":1834,"type":"impact","speed_mps":2.9,"severity":"damaging","side":"bow"}},"hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":99.0,"co2_pct":2.0,"cabin_temp_c":14.0,"hull_pct":85.0,"systems":{"scrubber":"off","heater":"on","thrusters":"on"},"warnings":[{"kind":"co2","severity":"warning"}],"impact":{"side":"bow","severity":"damaging"},"cargo":{"recorders_aboard":1,"recorders_total":3,"in_reach":true,"arm":"working","arm_pct":40,"at_buoy":false}},"fathometer":{"now_s":30.566666666666666,"sample_period_s":0.1,"history_s":60.0,"trace":[{"t_s":30.5,"depth_m":3040.1,"ceiling_m":3021.2,"floor_m":3059.4}],"depth_m":3040.1,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"floor","depth_m":3059.4,"ping_t_s":29.0,"heard_t_s":29.43}],"ceiling_warning":false,"floor_warning":false},"impact":{"last":{"tick":1834,"speed_mps":2.9,"severity":"damaging","side":"bow"},"count":1}}
 {"type":"observation","tick":1834,"time_s":30.566666666666666,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.0,"y_m":299.1,"z_m":3040.1,"vx_mps":0.0,"vy_mps":-0.4,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5},"sector":{"width_m":512.0,"height_m":512.0,"top_m":3000.0,"bottom_m":3195.0,"thermoclines_m":[3100.0],"density_at_sub":0.0,"ceiling_m":3020.0,"floor_m":3060.0}}}
 {"type":"observation","tick":2405,"time_s":40.083333333333336,"channel":"fair","screen":"dive","events":[{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}],"macro_result":{"ticks":212,"stop":"until_met","trigger":{"tick":2405,"type":"heard","cue_id":41,"signature_id":"impact","bearing_deg":95,"elevation":"below"}},"heard":{"active":[{"id":3,"signature_id":"thrusters","band":"low","level_db":60,"snr_db":-2,"elevation":"level","onset_tick":3,"duration_ticks":2403,"is_self":true},{"id":41,"signature_id":"impact","band":"low","level_db":77,"snr_db":12,"bearing_deg":95,"elevation":"below","onset_tick":2405,"duration_ticks":18,"is_self":false}],"recent":[{"id":39,"signature_id":"ping.tick","band":"high","level_db":110,"snr_db":60,"elevation":"level","onset_tick":2193,"duration_ticks":3,"is_self":true}]}}
 {"type":"observation","tick":3120,"time_s":52.0,"channel":"oracle","screen":"dive","oracle":{"vessel":{"x_m":110.2,"y_m":256.4,"z_m":3040.3,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":0.0,"ballast":0.5,"neutral_trim":0.5,"yaw_rate_rps":0.0,"throttle":0.0,"cavitating":false,"trim":"neutral","pump_flow":0.0,"in_contact":false,"resources":{"battery_wh":1489.5,"battery_pct":99.3,"o2_pct":99.6,"co2_pct":0.45,"temp_c":18.0,"hull_pct":100.0,"power_w":610.0},"switches":{"scrubber":true,"heater":true,"thrusters":true},"powered":{"scrubber":true,"heater":true,"thrusters":true}},"sonar":{"charge":1.0,"cycle_factor":1.04},"creatures":[{"id":1,"kind":"latcher","x_m":110.9,"y_m":257.8,"z_m":3041.1,"vx_mps":0.0,"vy_mps":0.1,"vz_mps":0.0,"heading_rad":3.1,"state":"attached","state_s":14.5,"interest":1.0,"since_heard_s":0.0,"last_heard":{"x_m":108.5,"y_m":259.0,"z_m":3039.0,"sigma_m":2.0,"t_s":51.98},"track":{"x_m":109.7,"y_m":258.1,"z_m":3040.2,"sigma_m":1.4,"t_s":51.98},"attached":true,"home":{"x_m":110.0,"y_m":268.0,"z_m":3055.0}},{"id":2,"kind":"listener","x_m":201.3,"y_m":310.0,"z_m":3058.5,"vx_mps":-1.2,"vy_mps":-0.6,"vz_mps":0.0,"heading_rad":4.2,"state":"investigate","state_s":3.5,"target":{"x_m":118.0,"y_m":262.0,"z_m":3044.0},"interest":0.42,"since_heard_s":0.5,"last_heard":{"x_m":121.0,"y_m":263.5,"z_m":3046.0,"sigma_m":9.5,"t_s":51.5},"attached":false,"home":{"x_m":205.0,"y_m":312.5,"z_m":3058.5},"footprint":{"x_m":201.3,"y_m":310.0,"heading_rad":4.2,"semi_major_m":15.0,"semi_minor_m":6.0,"top_m":3055.5,"bottom_m":3061.5}}],"nav":{"nodes":[{"id":0,"name":"A","kind":"chamber","x_m":110.0,"y_m":256.0,"z_m":3040.0,"top_m":3020.0,"bottom_m":3060.0,"layer":0},{"id":1,"name":"A-B.a","kind":"passage","x_m":147.0,"y_m":282.0,"z_m":3045.0,"top_m":3039.0,"bottom_m":3051.0,"layer":0},{"id":2,"name":"A-B.mid","kind":"passage","x_m":205.0,"y_m":312.5,"z_m":3058.5,"top_m":3052.5,"bottom_m":3064.5,"layer":0}],"edges":[{"a":0,"b":1,"kind":"chamber","length_m":45.4,"thermocline_crossings":0},{"a":1,"b":2,"kind":"tunnel","length_m":66.9,"thermocline_crossings":0}]}}}
 {"type":"observation","tick":5,"time_s":0.08333333333333333,"channel":"fair","screen":"briefing","ui":{"id":"briefing","title":"BRIEFING","body":["CONTRACT: TEST SECTOR","","RECOVER THE 3 RECORDERS.","EXTRACT AT THE BUOY.","","EVERY PING YOU SEND CAN BE HEARD."],"items":[{"id":"start_dive","label":"BEGIN DESCENT"},{"id":"back","label":"BACK"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":4,"type":"screen_changed","screen":"briefing"}]}
-{"type":"observation","tick":1210,"time_s":20.166666666666668,"channel":"fair","screen":"debrief","ui":{"id":"debrief","title":"DIVE LOST","body":["THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.","","TIME       00:15","HULL       100 %","RECORDERS  0 / 3"],"items":[{"id":"title","label":"RETURN TO TITLE"},{"id":"new_dive","label":"NEW DIVE"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"debrief":{"outcome":"lost","cause":"co2_blackout","duration_s":15,"hull_pct":100.0,"recorders_recovered":0,"recorders_total":3},"events":[{"tick":962,"type":"dive_ended","cause":"co2_blackout"},{"tick":1203,"type":"screen_changed","screen":"debrief"}],"dive_end":{"tick":962,"cause":"co2_blackout"}}
+{"type":"observation","tick":1210,"time_s":20.166666666666668,"channel":"fair","screen":"debrief","ui":{"id":"debrief","title":"DIVE LOST","body":["THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.","","TIME       00:15","HULL       100 %","RECORDERS  0 / 3"],"items":[{"id":"title","label":"RETURN TO TITLE"},{"id":"new_dive","label":"NEW DIVE"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"debrief":{"outcome":"lost","cause":"co2_blackout","duration_s":15,"hull_pct":100.0,"recorders_recovered":0,"recorders_total":3,"success":false},"events":[{"tick":962,"type":"dive_ended","cause":"co2_blackout"},{"tick":1203,"type":"screen_changed","screen":"debrief"}],"dive_end":{"tick":962,"cause":"co2_blackout"}}
 ```
 <!-- END GENERATED EXAMPLES -->

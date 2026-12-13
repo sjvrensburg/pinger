@@ -1,5 +1,6 @@
 //! The spectator map's raster (pure): sector walls at a depth, the true
-//! track coloured by depth, ping / impact / dry-click markers and the sub,
+//! track coloured by depth, ping / impact / dry-click markers, creatures,
+//! charges, recorders and the extraction buoy, and the sub,
 //! as RGBA pixels (row 0 at the top, north up).
 //!
 //! Oracle presentation (see the [`viewer`](super) module docs).
@@ -57,6 +58,12 @@ pub const CREATURE_CONTACT_COLOUR: [u8; 4] = [255, 40, 200, 255];
 pub const CHARGE_COLOUR: [u8; 4] = [200, 255, 60, 255];
 /// A spent clatter charge.
 pub const CHARGE_SPENT_COLOUR: [u8; 4] = [90, 110, 50, 255];
+/// A flight recorder still on the floor (P6-02).
+pub const RECORDER_COLOUR: [u8; 4] = [0, 255, 200, 255];
+/// A recorder already aboard.
+pub const RECORDER_DONE_COLOUR: [u8; 4] = [40, 110, 95, 255];
+/// The extraction buoy (P6-02).
+pub const BUOY_COLOUR: [u8; 4] = [255, 170, 210, 255];
 
 /// Where the map's pixels are in the world.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -374,6 +381,26 @@ pub fn draw_log(base: &[u8], frame: &MapFrame, log: &SpectatorLog, scale: (f32, 
             _ => canvas.dot(at, 1, CHARGE_COLOUR),
         }
     }
+    if let Some((pos, _)) = log.buoy {
+        let at = frame.to_px(pos);
+        canvas.ring(at, 8.0, BUOY_COLOUR);
+        canvas.ring(at, 5.0, BUOY_COLOUR);
+        canvas.dot(at, 1, BUOY_COLOUR);
+    }
+    for r in &log.recorders {
+        let at = frame.to_px(r.pos);
+        match r.state {
+            "recovered" => canvas.ring(at, 4.0, RECORDER_DONE_COLOUR),
+            "working" => {
+                canvas.ring(at, 6.0, RECORDER_COLOUR);
+                canvas.dot(at, 2, RECORDER_COLOUR);
+            }
+            _ => {
+                canvas.ring(at, 4.0, RECORDER_COLOUR);
+                canvas.dot(at, 2, RECORDER_COLOUR);
+            }
+        }
+    }
     for c in &log.creatures {
         let at = frame.to_px(c.pos);
         let colour = if matches!(c.state, "attached" | "attack") {
@@ -549,6 +576,13 @@ mod tests {
                 depth: 0.0,
                 state: "armed",
             }],
+            recorders: vec![crate::viewer::spectator::RecorderMark {
+                index: 0,
+                pos: Vec2::new(50.0, 50.0),
+                depth: 0.0,
+                state: "waiting",
+            }],
+            buoy: Some((Vec2::new(12.0, 30.0), 0.0)),
             generation: 1,
         };
         let base = raster_empty(&f);
@@ -562,6 +596,9 @@ mod tests {
         assert_eq!(pixel(&px, &f, 20, 40), CREATURE_COLOUR);
         // The armed charge: a dot at (40, 50) m.
         assert_eq!(pixel(&px, &f, 40, 14), CHARGE_COLOUR);
+        // The waiting recorder: a dot at (50, 50) m; the buoy's centre at (12, 30) m.
+        assert_eq!(pixel(&px, &f, 50, 14), RECORDER_COLOUR);
+        assert_eq!(pixel(&px, &f, 12, 34), BUOY_COLOUR);
         assert_eq!(pixel(&px, &f, 2, 2), WATER);
     }
 

@@ -55,6 +55,10 @@ pub const HULL_VIBRATION: [EmissionKind; 5] = [
     EmissionKind::Pump,
 ];
 
+/// The contract's locator beacons (P6-02): steady, periodic machine clicks
+/// that the Listener ignores (open question Q122).
+pub const BEACONS: [EmissionKind; 2] = [EmissionKind::RecorderBeacon, EmissionKind::BuoyBeacon];
+
 /// All fauna tunables. See the [module docs](self).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -87,7 +91,7 @@ impl Default for FaunaTuning {
                     ..BrainTuning::default()
                 },
             },
-            // Patrols, hears everything (low-frequency ears), one heavy strike
+            // Patrols, hears everything but the beacons (low-frequency ears), one heavy strike
             // then recoils; loses interest after 20 s without a sound (P3-06:
             // within 30 s). Tuned in P3-06 (open question Q54).
             listener: SpeciesTuning {
@@ -102,6 +106,7 @@ impl Default for FaunaTuning {
                 }),
                 perception: PerceptionTuning {
                     sigma_k_m: 60.0,
+                    ignores: BEACONS.to_vec(),
                     ..PerceptionTuning::default()
                 },
                 brain: BrainTuning {

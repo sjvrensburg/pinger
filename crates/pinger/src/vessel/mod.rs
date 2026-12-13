@@ -35,7 +35,10 @@
 //!    [`SonarObservation`](crate::perception::SonarObservation).
 //! 4. [`pinger_vessel::resources::step`] with
 //!    [`ResourceInput::from_motion`], the *accepted* pings and the
-//!    manipulator (ping battery costs default to 0: the capacitor pays).
+//!    manipulator arm while it works (ping battery costs default to 0: the
+//!    capacitor pays). The arm works when the recorder rules say so
+//!    ([`crate::recorders`], P6-02, before this step), not on a bare
+//!    `PilotAction::Manipulator`.
 //! 5. [`pinger_vessel::emissions`] with the powered switches and the
 //!    accepted pings → one [`SoundEmitted`] message per sound; the alarms →
 //!    one [`ResourceAlarm`] each.
@@ -338,12 +341,14 @@ pub fn commanded_pings(cmd: &PilotCommand) -> Vec<PingFired> {
 }
 
 /// One fixed tick of the vessel. Pure apart from the tunables: `cmd` is this
-/// tick's (sanitised) pilot command, `tick` the 1-based [`SimTick`].
-/// Returns the tick's sounds, alarms and refused pings. See the
-/// [module docs](self).
+/// tick's (sanitised) pilot command, `arm_working` whether the manipulator
+/// arm works this tick (the recorder rules decide, P6-02: it whines and
+/// draws power), `tick` the 1-based [`SimTick`]. Returns the tick's sounds,
+/// alarms and refused pings. See the [module docs](self).
 pub fn tick_vessel(
     vessel: &mut Vessel,
     cmd: &PilotCommand,
+    arm_working: bool,
     tick: u64,
     field: &dyn pinger_core::DensityField,
     tunings: VesselTunings<'_>,
@@ -382,7 +387,7 @@ pub fn tick_vessel(
         dt,
     );
     let pings = sonar_out.fired;
-    let manipulator = has(PilotAction::Manipulator);
+    let manipulator = arm_working;
     let res_input = ResourceInput {
         pings: pings.iter().map(|p| p.kind).collect(),
         manipulator,
@@ -428,11 +433,12 @@ fn step_vessel(
     mut alarms: MessageWriter<ResourceAlarm>,
     mut impacts: MessageWriter<HullImpact>,
     mut clicks: MessageWriter<DryClick>,
-    (mut commands, ended, blame, flow): (
+    (mut commands, ended, blame, flow, arm): (
         Commands,
         Option<Res<DiveEnded>>,
         Option<Res<dive_end::HullBlame>>,
         Res<Tuned<crate::flow::FlowTuning>>,
+        Option<Res<crate::recorders::RecorderState>>,
     ),
 ) {
     for (mut vessel, mut focus) in &mut subs {
@@ -442,6 +448,7 @@ fn step_vessel(
         let out = tick_vessel(
             &mut vessel,
             dead.as_ref().unwrap_or(&cmds.pilot),
+            arm.as_ref().is_some_and(|a| a.worked),
             tick.0,
             &*sector.volume,
             VesselTunings {

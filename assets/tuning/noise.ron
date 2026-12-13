@@ -40,11 +40,10 @@
         band: Mid,
         duration_s: 2.0,
     ),
-    // Manipulator arm, per use.
+    // Manipulator arm whine while it works (P6-02): continuous, one emission per tick.
     manipulator: (
         level_db: 105.0,
         band: Mid,
-        duration_s: 1.5,
     ),
     // Hull impact; `level_db` is the level at 0 m/s.
     impact: (

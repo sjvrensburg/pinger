@@ -30,6 +30,10 @@
     // A continuous world sound's cue ends after this long without an audible
     // arrival, seconds.
     continuous_hold_s: 0.25,
+    // A beacon's cue (P6-02: recorders and the buoy click every few seconds)
+    // ends after this long without an audible pulse, seconds. Keep it above
+    // the slowest beacon period in recorders.ron (open question Q122).
+    periodic_hold_s: 4.0,
     // Ended cues stay in the observation this long, seconds, and at most this many.
     recent_s: 10.0,
     max_recent: 32,

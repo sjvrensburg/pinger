@@ -418,8 +418,10 @@ fn an_extraction_goes_through_its_screen_to_the_debrief() {
         &Default::default(),
     );
     let model = obs.ui.expect("ui");
-    assert_eq!(model.title, GameText::default().debrief.extracted_title);
-    assert_eq!(model.body[0], GameText::default().debrief.extracted_line);
+    // 2 of 3 recorders: a partial extraction (P6-02).
+    assert_eq!(model.title, GameText::default().debrief.partial_title);
+    assert_eq!(model.body[0], GameText::default().debrief.partial_line);
+    assert!(!obs.debrief.expect("debrief").success);
     assert!(
         model.body.iter().any(|l| l.contains("2 / 3")),
         "{:?}",

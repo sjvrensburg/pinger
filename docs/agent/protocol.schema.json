@@ -23,6 +23,36 @@
     "pingrec"
   ],
   "$defs": {
+    "ArmLamp": {
+      "description": "What the manipulator arm is doing, as its lamp shows it (P6-02).",
+      "oneOf": [
+        {
+          "description": "Stowed.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Working on a recorder (`arm_pct` says how far).",
+          "type": "string",
+          "const": "working"
+        },
+        {
+          "description": "It just secured a recorder (shown for a moment).",
+          "type": "string",
+          "const": "recovered"
+        },
+        {
+          "description": "It just stopped short: the pilot moved the levers or acted, or the\nrecorder drifted out of reach (shown for a moment).",
+          "type": "string",
+          "const": "cancelled"
+        },
+        {
+          "description": "`Manipulator` with no recorder in reach (shown for a moment).",
+          "type": "string",
+          "const": "nothing_in_reach"
+        }
+      ]
+    },
     "Backend": {
       "description": "Which wave backend a session runs on (ADR 0008 decision 3).",
       "oneOf": [
@@ -37,6 +67,61 @@
           "const": "gpu"
         }
       ]
+    },
+    "CargoFrame": {
+      "description": "The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only\nwhat the cockpit shows: never where a recorder or the buoy is.",
+      "type": "object",
+      "properties": {
+        "arm": {
+          "description": "The arm.",
+          "$ref": "#/$defs/ArmLamp",
+          "default": "idle"
+        },
+        "arm_pct": {
+          "description": "How far the arm's work has got, whole percent (0 unless working).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "at_buoy": {
+          "description": "The hull is at the buoy's dock (within the dock radius).",
+          "type": "boolean",
+          "default": false
+        },
+        "docking_pct": {
+          "description": "Docking at the buoy, whole percent: present while the sub holds\nstill at the dock with at least one recorder aboard; at 100 the dive\nends in extraction.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "in_reach": {
+          "description": "A recorder is within the arm's reach: `Manipulator` would start on it\n(\"RECORDER IN REACH\").",
+          "type": "boolean",
+          "default": false
+        },
+        "recorders_aboard": {
+          "description": "Recorders aboard (recovered by the arm this dive).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "recorders_total": {
+          "description": "Recorders the contract asks for.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        }
+      }
     },
     "Channel": {
       "description": "What the agent may see (ADR 0008 R4).",
@@ -175,7 +260,7 @@
           "default": "lost"
         },
         "recorders_recovered": {
-          "description": "Recorders recovered.",
+          "description": "Recorders the arm recovered this dive (aboard at the end, whether\nthe sub was extracted or lost with them; P6-02).",
           "type": "integer",
           "format": "uint32",
           "default": 0,
@@ -187,6 +272,11 @@
           "format": "uint32",
           "default": 0,
           "minimum": 0
+        },
+        "success": {
+          "description": "The contract is fulfilled: extracted with every recorder it asks for\n(P6-02). An extraction with fewer is a partial haul.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -668,7 +758,7 @@
           "minimum": 0
         },
         "signature_id": {
-          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse`, and the creatures'\n`latcher.scrape` and `listener.presence` (the signature sheet of P5-05\nadds more; skip unknown ones).",
+          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
           "type": "string",
           "default": ""
         },
@@ -717,6 +807,17 @@
           "type": "number",
           "format": "float",
           "default": 0.0
+        },
+        "cargo": {
+          "description": "The recorders aboard, the manipulator arm and the buoy dock (P6-02).\nAbsent outside a dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CargoFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "cavitating": {
           "description": "The propeller is cavitating (loud).",
@@ -1829,6 +1930,17 @@
       "description": "The true world state, only on the oracle channel (ADR 0008 R4): the sub,\nthe sector, the sonar capacitor, the creatures and the navigation graph\n(P3-11). Never part of the fair [`Observation`]; see [`ObservationMsg`].",
       "type": "object",
       "properties": {
+        "buoy": {
+          "description": "The extraction buoy (P6-02): where to dock with the recorders.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OraclePoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "creatures": {
           "description": "Every creature in the dive, by id (P3-11).",
           "type": "array",
@@ -1853,6 +1965,13 @@
               "type": "null"
             }
           ]
+        },
+        "recorders": {
+          "description": "The dive's acoustic recorders, in placement order (P6-02), recovered\nor not.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OracleRecorder"
+          }
         },
         "sector": {
           "description": "The sector being dived.",
@@ -1893,6 +2012,47 @@
       "description": "A point in the trench, metres (`z` depth, positive down).",
       "type": "object",
       "properties": {
+        "x_m": {
+          "description": "Metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "OracleRecorder": {
+      "description": "An acoustic recorder placed in the sector (P6-02), as it truly is.",
+      "type": "object",
+      "properties": {
+        "being_recovered": {
+          "description": "The arm is working on it now.",
+          "type": "boolean",
+          "default": false
+        },
+        "index": {
+          "description": "Its index in the sector's placements, from 0.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recovered": {
+          "description": "The arm has recovered it (it is aboard; it no longer beacons).",
+          "type": "boolean",
+          "default": false
+        },
         "x_m": {
           "description": "Metres east.",
           "type": "number",
@@ -2306,7 +2466,7 @@
           ]
         },
         {
-          "description": "Use the manipulator arm (pick up a recorder, phase 6).",
+          "description": "Use the manipulator arm (P6-02): starts recovering the nearest\nrecorder within reach (6 m); the sub must then hold still, no\nthrottle, no yaw, no other action, for 3 s. Anything else cancels it.",
           "type": "object",
           "properties": {
             "type": {

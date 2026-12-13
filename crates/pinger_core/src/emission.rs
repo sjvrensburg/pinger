@@ -92,7 +92,9 @@ pub enum EmissionKind {
     VentHiss,
     /// Water rushing in through the flood valves (impulse).
     Flood,
-    /// Manipulator arm whine (impulse).
+    /// The manipulator arm deploying (impulse). Not made by the game since
+    /// P6-02: the working arm's sound is [`EmissionKind::ManipulatorWhine`].
+    /// Kept so codes and recordings stay stable.
     Manipulator,
     /// Hull groan under pressure below the rated depth (impulse).
     HullCreak,
@@ -117,6 +119,17 @@ pub enum EmissionKind {
     /// The thunk of a clatter charge leaving its launcher (P3-07, open
     /// question Q69): a small impulse at the sub, one of its own sounds.
     ClatterLaunch,
+    /// An acoustic recorder's locator beacon (P6-02, open question Q122): a
+    /// faint click repeated every few seconds from a recorder still waiting
+    /// on the trench floor. A periodic impulse
+    /// ([`EmissionKind::is_periodic`]), never one of the sub's own sounds.
+    RecorderBeacon,
+    /// The extraction buoy's homing beacon (P6-02, Q122): louder and slower
+    /// than a recorder's, periodic, never one of the sub's own sounds.
+    BuoyBeacon,
+    /// The manipulator arm whining while it works (P6-02, open question
+    /// Q123): continuous, one of the sub's own sounds.
+    ManipulatorWhine,
 }
 
 impl EmissionKind {
@@ -133,7 +146,16 @@ impl EmissionKind {
                 | Self::Pump
                 | Self::LatcherScrape
                 | Self::ListenerPresence
+                | Self::ManipulatorWhine
         )
+    }
+
+    /// Whether this kind is a **periodic** impulse train: one impulse every
+    /// few seconds from a fixed place (the beacons, P6-02). Each pulse is an
+    /// ordinary impulse for the ledger and for creatures; the sub's
+    /// hydrophone coalesces the pulses into one ongoing cue.
+    pub fn is_periodic(self) -> bool {
+        matches!(self, Self::RecorderBeacon | Self::BuoyBeacon)
     }
 
     /// Whether a creature makes this sound (everything else is the sub's).
@@ -145,11 +167,16 @@ impl EmissionKind {
     }
 
     /// Whether this kind is never one of the sub's own sounds, wherever it
-    /// starts: a creature's ([`is_creature`](Self::is_creature)) or a
-    /// released device's (a clatter charge's click, P3-07). The
-    /// hydrophone's `self` test leaves these out even within a hull length.
+    /// starts: a creature's ([`is_creature`](Self::is_creature)), a
+    /// released device's (a clatter charge's click, P3-07) or a beacon's
+    /// (P6-02). The hydrophone's `self` test leaves these out even within a
+    /// hull length.
     pub fn is_foreign(self) -> bool {
-        self.is_creature() || matches!(self, Self::ClatterClick)
+        self.is_creature()
+            || matches!(
+                self,
+                Self::ClatterClick | Self::RecorderBeacon | Self::BuoyBeacon
+            )
     }
 
     /// The ping kind, if this is a ping.
@@ -180,6 +207,9 @@ impl EmissionKind {
             Self::ListenerPresence => 14,
             Self::ClatterClick => 15,
             Self::ClatterLaunch => 16,
+            Self::RecorderBeacon => 17,
+            Self::BuoyBeacon => 18,
+            Self::ManipulatorWhine => 19,
         }
     }
 }
@@ -316,6 +346,9 @@ mod tests {
             EmissionKind::ListenerPresence,
             EmissionKind::ClatterClick,
             EmissionKind::ClatterLaunch,
+            EmissionKind::RecorderBeacon,
+            EmissionKind::BuoyBeacon,
+            EmissionKind::ManipulatorWhine,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -353,6 +386,13 @@ mod tests {
         assert!(!EmissionKind::ClatterLaunch.is_foreign());
         assert!(!EmissionKind::ClatterLaunch.is_continuous());
         assert_eq!(EmissionKind::ClatterClick.ping(), None);
+        for beacon in [EmissionKind::RecorderBeacon, EmissionKind::BuoyBeacon] {
+            assert!(beacon.is_periodic() && beacon.is_foreign());
+            assert!(!beacon.is_continuous() && !beacon.is_creature());
+        }
+        assert!(EmissionKind::ManipulatorWhine.is_continuous());
+        assert!(!EmissionKind::ManipulatorWhine.is_foreign());
+        assert!(!EmissionKind::ManipulatorWhine.is_periodic());
     }
 
     #[test]

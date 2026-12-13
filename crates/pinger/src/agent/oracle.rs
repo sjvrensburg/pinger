@@ -25,14 +25,15 @@
 //!   `ObsConfig.oracle_nav` (default on). The same in every observation of a
 //!   dive; sent each time so any one observation stands alone (Q56).
 //!
-//! Not yet: recorders and extraction points (none exist before phase 4;
-//! Q57).
+//! * `recorders` and `buoy` (P6-02): every recorder of the dive in
+//!   placement order (position, recovered, being recovered) and the
+//!   extraction buoy.
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{
     ObsConfig, OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav,
-    OracleNavEdge, OracleNavNode, OracleObservation, OraclePoint, OracleResources, OracleSector,
-    OracleSonar, OracleSwitches, OracleVessel, TrimSetting,
+    OracleNavEdge, OracleNavNode, OracleObservation, OraclePoint, OracleRecorder, OracleResources,
+    OracleSector, OracleSonar, OracleSwitches, OracleVessel, TrimSetting,
 };
 use pinger_core::DensityField;
 use pinger_core::TrenchPos;
@@ -43,6 +44,7 @@ use pinger_vessel::{ResourceTuning, SystemSwitches, TrimState};
 
 use super::observe::the_sub;
 use crate::ai::{Creature, CreatureNav, ListenerBody};
+use crate::recorders::{Arm, RecorderState};
 use crate::trench::CurrentSector;
 use crate::tuning::Tuned;
 use crate::vessel::{ClatterCharge, ClatterState, Vessel};
@@ -76,7 +78,30 @@ pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
         decoys: world
             .get_resource::<ClatterState>()
             .map_or_else(Vec::new, |s| s.charges.iter().map(oracle_decoy).collect()),
+        recorders: world
+            .get_resource::<RecorderState>()
+            .map_or_else(Vec::new, oracle_recorders),
+        buoy: world
+            .get_resource::<RecorderState>()
+            .and_then(|s| s.buoy)
+            .map(point),
     }
+}
+
+/// The dive's recorders as they truly are.
+pub fn oracle_recorders(state: &RecorderState) -> Vec<OracleRecorder> {
+    state
+        .recorders
+        .iter()
+        .map(|r| OracleRecorder {
+            index: r.index,
+            x_m: r.pos.x,
+            y_m: r.pos.y,
+            z_m: r.pos.z,
+            recovered: !r.waiting(),
+            being_recovered: matches!(state.arm, Arm::Working { target, .. } if target == r.index),
+        })
+        .collect()
 }
 
 /// One clatter charge as it truly is.
