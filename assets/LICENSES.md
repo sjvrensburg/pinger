@@ -62,3 +62,28 @@ written, so nothing goes through git-lfs.
 | Data | Shipped by | Source | Author | Licence | Modified? |
 |---|---|---|---|---|---|
 | HRIR set `IRC_1040` (`assets/irc_1040_c.bin`, compiled into the binary; the other ten subjects stay out because `bevy_seedling`'s `hrtf_subjects` feature is off) | `firewheel-ircam-hrtf` 0.6.0 (code MIT OR Apache-2.0), via `bevy_seedling` feature `hrtf` | IRCAM LISTEN HRTF database (<http://recherche.ircam.fr/equipes/salles/listen/>, also served as SOFA from <http://bili2.ircam.fr/>), resampled into an HRIR sphere for Fyrox's `hrtf` crate (MIT) | IRCAM (Olivier Warusfel et al.), "Copyright (c) 2002 IRCAM (Institut de Recherche et Coordination Acoustique/Musique). All Rights Reserved"; SOFA release "Copyright (c) 2014 - 2017 IRCAM. All Rights Reserved" | IRCAM's own permissive terms (checked 2026-12-13, open question Q90). 2002 notice: "The Listen database is public and available for any use. We would however appreciate an acknowledgment of the database somewhere in the description of your work (e.g. paper) or in your development." SOFA notice: "IRCAM hereby grants users permission to use materials available therein for any purpose-educational, research or commercial. However, each reproduction of any part of the materials must include the copyright notice, if it is present. [...] If these materials are used in the development of commercial products, IRCAM requests that written acknowledgment of such use be sent to: IRCAM - 1, place Stravinsky 75004 PARIS FRANCE". **Obligations:** keep the copyright notice above in the game's credits/licence notices; before a commercial release, send IRCAM the written acknowledgment (Q90) | Yes, by the crate authors: converted to an HRIR sphere (`.bin`), not by us |
+
+## Third-party notices and release obligations
+
+Decided by the user on 2026-12-13 (open questions Q90, Q92):
+
+- **IRCAM LISTEN HRIR data** (via `firewheel-ircam-hrtf`, `hrtf` feature): the game's credits must carry
+  "Copyright (c) 2002 IRCAM (Institut de Recherche et Coordination Acoustique/Musique). All Rights Reserved"
+  and acknowledge the LISTEN database. **Before any commercial release, send IRCAM the written acknowledgment
+  of use** (IRCAM, 1 place Stravinsky, 75004 Paris, France).
+- **`triple_buffer` 9.0.1** (MPL-2.0, via `bevy_seedling` → `firewheel-graph`): used unmodified. Ship its
+  licence notice with the game's third-party notices. Modifying its source files would oblige us to publish
+  those files under MPL-2.0, so don't patch or vendor it without revisiting this.
+- A credits / third-party notices screen (P6-04 or the release pass, P6-07) must list both.
+
+
+## Generated audio (MOSS-SoundEffect, planned 2026-12-13)
+
+The user is setting up OpenMOSS **MOSS-SoundEffect v2** (MOSS-TTS family, <https://github.com/OpenMOSS/MOSS-TTS>)
+to generate sound effects. Its README states "Models in MOSS-TTS Family are licensed under the Apache License 2.0"
+(checked 2026-12-13; the sound-effect README itself names no licence and says nothing about outputs; re-check the
+Hugging Face model card of the exact checkpoint used). Each generated file gets a row here: **source = "generated
+with MOSS-SoundEffect <version/checkpoint>"**, the prompt and seed, licence = project-owned (model Apache-2.0),
+author = the user / project, modifications (trims, loops, EQ). Keep the prompt and seed so a sound can be
+regenerated. Generated files go under `assets/audio/` (git-lfs) and replace the synthesised placeholders in
+`crates/pinger/src/audio/synth.rs` one signature at a time.
