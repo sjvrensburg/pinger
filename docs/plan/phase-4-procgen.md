@@ -37,6 +37,7 @@ rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generate
 | P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
 | P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
 | P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (736fff1) |
+| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | todo |
 
 ---
 
@@ -119,3 +120,15 @@ rate the gate counts) and Q133 (how the bot plays). `waypoint_pilot` on generate
   `trenchgen --batch K --playability` runs it headless-cpu in parallel processes. Seeds that are unwinnable even
   for the oracle are a generator bug: file them with the seed.
 - **Acceptance:** the phase gate above. A batch of 100 seeds takes < 30 min on the dev box.
+
+### P4-12 · Creature and recorder placement vs the objectives
+- **Depends:** P4-11 (decided by the user, Q134, 2026-12-13)
+- **Paths:** `pinger_procgen` placement (`place.rs` / its tunables in `assets/tuning/procgen.ron`), `pinger_fauna` patrol setup if needed
+- **Spec:** keep the Listener's patrol route away from the extraction buoy's chamber and from at least one recorder
+  chamber (a quiet objective per sector); place recorders above the vessel's depth rating (with a tunable margin), so a
+  recovery does not make the hull creak by itself. Seeds that cannot meet the rules are rejected like other
+  placement failures. Then re-run `trenchgen --batch 100 --playability` with creatures on and record the rate next to
+  P4-11's (21/98 before).
+- **Acceptance:** creature-free completion stays ≥ 95 %; the acceptance rate stays ≥ 70 %; the creature-on rate is
+  recorded (no fixed bar: difficulty is judged in the P6-08 playtests and by the fair bots in P6-10); insta snapshots
+  re-blessed with the reason.
