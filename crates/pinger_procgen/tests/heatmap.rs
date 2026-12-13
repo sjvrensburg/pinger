@@ -137,6 +137,7 @@ fn summary(seed: u64, s: &GeneratedSector, cfg: &GenConfig) -> TelemetrySummary 
             channel: "fair".into(),
             ticks: last.tick,
             notes: 0,
+            note_log: vec![],
         },
         replay: ReplayCheck {
             played_on: "headless-cpu".into(),

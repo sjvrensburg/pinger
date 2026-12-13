@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::PingKind;
 use crate::observation::DiveEndCause;
+use crate::replay::Note;
 use crate::ui::DebriefReport;
 
 /// Value of [`TelemetrySummary::format`].
@@ -838,6 +839,10 @@ pub struct RecordingInfo {
     pub ticks: u64,
     /// Think-aloud notes in it.
     pub notes: u32,
+    /// The notes themselves, in tick order (P6-09: an LLM's think-aloud,
+    /// for the P6-11 analysis). Absent in summaries without notes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_log: Vec<Note>,
 }
 
 /// How the re-run compared with the recording's checksums.
@@ -1191,6 +1196,7 @@ mod tests {
                 channel: "fair".into(),
                 ticks: 700,
                 notes: 0,
+                note_log: vec![],
             },
             replay: ReplayCheck {
                 played_on: "headless-cpu".into(),

@@ -40,6 +40,10 @@ backend. A summary made on `--headless cpu` therefore cannot compare their check
 `replay.comparable: false`. The dives are still the same, because the rules never read the wave
 field (Q30). Use `--headless gpu` to have them compared.
 
+`recording` names the run (seed, build, backend, channel, ticks) and counts its think-aloud `notes`;
+`recording.note_log` lists them, `{tick, text}` in tick order (P6-09: an LLM's notes through
+`pinger-mcp`, for the P6-11 analysis).
+
 Per dive (`dives[]`):
 
 | Field | What |

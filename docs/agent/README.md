@@ -224,6 +224,11 @@ into `Err`.
 Other languages: write one JSON object per line, read one per line. The JSON
 Schema below describes every message.
 
+LLMs (Claude Code or any MCP client): `pinger-mcp` (P6-09) serves the game as
+MCP tools, one `pinger --agent stdio` child per session, fair channel only,
+with observations as compact text: [`mcp.md`](mcp.md) (setup, tools) and
+[`llm-player-guide.md`](llm-player-guide.md) (what the LLM is told).
+
 ## Bots
 
 Scripted bots live in the engine-free crate `crates/pinger_bots` (P2-16):

@@ -1,0 +1,500 @@
+use super::*;
+use pinger_agent_protocol::{
+    DebriefReport, DiveEnd, DiveOutcome, FathometerBlip, FathometerSample, HudSystems, HudWarning,
+    ImpactReadout, PassiveDot, ScreenshotFrame, SonarGauge, SonarReadout, SonarReady, SoundBand,
+    TrimSetting, UiItem,
+};
+
+fn opts(after: Option<u64>) -> RenderOpts<'static> {
+    RenderOpts {
+        session: "s1",
+        events_after: after,
+        grid: false,
+    }
+}
+
+fn heard_event(tick: u64) -> GameEvent {
+    GameEvent {
+        tick,
+        kind: GameEventKind::Heard {
+            cue_id: 12,
+            signature_id: "listener.presence".into(),
+            bearing_deg: Some(95),
+            elevation: CueElevation::Below,
+        },
+    }
+}
+
+fn dive_obs() -> Observation {
+    Observation {
+        tick: 3720,
+        time_s: 62.0,
+        screen: "dive".into(),
+        ui: Some(UiScreen {
+            id: "dive".into(),
+            ..Default::default()
+        }),
+        macro_result: Some(MacroResult {
+            ticks: 120,
+            stop: MacroStop::Salient,
+            trigger: Some(heard_event(3720)),
+        }),
+        hud: Some(HudFrame {
+            depth_m: 3040.4,
+            depth_rating_m: 3150.0,
+            heading_deg: 45,
+            speed_mps: 0.9,
+            throttle_pct: 50,
+            trim: TrimSetting::Neutral,
+            battery_pct: 99.4,
+            power_w: 1280,
+            o2_pct: 100.0,
+            co2_pct: 0.5,
+            cabin_temp_c: 14.0,
+            hull_pct: 100.0,
+            systems: HudSystems::default(),
+            warnings: vec![HudWarning {
+                kind: WarningKind::Co2,
+                severity: Severity::Warning,
+            }],
+            sonar: Some(SonarGauge {
+                segments: 5,
+                lit: 3,
+                ready: SonarReady {
+                    tick: true,
+                    sweep: true,
+                    pulse: false,
+                },
+            }),
+            decoys: Some(3),
+            cargo: Some(CargoFrame {
+                recorders_aboard: 1,
+                recorders_total: 3,
+                in_reach: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        fathometer: Some(FathometerFrame {
+            now_s: 62.0,
+            sample_period_s: 0.1,
+            history_s: 60.0,
+            trace: vec![FathometerSample {
+                t_s: 61.9,
+                depth_m: 3040.4,
+                ceiling_m: Some(3020.5),
+                floor_m: Some(3059.5),
+            }],
+            depth_m: 3040.4,
+            v_z_mps: 0.48,
+            range_top_m: 2990.0,
+            range_bottom_m: 3090.0,
+            crush_depth_m: 3150.0,
+            thermoclines_m: vec![3100.0],
+            blips: vec![FathometerBlip {
+                surface: EchoSurface::Floor,
+                depth_m: 3059.4,
+                ping_t_s: 60.0,
+                heard_t_s: 60.5,
+            }],
+            ..Default::default()
+        }),
+        impact: Some(ImpactReadout::default()),
+        sonar: Some(SonarReadout::default()),
+        passive: Some(PassiveReadout {
+            bearing_deg: 73,
+            range_m: 20.0,
+            dots: vec![PassiveDot {
+                east_m: 0.0,
+                north_m: 8.0,
+                intensity: 30,
+            }],
+        }),
+        heard: Some(HearingReadout {
+            active: vec![
+                HeardCue {
+                    id: 1,
+                    signature_id: "scrubber".into(),
+                    band: SoundBand::Low,
+                    level_db: 55,
+                    snr_db: -9,
+                    onset_tick: 2,
+                    duration_ticks: 3718,
+                    is_self: true,
+                    ..Default::default()
+                },
+                HeardCue {
+                    id: 12,
+                    signature_id: "listener.presence".into(),
+                    band: SoundBand::Low,
+                    level_db: 72,
+                    snr_db: 12,
+                    bearing_deg: Some(95),
+                    elevation: CueElevation::Below,
+                    muffle_db: 6,
+                    onset_tick: 3600,
+                    duration_ticks: 120,
+                    is_self: false,
+                },
+            ],
+            recent: vec![HeardCue {
+                id: 9,
+                signature_id: "recorder.beacon".into(),
+                band: SoundBand::High,
+                level_db: 45,
+                snr_db: 3,
+                bearing_deg: Some(300),
+                onset_tick: 3400,
+                duration_ticks: 100,
+                ..Default::default()
+            }],
+        }),
+        events: vec![
+            GameEvent {
+                tick: 3500,
+                kind: GameEventKind::Warning {
+                    id: "co2_warning".into(),
+                    text: "CO2 HIGH".into(),
+                    severity: Severity::Warning,
+                },
+            },
+            heard_event(3720),
+        ],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn dive_snapshot() {
+    let text = render(&dive_obs(), &opts(Some(3600)));
+    let want = "\
+[s1] tick 3720 (62.0 s) | screen dive
+RESULT ran 120 ticks (2.0 s), stopped early: heard low breathing throb #12 brg 095 below
+DEPTH 3040.4 m (rated 3150 m) | HEADING 045 | SPEED 0.9 m/s | THROTTLE 50% | TRIM neutral, pumps idle
+POWER battery 99%, 1280 W | O2 100% | CO2 0.5% | cabin 14.0 C | HULL 100%
+SYSTEMS scrubber on, heater on, thrusters on | silent running off
+SONAR charge 3/5, ready: tick sweep | decoys 3
+RECORD 1/3 | RECORDER IN REACH
+WARNINGS ! CO2 HIGH
+FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m | echoes: floor 3059.4 m (1.5 s ago)
+HEARD
+  low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, for 2.0 s
+  own: scrubber 55 dB
+  ended: regular high click #9: brg 300 level, 45 dB (snr +3), high, 3.7 s ago
+PASSIVE beam 073, reach 20 m | faint dots 1, nearest m: N 8 NE - E - SE - S - SW - W - NW -
+EVENTS
+  [62.0 s] heard low breathing throb #12 brg 095 below
+";
+    assert_eq!(text, want, "\n--- got ---\n{text}");
+    // Stable: the same observation renders the same text.
+    assert_eq!(render(&dive_obs(), &opts(Some(3600))), text);
+}
+
+#[test]
+fn all_events_without_a_previous_look() {
+    let text = render(&dive_obs(), &opts(None));
+    assert!(
+        text.contains("[58.3 s] warning CO2 HIGH (warning)"),
+        "{text}"
+    );
+    let none = render(&dive_obs(), &opts(Some(3720)));
+    assert!(!none.contains("EVENTS"), "{none}");
+}
+
+#[test]
+fn many_events_are_cut_to_the_newest() {
+    let mut obs = dive_obs();
+    obs.events = (0..20).map(heard_event).collect();
+    let text = render(&obs, &opts(None));
+    assert!(text.contains("EVENTS (8 earlier not shown)"), "{text}");
+    assert!(
+        text.contains("[0.1 s]") && !text.contains("[0.0 s]"),
+        "{text}"
+    );
+}
+
+#[test]
+fn menu_and_debrief_snapshot() {
+    let title = Observation {
+        tick: 1,
+        screen: "title".into(),
+        ui: Some(UiScreen {
+            id: "title".into(),
+            title: "PINGER".into(),
+            items: vec![
+                UiItem::new("new_dive", "NEW DIVE"),
+                UiItem::new("dive", "QUICK DIVE"),
+            ],
+            ..Default::default()
+        }),
+        events: vec![GameEvent {
+            tick: 1,
+            kind: GameEventKind::ScreenChanged {
+                screen: "title".into(),
+            },
+        }],
+        ..Default::default()
+    };
+    assert_eq!(
+        render(&title, &opts(None)),
+        "\
+[s1] tick 1 (0.0 s) | screen title
+SCREEN \"PINGER\"
+  items: new_dive \"NEW DIVE\", dive \"QUICK DIVE\"
+EVENTS
+  [0.0 s] screen -> title
+"
+    );
+    let debrief = Observation {
+        tick: 1210,
+        screen: "debrief".into(),
+        ui: Some(UiScreen {
+            id: "debrief".into(),
+            title: "DIVE LOST".into(),
+            body: vec![
+                "SOMETHING LARGE FOUND THE HULL IN THE DARK.".into(),
+                String::new(),
+            ],
+            items: vec![UiItem::new("title", "RETURN TO TITLE")],
+            settings: vec![pinger_agent_protocol::UiSetting {
+                key: "access.bearing_ring".into(),
+                label: "BEARING RING".into(),
+                value: SettingValue::Bool(false),
+                range: SettingRange::Toggle,
+            }],
+            back: true,
+        }),
+        debrief: Some(DebriefReport {
+            outcome: DiveOutcome::Lost,
+            cause: Some(DiveEndCause::Listener),
+            duration_s: 15,
+            hull_pct: 0.0,
+            recorders_recovered: 0,
+            recorders_total: 3,
+            success: false,
+        }),
+        dive_end: Some(DiveEnd {
+            tick: 900,
+            cause: DiveEndCause::Listener,
+        }),
+        events: vec![GameEvent {
+            tick: 900,
+            kind: GameEventKind::DiveEnded {
+                cause: DiveEndCause::Listener,
+            },
+        }],
+        ..Default::default()
+    };
+    let text = render(&debrief, &opts(None));
+    assert_eq!(
+        text,
+        "\
+[s1] tick 1210 (20.2 s) | screen debrief
+SCREEN \"DIVE LOST\"
+  | SOMETHING LARGE FOUND THE HULL IN THE DARK.
+  |
+  items: title \"RETURN TO TITLE\"
+  back: yes
+DEBRIEF lost (CONTACT) | 15 s | hull 0% | recorders 0/3 | contract not fulfilled
+DIVE OVER at 15.0 s: CONTACT
+EVENTS
+  [15.0 s] DIVE OVER: CONTACT
+"
+    );
+    // Settings show on the settings menu only, as on screen.
+    let mut menu = debrief.clone();
+    if let Some(ui) = menu.ui.as_mut() {
+        ui.id = "settings".into();
+    }
+    assert!(
+        render(&menu, &opts(None))
+            .contains("  setting access.bearing_ring \"BEARING RING\" = false (on/off)\n")
+    );
+}
+
+#[test]
+fn never_names_a_creature() {
+    // Q195, Q192: sounds are described, never named after what makes them.
+    let cue = |sig: &str| HeardCue {
+        signature_id: sig.into(),
+        bearing_deg: Some(10),
+        ..Default::default()
+    };
+    let mut obs = dive_obs();
+    let heard = obs.heard.as_mut().expect("heard");
+    heard.active = ["listener.presence", "latcher.scrape", "clatter.click"]
+        .into_iter()
+        .map(cue)
+        .collect();
+    heard.recent = vec![cue("buoy.beacon"), cue("something.new")];
+    obs.events.push(GameEvent {
+        tick: 3720,
+        kind: GameEventKind::Heard {
+            cue_id: 3,
+            signature_id: "latcher.scrape".into(),
+            bearing_deg: None,
+            elevation: CueElevation::Above,
+        },
+    });
+    obs.dive_end = Some(DiveEnd {
+        tick: 3720,
+        cause: DiveEndCause::Listener,
+    });
+    let text = render(&obs, &opts(None)).to_lowercase();
+    for name in [
+        "listener",
+        "latcher",
+        "creature",
+        "beacon",
+        "recorder.",
+        "buoy.",
+    ] {
+        assert!(!text.contains(name), "`{name}` in\n{text}");
+    }
+    assert!(text.contains("wet scraping over a double knock"), "{text}");
+    assert!(text.contains("unfamiliar low sound"), "{text}");
+    assert!(text.contains("slow, loud high ping"), "{text}");
+}
+
+#[test]
+fn cockpit_words() {
+    assert_eq!(
+        alarm_text(WarningKind::Co2, Severity::Warning),
+        "! CO2 HIGH"
+    );
+    assert_eq!(
+        alarm_text(WarningKind::Battery, Severity::Failure),
+        "! BATTERY FLAT"
+    );
+    assert_eq!(
+        alarm_text(WarningKind::Hull, Severity::Critical),
+        "! HULL CRITICAL"
+    );
+    assert_eq!(
+        alarm_text(WarningKind::OverDepth, Severity::Critical),
+        "! OVER DEPTH"
+    );
+    let c = |arm, docking_pct, in_reach, at_buoy, aboard| CargoFrame {
+        recorders_aboard: aboard,
+        recorders_total: 3,
+        in_reach,
+        arm,
+        arm_pct: 40,
+        at_buoy,
+        docking_pct,
+    };
+    assert_eq!(
+        cargo_prompt(&c(ArmLamp::Working, None, true, false, 0)).as_deref(),
+        Some("ARM WORKING 40%")
+    );
+    assert_eq!(
+        cargo_prompt(&c(ArmLamp::Idle, Some(60), false, true, 1)).as_deref(),
+        Some("DOCKING 60%")
+    );
+    assert_eq!(
+        cargo_prompt(&c(ArmLamp::Idle, None, false, true, 0)).as_deref(),
+        Some("BUOY: NO RECORDERS")
+    );
+    assert_eq!(
+        cargo_prompt(&c(ArmLamp::Idle, None, false, true, 2)).as_deref(),
+        Some("AT BUOY: HOLD STILL")
+    );
+    assert_eq!(cargo_prompt(&c(ArmLamp::Idle, None, false, false, 2)), None);
+}
+
+fn frame(size: u32) -> ScopeFrame {
+    ScopeFrame {
+        size,
+        metres_per_px: 4.0,
+        saturation: 4.0,
+        gamma: 2.0,
+        green: vec![0; (size * size) as usize],
+        amber: vec![0; (size * size) as usize],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn scope_summary_and_grid() {
+    let mut f = frame(16);
+    assert_eq!(scope_line(&f), "SCOPE north up, rim 32 m | dark");
+    f.green[3 * 16 + 3] = 20;
+    assert_eq!(
+        scope_line(&f),
+        "SCOPE north up, rim 32 m | dim green glow only"
+    );
+    f.green[2 * 16 + 8] = 90; // 5.5 px north (and a little east): N, 22 m
+    f.amber[8 * 16 + 13] = 50; // 5.5 px east: E, 22 m
+    assert_eq!(
+        scope_line(&f),
+        "SCOPE north up, rim 32 m | nearest, m: bright green N 22 NE - E - SE - S - SW - W - NW - \
+         | amber N - NE - E 22 SE - S - SW - W - NW -"
+    );
+    let grid = scope_grid(&f);
+    let rows: Vec<&str> = grid.lines().collect();
+    assert_eq!(rows.len(), 17, "{grid}");
+    assert!(rows[0].starts_with("SCOPE GRID 16x16, 4.0 m per cell, north up"));
+    assert_eq!(rows[1 + 2], "|        #       |");
+    assert_eq!(rows[1 + 3], "|   .            |");
+    assert_eq!(rows[1 + 8], "|        @    a  |");
+    // Heading up at 090: the top of the image is east.
+    f.up_deg = 90.0;
+    assert!(
+        scope_line(&f)
+            .starts_with("SCOPE 090 up, rim 32 m | nearest, m: bright green N - NE - E 22")
+    );
+    // A broken frame says so instead of panicking.
+    f.green.pop();
+    assert!(scope_line(&f).contains("unreadable"));
+    assert_eq!(scope_grid(&f), "");
+}
+
+#[test]
+fn grid_is_rendered_on_request() {
+    let mut obs = dive_obs();
+    obs.scope = Some(frame(64));
+    let plain = render(&obs, &opts(None));
+    assert!(plain.contains("SCOPE north up, rim 128 m | dark"));
+    assert!(!plain.contains("SCOPE GRID"));
+    let with = render(
+        &obs,
+        &RenderOpts {
+            grid: true,
+            ..opts(None)
+        },
+    );
+    assert!(with.contains("SCOPE GRID 32x32, 8.0 m per cell"), "{with}");
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(w, h, image::Rgb([0, 200, 0]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .expect("encode");
+    out.into_inner()
+}
+
+#[test]
+fn images() {
+    let mut obs = dive_obs();
+    assert!(image_png(&obs, 4).is_none(), "no scope, no screenshot");
+    obs.scope = Some(ScopeFrame {
+        png: Some(png(3, 3)),
+        ..frame(3)
+    });
+    let (bytes, caption) = image_png(&obs, 4).expect("scope image");
+    let img = image::load_from_memory(&bytes).expect("a png");
+    assert_eq!((img.width(), img.height()), (12, 12));
+    assert_eq!(caption, "scope at tick 3720, 12 m across, north up");
+    let (same, _) = image_png(&obs, 1).expect("unscaled");
+    assert_eq!(same, png(3, 3));
+    obs.screenshot = Some(ScreenshotFrame {
+        tick: 3718,
+        width: 2,
+        height: 1,
+        png: png(2, 1),
+    });
+    let (shot, caption) = image_png(&obs, 4).expect("screenshot first");
+    assert_eq!(shot, png(2, 1));
+    assert_eq!(caption, "screen 2x1 at tick 3718");
+}

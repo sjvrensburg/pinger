@@ -1,6 +1,6 @@
 [package]
 name = "pinger_playtest"
-description = "PINGER automated playtests (P6-10): runs bot matrices against the game binary and writes a report. No engine dependency."
+description = "PINGER automated playtests (P6-10): runs bot matrices against the game binary and writes a report; and pinger-mcp, the MCP server for LLM agents (P6-09). No engine dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,13 @@ publish.workspace = true
 pinger_agent_protocol.workspace = true
 pinger_bots.workspace = true
 pinger_core.workspace = true
+image.workspace = true
 rand_chacha.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

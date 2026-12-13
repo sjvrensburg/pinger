@@ -17,7 +17,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
 | P6-07 | Performance/stability pass + Windows build | P6-01 | A | todo |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
-| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | todo |
+| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (sha pending), manual LLM run pending |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | todo |
@@ -93,6 +93,14 @@ screen to the debrief using only the fair channel. The automated playtest report
   replay plays back in windowed mode.
 - **Note:** the windowed replay viewer exists since P2-19 (`pinger --replay FILE`, scope + spectator map,
   `scripts/replay-video.sh` for a video), and `--agent` sessions record themselves when they end.
+- **Done:** `pinger-mcp` in crate `pinger_playtest` (`rmcp` 3.13, stdio; the tools in
+  `pinger_playtest::mcp`). Setup, tools and an answer sample: `docs/agent/mcp.md`; the LLM's briefing:
+  `docs/agent/llm-player-guide.md` (also sent as the server's MCP instructions). The text mirrors the
+  cockpit's words and describes sounds without naming creatures (Q195); levers change only where named,
+  macros stop on salient events (Q196); the scope in text (Q197); replays and notes (Q198; the telemetry
+  summary now lists the notes, `recording.note_log`). Tests: unit tests, and the ignored
+  `agent_mcp_session_end_to_end` / `agent_mcp_survives_a_dead_game`. **The manual Claude Code run of the
+  acceptance is pending** (steps in `docs/agent/mcp.md`).
 
 ### P6-10 · `pinger-playtest` runner + report
 - **Depends:** P4-11, P3-12, P6-05

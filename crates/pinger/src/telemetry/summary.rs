@@ -131,6 +131,7 @@ fn summarize_with(
             channel: rec.header.channel.clone(),
             ticks,
             notes: rec.notes.len() as u32,
+            note_log: rec.notes.clone(),
         },
         replay: ReplayCheck {
             played_on: run_label(opts.mode, backend),

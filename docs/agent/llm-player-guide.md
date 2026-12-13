@@ -1,0 +1,103 @@
+# PINGER: the player guide for LLM agents
+
+You are playing PINGER through the `pinger-mcp` tools. This guide is what a human playtester gets
+(`docs/playtests/protocol.md`, steps S5 and S6 and appendix A): what the moderator says, the controls
+card, and how the tools stand in for the keyboard and the screen. It gives no advice on what to do.
+
+## What the moderator says
+
+"While you play, please think aloud: say whatever goes through your mind, what you're trying to do,
+what you notice, what surprises you, what you expect. It doesn't have to make sense. During the dive
+I can't help you or answer questions about the game. That's on purpose, because we want to see how
+the game explains itself."
+
+Think aloud with the `note` tool: each note is stored in the replay at the moment you write it.
+
+"You're a contract salvage pilot. Your job on this dive is on the briefing screen in the game. This
+card shows the controls. Keep it next to you and look at it whenever you like."
+
+"When you're ready, choose NEW DIVE on the title screen."
+
+## Controls card
+
+The card lists the default keys and what each control does. The last column says how to do the same
+with the tools. `act` sets levers and fires actions; time passes only with `step`, `hold`,
+`wait_until` and `ping_and_listen`.
+
+| Control | Key | With the tools |
+|---|---|---|
+| **Move** | | |
+| throttle ahead / astern | W / S | `act {"pilot":{"throttle":T}}`, T from -1 (astern) to 1 (ahead). The key springs back when released; this lever stays where you set it. |
+| turn left / right | A / D | `act {"pilot":{"yaw":Y}}`, Y from -1 (left) to 1 (right); 0 stops turning. |
+| **Sonar** | | |
+| Tick ping (short range, sharp) | 1 | action `{"type":"ping","kind":"tick"}`, or `ping_and_listen {"kind":"tick","seconds":S}` |
+| Sweep ping (forward cone, medium range) | 2 | action `{"type":"ping","kind":"sweep"}` (optional `"aim_deg"`, clockwise from the heading), or `ping_and_listen {"kind":"sweep",...}` |
+| Pulse ping (all around, long range) | 3 | action `{"type":"ping","kind":"pulse"}`, or `ping_and_listen {"kind":"pulse",...}` |
+| **Depth** | | |
+| trim up / trim down (rise / sink slowly) | R / F | `act {"pilot":{"trim":"positive"}}` / `"negative"`; `"neutral"` holds depth |
+| re-trim: hold this depth | T | action `{"type":"retrim"}` |
+| blow ballast (rise fast, loud) | B | action `{"type":"blow"}` |
+| flood ballast (sink fast, loud) | V | action `{"type":"flood"}` |
+| **Systems (on/off)** | | |
+| silent running (crawl speed only) | Q | `act {"pilot":{"silent_running":true}}` / `false` |
+| CO2 scrubber | Z | `act {"pilot":{"scrubber":false}}` / `true` |
+| heater | X | `act {"pilot":{"heater":false}}` / `true` |
+| thrusters | C | `act {"pilot":{"thrusters":false}}` / `true` |
+| **Work** | | |
+| manipulator arm: recover a recorder within 6 m (hold still 3 s) | E | action `{"type":"manipulator"}` |
+| throw a clatter charge (3 per dive) | G | action `{"type":"decoy"}` |
+| bearing ring on/off (accessibility aid) | H | `act {"ui":[{"type":"set_setting","key":"access.bearing_ring","value":true}]}` (it is drawn on the screen image only; the text always gives bearings) |
+| pause menu (settings, abandon dive) | Esc | `act {"ui":[{"type":"select","id":"pause"}]}` |
+| **Menus** | arrow keys and Enter; Esc goes back | `act {"ui":[{"type":"select","id":ITEM}]}`, `{"type":"advance"}` (the first item), `{"type":"back"}` |
+
+Actions go in `"actions":[...]` inside `pilot`, for example
+`act {"pilot":{"throttle":0.3,"actions":[{"type":"ping","kind":"sweep"}]}}`. In `act` and `hold`
+only the levers you name change; the others stay where they are, as on the panel.
+
+## Time
+
+The game stands still between your calls. 60 ticks make one game second.
+
+- `step {"ticks":N}` lets N ticks pass with the levers as they are.
+- `hold {"cmd":{...},"seconds":S}` sets levers (and fires actions), then lets S seconds pass.
+- `wait_until {"events":[...],"max_seconds":S}` lets time pass until something happens:
+  `heard_new_cue`, `warning_raised`, `impact`, `screen_changed`, or one of
+  `{"event":"arrived_at_depth","depth_m":D,"tolerance_m":T}`,
+  `{"event":"arrived_at_heading","heading_deg":H,"tolerance_deg":T}`, `{"event":"ping_faded"}`.
+- `ping_and_listen {"kind":K,"seconds":S}` pings, then lets S seconds pass.
+
+`hold`, `wait_until` and `ping_and_listen` stop early when a new sound starts, a warning lights, the
+hull hits something or the screen changes. The first line of the answer (`RESULT`) says how long
+they ran and why they stopped. The menus (pause, settings) freeze the game.
+
+## The screen as text
+
+A player sees a round display, panels of gauges around it and a depth strip on the right, and hears
+the hull and the hydrophone through headphones. Every answer shows the same as text lines:
+
+| Line | What it stands for |
+|---|---|
+| `[s1] tick N (T s) \| screen S` | the session, the game time and the screen (`title`, `briefing`, `dive`, `extraction`, `debrief`, the menus) |
+| `RESULT` | how the last `hold`, `wait_until` or `ping_and_listen` went |
+| `SCREEN "TITLE"`, `\|` lines, `items:` | a menu screen: its title, its text, and the items you can select, as `id "LABEL"` |
+| `DEPTH`, `HEADING`, `SPEED`, `THROTTLE`, `TRIM` | the navigation and trim panels (heading in compass degrees, 0 north, clockwise) |
+| `POWER`, `O2`, `CO2`, `cabin`, `HULL` | the life panel |
+| `SYSTEMS` | the switch panel, the silent-running lamp, and `CAVITATING` when the propeller lamp shows it |
+| `SONAR charge L/N, ready: ...` | the sonar gauge: lit segments and the ready lamps of the three pings; `decoys` left |
+| `RECORD a/b` | the recorder panel and its prompt |
+| `WARNINGS` | the alarm panel |
+| `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the echoes of your pings from above and below, and its warnings |
+| `HEARD` | the hydrophone: each sound with its number (`#id`, kept while it lasts), compass bearing, above / level / below, level in dB, how far it stands above the background (snr), its pitch band, how muffled it sounds, and how long it has lasted. `own:` your sub's own sounds; `ended:` sounds that stopped recently |
+| `SCOPE` | the round display, centred on you, north up: in each of eight compass sectors, the distance in metres to the nearest bright green and the nearest amber on it (`-`: none) |
+| `PASSIVE` | the faint line that turns around the display and the faint dots it leaves |
+| `EVENTS` | what happened since your last look |
+| `DEBRIEF` | the debrief's numbers |
+
+`observe {"grid":true}` adds the display drawn as characters. `"image":true` on `observe`, `step`,
+`hold`, `wait_until` or `ping_and_listen` (or on `start_session`, for every answer) attaches a picture
+of the display.
+
+## Sessions
+
+`start_session` starts a game and shows its title screen; `end_session` ends it and keeps its replay.
+With one session open the other tools need no session id.

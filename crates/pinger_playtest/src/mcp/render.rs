@@ -1,0 +1,828 @@
+//! The text an LLM reads every step (P6-09): a compact, stable rendering of
+//! one fair [`Observation`], the cockpit as a human sees it.
+//!
+//! It takes `&Observation`, the fair part of a message, so it cannot render
+//! oracle data even by mistake (ADR 0008 R4). It translates the screen and
+//! interprets nothing: gauges as the cockpit shows them, the fathometer
+//! strip, what the hydrophone hears, the menus, and the scope reduced to
+//! the nearest lit pixel per compass sector (or, on request, a character
+//! grid). Same input, same text: no wall clock, no hash-map order.
+//!
+//! ```text
+//! [s1] tick 3720 (62.0 s) | screen dive
+//! DEPTH 3040.4 m (rated 3150 m) | HEADING 045 | SPEED 0.9 m/s | THROTTLE 50% | TRIM neutral, pumps idle
+//! ...
+//! ```
+
+use std::fmt::Write as _;
+
+use serde::Serialize;
+
+use pinger_agent_protocol::{
+    ArmLamp, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerFrame, GameEvent,
+    GameEventKind, HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult,
+    MacroStop, Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity,
+    SwitchLamp, UiScreen, WarningKind,
+};
+
+use super::params::TICKS_PER_S;
+
+/// A green scope byte at least this bright is a strong return (open water
+/// glows at about 5–45, rock returns at about 60–130; `pinger_bots::map`).
+pub const GREEN_BRIGHT: u8 = 60;
+/// A green byte at least this bright is lit at all.
+pub const GREEN_LIT: u8 = 5;
+/// An amber (ghost) byte at least this bright is drawn.
+pub const AMBER_LIT: u8 = 40;
+/// Cells across the scope grid.
+pub const GRID_CELLS: u32 = 32;
+/// Events listed per observation (the newest).
+pub const MAX_EVENTS: usize = 12;
+/// Ended cues listed per observation (the newest).
+pub const MAX_ENDED_CUES: usize = 6;
+
+/// How to render one observation.
+#[derive(Debug, Clone, Default)]
+pub struct RenderOpts<'a> {
+    /// The session id, for the first line.
+    pub session: &'a str,
+    /// List only events after this tick (the session's previous
+    /// observation); `None`: every event the observation carries.
+    pub events_after: Option<u64>,
+    /// Add the scope as a character grid.
+    pub grid: bool,
+}
+
+/// The text of `obs`. See the [module docs](self).
+pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "[{}] tick {} ({}) | screen {}",
+        opts.session,
+        obs.tick,
+        secs(obs.tick),
+        obs.screen
+    );
+    if let Some(m) = &obs.macro_result {
+        line(&mut out, &macro_line(m));
+    }
+    if let Some(ui) = &obs.ui
+        && (obs.screen != "dive" || !ui.items.is_empty() || !ui.body.is_empty())
+    {
+        screen_block(&mut out, ui);
+    }
+    if let Some(d) = &obs.debrief {
+        let cause = d
+            .cause
+            .map(|c| format!(" ({})", dive_over_text(c)))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "DEBRIEF {}{cause} | {} s | hull {}% | recorders {}/{} | contract {}",
+            name(&d.outcome),
+            d.duration_s,
+            d.hull_pct.round(),
+            d.recorders_recovered,
+            d.recorders_total,
+            if d.success {
+                "fulfilled"
+            } else {
+                "not fulfilled"
+            }
+        );
+    }
+    if let Some(end) = &obs.dive_end {
+        let _ = writeln!(
+            out,
+            "DIVE OVER at {}: {}",
+            secs(end.tick),
+            dive_over_text(end.cause)
+        );
+    }
+    if let Some(hud) = &obs.hud {
+        hud_block(&mut out, obs, hud);
+    }
+    if let Some(f) = &obs.fathometer {
+        line(&mut out, &fathometer_line(f));
+    }
+    if let Some(h) = &obs.heard {
+        heard_block(&mut out, obs.tick, h);
+    }
+    // The scope while it shows something: in a dive, or lit (the sandbox).
+    if let Some(scope) = obs
+        .scope
+        .as_ref()
+        .filter(|s| obs.hud.is_some() || s.green.iter().chain(&s.amber).any(|&b| b > 0))
+    {
+        line(&mut out, &scope_line(scope));
+        if opts.grid {
+            out.push_str(&scope_grid(scope));
+        }
+    }
+    if let Some(p) = &obs.passive {
+        line(&mut out, &passive_line(p));
+    }
+    events_block(&mut out, &obs.events, opts.events_after);
+    out
+}
+
+fn line(out: &mut String, s: &str) {
+    out.push_str(s);
+    out.push('\n');
+}
+
+/// `62.0 s`.
+fn secs(tick: u64) -> String {
+    format!("{:.1} s", tick as f64 / TICKS_PER_S as f64)
+}
+
+/// A unit enum's wire name (`co2_blackout`).
+fn name<T: Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(serde_json::Value::String(s)) => s,
+        Ok(other) => other.to_string(),
+        Err(_) => "?".into(),
+    }
+}
+
+fn macro_line(m: &MacroResult) -> String {
+    let ran = format!("ran {} ticks ({})", m.ticks, secs(m.ticks));
+    let trigger = m.trigger.as_ref().map(event_text);
+    match (m.stop, trigger) {
+        (MacroStop::Elapsed, _) => format!("RESULT {ran}, full time"),
+        (MacroStop::UntilMet, Some(t)) => format!("RESULT {ran}, until met: {t}"),
+        (MacroStop::UntilMet, None) => format!("RESULT {ran}, until met"),
+        (MacroStop::Salient, Some(t)) => format!("RESULT {ran}, stopped early: {t}"),
+        (MacroStop::Salient, None) => format!("RESULT {ran}, stopped early"),
+        (MacroStop::Exited, _) => format!("RESULT {ran}, the game exited"),
+    }
+}
+
+fn screen_block(out: &mut String, ui: &UiScreen) {
+    let _ = writeln!(out, "SCREEN \"{}\"", ui.title);
+    for b in &ui.body {
+        if b.is_empty() {
+            line(out, "  |");
+        } else {
+            let _ = writeln!(out, "  | {b}");
+        }
+    }
+    if !ui.items.is_empty() {
+        let items: Vec<String> = ui
+            .items
+            .iter()
+            .map(|i| format!("{} \"{}\"", i.id, i.label))
+            .collect();
+        let _ = writeln!(out, "  items: {}", items.join(", "));
+    }
+    if ui.back {
+        line(out, "  back: yes");
+    }
+    // Settings show where a player sees them: the settings and controls
+    // menus (every screen carries them, for `set_setting` anywhere).
+    let menu = matches!(ui.id.as_str(), "settings" | "controls");
+    for s in ui.settings.iter().filter(|_| menu) {
+        let value = match &s.value {
+            SettingValue::Bool(b) => b.to_string(),
+            SettingValue::Number(n) => format!("{n}"),
+            SettingValue::Text(t) => format!("\"{t}\""),
+        };
+        let range = match &s.range {
+            SettingRange::Toggle => "on/off".to_string(),
+            SettingRange::Number { min, max, step } if *step > 0.0 => {
+                format!("{min}..{max} step {step}")
+            }
+            SettingRange::Number { min, max, .. } => format!("{min}..{max}"),
+            SettingRange::Choice { options } => options.join("|"),
+            SettingRange::Key => "keys".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  setting {} \"{}\" = {value} ({range})",
+            s.key, s.label
+        );
+    }
+}
+
+fn lamp(l: SwitchLamp) -> &'static str {
+    match l {
+        SwitchLamp::On => "on",
+        SwitchLamp::Off => "off",
+        SwitchLamp::NoPower => "on, no power",
+    }
+}
+
+fn hud_block(out: &mut String, obs: &Observation, hud: &HudFrame) {
+    let _ = writeln!(
+        out,
+        "DEPTH {:.1} m (rated {} m) | HEADING {:03} | SPEED {:.1} m/s | THROTTLE {}% | TRIM {}, pumps {}",
+        hud.depth_m,
+        hud.depth_rating_m.round(),
+        hud.heading_deg,
+        hud.speed_mps,
+        hud.throttle_pct,
+        name(&hud.trim),
+        name(&hud.pumps)
+    );
+    let _ = writeln!(
+        out,
+        "POWER battery {}%, {} W | O2 {}% | CO2 {:.1}% | cabin {:.1} C | HULL {}%",
+        hud.battery_pct.round(),
+        hud.power_w,
+        hud.o2_pct.round(),
+        hud.co2_pct,
+        hud.cabin_temp_c,
+        hud.hull_pct.round()
+    );
+    let _ = writeln!(
+        out,
+        "SYSTEMS scrubber {}, heater {}, thrusters {} | silent running {}{}",
+        lamp(hud.systems.scrubber),
+        lamp(hud.systems.heater),
+        lamp(hud.systems.thrusters),
+        if hud.silent_running { "on" } else { "off" },
+        if hud.cavitating { " | CAVITATING" } else { "" }
+    );
+    let mut sonar = match &hud.sonar {
+        Some(g) => {
+            let ready: Vec<&str> = [
+                (g.ready.tick, "tick"),
+                (g.ready.sweep, "sweep"),
+                (g.ready.pulse, "pulse"),
+            ]
+            .into_iter()
+            .filter_map(|(r, n)| r.then_some(n))
+            .collect();
+            format!(
+                "SONAR charge {}/{}, ready: {}",
+                g.lit,
+                g.segments,
+                if ready.is_empty() {
+                    "none".to_string()
+                } else {
+                    ready.join(" ")
+                }
+            )
+        }
+        None => "SONAR".to_string(),
+    };
+    if let Some(d) = hud.decoys {
+        let _ = write!(sonar, " | decoys {d}");
+    }
+    if let Some(s) = &obs.sonar
+        && s.refused_count > 0
+    {
+        let _ = write!(sonar, " | refused pings {}", s.refused_count);
+        if let Some(last) = &s.last_refused {
+            let _ = write!(
+                sonar,
+                " (last: {} at {})",
+                name(&last.kind),
+                secs(last.tick)
+            );
+        }
+    }
+    line(out, &sonar);
+    if let Some(c) = &hud.cargo {
+        let mut s = format!("RECORD {}/{}", c.recorders_aboard, c.recorders_total);
+        if let Some(p) = cargo_prompt(c) {
+            let _ = write!(s, " | {p}");
+        }
+        line(out, &s);
+    }
+    let mut alarms: Vec<String> = hud
+        .warnings
+        .iter()
+        .map(|w| alarm_text(w.kind, w.severity))
+        .collect();
+    if let Some(i) = &hud.impact {
+        alarms.push(format!(
+            "{} {}",
+            match i.severity {
+                ImpactSeverity::Damaging => "IMPACT",
+                ImpactSeverity::Scrape => "SCRAPE",
+            },
+            side_text(i.side)
+        ));
+    }
+    let _ = writeln!(
+        out,
+        "WARNINGS {}",
+        if alarms.is_empty() {
+            "none".to_string()
+        } else {
+            alarms.join(", ")
+        }
+    );
+    if let Some(imp) = &obs.impact
+        && imp.count > 0
+    {
+        let mut s = format!("IMPACTS this dive {}", imp.count);
+        if let Some(last) = &imp.last {
+            let _ = write!(
+                s,
+                ", last {} {} {:.1} m/s at {}",
+                side_text(last.side),
+                name(&last.severity),
+                last.speed_mps,
+                secs(last.tick)
+            );
+        }
+        line(out, &s);
+    }
+}
+
+/// The cockpit's dive-over alarm (`pinger::hud::layout`).
+fn dive_over_text(cause: DiveEndCause) -> &'static str {
+    match cause {
+        DiveEndCause::HullBreached => "HULL",
+        DiveEndCause::Listener => "CONTACT",
+        DiveEndCause::O2Exhausted => "O2",
+        DiveEndCause::Co2Blackout => "CO2",
+        DiveEndCause::BatteryDead => "POWER",
+    }
+}
+
+/// The cockpit's arm and buoy prompt (P6-02), as `pinger::hud::layout`
+/// words it: the most urgent first.
+fn cargo_prompt(c: &CargoFrame) -> Option<String> {
+    Some(match c.arm {
+        ArmLamp::Working => format!("ARM WORKING {}%", c.arm_pct),
+        ArmLamp::Recovered => "RECORDER SECURED".into(),
+        ArmLamp::Cancelled => "ARM CANCELLED".into(),
+        ArmLamp::NothingInReach => "NOTHING IN REACH".into(),
+        ArmLamp::Idle => match c.docking_pct {
+            Some(p) => format!("DOCKING {p}%"),
+            None if c.in_reach => "RECORDER IN REACH".into(),
+            None if c.at_buoy && c.recorders_aboard == 0 => "BUOY: NO RECORDERS".into(),
+            None if c.at_buoy => "AT BUOY: HOLD STILL".into(),
+            None => return None,
+        },
+    })
+}
+
+/// A lit alarm as the cockpit words it (`pinger::hud::layout`).
+fn alarm_text(kind: WarningKind, severity: Severity) -> String {
+    let what = match kind {
+        WarningKind::Battery => "BATTERY",
+        WarningKind::Oxygen => "OXYGEN",
+        WarningKind::Co2 => "CO2",
+        WarningKind::Hull => "HULL",
+        WarningKind::Temperature => "COLD",
+        WarningKind::OverDepth => return "! OVER DEPTH".into(),
+    };
+    let level = match (kind, severity) {
+        (WarningKind::Co2, Severity::Warning) => "HIGH",
+        (WarningKind::Battery, Severity::Failure) => "FLAT",
+        (WarningKind::Oxygen, Severity::Failure) => "OUT",
+        (WarningKind::Hull, Severity::Failure) => "BREACHED",
+        (WarningKind::Temperature, Severity::Warning) => "WARNING",
+        (_, Severity::Warning) => "LOW",
+        (_, Severity::Critical) => "CRITICAL",
+        (_, Severity::Failure) => "FAILED",
+    };
+    format!("! {what} {level}")
+}
+
+fn side_text(side: HullSide) -> &'static str {
+    match side {
+        HullSide::Bow => "BOW",
+        HullSide::Stern => "STERN",
+        HullSide::Starboard => "STBD",
+        HullSide::Port => "PORT",
+        HullSide::Keel => "KEEL",
+        HullSide::Top => "TOP",
+    }
+}
+
+fn fathometer_line(f: &FathometerFrame) -> String {
+    let mut s = String::from("FATHOMETER ");
+    match f.trace.last() {
+        Some(last) => {
+            let above = last
+                .ceiling_m
+                .map_or("none in range".to_string(), |d| format!("{d:.1} m"));
+            let below = last
+                .floor_m
+                .map_or("none in range".to_string(), |d| format!("{d:.1} m"));
+            let _ = write!(s, "rock above {above}, below {below}");
+        }
+        None => s.push_str("no soundings"),
+    }
+    let v = f.v_z_mps;
+    if v.abs() < 0.05 {
+        s.push_str(" | vertical steady");
+    } else {
+        let _ = write!(
+            s,
+            " | {} {:.2} m/s",
+            if v > 0.0 { "sinking" } else { "rising" },
+            v.abs()
+        );
+    }
+    let _ = write!(
+        s,
+        " | strip {:.0}-{:.0} m, crush {:.0} m",
+        f.range_top_m, f.range_bottom_m, f.crush_depth_m
+    );
+    if !f.thermoclines_m.is_empty() {
+        let t: Vec<String> = f
+            .thermoclines_m
+            .iter()
+            .map(|d| format!("{d:.0} m"))
+            .collect();
+        let _ = write!(s, ", amber band at {}", t.join(", "));
+    }
+    let mut echoes = Vec::new();
+    for surface in [EchoSurface::Ceiling, EchoSurface::Floor] {
+        if let Some(b) = f.blips.iter().rev().find(|b| b.surface == surface) {
+            echoes.push(format!(
+                "{} {:.1} m ({:.1} s ago)",
+                name(&surface),
+                b.depth_m,
+                (f.now_s - b.heard_t_s).max(0.0)
+            ));
+        }
+    }
+    if !echoes.is_empty() {
+        let _ = write!(s, " | echoes: {}", echoes.join(", "));
+    }
+    if f.ceiling_warning {
+        s.push_str(" | CEILING WARNING");
+    }
+    if f.floor_warning {
+        s.push_str(" | FLOOR WARNING");
+    }
+    s
+}
+
+fn elevation(e: CueElevation) -> &'static str {
+    match e {
+        CueElevation::Above => "above",
+        CueElevation::Level => "level",
+        CueElevation::Below => "below",
+    }
+}
+
+/// How a sound is named in the text (open question Q195): the sub's own
+/// sounds by the system that makes them (the pilot knows their own
+/// machinery), every other sound by how it sounds, from the signature sheet
+/// (`docs/design/signatures.md`), never by what makes it. Unknown
+/// signatures by their band.
+pub fn sound_name(c: &HeardCue) -> String {
+    if c.is_self {
+        return c.signature_id.clone();
+    }
+    let known = match c.signature_id.as_str() {
+        "listener.presence" => "low breathing throb",
+        "latcher.scrape" => "wet scraping over a double knock",
+        "clatter.click" => "sharp metallic clicks",
+        "recorder.beacon" => "regular high click",
+        "buoy.beacon" => "slow, loud high ping",
+        "impact" => "thud",
+        "hull_creak" => "groan",
+        "ping.tick" | "ping.sweep" | "ping.pulse" => "ping",
+        _ => "",
+    };
+    if known.is_empty() {
+        format!("unfamiliar {} sound", name(&c.band))
+    } else {
+        known.to_string()
+    }
+}
+
+/// [`sound_name`] for the signature of a `heard` event (never a self cue).
+fn event_sound_name(signature_id: &str) -> String {
+    sound_name(&HeardCue {
+        signature_id: signature_id.to_owned(),
+        ..Default::default()
+    })
+}
+
+fn cue_text(c: &HeardCue) -> String {
+    let mut s = format!("{} #{}:", sound_name(c), c.id);
+    if let Some(b) = c.bearing_deg {
+        let _ = write!(s, " brg {b:03}");
+    }
+    let _ = write!(
+        s,
+        " {}, {} dB (snr {:+}), {}",
+        elevation(c.elevation),
+        c.level_db,
+        c.snr_db,
+        name(&c.band)
+    );
+    if c.muffle_db > 0 {
+        let _ = write!(s, ", muffled {} dB", c.muffle_db);
+    }
+    s
+}
+
+fn heard_block(out: &mut String, now: u64, h: &HearingReadout) {
+    line(out, "HEARD");
+    let others: Vec<&HeardCue> = h.active.iter().filter(|c| !c.is_self).collect();
+    if others.is_empty() {
+        line(out, "  nothing but your own sounds");
+    }
+    for c in others {
+        let _ = writeln!(
+            out,
+            "  {}, for {}",
+            cue_text(c),
+            secs(u64::from(c.duration_ticks))
+        );
+    }
+    let own: Vec<String> = h
+        .active
+        .iter()
+        .filter(|c| c.is_self)
+        .map(|c| format!("{} {} dB", c.signature_id, c.level_db))
+        .collect();
+    if !own.is_empty() {
+        let _ = writeln!(out, "  own: {}", own.join(", "));
+    }
+    let ended: Vec<&HeardCue> = h.recent.iter().filter(|c| !c.is_self).collect();
+    let skip = ended.len().saturating_sub(MAX_ENDED_CUES);
+    for c in ended.into_iter().skip(skip) {
+        let end = c.onset_tick + u64::from(c.duration_ticks);
+        let _ = writeln!(
+            out,
+            "  ended: {}, {} ago",
+            cue_text(c),
+            secs(now.saturating_sub(end))
+        );
+    }
+}
+
+/// Compass sectors of the scope summary, clockwise from north.
+const SECTORS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/// The sector a compass bearing falls in.
+fn sector(bearing_deg: f32) -> usize {
+    ((bearing_deg.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8
+}
+
+/// Nearest distance per sector, as `N 12 NE - ...`.
+fn per_sector(nearest: &[Option<f32>; 8]) -> String {
+    SECTORS
+        .iter()
+        .zip(nearest)
+        .map(|(n, d)| match d {
+            Some(d) => format!("{n} {d:.0}"),
+            None => format!("{n} -"),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Pixels of a scope plane at or above `min`, as (compass bearing, metres
+/// from the sub).
+fn scope_points(frame: &ScopeFrame, plane: &[u8], min: u8) -> Vec<(f32, f32)> {
+    let n = frame.size as usize;
+    let half = frame.size as f32 / 2.0;
+    let mut out = Vec::new();
+    for (i, &b) in plane.iter().enumerate().take(n * n) {
+        if b < min {
+            continue;
+        }
+        let dx = (i % n) as f32 + 0.5 - half;
+        let dy = (i / n) as f32 + 0.5 - half;
+        let bearing = frame.up_deg + dx.atan2(-dy).to_degrees();
+        out.push((bearing, (dx * dx + dy * dy).sqrt() * frame.metres_per_px));
+    }
+    out
+}
+
+fn nearest(points: &[(f32, f32)]) -> [Option<f32>; 8] {
+    let mut best = [None::<f32>; 8];
+    for &(b, d) in points {
+        let s = &mut best[sector(b)];
+        if s.is_none_or(|v| d < v) {
+            *s = Some(d);
+        }
+    }
+    best
+}
+
+/// The scope in one line: the nearest bright green and amber pixel per
+/// compass sector.
+pub fn scope_line(frame: &ScopeFrame) -> String {
+    let orient = if frame.up_deg == 0.0 {
+        "north up".to_string()
+    } else {
+        format!("{:03.0} up", frame.up_deg)
+    };
+    let rim = frame.size as f32 / 2.0 * frame.metres_per_px;
+    let mut s = format!("SCOPE {orient}, rim {rim:.0} m");
+    if !frame.is_consistent() {
+        s.push_str(" | unreadable frame");
+        return s;
+    }
+    let bright = scope_points(frame, &frame.green, GREEN_BRIGHT);
+    let amber = scope_points(frame, &frame.amber, AMBER_LIT);
+    let lit = frame.green.iter().any(|&b| b >= GREEN_LIT);
+    if bright.is_empty() && amber.is_empty() {
+        s.push_str(if lit {
+            " | dim green glow only"
+        } else {
+            " | dark"
+        });
+        return s;
+    }
+    s.push_str(" | nearest, m: ");
+    if bright.is_empty() {
+        s.push_str("bright green none");
+    } else {
+        let _ = write!(s, "bright green {}", per_sector(&nearest(&bright)));
+    }
+    if !amber.is_empty() {
+        let _ = write!(s, " | amber {}", per_sector(&nearest(&amber)));
+    }
+    s
+}
+
+/// The scope as a character grid ([`GRID_CELLS`] across, each cell the
+/// brightest of its pixels): `#` bright green, `.` dim green, `a` amber,
+/// `@` the sub, blank dark.
+pub fn scope_grid(frame: &ScopeFrame) -> String {
+    if !frame.is_consistent() || frame.size == 0 {
+        return String::new();
+    }
+    let n = frame.size;
+    let cells = GRID_CELLS.min(n);
+    let block = n.div_ceil(cells);
+    let mut out = format!(
+        "SCOPE GRID {cells}x{cells}, {:.1} m per cell, {}; # bright green, . dim green, a amber, @ you\n",
+        block as f32 * frame.metres_per_px,
+        if frame.up_deg == 0.0 {
+            "north up".to_string()
+        } else {
+            format!("{:03.0} up", frame.up_deg)
+        }
+    );
+    let centre = cells / 2;
+    for cy in 0..cells {
+        out.push('|');
+        for cx in 0..cells {
+            let (mut g, mut a) = (0u8, 0u8);
+            for y in cy * block..((cy + 1) * block).min(n) {
+                for x in cx * block..((cx + 1) * block).min(n) {
+                    g = g.max(frame.green_at(x, y).unwrap_or(0));
+                    a = a.max(frame.amber_at(x, y).unwrap_or(0));
+                }
+            }
+            out.push(if cx == centre && cy == centre {
+                '@'
+            } else if g >= GREEN_BRIGHT {
+                '#'
+            } else if a >= AMBER_LIT {
+                'a'
+            } else if g >= GREEN_LIT {
+                '.'
+            } else {
+                ' '
+            });
+        }
+        out.push_str("|\n");
+    }
+    out
+}
+
+fn passive_line(p: &PassiveReadout) -> String {
+    let mut s = format!(
+        "PASSIVE beam {:03}, reach {:.0} m",
+        p.bearing_deg, p.range_m
+    );
+    if p.dots.is_empty() {
+        s.push_str(" | no dots");
+    } else {
+        let points: Vec<(f32, f32)> = p
+            .dots
+            .iter()
+            .map(|d| {
+                (
+                    d.east_m.atan2(d.north_m).to_degrees(),
+                    d.east_m.hypot(d.north_m),
+                )
+            })
+            .collect();
+        let _ = write!(
+            s,
+            " | faint dots {}, nearest m: {}",
+            p.dots.len(),
+            per_sector(&nearest(&points))
+        );
+    }
+    s
+}
+
+/// One event, without its time.
+pub fn event_text(e: &GameEvent) -> String {
+    match &e.kind {
+        GameEventKind::ScreenChanged { screen } => format!("screen -> {screen}"),
+        GameEventKind::Warning { text, severity, .. } => {
+            format!("warning {text} ({})", name(severity))
+        }
+        GameEventKind::Impact {
+            speed_mps,
+            severity,
+            side,
+        } => format!(
+            "impact {} {}, {speed_mps:.1} m/s",
+            side_text(*side),
+            name(severity)
+        ),
+        GameEventKind::Heard {
+            cue_id,
+            signature_id,
+            bearing_deg,
+            elevation: el,
+        } => {
+            let brg = bearing_deg
+                .map(|b| format!(" brg {b:03}"))
+                .unwrap_or_default();
+            format!(
+                "heard {} #{cue_id}{brg} {}",
+                event_sound_name(signature_id),
+                elevation(*el)
+            )
+        }
+        GameEventKind::ThermoclineCrossed { direction, depth_m } => format!(
+            "passed the amber band at {depth_m:.0} m going {}: static on the scope, the hydrophone dulled",
+            name(direction)
+        ),
+        GameEventKind::DiveEnded { cause } => format!("DIVE OVER: {}", dive_over_text(*cause)),
+    }
+}
+
+fn events_block(out: &mut String, events: &[GameEvent], after: Option<u64>) {
+    let new: Vec<&GameEvent> = events
+        .iter()
+        .filter(|e| after.is_none_or(|t| e.tick > t))
+        .collect();
+    if new.is_empty() {
+        return;
+    }
+    let skip = new.len().saturating_sub(MAX_EVENTS);
+    if skip > 0 {
+        let _ = writeln!(out, "EVENTS ({skip} earlier not shown)");
+    } else {
+        line(out, "EVENTS");
+    }
+    for e in new.into_iter().skip(skip) {
+        let _ = writeln!(out, "  [{}] {}", secs(e.tick), event_text(e));
+    }
+}
+
+/// The observation's image as a PNG and a caption: the GPU screenshot (the
+/// whole CRT screen) if there is one, else the scope raster scaled up
+/// `scale` times (nearest neighbour, so pixels stay sharp). `None` if the
+/// observation has neither.
+pub fn image_png(obs: &Observation, scale: u32) -> Option<(Vec<u8>, String)> {
+    if let Some(shot) = &obs.screenshot {
+        return Some((
+            shot.png.clone(),
+            format!(
+                "screen {}x{} at tick {}",
+                shot.width, shot.height, shot.tick
+            ),
+        ));
+    }
+    let scope = obs.scope.as_ref()?;
+    let png = scope.png.as_ref()?;
+    let caption = format!(
+        "scope at tick {}, {} m across, {}",
+        obs.tick,
+        (scope.size as f32 * scope.metres_per_px).round(),
+        if scope.up_deg == 0.0 {
+            "north up".to_string()
+        } else {
+            format!("{:03.0} up", scope.up_deg)
+        }
+    );
+    Some((
+        upscale_png(png, scale).unwrap_or_else(|| png.clone()),
+        caption,
+    ))
+}
+
+/// `png` scaled up `scale` times, nearest neighbour; `None` if it does not
+/// decode (the original is used then).
+fn upscale_png(png: &[u8], scale: u32) -> Option<Vec<u8>> {
+    if scale <= 1 {
+        return None;
+    }
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?;
+    let big = img.resize(
+        img.width() * scale,
+        img.height() * scale,
+        image::imageops::FilterType::Nearest,
+    );
+    let mut out = std::io::Cursor::new(Vec::new());
+    big.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+#[cfg(test)]
+mod tests;

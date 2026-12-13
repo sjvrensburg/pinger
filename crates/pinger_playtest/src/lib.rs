@@ -16,12 +16,15 @@
 //! * [`metrics`]: the GDD section 12 proxies of one dive, from its summary
 //!   and command log (human recordings give the same numbers);
 //! * [`stats`]: Wilson and bootstrap intervals;
-//! * [`report`]: the Markdown report.
+//! * [`report`]: the Markdown report;
+//! * [`mcp`]: the MCP server through which an LLM plays (P6-09,
+//!   `pinger-mcp`, `docs/agent/mcp.md`).
 //!
 //! See `docs/playtests/telemetry.md` ("Automated playtests") and open
 //! questions Q180–Q183.
 
 pub mod matrix;
+pub mod mcp;
 pub mod metrics;
 pub mod report;
 pub mod run;

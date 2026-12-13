@@ -58,7 +58,10 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # --- agent play (ADR 0008); added to crates as phases need them ---
 serde_json = { version = "1", features = ["float_roundtrip"] } # exact f64 round trips (protocol, replays)
 schemars = "1.2"
-rmcp = "3.13"
+# MCP server for LLM agents (P6-09): no default features (they bring chrono); server, tool macros, stdio.
+rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "transport-io"] }
+# The async runtime rmcp runs on (P6-09, `pinger-mcp` only).
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-std"] }
 
 # --- test / tooling ---
 # naga must match the wgpu/naga that bevy 0.20.1 uses (30.x) so offline WGSL
