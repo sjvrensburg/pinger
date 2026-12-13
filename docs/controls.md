@@ -81,6 +81,19 @@ Notes:
   hydrophone hears (never the sub's own sounds, nothing masked by its noise),
   so it gives no more than listening does. Tunables in
   `assets/tuning/bearing_ring.ron`. The setting is not saved between runs yet.
+* **Rumble** (P5-07): a gamepad rumbles on hull impacts (a ram low and
+  heavy, a scrape light and high), on a ballast blow, and with a slow low
+  pulse while the Listener's presence is heard, stronger and quicker the
+  louder it is heard (its heard level, never its true distance). Settings:
+  `haptics.enabled` (on by default) and `haptics.intensity` (0–1, default
+  1), through `UiCommand::SetSetting`; no key binding yet (the P6-04 settings
+  screen). Tunables in `assets/tuning/haptics.ron`. Only in the windowed
+  game, and only with a pad connected.
+* **Thermocline crossings** (P5-04): passing through a thermocline dulls the
+  hydrophone for about half a second and puts a short burst of static on the
+  scope. The setting `video.static` (0–1, default 1, `UiCommand::SetSetting`)
+  scales the static down to nothing (photosensitivity). The static is speckle,
+  never flicker. Tunables in `assets/tuning/thermocline_fx.ron`.
 
 ## Replay viewer
 

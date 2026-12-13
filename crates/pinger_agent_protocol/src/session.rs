@@ -25,9 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    CueElevation, DiveEnd, DiveEndCause, FathometerFrame, HearingReadout, HudFrame, HullSide,
-    ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel,
-    PassiveReadout, Severity, SonarReadout,
+    CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame, HearingReadout,
+    HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar,
+    OracleVessel, PassiveReadout, Severity, SonarReadout,
 };
 use crate::oracle::{OracleCreature, OracleDecoy, OracleNav, OraclePoint, OracleRecorder};
 use crate::scope::ScopeFrame;
@@ -335,6 +335,16 @@ pub enum GameEventKind {
         /// Above, level or below.
         #[serde(default)]
         elevation: CueElevation,
+    },
+    /// The sub crossed a thermocline (P5-04), as the pilot feels it: for a
+    /// moment the hydrophone goes dull, the scope takes static and the comms
+    /// link drops out. Fires on the tick the sub is a little past the layer
+    /// (`thermocline_fx.ron` `hysteresis_m`), once per layer crossed.
+    ThermoclineCrossed {
+        /// Down or up through it.
+        direction: CrossingDirection,
+        /// The layer's depth, metres (as `FathometerFrame.thermoclines_m`).
+        depth_m: f32,
     },
     /// The dive ended (P3-06): the sub takes no more commands; a few seconds
     /// of death sequence follow, then the debrief (P6-01). Details in

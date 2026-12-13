@@ -5219,6 +5219,7 @@ dependencies = [
  "bevy_enhanced_input",
  "bevy_seedling",
  "bytemuck",
+ "firewheel",
  "hound",
  "image",
  "naga",

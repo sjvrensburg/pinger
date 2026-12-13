@@ -3,7 +3,7 @@
 //! ```text
 //!  HullPool samplers ─► [Volume] ─► HullBus ───────┐
 //!  (dry)                                           ├─► MainBus (master) ─► Limiter ─► output
-//!  HydrophonePool samplers ─► [Volume, Hrtf] ─► HydrophoneBus ─┘
+//!  HydrophonePool samplers ─► [Volume, Hrtf] ─► HydrophoneBus ─► Sweep ─┘
 //! ```
 //!
 //! * [`HullBus`]: the sub's own machinery heard inside the hull, dry and
@@ -12,6 +12,8 @@
 //!   [`HydrophonePool`] sampler has its own `VolumeNode` and `HrtfNode`;
 //!   P5-03 sets the HRTF offset from a `HeardCue`'s bearing and elevation
 //!   relative to the heading, and adds the per-emitter low-pass in front of it.
+//! * `Sweep`: the hydrophone bus's low-pass, wide open except for the half
+//!   second after a thermocline crossing ([`super::thermocline`], P5-04).
 //! * `MainBus` is the master; each bus volume comes from
 //!   [`AudioSettings`](super::AudioSettings).
 
@@ -23,6 +25,9 @@ use bevy_seedling::prelude::{
 
 use super::settings::{AudioSettings, bus_volume};
 use super::synth::BusKind;
+use super::thermocline::{HydrophoneSweep, hydrophone_filter};
+use crate::perception::ThermoclineFxTuning;
+use crate::tuning::Tuned;
 
 /// The dry bus: sounds inside the hull.
 #[derive(NodeLabel, Debug, Clone, PartialEq, Eq, Hash)]
@@ -47,7 +52,12 @@ const LIMITER_RELEASE_S: f32 = 0.15;
 
 /// `Startup`: spawn the buses and pools. Connections resolve in seedling's
 /// `Last` sets once the stream has started.
-pub(crate) fn spawn_graph(mut commands: Commands, settings: Res<AudioSettings>) {
+pub(crate) fn spawn_graph(
+    mut commands: Commands,
+    settings: Res<AudioSettings>,
+    fx: Option<Res<Tuned<ThermoclineFxTuning>>>,
+) {
+    let sweep = fx.map_or_else(|| ThermoclineFxTuning::default().sweep, |t| t.sweep);
     commands
         .spawn((
             MainBus,
@@ -77,6 +87,11 @@ pub(crate) fn spawn_graph(mut commands: Commands, settings: Res<AudioSettings>) 
                 ..default()
             },
             Name::new("Hydrophone bus"),
+        ))
+        .chain_node((
+            hydrophone_filter(&sweep),
+            HydrophoneSweep,
+            Name::new("Hydrophone sweep"),
         ))
         .connect(MainBus);
     commands

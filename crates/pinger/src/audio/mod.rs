@@ -19,6 +19,8 @@
 //!   spatialised on the hydrophone bus (HRTF, gain from the received level,
 //!   low-pass from the muffling, started on the arrival tick; P5-03). Self
 //!   cues are the hull foley's (P5-02).
+//! * [`thermocline`]: the hydrophone bus's low-pass sweep as the sub crosses
+//!   a thermocline (P5-04), from the crossing as felt.
 //! * [`bearing_test`]: `--audio-bearing-test`, the blindfold bearing test
 //!   (P5-03 acceptance, `docs/playtests/p5-bearing-test.md`).
 //!
@@ -46,12 +48,14 @@ pub mod hydrophone;
 pub mod settings;
 pub mod synth;
 pub mod test_tone;
+pub mod thermocline;
 pub mod wav;
 
 use bevy::prelude::*;
 use bevy_seedling::SeedlingCorePlugin;
 use bevy_seedling::SeedlingSystems;
-use bevy_seedling::prelude::{AudioGraphTemplate, SeedlingStartupSystems};
+use bevy_seedling::prelude::{AudioGraphTemplate, RegisterNode, SeedlingStartupSystems};
+use firewheel::nodes::svf::SvfNode;
 
 pub use backend::{AudioBackend, AudioOutput, OfflineAudio};
 pub use bank::SoundBank;
@@ -61,6 +65,7 @@ pub use foley::{FoleyPlugin, FoleyTuning, FoleyVoice};
 pub use hydrophone::{CueVoices, VoiceLog, VoiceOf, VoiceStart};
 pub use settings::AudioSettings;
 pub use synth::{BusKind, Sound};
+pub use thermocline::HydrophoneSweep;
 pub use wav::{SoundFiles, SoundSource};
 
 use crate::cli::LaunchOptions;
@@ -123,6 +128,10 @@ impl Plugin for PingerAudioPlugin {
             .add_systems(FixedUpdate, settings::apply_setting_commands)
             .init_resource::<CueVoices>()
             .add_systems(FixedPostUpdate, hydrophone::render_cues)
+            // The hydrophone bus's thermocline sweep (bevy_seedling registers
+            // the SVF node only with its `effects` feature, which is off).
+            .register_node::<SvfNode>()
+            .add_systems(FixedPostUpdate, thermocline::sweep_hydrophone)
             .add_systems(
                 Last,
                 (

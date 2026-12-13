@@ -286,18 +286,29 @@ fn a_felt_impact_rumbles_each_gamepad_once() {
     use pinger::tuning::Tuned;
     use pinger::vessel::ImpactTuning;
 
+    use pinger::haptics::{HapticsPlugin, HapticsTuning};
+
     #[derive(Resource, Default)]
     struct Rumbles(Vec<GamepadRumbleRequest>);
-    let mut app = app();
-    app.init_resource::<ImpactObservation>()
+    // `app()` plus the haptics the windowed game adds beside the input (P5-07).
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
+        .init_resource::<PendingCommands>()
+        .init_state::<AppState>()
+        .init_resource::<pinger::sim::SimTick>()
+        .init_resource::<pinger::settings::Settings>()
+        .init_resource::<ImpactObservation>()
         .insert_resource(Tuned(ImpactTuning::default()))
+        .insert_resource(Tuned(HapticsTuning::default()))
         .init_resource::<Rumbles>()
+        .add_plugins((HumanInputPlugin, HapticsPlugin))
         .add_systems(
             Last,
             |mut r: MessageReader<GamepadRumbleRequest>, mut out: ResMut<Rumbles>| {
                 out.0.extend(r.read().cloned());
             },
         );
+    prepare_manual(&mut app);
     go(&mut app, AppState::Dive);
     let pad = app.world_mut().spawn(Gamepad::default()).id();
     app.update();
@@ -325,9 +336,10 @@ fn a_felt_impact_rumbles_each_gamepad_once() {
             assert_eq!(gamepad, pad);
             assert_eq!(
                 intensity,
+                // A damaging hit: the strong motor, a little of the weak one.
                 GamepadRumbleIntensity {
                     strong_motor: strength,
-                    weak_motor: strength,
+                    weak_motor: strength * HapticsTuning::default().impact_weak_share,
                 }
             );
             assert_eq!(duration, std::time::Duration::from_secs_f32(secs));

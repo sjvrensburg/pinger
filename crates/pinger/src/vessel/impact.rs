@@ -15,8 +15,8 @@
 //!    (P2-14) read;
 //! 3. presentation, which only draws that entry: a short CRT jolt
 //!    ([`crate::crt::jolt`]) and a gamepad rumble
-//!    ([`crate::input::rumble_on_impact`], windowed only: it is a device
-//!    output, so it lives with the device mapping).
+//!    ([`crate::haptics`], windowed only: it is a device output, added
+//!    with the device mapping).
 //!
 //! # Scrape or damage
 //! Whether an impact hurts is the resources model's rule

@@ -381,6 +381,16 @@ pub enum ImpactSeverity {
     Damaging,
 }
 
+/// Which way the sub went through a thermocline (P5-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CrossingDirection {
+    /// Down through it (deeper).
+    Down,
+    /// Up through it.
+    Up,
+}
+
 /// The side of the hull that hit, in the sub's own frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

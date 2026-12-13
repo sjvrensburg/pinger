@@ -57,6 +57,21 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 - **Spec:** As the sub crosses a thermocline: a steep low-pass sweep on the HydrophoneBus (about 0.5 s), a burst of
   CRT static (respecting the flicker setting), and a brief comms dropout hook (used by P6-03).
 - **Acceptance:** it is noticeable but not jarring, and it is tunable.
+- **Built:** `crates/pinger/src/perception/thermocline.rs`: the crossing as perception data, from the sub's depth
+  against the `CurrentSector`'s layers (test sector or generated), counted `hysteresis_m` (0.25 m) past a layer so a
+  hovering sub does not chatter: a `ThermoclineCrossed { tick, direction, depth_m }` message, the
+  `ThermoclineObservation` (last crossing, count; hashed) and the **comms dropout hook** `CommsDropout { from_tick,
+  until_tick }` (2 s) for P6-03. Agents get a `thermocline_crossed` game event (protocol + schema; Q128).
+  `crates/pinger/src/audio/thermocline.rs`: a 4-pole SVF low-pass (Firewheel's `SvfNode`, via Firewheel's own
+  `svf_node` feature) between the hydrophone bus and the master, wide open at rest; after a crossing its cutoff dives
+  20 kHz → 300 Hz in 0.12 s and reopens by 0.5 s, once per tick (Q129). `crates/pinger/src/crt/static_burst.rs`: the
+  noise floor +0.18 (capped 0.25) and the picture −15 % under a smooth 0.6 s envelope, flicker never touched, scaled
+  by the new `video.static` setting (Q130). All numbers in `assets/tuning/thermocline_fx.ron` (a tunable). Tests:
+  unit tests in the three modules; `tests/thermocline.rs`: down and up through the test sector's layer (message,
+  observation, agent event, dropout window), a generated sector's own layer, determinism, the sweep on the offline
+  audio graph (the node in the graph, its cutoff tick by tick, a 440 Hz tone on the hydrophone bus 15 dB down at the
+  dip and back after), and `gpu_the_static_burst_is_capped_and_follows_the_setting` (the composite uniform per tick,
+  and a frame at the peak).
 
 ### P5-05 · Creature signatures
 - **Paths:** `docs/design/signatures.md`
@@ -80,6 +95,15 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 
 ### P5-07 · Haptics
 - **Spec:** Rumble (via gilrs, through Bevy) on impacts, ballast blows and Listener proximity (low-frequency pulse). Toggle in settings.
+- **Built:** `crates/pinger/src/haptics.rs` (replaces P2-13's `rumble_on_impact` stub): `HapticsPlanner::plan`, a
+  pure mapping from perception to rumble requests, sent by `rumble` to every connected gamepad through Bevy's
+  `GamepadRumbleRequest` (bevy_gilrs). Impacts from the `ImpactObservation` (ram: strong motor; scrape: weak motor;
+  by speed, `impact.ron`), blows from the `vent_hiss` self cue, and the Listener as a low pulse on the strong motor
+  from the heard `listener.presence` cue's **level only** (65 → 100 dB: 0.12 every 1.6 s → 0.6 every 0.7 s), never the
+  true distance. Settings `haptics.enabled` (on) and `haptics.intensity` (0–1) through `SetSetting` (`settings.rs`).
+  `HapticsPlugin` is added only with the human input (windowed, not replays). Numbers in `assets/tuning/haptics.ron`
+  (Q131). Tests: planner unit tests (impacts, blows, the pulse by level only, the settings), `tests/haptics.rs` (requests
+  per gamepad, none without one, the settings by command, no haptics or audio in headless runs or agent sessions).
 
 ### P5-08 · Audio scheduling tests
 - **Spec:** Pure tests of the emission → (delay, gain, cutoff) mapping. No audio device is needed.

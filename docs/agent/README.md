@@ -371,6 +371,16 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+`video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;
+it shows only in `screenshot` frames). `haptics.enabled` (P5-07, bool, default on) and `haptics.intensity`
+(number 0–1, default 1) switch and scale a human's gamepad rumble; they change nothing an agent observes.
+
+Thermocline crossings (P5-04): when the sub passes through a thermocline (a little past the layer,
+`thermocline_fx.ron` `hysteresis_m`), a `thermocline_crossed` event fires with `direction` (`down` / `up`) and
+the layer's `depth_m` (the depth `fathometer.thermoclines_m` shows). It is what a pilot feels: for about half
+a second the hydrophone goes dull and the scope takes static, and the comms link drops out for 2 s. The
+lasting change, sounds across the layer arriving duller and quieter, is already in each cue's `muffle_db` and
+`level_db`.
 
 ## Examples
 

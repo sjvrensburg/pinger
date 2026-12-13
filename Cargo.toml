@@ -27,6 +27,10 @@ pinger_fauna = { path = "crates/pinger_fauna" }
 bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "png"] }
 # Pinned for later phases; versions checked against bevy 0.20.1 on 2026-12-12.
 bevy_seedling = { version = "0.9.0", default-features = false }
+# bevy_seedling's own Firewheel (same version), only to switch on its state-variable filter node
+# (`svf_node`, no extra crates) for the hydrophone bus low-pass (P5-04); seedling's `effects`
+# feature would bring every effect node and their crates.
+firewheel = { version = "0.15.0", default-features = false, features = ["svf_node"] }
 # The buffer adapters bevy_seedling 0.9's Firewheel processor takes (offline audio backend, P5-01).
 audioadapter-buffers = "5.2"
 # Pure-Rust WAV reader (Apache-2.0, no dependencies): sound files that replace the synthesised

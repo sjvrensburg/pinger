@@ -54,6 +54,9 @@
 //!   their own uniform (binding 5).
 //! * P6-01: [`death`] ramps the effects through the death sequence (static,
 //!   fade or collapse), on the drawn picture only.
+//! * P5-04: [`static_burst`] adds a short, capped burst of static after a
+//!   thermocline crossing (noise, never flicker; the `video.static` setting
+//!   scales it), on the drawn picture only, under the death sequence.
 
 pub mod bearing;
 pub mod death;
@@ -62,6 +65,7 @@ pub mod layout;
 pub mod mapping;
 pub mod params;
 pub mod passive;
+pub mod static_burst;
 pub mod tuning;
 
 use bevy::asset::RenderAssetUsages;
@@ -306,16 +310,28 @@ fn update_crt(
     bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
-    (death, flow): (
+    (death, flow, crossings, fx, player): (
         Option<Res<crate::flow::DeathSequence>>,
         Option<Res<Tuned<crate::flow::FlowTuning>>>,
+        Option<Res<crate::perception::ThermoclineObservation>>,
+        Option<Res<Tuned<crate::perception::ThermoclineFxTuning>>>,
+        Option<Res<crate::settings::Settings>>,
     ),
 ) {
-    // The death sequence (P6-01) bends only the drawn picture; the layout
-    // keeps the undamaged geometry.
+    // A thermocline's static burst (P5-04) and the death sequence (P6-01)
+    // bend only the drawn picture; the layout keeps the undamaged geometry.
+    let burst = match (crossings.as_deref(), fx.as_deref()) {
+        (Some(obs), Some(fx)) => static_burst::burst_tuning(
+            &tuning,
+            &fx.static_burst,
+            player.as_deref().map_or(1.0, |p| p.crt_static),
+            obs.last.and_then(|c| c.ticks_since(tick.0)),
+        ),
+        _ => **tuning,
+    };
     let shown = match (death.as_deref(), flow.as_deref()) {
-        (Some(seq), Some(flow)) => Some(death::death_tuning(&tuning, &flow.death_look, seq)),
-        _ => None,
+        (Some(seq), Some(flow)) => Some(death::death_tuning(&burst, &flow.death_look, seq)),
+        _ => (burst != **tuning).then_some(burst),
     };
     let n = settings.grid_size;
     let inputs = CrtFrameInputs {

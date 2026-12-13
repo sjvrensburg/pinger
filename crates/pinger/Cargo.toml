@@ -33,6 +33,8 @@ bevy_enhanced_input.workspace = true
 # Audio (P5-01, ADR 0007). `wav`/`ogg` are deferred until the first recorded
 # asset lands: the placeholder sounds are synthesised in memory (P5-09).
 bevy_seedling = { workspace = true, features = ["cpal", "reflect", "hrtf"] }
+# Firewheel's SVF node for the hydrophone bus's thermocline sweep (P5-04).
+firewheel.workspace = true
 # The traits Firewheel's processor reads and writes audio through; only the
 # offline backend (tests, no-device fallback) calls the processor directly.
 audioadapter-buffers.workspace = true

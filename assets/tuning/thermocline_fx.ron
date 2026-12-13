@@ -1,0 +1,35 @@
+// Crossing a thermocline (pinger::perception::ThermoclineFxTuning, P5-04, open questions
+// Q128-Q130). The sub crosses a layer once its depth is `hysteresis_m` past it (the depth
+// gauge and the fathometer's bands show it coming). Then, for a moment: the hydrophone
+// goes dull (a low-pass sweep on the hydrophone bus), the scope takes a burst of static,
+// and the comms link drops out (P6-03's hook). Agents get a `thermocline_crossed` event.
+// Recorded in replays like every tunable. Hot-reloads under `cargo dev`.
+(
+    // A crossing counts once the sub is this far past the layer, metres (so a sub
+    // hovering on a layer does not cross it every few ticks).
+    hysteresis_m: 0.25,
+    // The comms link is out this long after a crossing, s (0 = never).
+    dropout_s: 2.0,
+    // The hydrophone bus low-pass (a 4-pole state-variable filter): the cutoff dives from
+    // `open_hz` to `floor_hz` in `dip_s`, then climbs back by `duration_s`, in octaves.
+    sweep: (
+        duration_s: 0.5,
+        dip_s: 0.12,
+        floor_hz: 300.0,
+        open_hz: 20000.0,
+        // Resonance; 0.707 is flat (no peak at the cutoff).
+        q: 0.707,
+    ),
+    // The CRT static burst: the noise floor rises by `noise` and the picture dims by
+    // `picture_dim` at the peak, smoothly up in `attack_s` and down by `duration_s`, scaled
+    // by the player's `video.static` setting (0 = none). Noise, never flicker
+    // (photosensitivity, review B6): `noise_cap` caps it (at most 0.35 allowed); the shipped
+    // peak raises the mean screen brightness by about 4 %.
+    static_burst: (
+        duration_s: 0.6,
+        attack_s: 0.1,
+        noise: 0.18,
+        noise_cap: 0.25,
+        picture_dim: 0.15,
+    ),
+)

@@ -311,6 +311,22 @@ impl Tunable for crate::audio::CueAudioTuning {
     }
 }
 
+impl Tunable for crate::perception::ThermoclineFxTuning {
+    const NAME: &'static str = "thermocline_fx";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::perception::ThermoclineFxTuning::validate(self)
+    }
+}
+
+impl Tunable for crate::haptics::HapticsTuning {
+    const NAME: &'static str = "haptics";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::haptics::HapticsTuning::validate(self)
+    }
+}
+
 impl Tunable for HudTuning {
     const NAME: &'static str = "hud";
 
@@ -622,6 +638,8 @@ impl Plugin for GameTunablesPlugin {
         .add_plugins((
             TunablesPlugin::<crate::flow::FlowTuning>::default(),
             TunablesPlugin::<crate::recorders::RecorderTuning>::default(),
+            TunablesPlugin::<crate::perception::ThermoclineFxTuning>::default(),
+            TunablesPlugin::<crate::haptics::HapticsTuning>::default(),
         ));
     }
 }

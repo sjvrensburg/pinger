@@ -206,6 +206,21 @@
         "commands"
       ]
     },
+    "CrossingDirection": {
+      "description": "Which way the sub went through a thermocline (P5-04).",
+      "oneOf": [
+        {
+          "description": "Down through it (deeper).",
+          "type": "string",
+          "const": "down"
+        },
+        {
+          "description": "Up through it.",
+          "type": "string",
+          "const": "up"
+        }
+      ]
+    },
     "CueElevation": {
       "description": "Where a heard sound seems to come from vertically (P3-10).",
       "oneOf": [
@@ -666,6 +681,30 @@
             "type",
             "cue_id",
             "signature_id"
+          ]
+        },
+        {
+          "description": "The sub crossed a thermocline (P5-04), as the pilot feels it: for a\nmoment the hydrophone goes dull, the scope takes static and the comms\nlink drops out. Fires on the tick the sub is a little past the layer\n(`thermocline_fx.ron` `hysteresis_m`), once per layer crossed.",
+          "type": "object",
+          "properties": {
+            "depth_m": {
+              "description": "The layer's depth, metres (as `FathometerFrame.thermoclines_m`).",
+              "type": "number",
+              "format": "float"
+            },
+            "direction": {
+              "description": "Down or up through it.",
+              "$ref": "#/$defs/CrossingDirection"
+            },
+            "type": {
+              "type": "string",
+              "const": "thermocline_crossed"
+            }
+          },
+          "required": [
+            "type",
+            "direction",
+            "depth_m"
           ]
         },
         {

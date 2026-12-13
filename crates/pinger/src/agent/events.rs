@@ -16,6 +16,7 @@
 //! | `warning` `ceiling_proximity` / `floor_proximity` | [`Fathometer`] warnings | on the rising edge |
 //! | `impact` | [`ImpactObservation`] | on the tick of the hit |
 //! | `heard` | [`HearingState`] (P3-10) | on the onset tick of each new cue that is not one of the sub's own (`is_self` cues never fire) |
+//! | `thermocline_crossed` | [`ThermoclineCrossed`] (P5-04) | on the tick the sub crosses a layer (one per layer, in travel order) |
 //! | `dive_ended` | [`DiveEnded`] (P3-06) | once, when the dive ends (the hull breached) |
 //!
 //! It also remembers the tick of the last own ping (from [`CurrentCommands`]:
@@ -31,7 +32,9 @@ use super::observe::{
     cue_elevation, hull_side, impact_severity, screen_id, severity, warning_kind,
 };
 use crate::command::CurrentCommands;
-use crate::perception::{Fathometer, HearingState, ImpactObservation};
+use crate::perception::{
+    CrossingDirection, Fathometer, HearingState, ImpactObservation, ThermoclineCrossed,
+};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -153,6 +156,7 @@ pub fn collect_events(
     state: Res<State<AppState>>,
     cmds: Res<CurrentCommands>,
     mut alarms: MessageReader<ResourceAlarm>,
+    mut crossings: MessageReader<ThermoclineCrossed>,
     impacts: Res<ImpactObservation>,
     fathometer: Option<Res<Fathometer>>,
     hearing: Option<Res<HearingState>>,
@@ -254,12 +258,30 @@ pub fn collect_events(
         );
     }
 
+    for c in crossings.read() {
+        events.push(
+            c.tick,
+            GameEventKind::ThermoclineCrossed {
+                direction: crossing_direction(c.direction),
+                depth_m: c.depth_m,
+            },
+        );
+    }
+
     if let Some(end) = ended.as_deref()
         && !events.dive_ended
     {
         events.push(end.tick, GameEventKind::DiveEnded { cause: end.cause });
     }
     events.dive_ended = ended.is_some();
+}
+
+/// A crossing's direction as the protocol names it.
+pub fn crossing_direction(d: CrossingDirection) -> pinger_agent_protocol::CrossingDirection {
+    match d {
+        CrossingDirection::Down => pinger_agent_protocol::CrossingDirection::Down,
+        CrossingDirection::Up => pinger_agent_protocol::CrossingDirection::Up,
+    }
 }
 
 #[cfg(test)]

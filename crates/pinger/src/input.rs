@@ -48,13 +48,8 @@
 //! (`Start<A>`). Toggles flip the lever held in [`PendingCommands`].
 //!
 //! # Output
-//! [`rumble_on_impact`] (P2-13 stub, P5-07): a hull impact rumbles the
-//! gamepads, drawn from the fair [`ImpactObservation`].
+//! Gamepad rumble is [`crate::haptics`] (P5-07), added beside this plugin.
 
-use std::time::Duration;
-
-use bevy::ecs::message::Messages;
-use bevy::input::gamepad::{Gamepad, GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use pinger_agent_protocol::{
@@ -62,13 +57,10 @@ use pinger_agent_protocol::{
 };
 
 use crate::command::PendingCommands;
-use crate::perception::ImpactObservation;
 use crate::perception::{MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
 use crate::settings::{BEARING_RING_KEY, Settings};
 use crate::state::AppState;
-use crate::tuning::Tuned;
-use crate::vessel::impact::{ImpactSeen, ImpactTuning};
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
 /// Bevy's input and window plugins (tests build windowed-mode cores on
@@ -218,13 +210,6 @@ impl Plugin for HumanInputPlugin {
             .add_input_context::<DiveControls>()
             .add_systems(OnEnter(AppState::Dive), spawn_dive_controls)
             .add_systems(
-                Update,
-                rumble_on_impact
-                    .run_if(resource_exists::<ImpactObservation>)
-                    .run_if(resource_exists::<Tuned<ImpactTuning>>)
-                    .run_if(resource_exists::<Messages<GamepadRumbleRequest>>),
-            )
-            .add_systems(
                 PreUpdate,
                 dive_axes
                     .after(EnhancedInputSystems::Apply)
@@ -294,38 +279,6 @@ fn egui_blocks_keyboard(
 }
 
 /// Run `f` on [`PendingCommands`] once per press of `A`.
-/// `Update` (windowed, with human input): rumble every connected gamepad
-/// once per new impact in the [`ImpactObservation`], scaled by its speed
-/// ([`ImpactTuning::rumble`]).
-///
-/// TODO(P5-07): this is the stub of the haptics pass: one flat rumble on both
-/// motors. P5-07 shapes it (strong motor for rams, weak for scrapes, a
-/// setting to turn it off) and adds rumble for other events.
-pub fn rumble_on_impact(
-    mut seen: Local<ImpactSeen>,
-    obs: Res<ImpactObservation>,
-    tuning: Res<Tuned<ImpactTuning>>,
-    gamepads: Query<Entity, With<Gamepad>>,
-    mut requests: MessageWriter<GamepadRumbleRequest>,
-) {
-    let Some(feel) = seen.take_new(&obs) else {
-        return;
-    };
-    let Some((strength, secs)) = tuning.rumble(feel.speed_mps) else {
-        return;
-    };
-    for gamepad in &gamepads {
-        requests.write(GamepadRumbleRequest::Add {
-            gamepad,
-            intensity: GamepadRumbleIntensity {
-                strong_motor: strength,
-                weak_motor: strength,
-            },
-            duration: Duration::from_secs_f32(secs),
-        });
-    }
-}
-
 fn on_press<A: InputAction>(app: &mut App, f: fn(&mut PendingCommands)) {
     app.add_observer(
         move |_: On<Start<A>>, mut pending: ResMut<PendingCommands>| {
