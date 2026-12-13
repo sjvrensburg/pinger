@@ -53,7 +53,8 @@ pub enum HudPanel {
     Trim,
     /// Top right of the tube: battery, load, O2, CO2, temperature, hull.
     Life,
-    /// Bottom right of the tube: system switches and the sonar gauge (P2-17).
+    /// Bottom right of the tube: system switches, the sonar gauge (P2-17)
+    /// and the clatter charges left (P3-07).
     Systems,
 }
 
@@ -75,7 +76,7 @@ impl HudPanel {
             HudPanel::Alerts => 8,
             HudPanel::Trim => 2,
             HudPanel::Life => 6,
-            HudPanel::Systems => 4,
+            HudPanel::Systems => 5,
         }
     }
 }
@@ -245,6 +246,7 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
             switch_line("HEAT", hud.systems.heater),
             switch_line("THRUST", hud.systems.thrusters),
             hud.sonar.map_or_else(HudLine::blank, sonar_line),
+            hud.decoys.map_or_else(HudLine::blank, decoy_line),
         ],
     };
     lines.resize_with(panel.rows(), HudLine::blank);
@@ -282,6 +284,12 @@ fn sonar_line(g: SonarGauge) -> HudLine {
         Tone::Dim
     };
     HudLine::new("SONAR", format!("{bar} {lamps}"), tone)
+}
+
+/// The clatter charge rack (P3-07): `DECOYS 3`, dim when empty.
+fn decoy_line(left: u8) -> HudLine {
+    let tone = if left > 0 { Tone::Normal } else { Tone::Dim };
+    HudLine::new("DECOYS", left.to_string(), tone)
 }
 
 fn alarm_text(kind: WarningKind, severity: Severity) -> String {
@@ -517,6 +525,7 @@ mod tests {
                 },
             }),
             dive_over: Some(DiveEndCause::HullBreached),
+            decoys: Some(3),
         }
     }
 
@@ -552,6 +561,11 @@ mod tests {
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
         assert_eq!(sys[3].value, "||... T S .");
+        assert_eq!(
+            (sys[4].label.trim(), sys[4].value.as_str()),
+            ("DECOYS", "3")
+        );
+        assert_eq!(sys[4].tone, Tone::Normal);
 
         // A CO2 warning is amber, on both the gauge and the alarm panel.
         hud.warnings = vec![HudWarning {
@@ -561,6 +575,7 @@ mod tests {
         hud.impact = None;
         hud.sonar = None;
         hud.dive_over = None;
+        hud.decoys = Some(0);
         let life = panel_lines(HudPanel::Life, &hud);
         assert_eq!(life[3].value, "12.5%");
         assert_eq!(life[3].tone, Tone::Warning);
@@ -569,7 +584,11 @@ mod tests {
         assert_eq!(alerts[0].value, "! CO2 HIGH");
         assert_eq!(alerts[0].tone, Tone::Warning);
         assert!(alerts[1..].iter().all(|l| l.value.is_empty()));
-        // No capacitor yet: its row stays dark.
-        assert_eq!(panel_lines(HudPanel::Systems, &hud)[3], HudLine::blank());
+        // No capacitor yet: its row stays dark. An empty rack is dim.
+        let sys = panel_lines(HudPanel::Systems, &hud);
+        assert_eq!(sys[3], HudLine::blank());
+        assert_eq!((sys[4].value.as_str(), sys[4].tone), ("0", Tone::Dim));
+        hud.decoys = None;
+        assert_eq!(panel_lines(HudPanel::Systems, &hud)[4], HudLine::blank());
     }
 }

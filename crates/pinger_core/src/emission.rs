@@ -108,6 +108,15 @@ pub enum EmissionKind {
     /// water (continuous, Low band, louder the faster it goes; silent at
     /// rest). A creature's sound (P3-12, open question Q60).
     ListenerPresence,
+    /// A clatter charge's click (P3-07, open question Q68): a sharp,
+    /// ping-like impulse from a decoy the sub released, wherever it lies.
+    /// **Never** one of the sub's own sounds ([`EmissionKind::is_foreign`]),
+    /// even within a hull length, and never a ping: it does not light the
+    /// scope.
+    ClatterClick,
+    /// The thunk of a clatter charge leaving its launcher (P3-07, open
+    /// question Q69): a small impulse at the sub, one of its own sounds.
+    ClatterLaunch,
 }
 
 impl EmissionKind {
@@ -133,6 +142,14 @@ impl EmissionKind {
     /// `self` test, P3-10, and an attached Latcher's scrape, P3-05).
     pub fn is_creature(self) -> bool {
         matches!(self, Self::LatcherScrape | Self::ListenerPresence)
+    }
+
+    /// Whether this kind is never one of the sub's own sounds, wherever it
+    /// starts: a creature's ([`is_creature`](Self::is_creature)) or a
+    /// released device's (a clatter charge's click, P3-07). The
+    /// hydrophone's `self` test leaves these out even within a hull length.
+    pub fn is_foreign(self) -> bool {
+        self.is_creature() || matches!(self, Self::ClatterClick)
     }
 
     /// The ping kind, if this is a ping.
@@ -161,6 +178,8 @@ impl EmissionKind {
             Self::Ping(PingKind::Pulse) => 12,
             Self::LatcherScrape => 13,
             Self::ListenerPresence => 14,
+            Self::ClatterClick => 15,
+            Self::ClatterLaunch => 16,
         }
     }
 }
@@ -295,6 +314,8 @@ mod tests {
             EmissionKind::Impact,
             EmissionKind::LatcherScrape,
             EmissionKind::ListenerPresence,
+            EmissionKind::ClatterClick,
+            EmissionKind::ClatterLaunch,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -325,6 +346,13 @@ mod tests {
         assert!(EmissionKind::ListenerPresence.is_creature());
         assert!(!EmissionKind::Thrusters.is_creature());
         assert!(!EmissionKind::Impact.is_creature());
+        assert!(!EmissionKind::ClatterClick.is_continuous());
+        assert!(!EmissionKind::ClatterClick.is_creature());
+        assert!(EmissionKind::ClatterClick.is_foreign());
+        assert!(EmissionKind::LatcherScrape.is_foreign());
+        assert!(!EmissionKind::ClatterLaunch.is_foreign());
+        assert!(!EmissionKind::ClatterLaunch.is_continuous());
+        assert_eq!(EmissionKind::ClatterClick.ping(), None);
     }
 
     #[test]

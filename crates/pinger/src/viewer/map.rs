@@ -53,6 +53,11 @@ pub const CREATURE_COLOUR: [u8; 4] = [255, 150, 30, 255];
 /// A creature on the hull, or striking.
 pub const CREATURE_CONTACT_COLOUR: [u8; 4] = [255, 40, 200, 255];
 
+/// A clatter charge (P3-07): a dot sinking, a ringed dot clicking, dim spent.
+pub const CHARGE_COLOUR: [u8; 4] = [200, 255, 60, 255];
+/// A spent clatter charge.
+pub const CHARGE_SPENT_COLOUR: [u8; 4] = [90, 110, 50, 255];
+
 /// Where the map's pixels are in the world.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MapFrame {
@@ -358,6 +363,17 @@ pub fn draw_log(base: &[u8], frame: &MapFrame, log: &SpectatorLog, scale: (f32, 
             MarkerKind::DryClick { .. } => canvas.ring(at, 4.0, DRY_COLOUR),
         }
     }
+    for c in &log.charges {
+        let at = frame.to_px(c.pos);
+        match c.state {
+            "spent" => canvas.dot(at, 1, CHARGE_SPENT_COLOUR),
+            "armed" => {
+                canvas.ring(at, 4.0, CHARGE_COLOUR);
+                canvas.dot(at, 1, CHARGE_COLOUR);
+            }
+            _ => canvas.dot(at, 1, CHARGE_COLOUR),
+        }
+    }
     for c in &log.creatures {
         let at = frame.to_px(c.pos);
         let colour = if matches!(c.state, "attached" | "attack") {
@@ -527,6 +543,12 @@ mod tests {
                 depth: 0.0,
                 state: "hunt",
             }],
+            charges: vec![crate::viewer::spectator::ChargeMark {
+                index: 0,
+                pos: Vec2::new(40.0, 50.0),
+                depth: 0.0,
+                state: "armed",
+            }],
             generation: 1,
         };
         let base = raster_empty(&f);
@@ -538,6 +560,8 @@ mod tests {
         assert_eq!(pixel(&px, &f, 50, 32), SUB_COLOUR);
         // The creature's diamond: its north corner 4 px above (20, 20) m.
         assert_eq!(pixel(&px, &f, 20, 40), CREATURE_COLOUR);
+        // The armed charge: a dot at (40, 50) m.
+        assert_eq!(pixel(&px, &f, 40, 14), CHARGE_COLOUR);
         assert_eq!(pixel(&px, &f, 2, 2), WATER);
     }
 

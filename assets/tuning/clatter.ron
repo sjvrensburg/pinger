@@ -1,0 +1,38 @@
+// Clatter charges (pinger::vessel::clatter, P3-07): decoys the sub throws.
+// They sink, land, then click like pings so a creature hunting by ear goes to
+// them instead. Metres, seconds, m/s, dB. Read every tick (the rack is filled
+// on entering a dive). Defaults and reasons: open questions Q68-Q70.
+(
+    // Charges in the rack at the start of a dive (the vertical slice: 3).
+    // PilotAction::Decoy throws one; with none left it does nothing.
+    charges: 3,
+    // Thrown from the hull centre along the heading (aim by turning the sub),
+    // this far below the horizontal, on top of the sub's own velocity.
+    launch_speed_mps: 12.0,
+    launch_pitch_deg: 15.0,
+    // Simple ballistics with linear drag: v += (g down - k v) dt. Terminal sink
+    // g / k = 1.5 m/s; thrown level from rest it carries ~29 m ahead at most
+    // (~20 m by the time it has sunk 10 m).
+    sink_accel_mps2: 0.6,
+    drag_per_s: 0.4,
+    // Landing on rock arms it (it lodges where it hits); so does this long in
+    // flight (it then clicks on the way down).
+    arm_after_s: 15.0,
+    // After arming: clicks_min..=clicks_max clicks (drawn from the run seed per
+    // charge), spread over click_span_s with irregular gaps (click_jitter of a
+    // slot).
+    clicks_min: 3,
+    clicks_max: 6,
+    click_span_s: 10.0,
+    click_jitter: 0.8,
+    // Each click: a sharp ping-like impulse (creatures hear it as they hear a
+    // 150 dB ping; the pilot hears `clatter.click`). It never lights the scope.
+    click_level_db: 150.0,
+    click_band: High,
+    click_duration_s: 0.05,
+    // The launch thunk: one of the sub's own sounds (`clatter.launch`), about
+    // as far-reaching as idling thrusters (a Listener hears it within ~45 m).
+    launch_level_db: 100.0,
+    launch_band: Low,
+    launch_duration_s: 0.15,
+)

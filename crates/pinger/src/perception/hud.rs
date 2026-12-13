@@ -23,6 +23,7 @@
 //! | Alarm panel | `warnings` | kind + severity |
 //! | Impact lamp | `impact` | side + scrape/damaging, for `impact_window_s` |
 //! | Sonar capacitor gauge (P2-17) | `sonar` | lit segments + ready lamps |
+//! | Clatter charge rack (P3-07) | `decoys` | charges left |
 //!
 //! Values are rounded to that precision here, so an observation carries no
 //! more than the gauge shows. Warnings come from the resource model's latched
@@ -246,6 +247,9 @@ pub struct HudState {
     /// The dive is over (P3-06), and why: the alerts panel leads with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dive_over: Option<pinger_agent_protocol::DiveEndCause>,
+    /// Clatter charges left in the rack (P3-07); `Some` in a dive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoys: Option<u8>,
 }
 
 /// `x` rounded to a multiple of `step` (deterministic: plain `f32` ops).
@@ -345,6 +349,7 @@ impl HudState {
             }),
             sonar: Some(SonarGauge::read(vessel, sonar)),
             dive_over: None,
+            decoys: None,
         }
     }
 
@@ -369,6 +374,7 @@ pub(super) fn read_gauges(
     hud: Res<Tuned<HudTuning>>,
     sonar: Res<Tuned<SonarTuning>>,
     ended: Option<Res<crate::vessel::DiveEnded>>,
+    rack: Option<Res<crate::vessel::ClatterState>>,
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
@@ -380,6 +386,7 @@ pub(super) fn read_gauges(
             (&resources, &hud, &sonar),
         );
         next.dive_over = ended.map(|e| e.cause);
+        next.decoys = rack.map(|r| r.remaining);
         state.set_if_neq(next);
     }
 }
@@ -613,6 +620,10 @@ mod tests {
             })
         );
         assert!(!hud.warnings.is_empty() && hud.impact.is_some());
+        let hud = HudState {
+            decoys: Some(2),
+            ..hud
+        };
         let json = serde_json::to_value(&hud).expect("json");
         let mut found = BTreeSet::new();
         keys(&json, "", &mut found);
@@ -649,6 +660,7 @@ mod tests {
             "sonar.ready.tick",
             "sonar.ready.sweep",
             "sonar.ready.pulse",
+            "decoys",
         ]
         .into_iter()
         .map(String::from)

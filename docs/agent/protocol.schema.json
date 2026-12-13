@@ -637,6 +637,16 @@
           "format": "float",
           "default": 0.0
         },
+        "decoys": {
+          "description": "Clatter charges (decoys, P3-07) left in the rack: what\n`PilotAction::Decoy` can still throw. Absent outside a dive.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
         "depth_m": {
           "description": "Depth gauge, metres (positive down), to 0.1 m.",
           "type": "number",
@@ -1415,6 +1425,88 @@
         }
       }
     },
+    "OracleDecoy": {
+      "description": "One clatter charge thrown this dive, as it truly is (oracle only,\nP3-07).",
+      "type": "object",
+      "properties": {
+        "clicks_left": {
+          "description": "Clicks still to come (0 until it arms).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "index": {
+          "description": "Launch order in the dive, from 0.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "landed": {
+          "description": "It lies against rock.",
+          "type": "boolean",
+          "default": false
+        },
+        "launched_tick": {
+          "description": "The fixed tick it was thrown on.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "next_click_tick": {
+          "description": "The fixed tick of its next click, if any.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "state": {
+          "description": "`sinking` (not armed yet), `armed` (clicking) or `spent`.",
+          "type": "string",
+          "default": ""
+        },
+        "vx_mps": {
+          "description": "Velocity east, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vy_mps": {
+          "description": "Velocity north, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "vz_mps": {
+          "description": "Velocity down, m/s.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "x_m": {
+          "description": "Metres east.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y_m": {
+          "description": "Metres north.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "z_m": {
+          "description": "Depth, metres (positive down).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
     "OracleEstimate": {
       "description": "Where a creature believes a sound came from, and how sure it is.",
       "type": "object",
@@ -1628,6 +1720,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/OracleCreature"
+          }
+        },
+        "decoys": {
+          "description": "Every clatter charge thrown this dive, in launch order (P3-07).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OracleDecoy"
           }
         },
         "nav": {
@@ -2106,7 +2205,7 @@
           ]
         },
         {
-          "description": "Release a decoy (later phases).",
+          "description": "Throw a clatter charge (a decoy, P3-07) along the heading: it sinks,\nlands and then clicks like a ping for about 10 s, so creatures that\nhunt by ear go to it. Does nothing with the rack empty\n(`HudFrame.decoys`).",
           "type": "object",
           "properties": {
             "type": {

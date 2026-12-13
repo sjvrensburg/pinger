@@ -44,7 +44,7 @@ use crate::determinism::{DeterminismSystems, StateHash};
 use crate::hud::HudTuning;
 use crate::perception::{FathometerTuning, HydrophoneTuning, ScopeTuning};
 use crate::runtime::RuntimeMode;
-use crate::vessel::{DiveTuning, ImpactTuning};
+use crate::vessel::{ClatterTuning, DiveTuning, ImpactTuning};
 
 /// A struct loaded from `assets/tuning/<NAME>.ron`.
 pub trait Tunable:
@@ -267,6 +267,14 @@ impl Tunable for FaunaTuning {
 
     fn validate(&self) -> Result<(), String> {
         FaunaTuning::validate(self)
+    }
+}
+
+impl Tunable for ClatterTuning {
+    const NAME: &'static str = "clatter";
+
+    fn validate(&self) -> Result<(), String> {
+        ClatterTuning::validate(self)
     }
 }
 
@@ -544,6 +552,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<HydrophoneTuning>::default(),
             TunablesPlugin::<ListenerBodyTuning>::default(),
             TunablesPlugin::<DiveTuning>::default(),
+            TunablesPlugin::<ClatterTuning>::default(),
         ));
     }
 }
@@ -761,6 +770,18 @@ mod tests {
         );
         assert!(parse_tunable::<InFlightTuning>("(max_range_m: 0.0)").is_err());
         assert!(parse_tunable::<HydrophoneTuning>("(bearing_step_deg: 0.0)").is_err());
+    }
+
+    #[test]
+    fn shipped_clatter_parses_as_default() {
+        let path = TuningDir::default_dir().join("clatter.ron");
+        let text = std::fs::read_to_string(path).expect("shipped clatter.ron");
+        assert_eq!(
+            parse_tunable::<ClatterTuning>(&text).expect("parse"),
+            ClatterTuning::default()
+        );
+        assert!(parse_tunable::<ClatterTuning>("(clicks_min: 0)").is_err());
+        assert!(parse_tunable::<ClatterTuning>("(drag_per_s: 0.0)").is_err());
     }
 
     #[test]

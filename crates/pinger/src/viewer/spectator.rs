@@ -16,7 +16,7 @@ use pinger_core::PingKind;
 
 use crate::ai::{Creature, Species};
 use crate::sim::SimTick;
-use crate::vessel::{DryClick, HullImpact};
+use crate::vessel::{ClatterState, DryClick, HullImpact};
 use crate::wave::{PingRequest, WaveFocus};
 
 /// A new track point once the sub has moved this far (metres, 3D).
@@ -85,6 +85,19 @@ pub struct CreatureMark {
     pub state: &'static str,
 }
 
+/// A clatter charge on the map now (oracle presentation, P3-07).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChargeMark {
+    /// Launch order in the dive.
+    pub index: u32,
+    /// World metres.
+    pub pos: Vec2,
+    /// Depth, metres.
+    pub depth: f32,
+    /// `sinking`, `armed` or `spent`.
+    pub state: &'static str,
+}
+
 /// Everything the spectator map draws besides the walls, in tick order.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct SpectatorLog {
@@ -96,6 +109,8 @@ pub struct SpectatorLog {
     pub now: Option<WaveFocus>,
     /// The creatures now, in id order.
     pub creatures: Vec<CreatureMark>,
+    /// The clatter charges thrown this dive, in launch order.
+    pub charges: Vec<ChargeMark>,
     /// Bumped whenever anything above changes (redraw trigger).
     pub generation: u64,
 }
@@ -159,6 +174,7 @@ pub(super) fn record_spectator_log(
     mut impacts: MessageReader<HullImpact>,
     mut dry: MessageReader<DryClick>,
     creatures: Query<&Creature>,
+    rack: Option<Res<ClatterState>>,
     mut log: ResMut<SpectatorLog>,
 ) {
     let now = focus.iter().next().copied();
@@ -225,6 +241,21 @@ pub(super) fn record_spectator_log(
     marks.sort_by_key(|m| m.id);
     if marks != log.creatures {
         log.creatures = marks;
+        changed = true;
+    }
+    let charges: Vec<ChargeMark> = rack.map_or_else(Vec::new, |r| {
+        r.charges
+            .iter()
+            .map(|c| ChargeMark {
+                index: c.index,
+                pos: Vec2::new(c.pos.x, c.pos.y),
+                depth: c.pos.z,
+                state: c.state_label(),
+            })
+            .collect()
+    });
+    if charges != log.charges {
+        log.charges = charges;
         changed = true;
     }
     if changed {

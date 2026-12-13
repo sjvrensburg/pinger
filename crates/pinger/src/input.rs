@@ -36,6 +36,7 @@
 //! | [`ToggleHeater`] | `X` | D-pad right | toggles the `heater` lever |
 //! | [`ToggleThrusters`] | `C` | Select | toggles the `thrusters` lever |
 //! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
+//! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
 //!
 //! The axes are spring-loaded: the lever follows the key or stick every
 //! frame and returns to 0 on release. Buttons act once per press
@@ -161,6 +162,11 @@ pub struct ToggleThrusters;
 #[action_output(bool)]
 pub struct Manipulator;
 
+/// Dive: throw a clatter charge (P3-07).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ThrowDecoy;
+
 /// Keyboard and gamepad → [`PendingCommands`]. Added by
 /// [`PingerCorePlugin`](crate::PingerCorePlugin) when
 /// [`human_input_available`]; needs `InputPlugin`, `StatesPlugin`, the
@@ -203,6 +209,7 @@ impl Plugin for HumanInputPlugin {
         on_press::<Blow>(app, |p| push(p, PilotAction::Blow));
         on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
         on_press::<Manipulator>(app, |p| push(p, PilotAction::Manipulator));
+        on_press::<ThrowDecoy>(app, |p| push(p, PilotAction::Decoy));
         on_press::<TrimUp>(app, |p| lever(p, |l| l.trim = trim_up(l.trim)));
         on_press::<TrimDown>(app, |p| lever(p, |l| l.trim = trim_down(l.trim)));
         on_press::<SilentRunning>(app, |p| {
@@ -384,6 +391,7 @@ fn spawn_dive_controls(mut commands: Commands) {
     button::<DiveControls, ToggleHeater>(c, ctx, &[K::KeyX], &[G::DPadRight]);
     button::<DiveControls, ToggleThrusters>(c, ctx, &[K::KeyC], &[G::Select]);
     button::<DiveControls, Manipulator>(c, ctx, &[K::KeyE], &[G::South]);
+    button::<DiveControls, ThrowDecoy>(c, ctx, &[K::KeyG], &[G::RightTrigger2]);
 }
 
 /// A button action `A` in context `C` bound to `keys` and `buttons`.

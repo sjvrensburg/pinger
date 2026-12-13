@@ -36,6 +36,7 @@ LB/RB (L1/R1).
 | Heater on/off | `X` | D-pad right | `heater` lever |
 | Thrusters on/off | `C` | Select | `thrusters` lever |
 | Manipulator arm | `E` | South (A) | `PilotAction::Manipulator` |
+| Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
 
 Notes:
 

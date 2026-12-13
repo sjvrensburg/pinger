@@ -52,8 +52,8 @@ pub use observation::{
     SonarReadout, SonarReady, SoundBand, SwitchLamp, WarningKind,
 };
 pub use oracle::{
-    OracleCreature, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge, OracleNavNode,
-    OraclePoint, OracleResources, OracleSwitches,
+    OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,
+    OracleNavNode, OraclePoint, OracleResources, OracleSwitches,
 };
 pub use replay::{Checkpoint, Checksum, Note, PingRec, PingRecError, PingRecHeader};
 pub use scope::{ScopeFrame, ScopeOrientation};

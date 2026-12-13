@@ -22,7 +22,7 @@ games at once. Encounter and survival definition: open question Q62. Re-run afte
 | P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
 | P3-05 | Latcher | P3-04, P2-08 | E | done (965e083) |
 | P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b df04039) |
-| P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | todo |
+| P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | done (SHA) |
 | P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | done (6d80a0b) |
 | P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
@@ -141,6 +141,20 @@ games at once. Encounter and survival definition: open question Q62. Re-run afte
 - **Spec:** A throwable that sinks (simple ballistic + drag) and, after impact, emits 3–6 ping-like clicks
   (SL 150) over 10 s. Limited inventory (3 in the vertical slice).
 - **Acceptance:** a Listener investigating a charge's origin can be led away from the sub (scenario test).
+- **Built:** `crates/pinger/src/vessel/clatter.rs` (`ClatterPlugin`, `assets/tuning/clatter.ron`). A rack of 3 per
+  dive; each `PilotAction::Decoy` throws one (12 m/s along the heading, 15° down, plus the sub's velocity; key `G`,
+  right trigger) with a 100 dB Low `clatter.launch` thunk (own sound). It sinks with linear drag (terminal 1.5 m/s),
+  lodges where it first hits rock, and arms on landing (or after 15 s in flight); then 3–6 clicks seeded per charge
+  over 10 s, `EmissionKind::ClatterClick` (150 dB, High), heard by creatures like any impulse and by the pilot as
+  non-self `clatter.click` cues (`EmissionKind::is_foreign`); clicks are not pings and never light the scope.
+  `ClatterState` is hashed. Fair: `HudFrame.decoys` and the HUD's `DECOYS` row; oracle: `OracleObservation.decoys`;
+  the spectator map draws the charges. Decisions Q68–Q70. Tests: `crates/pinger/tests/ai_clatter.rs` (rack and
+  no-op fourth throw, floor and wall landings never in rock, click count/timing/seeding and no wave ping, cues,
+  determinism/replay/hash, fairness). Acceptance (`decoy_and_control_go_opposite_ways`, 3 seeds;
+  `ai_clatter_decoy_sweep`, ignored, 50 seeds, release ~30 s): a dark sub in B pings twice with a Listener 40–52 m
+  off and throws a charge to its flank; the Listener's target goes to the charge, it never hits the sub and ends
+  farther away (it searches, gives up, goes home) in **50/50**; the control without the throw is struck in **50/50**.
+  `ai_clatter_write_demo` (ignored) writes the decoy run as a replayable `.pingrec` (for `scripts/replay-video.sh`).
 
 ### P3-08 · AI debug overlays
 - **Spec:** Toggle with F3 (P0-06): each creature's state label, last heard origin estimate (with σ circle),

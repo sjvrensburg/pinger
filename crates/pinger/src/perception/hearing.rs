@@ -35,10 +35,12 @@
 //! # Own sounds: `self` cues
 //! A sound counts as the sub's own when it starts within a hull length
 //! ([`MotionTuning::hull_length_m`]) of the sub (the P2-18 rule: emissions
-//! carry no source id) and is not a creature's
-//! ([`EmissionKind::is_creature`]): an attached Latcher's scrape
-//! (`latcher.scrape`, P3-05) starts on the hull but is a contact, heard as
-//! a world cue with a bearing (open question Q41). Own sounds are never run through the ledger (the
+//! carry no source id) and is not foreign
+//! ([`EmissionKind::is_foreign`]: a creature's, or a clatter charge's
+//! click): an attached Latcher's scrape (`latcher.scrape`, P3-05) starts
+//! on the hull but is a contact, heard as a world cue with a bearing (open
+//! question Q41), and so is a charge's click however near it lies (P3-07,
+//! Q68). Own sounds are never run through the ledger (the
 //! ear marks them delivered at once); they become **self cues**, heard at
 //! once, never masked, the way a pilot hears their own scrubber:
 //!
@@ -69,7 +71,8 @@
 //!   | `Pump` | `pump` | `Ping(Sweep)` | `ping.sweep` |
 //!   | `VentHiss` | `vent_hiss` | `Ping(Pulse)` | `ping.pulse` |
 //!   | `Flood` | `flood` | `LatcherScrape` | `latcher.scrape` |
-//!   | | | `ListenerPresence` | `listener.presence` |
+//!   | `ClatterClick` | `clatter.click` | `ListenerPresence` | `listener.presence` |
+//!   | `ClatterLaunch` | `clatter.launch` | | |
 //!
 //! * `level_db`, `snr_db`: received level and its margin over the noise,
 //!   whole dB.
@@ -316,6 +319,8 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
         EmissionKind::Ping(PingKind::Pulse) => "ping.pulse",
         EmissionKind::LatcherScrape => "latcher.scrape",
         EmissionKind::ListenerPresence => "listener.presence",
+        EmissionKind::ClatterClick => "clatter.click",
+        EmissionKind::ClatterLaunch => "clatter.launch",
     }
 }
 
@@ -474,7 +479,7 @@ impl HearingState {
         let own: Vec<SoundInFlight> = sounds
             .emitted_on(tick)
             .filter(|s| {
-                !s.emission.kind.is_creature()
+                !s.emission.kind.is_foreign()
                     && distance(s.emission.pos, input.pos) <= input.hull_length_m
             })
             .copied()

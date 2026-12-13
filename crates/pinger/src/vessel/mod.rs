@@ -40,6 +40,9 @@
 //! 7. The sub's [`WaveFocus`] follows: position, heading as a unit vector
 //!    (`(sin h, cos h)`: north `+y`, clockwise), depth `z`.
 //!
+//! The clatter charges (P3-07, [`clatter`]) run after this step: a
+//! `PilotAction::Decoy` throws one.
+//!
 //! The wave fires the sub's pings from its ping emissions
 //! ([`crate::wave::PingRequest`]): in a dive, `PilotAction::Ping` never
 //! reaches the wave directly.
@@ -52,6 +55,7 @@
 //! capacitor's jitter stream is the run seed's `"vessel/sonar"`
 //! ([`pinger_vessel::SONAR_STREAM`]), seeded on entering the dive.
 
+pub mod clatter;
 pub mod dive;
 pub mod dive_end;
 pub mod impact;
@@ -66,6 +70,7 @@ use pinger_vessel::{
     SystemSwitches, TrimState, VesselState,
 };
 
+pub use clatter::{ClatterCharge, ClatterPlugin, ClatterState, ClatterSystems, ClatterTuning};
 pub use dive::{DIVE_SELECT_ID, DiveStart, DiveTuning, EnterDiveOnTitle, SPAWN_HEADING_RAD};
 pub use dive_end::DiveEnded;
 pub use impact::{HullImpact, ImpactTuning};
@@ -235,7 +240,8 @@ pub struct VesselPlugin;
 
 impl Plugin for VesselPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SoundEmitted>()
+        app.add_plugins(ClatterPlugin)
+            .add_message::<SoundEmitted>()
             .add_message::<ResourceAlarm>()
             .add_message::<HullImpact>()
             .add_message::<DryClick>()

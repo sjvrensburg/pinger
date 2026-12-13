@@ -151,6 +151,38 @@ pub struct OracleCreature {
     pub footprint: Option<OracleFootprint>,
 }
 
+/// One clatter charge thrown this dive, as it truly is (oracle only,
+/// P3-07).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct OracleDecoy {
+    /// Launch order in the dive, from 0.
+    pub index: u32,
+    /// Metres east.
+    pub x_m: f32,
+    /// Metres north.
+    pub y_m: f32,
+    /// Depth, metres (positive down).
+    pub z_m: f32,
+    /// Velocity east, m/s.
+    pub vx_mps: f32,
+    /// Velocity north, m/s.
+    pub vy_mps: f32,
+    /// Velocity down, m/s.
+    pub vz_mps: f32,
+    /// `sinking` (not armed yet), `armed` (clicking) or `spent`.
+    pub state: String,
+    /// It lies against rock.
+    pub landed: bool,
+    /// The fixed tick it was thrown on.
+    pub launched_tick: u64,
+    /// Clicks still to come (0 until it arms).
+    pub clicks_left: u32,
+    /// The fixed tick of its next click, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_click_tick: Option<u64>,
+}
+
 /// One node of the navigation graph.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

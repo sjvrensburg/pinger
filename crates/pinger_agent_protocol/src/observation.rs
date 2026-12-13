@@ -243,6 +243,10 @@ pub struct HudFrame {
     /// The sonar capacitor gauge (P2-17); absent until the capacitor exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sonar: Option<SonarGauge>,
+    /// Clatter charges (decoys, P3-07) left in the rack: what
+    /// `PilotAction::Decoy` can still throw. Absent outside a dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decoys: Option<u8>,
 }
 
 /// One fathometer sounding. Mirrors `pinger::perception::TraceSample`.

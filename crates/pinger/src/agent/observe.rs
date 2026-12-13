@@ -174,6 +174,7 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
                 pulse: g.ready.pulse,
             },
         }),
+        decoys: h.decoys,
     }
 }
 

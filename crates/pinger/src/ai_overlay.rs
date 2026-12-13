@@ -199,8 +199,8 @@ pub fn depth_offset_label(dz_m: f32) -> String {
     }
 }
 
-/// The sub's own running (continuous) sources recorded on `tick`: not a
-/// creature's, starting within `hull_length_m` of the sub (the
+/// The sub's own running (continuous) sources recorded on `tick`: not
+/// foreign (a creature's), starting within `hull_length_m` of the sub (the
 /// hydrophone's own-sound rule), with a finite level.
 pub fn sub_running_sources(
     sounds: &SoundsInFlight,
@@ -213,7 +213,7 @@ pub fn sub_running_sources(
         .map(|s| s.emission)
         .filter(|e| {
             e.kind.is_continuous()
-                && !e.kind.is_creature()
+                && !e.kind.is_foreign()
                 && e.source_level_db.is_finite()
                 && distance(e.pos, sub) <= hull_length_m
         })

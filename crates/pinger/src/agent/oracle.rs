@@ -18,6 +18,9 @@
 //!   [`ListenerBody`] (on the same entity, or the body with the same id). A
 //!   `ListenerBody` that belongs to no creature (scripted, e.g. in tests)
 //!   is listed too, with state `body`.
+//! * `decoys`: every clatter charge thrown this dive (P3-07), in launch
+//!   order: position, velocity, `sinking` / `armed` / `spent`, landed, the
+//!   launch tick, the clicks to come and the next one's tick.
 //! * `nav`: the dive's nav graph ([`CreatureNav`]), with
 //!   `ObsConfig.oracle_nav` (default on). The same in every observation of a
 //!   dive; sent each time so any one observation stands alone (Q56).
@@ -27,9 +30,9 @@
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{
-    ObsConfig, OracleCreature, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,
-    OracleNavNode, OracleObservation, OraclePoint, OracleResources, OracleSector, OracleSonar,
-    OracleSwitches, OracleVessel, TrimSetting,
+    ObsConfig, OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav,
+    OracleNavEdge, OracleNavNode, OracleObservation, OraclePoint, OracleResources, OracleSector,
+    OracleSonar, OracleSwitches, OracleVessel, TrimSetting,
 };
 use pinger_core::DensityField;
 use pinger_core::TrenchPos;
@@ -42,7 +45,7 @@ use super::observe::the_sub;
 use crate::ai::{Creature, CreatureNav, ListenerBody};
 use crate::trench::CurrentSector;
 use crate::tuning::Tuned;
-use crate::vessel::Vessel;
+use crate::vessel::{ClatterCharge, ClatterState, Vessel};
 
 /// The oracle data (true state) of `world` (see the [module docs](self)).
 pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
@@ -70,6 +73,27 @@ pub fn oracle(world: &World, cfg: &ObsConfig) -> OracleObservation {
         sonar,
         creatures: creatures(world),
         nav,
+        decoys: world
+            .get_resource::<ClatterState>()
+            .map_or_else(Vec::new, |s| s.charges.iter().map(oracle_decoy).collect()),
+    }
+}
+
+/// One clatter charge as it truly is.
+pub fn oracle_decoy(c: &ClatterCharge) -> OracleDecoy {
+    OracleDecoy {
+        index: c.index,
+        x_m: c.pos.x,
+        y_m: c.pos.y,
+        z_m: c.pos.z,
+        vx_mps: c.vel.x,
+        vy_mps: c.vel.y,
+        vz_mps: c.vel.z,
+        state: c.state_label().into(),
+        landed: c.landed,
+        launched_tick: c.launched_tick,
+        clicks_left: c.clicks_left(),
+        next_click_tick: c.clicks.get(c.clicked as usize).copied(),
     }
 }
 

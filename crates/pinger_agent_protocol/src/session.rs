@@ -29,7 +29,7 @@ use crate::observation::{
     ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel,
     PassiveReadout, Severity, SonarReadout,
 };
-use crate::oracle::{OracleCreature, OracleNav};
+use crate::oracle::{OracleCreature, OracleDecoy, OracleNav};
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
 
@@ -366,6 +366,9 @@ pub struct OracleObservation {
     /// dive; sent each time so any observation stands on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nav: Option<OracleNav>,
+    /// Every clatter charge thrown this dive, in launch order (P3-07).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decoys: Vec<OracleDecoy>,
 }
 
 /// One observation as a session sends it ([`Response::Observation`],

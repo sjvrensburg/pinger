@@ -61,7 +61,10 @@ pub enum PilotAction {
     Retrim,
     /// Use the manipulator arm (pick up a recorder, phase 6).
     Manipulator,
-    /// Release a decoy (later phases).
+    /// Throw a clatter charge (a decoy, P3-07) along the heading: it sinks,
+    /// lands and then clicks like a ping for about 10 s, so creatures that
+    /// hunt by ear go to it. Does nothing with the rack empty
+    /// (`HudFrame.decoys`).
     Decoy,
 }
 

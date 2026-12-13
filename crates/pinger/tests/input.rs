@@ -108,6 +108,7 @@ fn keys_map_to_pilot_commands() {
     assert_eq!(tap(&mut app, KeyCode::KeyB), [PilotAction::Blow]);
     assert_eq!(tap(&mut app, KeyCode::KeyV), [PilotAction::Flood]);
     assert_eq!(tap(&mut app, KeyCode::KeyE), [PilotAction::Manipulator]);
+    assert_eq!(tap(&mut app, KeyCode::KeyG), [PilotAction::Decoy]);
 
     // Trim lever: one notch per press, stopping at the ends.
     assert_eq!(levers(&app).trim, TrimSetting::Neutral);
