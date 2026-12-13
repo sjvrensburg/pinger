@@ -10,7 +10,13 @@ publish.workspace = true
 pinger_core.workspace = true
 pinger_acoustics.workspace = true
 pinger_trench.workspace = true
-# Added as phase 4 needs them: petgraph, noise, rand, rand_chacha, rayon, image.
+glam.workspace = true
+petgraph.workspace = true
+rand_chacha.workspace = true
+ron.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+# Added as later phase-4 tasks need them: noise, rayon (P4-03), image (P4-08).
 
 [dev-dependencies]
 proptest.workspace = true

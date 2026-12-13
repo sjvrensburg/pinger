@@ -1,0 +1,61 @@
+// Procedural sector generator (pinger_procgen::GenConfig, P4-01/P4-02).
+// Loaded by `cargo trenchgen` (--config overrides); the game reads it from P4-10.
+// Metres everywhere, depth positive down. A field left out takes the struct
+// default, which equals this file: keep sections complete.
+// Defaults and their reasons: open questions Q73-Q77.
+(
+    band: (
+        // The vertical slice: one 200 m band (slices 3000-3195 m, 5 m apart)
+        // on a 640 x 640 m footprint (Q73).
+        top_m: 3000.0,
+        slice_count: 40,
+        width_cells: 640,
+        height_cells: 640,
+        // Rock between any chamber and the sector's sides / top and bottom slice.
+        side_margin_m: 24.0,
+        roof_margin_m: 6.0,
+    ),
+    chambers: (
+        count: (min: 6, max: 8),
+        // Vertical ellipsoids: horizontal radius and half the open height.
+        radius_m: (min: 30.0, max: 55.0),
+        half_height_m: (min: 14.0, max: 24.0),
+        // Poisson-disc spacing: rock beside, or above/below, every other chamber.
+        min_rock_horizontal_m: 30.0,
+        min_rock_vertical_m: 15.0,
+        // The entry chamber's centre, below the band top (clamped so it fits).
+        entry_centre_below_top_m: (min: 24.0, max: 40.0),
+        placement_attempts: 4000,
+    ),
+    passages: (
+        // Capsule radii; twice the radius must be >= min_clearance_m (Q74).
+        tunnel_radius_m: (min: 8.0, max: 10.5),
+        chimney_radius_m: (min: 9.0, max: 11.0),
+        min_clearance_m: 15.0,
+        // Thermocline chimneys: rock kept between the shaft and the chamber rims,
+        // bare shaft between the two chambers, how far the shaft's middle may
+        // stray from the slot's middle, and the most horizontal offset between
+        // the two chambers.
+        chimney_wall_m: 6.0,
+        chimney_rock_m: (min: 15.0, max: 35.0),
+        chimney_jitter_m: 6.0,
+        chimney_max_offset_m: 40.0,
+        // Loops beyond the minimum (2-edge-connected), each picked among the
+        // N cheapest passages that keep both ends under max_degree (Q76).
+        extra_loops: (min: 0, max: 1),
+        extra_loop_choices: 3,
+        max_degree: 4,
+        // Longer passages, or ones cutting through a chamber, cost this much more.
+        max_length_m: 300.0,
+        avoid_penalty_m: 1000.0,
+    ),
+    // Where thermoclines may lie (Q75): the graph puts a vertical chimney
+    // across each whole slot and keeps chamber middle thirds out of it;
+    // P4-05 picks the depth inside the slot.
+    thermoclines: [
+        (
+            depth_m: (min: 3095.0, max: 3110.0),
+            energy_loss: (min: 0.95, max: 0.98),
+        ),
+    ],
+)
