@@ -576,7 +576,7 @@
           "minimum": 0
         },
         "signature_id": {
-          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse` (the signature sheet of P5-05\nadds more; skip unknown ones).",
+          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse`, and the creatures'\n`latcher.scrape` and `listener.presence` (the signature sheet of P5-05\nadds more; skip unknown ones).",
           "type": "string",
           "default": ""
         },

@@ -236,6 +236,27 @@ fn navigator_keeps_the_route_for_a_refreshed_target() {
 }
 
 #[test]
+fn navigator_arrives_at_the_target_even_off_the_route() {
+    let g = line();
+    let mut nav = Navigator::default();
+    // Planned from node 0 toward a target near node 3 ...
+    let target = TrenchPos::new(41.0, 19.0, 3050.0);
+    let s = nav.steer(&g, TrenchPos::new(-5.0, 0.0, 3050.0), target, 2.0);
+    assert_eq!(s.waypoint, Some(g.nodes()[0].pos));
+    // ... but carried straight there (the game's shortcut): it has arrived
+    // and holds, though it never passed nodes 0 to 3.
+    let s = nav.steer(&g, TrenchPos::new(40.0, 18.5, 3050.0), target, 2.0);
+    assert_eq!(
+        s,
+        Steer {
+            waypoint: None,
+            arrived: true
+        }
+    );
+    assert_eq!(nav.route().1, nav.route().0.len());
+}
+
+#[test]
 fn final_target_depth_is_clamped_to_the_goal_band() {
     let mut g = NavGraph::new(&[]);
     g.add_node(

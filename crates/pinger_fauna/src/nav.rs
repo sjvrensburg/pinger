@@ -399,6 +399,11 @@ pub struct Steer {
 /// target near the same goal node keeps the route (a hunt refreshing its
 /// estimate does not replan).
 ///
+/// A creature within the arrive radius of the final target has arrived,
+/// whatever nodes of the route it did not pass (the game moves bodies
+/// straight across open water, P3-06b; P3-12 found an investigation that
+/// never ended because its route's first node was never passed).
+///
 /// When the route is first planned the start node is skipped if the
 /// creature is already at least as close to the following point as the
 /// start node is (it is past it), so a creature between two nodes does not
@@ -448,6 +453,15 @@ impl Navigator {
             };
         }
         let final_point = final_point(nav, goal, target);
+        // Already at the target (e.g. the game's straight-line shortcut
+        // skipped the route's nodes): arrived, whatever nodes are left.
+        if distance(pos, final_point) <= arrive_radius_m {
+            self.next = self.route.len();
+            return Steer {
+                waypoint: None,
+                arrived: true,
+            };
+        }
         while let Some(n) = self.route.get(self.next).and_then(|&id| nav.node(id)) {
             if distance(pos, n.pos) > arrive_radius_m {
                 return Steer {

@@ -69,6 +69,7 @@
 //!   | `Pump` | `pump` | `Ping(Sweep)` | `ping.sweep` |
 //!   | `VentHiss` | `vent_hiss` | `Ping(Pulse)` | `ping.pulse` |
 //!   | `Flood` | `flood` | `LatcherScrape` | `latcher.scrape` |
+//!   | | | `ListenerPresence` | `listener.presence` |
 //!
 //! * `level_db`, `snr_db`: received level and its margin over the noise,
 //!   whole dB.
@@ -314,6 +315,7 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
         EmissionKind::Ping(PingKind::Sweep) => "ping.sweep",
         EmissionKind::Ping(PingKind::Pulse) => "ping.pulse",
         EmissionKind::LatcherScrape => "latcher.scrape",
+        EmissionKind::ListenerPresence => "listener.presence",
     }
 }
 

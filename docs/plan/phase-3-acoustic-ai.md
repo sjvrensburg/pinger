@@ -8,6 +8,11 @@ discipline and the thermocline drop.
 scripted Listener encounter in `test_sector` by using the thermocline drop in â‰¥ 60 % of 50 seeded runs. A
 `reckless` bot does so in â‰¤ 20 %. That gap is the first automated evidence for pillar 1.
 
+**Gate result (P3-12, `agent_threat_bots_gate`, 2026-12-13):** **met.** `cautious` survives the scripted
+Listener encounter by the thermocline drop in **49/50 (98 %)** seeded runs; `reckless` survives **0/50 (0 %)**
+(every reckless dive is breached before it reaches the shaft). 100 games, ~10 200 game s, ~60 s wall at 16
+games at once. Encounter and survival definition: open question Q62.
+
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
 | P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | done (3245706) |
@@ -21,7 +26,7 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
 | P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | todo |
 | P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
 | P3-11 | Oracle observation channel | P2-14, P3-06 | G | done (bdaab0a) |
-| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | todo |
+| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done |
 
 ---
 
@@ -209,3 +214,14 @@ scripted Listener encounter in `test_sector` by using the thermocline drop in â‰
   neutral, and uses the thermocline drop if the threat cue closes in. `reckless`: pulses often and runs at full
   throttle. Both use the fair channel only. Their decision logs (why it ran dark at tick N) go into replay notes.
 - **Acceptance:** the phase gate above.
+- **Done:** `pinger_bots::{Cautious, Reckless}` drive an inner `WaypointPilot` (now composable: `max_throttle`,
+  `look_ping`); `cautious` keeps `ThreatEars` over the fair `HeardCue`s and runs dark, crosses thermocline
+  shafts by the drop and waits out the hunt (doctrine Q63); every decision is a replay note. Game side: the
+  Listener is now audible while it moves (`listener.presence`, Q60), the dive start is a tunable (`dive.ron`,
+  Q61), and `Navigator::steer` arrives at a target off its route (Q64a; a stuck investigation at a target in
+  rock stays open, Q64b). The encounter (chamber B, the Bâ€“C chimney, chamber C; one Listener; per-seed starts
+  through tunables only) is `crates/pinger/tests/support/threat_encounter.rs` (Q62). Tests:
+  `crates/pinger/tests/agent_threat_bots.rs` (`agent_threat_bots_gate`, ignored: 50 seeds per bot in parallel,
+  a table, an oracle account of the Listener per run, `--replay` of one run per bot; `threat_bots_smoke`,
+  always on), `agent_session.rs` (`the_dive_start_is_a_tunable`), `ai_listener.rs` (presence heard only while
+  moving), unit tests in `pinger_bots` and `pinger_fauna::nav`.

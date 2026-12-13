@@ -66,7 +66,7 @@ use pinger_vessel::{
     SystemSwitches, TrimState, VesselState,
 };
 
-pub use dive::{DIVE_SELECT_ID, EnterDiveOnTitle, SPAWN_HEADING_RAD};
+pub use dive::{DIVE_SELECT_ID, DiveStart, DiveTuning, EnterDiveOnTitle, SPAWN_HEADING_RAD};
 pub use dive_end::DiveEnded;
 pub use impact::{HullImpact, ImpactTuning};
 

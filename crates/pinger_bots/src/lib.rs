@@ -9,7 +9,10 @@
 //! * [`map`]: a crude occupancy map from the scope and fathometer;
 //! * [`nav`]: dead reckoning from compass and speed log;
 //! * [`waypoint_pilot`]: the phase-2 gate bot, which flies a briefing from
-//!   the fair channel only.
+//!   the fair channel only;
+//! * [`cautious`] and [`reckless`]: the phase-3 gate bots (P3-12), the same
+//!   route flown quietly (running dark on a heard threat, crossing the
+//!   thermocline by the drop) and loudly.
 //!
 //! ```no_run
 //! use std::process::Command;
@@ -31,18 +34,22 @@
 //! ```
 
 pub mod briefing;
+pub mod cautious;
 pub mod geom;
 pub mod map;
 pub mod nav;
 pub mod policy;
+pub mod reckless;
 pub mod runner;
 pub mod transport;
 pub mod waypoint_pilot;
 
 pub use briefing::{Briefing, Leg, LegKind, Waypoint};
+pub use cautious::{Cautious, CautiousConfig, CautiousStats, ThreatEars};
 pub use geom::Xy;
 pub use map::{MapConfig, Occupancy, OccupancyMap};
 pub use policy::{Policy, PolicyStatus};
+pub use reckless::{Reckless, reckless_config};
 pub use runner::{RunConfig, RunLimits, RunOutcome, RunReport, run, run_with_hook};
 pub use transport::{FnTransport, Transport, TransportError};
 pub use waypoint_pilot::{PilotConfig, WaypointPilot};

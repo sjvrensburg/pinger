@@ -225,6 +225,49 @@ target/release/pinger --replay out/run.pingrec    # watch it
 
 or simply `scripts/watch-bot.sh 16`.
 
+### Threat bots
+
+Two bots for the phase-3 gate (P3-12), both on the fair channel only, both
+flying a briefing through an inner `WaypointPilot`, both ending on `dive_end`:
+
+- `Cautious` (`pinger_bots::cautious`, `CautiousConfig`): silent running and
+  neutral trim all the way; no pings on a transit leg, Ticks with an
+  occasional Sweep in passages, never a Pulse. `ThreatEars` follow the
+  loudest non-self `HeardCue` (any of them is a threat). On one it runs dark
+  (everything off, throttle 0) and listens; if the cue **closes in** (rose
+  ≥ 3 dB in 6 s, ≥ 82 dB, or a steady bearing for 4 s) and a thermocline
+  shaft is within 40 m, it makes for the mouth and drops. Thermocline shafts
+  are always crossed by the **drop**: flood, everything off, sink, blow 32 m
+  below the thermocline, wait dark ≥ 75 s (and 25 s after the last threat
+  cue), fly on without a retrim. Every decision is a replay `note`
+  (`cautious: ...`). `stats()` counts alerts, drops and closings.
+- `Reckless` (`reckless_config()`): the same pilot at full throttle with a
+  Pulse look-ahead every ~4 s; cues ignored.
+
+Both report `RunConfig`s with `threat_limits()` (600 game s; `cautious` also
+asks for `heard` events as salient). The Listener is audible while it moves
+(`listener.presence`, Low band, louder the faster it goes, silent at rest;
+Q60). Doctrine and numbers: open question Q63.
+
+The encounter (`crates/pinger/tests/support/threat_encounter.rs`, Q62): the
+sub starts at rest in chamber B near the B–C chimney, one Listener rests
+elsewhere in B, and the briefing goes down the chimney across the thermocline
+and across C to the C–D tunnel. The starts vary per seed and are set only
+through `reset` `tunables` (`dive` for the sub's start, `dive.ron`, Q61;
+`creatures` for the Listener), so every run's `.pingrec` replays. Survival is
+"the dive did not end and the bot reached the C–D tunnel mouth".
+
+The gate, `crates/pinger/tests/agent_threat_bots.rs` (`agent_threat_bots_gate`,
+ignored; `PINGER_AGENT_TESTS=1 scripts/check.sh` or
+`cargo test --release -p pinger --test agent_threat_bots -- --ignored`): 50
+seeds per bot in parallel (`THREAT_SEEDS`, `THREAT_JOBS`), a table per run
+(verdict, hits, drops, closings, game time, first threat), an oracle account of what the
+Listener did (each replay re-run in an oracle session by the harness only;
+`THREAT_TRACE=cautious-06` prints one run's Listener every 10 s), and
+`pinger --replay` of one run per bot. Replays land in
+`target/tmp/agent-threat-bots/`. `threat_bots_smoke` (always on) plays one
+seed of each.
+
 ## Files
 
 | File | What |
@@ -236,7 +279,7 @@ or simply `scripts/watch-bot.sh 16`.
 
 Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 byte planes, layout and quantisation in `pinger_agent_protocol::scope`; `screenshot` in P1-14: the whole CRT screen with every effect as a base64 PNG, `headless-gpu` only, default 960×540 (`--screen-size`), about 0.9 MB of JSON with the noise floor on, and `screenshot.tick` is the tick it shows, 2 ticks behind the observation; HUD, fathometer and impacts in phase 2; `passive` in P2-18: the ambient sweep's beam bearing, range and faint dots relative to the sub, also drawn into the scope's PNG raster, dots optional with `obs.passive_dots`;
 `heard` in P3-10: what the hydrophone hears, `active` and `recent` cues with a signature, band, whole-dB level and SNR, a bearing jittered and rounded to 5°, `above`/`level`/`below`, onset tick and duration; a world sound appears only after its travel time and only if it beats the ambient plus the sub's own noise, so running dark hears more; the sub's own systems, pings and impacts are `is_self` cues with no bearing; a new cue that is not the sub's own also raises a `heard` event (salient by default; `wait_until` `heard_new_cue`); never an origin or a range;
-`dive_end` in P3-06: present once the dive is over (`tick`, `cause`: `hull_breached` when the hull reaches 0 %), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0), so an agent should `reset`;
+`listener.presence` in P3-12: a moving Listener's wash, a non-self Low cue that rises as it comes; `dive_end` in P3-06: present once the dive is over (`tick`, `cause`: `hull_breached` when the hull reaches 0 %), with a one-time `dive_ended` event; from then on the sub ignores levers and actions (everything off, throttle 0), so an agent should `reset`;
 `UiScreen` in P6-01). Every new field is optional.
 
 ## Examples

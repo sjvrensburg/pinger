@@ -47,8 +47,9 @@
 //!    hull is a hit ([`ListenerContact`]). Then [`AiSystems::Emit`] (before
 //!    the passive sweep and `AcousticsSystems::Record`, so both see this
 //!    tick's sounds whatever the executor does): creatures write their
-//!    sounds (`SoundEmitted`): the Latcher's scrape. Each remembers what it
-//!    wrote (`Creature::own_sounds`).
+//!    sounds (`SoundEmitted`): the Latcher's scrape, a moving Listener's
+//!    presence ([`PresenceTuning`], Q60). Each remembers what it wrote
+//!    (`Creature::own_sounds`).
 //! 3. `AcousticsSystems::Record`: the store records the tick's sounds.
 //! 4. [`AiSystems::Think`] (after it):
 //!    1. **Hear** ([`perception::hear`]): own sounds skipped, arrivals through the ledger,
@@ -88,7 +89,7 @@
 //! # Fairness (ADR 0008)
 //! Nothing a creature is, does or knows reaches the fair observation: the
 //! pilot perceives creatures only through the existing channels (the
-//! hydrophone's cues, e.g. `latcher.scrape`; the scope; impacts). The
+//! hydrophone's cues, e.g. `latcher.scrape` and `listener.presence`; the scope; impacts). The
 //! replay viewer's spectator map draws them (oracle presentation,
 //! [`crate::viewer`]).
 //!
@@ -117,7 +118,7 @@ use pinger_acoustics::ledger::{Ledger, LedgerTuning};
 use pinger_acoustics::timing::WaveTiming;
 use pinger_agent_protocol::UiCommand;
 use pinger_core::units::FIXED_TICK_HZ;
-use pinger_core::{Seed, StableHasher, TrenchPos};
+use pinger_core::{Band, Emission, EmissionKind, Seed, StableHasher, TrenchPos};
 use pinger_fauna::{
     BRAIN_STREAM, Brain, BrainInputs, CreatureBrain, FaunaTuning, NavGraph, OwnState,
     SpeciesTuning, Territory, Touch, brain::patrol_by_name, creature_rng, test_sector_nav,
@@ -175,6 +176,86 @@ pub struct CreatureTuning {
     /// The Listener's movement body (its footprint and effects are
     /// `listener_body.ron`).
     pub listener: BodyTuning,
+    /// The sound of the Listener moving (P3-12, open question Q60).
+    pub listener_presence: PresenceTuning,
+}
+
+/// The Listener's presence (`creatures.ron` `listener_presence`; P3-12,
+/// open question Q60): the low wash of its body moving through the water,
+/// "a sub-bass presence felt more than heard, rising when near" (P5-05).
+/// One continuous [`EmissionKind::ListenerPresence`] per tick at its body's
+/// centre while it moves at least `min_speed_mps`, at
+/// `level_db + db_per_doubling · log2(speed / ref_speed_mps)`: silent at
+/// rest, quiet on patrol, loudest hunting. The pilot hears it as the
+/// `listener.presence` cue; the Listener never hears its own.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PresenceTuning {
+    /// Source level at `ref_speed_mps`, dB at 1 m.
+    pub level_db: f32,
+    /// The speed `level_db` is for, m/s (> 0).
+    pub ref_speed_mps: f32,
+    /// Level change per doubling of speed, dB (>= 0).
+    pub db_per_doubling: f32,
+    /// Silent below this speed, m/s (>= 0).
+    pub min_speed_mps: f32,
+    /// Its band.
+    pub band: Band,
+}
+
+impl Default for PresenceTuning {
+    fn default() -> Self {
+        Self {
+            level_db: 110.0,
+            ref_speed_mps: 3.5,
+            db_per_doubling: 12.0,
+            min_speed_mps: 0.25,
+            band: Band::Low,
+        }
+    }
+}
+
+impl PresenceTuning {
+    /// Reject values the runtime cannot run with.
+    pub fn validate(&self) -> Result<(), String> {
+        let finite = [
+            self.level_db,
+            self.ref_speed_mps,
+            self.db_per_doubling,
+            self.min_speed_mps,
+        ]
+        .iter()
+        .all(|v| v.is_finite());
+        if !finite
+            || self.ref_speed_mps <= 0.0
+            || self.db_per_doubling < 0.0
+            || self.min_speed_mps < 0.0
+        {
+            return Err(format!(
+                "presence {self:?}: finite, ref_speed_mps > 0, the rest >= 0"
+            ));
+        }
+        Ok(())
+    }
+
+    /// The presence of a Listener at `pos` moving at `speed_mps` on tick
+    /// `tick` (1-based): one tick of a continuous source, or `None` below
+    /// `min_speed_mps`.
+    pub fn emission(&self, pos: TrenchPos, speed_mps: f32, tick: u64) -> Option<Emission> {
+        if !(speed_mps >= self.min_speed_mps && speed_mps > 0.0) {
+            return None;
+        }
+        let level = self.level_db + self.db_per_doubling * (speed_mps / self.ref_speed_mps).log2();
+        Some(Emission {
+            kind: EmissionKind::ListenerPresence,
+            pos,
+            t: tick.saturating_sub(1) as f64 / FIXED_TICK_HZ,
+            source_level_db: level,
+            band: self.band,
+            duration_s: (1.0 / FIXED_TICK_HZ) as f32,
+            directivity: None,
+        })
+    }
 }
 
 /// The default Latcher home: chamber C's silt bed, west of the centre,
@@ -225,6 +306,7 @@ impl Default for CreatureTuning {
                 accel_mps2: 1.0,
                 contact_gap_m: 1.0,
             },
+            listener_presence: PresenceTuning::default(),
         }
     }
 }
@@ -254,6 +336,9 @@ impl CreatureTuning {
         self.listener
             .validate()
             .map_err(|e| format!("listener.{e}"))?;
+        self.listener_presence
+            .validate()
+            .map_err(|e| format!("listener_{e}"))?;
         for (i, s) in self.spawns.iter().enumerate() {
             if !(s.at.x.is_finite() && s.at.y.is_finite() && s.at.z.is_finite()) {
                 return Err(format!("spawns[{i}].at {:?} must be finite", s.at));
@@ -490,8 +575,9 @@ pub fn sync_listener_bodies(
     }
 }
 
-/// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures scrape the hull;
-/// every creature's `own_sounds` becomes this tick's.
+/// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures scrape the hull,
+/// a moving Listener makes its presence ([`PresenceTuning`]); every
+/// creature's `own_sounds` becomes this tick's.
 pub fn emit_creature_sounds(
     tick: Res<SimTick>,
     tuning: Res<Tuned<CreatureTuning>>,
@@ -500,11 +586,16 @@ pub fn emit_creature_sounds(
 ) {
     for mut c in in_id_order(creatures.iter_mut()) {
         c.own_sounds.clear();
-        if c.attached.is_none() {
-            continue;
-        }
-        if c.species == Species::Latcher {
-            let e = latcher::scrape(c.body.pos, tick.0, &tuning.latcher);
+        let sound = match (c.species, c.attached.is_some()) {
+            (Species::Latcher, true) => Some(latcher::scrape(c.body.pos, tick.0, &tuning.latcher)),
+            (Species::Latcher, false) => None,
+            (Species::Listener, _) => {
+                tuning
+                    .listener_presence
+                    .emission(c.body.pos, c.body.speed(), tick.0)
+            }
+        };
+        if let Some(e) = sound {
             c.own_sounds.push(e);
             out.write(SoundEmitted(e));
         }

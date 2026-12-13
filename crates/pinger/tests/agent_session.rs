@@ -639,6 +639,45 @@ fn reset_starts_the_same_run_again_and_tunables_apply() {
     assert!(s.tick() > 0, "the old game is kept");
 }
 
+/// P3-12: the dive's start is a tunable (`dive.ron`), so a scripted
+/// encounter that starts the sub elsewhere is set up by a reset's tunables
+/// and carried in the replay header.
+#[test]
+fn the_dive_start_is_a_tunable() {
+    let mut s = session(SessionMode::HeadlessCpu, Channel::Oracle);
+    enter_dive(&mut s);
+    let v = s.oracle().and_then(|o| o.vessel).expect("oracle vessel");
+    assert_eq!(
+        (v.x_m, v.y_m, v.z_m),
+        (110.0, 256.0, SPAWN_DEPTH_M),
+        "default: A's centre"
+    );
+    assert_eq!(heading(&s), 0.0, "facing north");
+
+    let mut cfg = s.config().clone();
+    cfg.tunables.insert(
+        "dive".into(),
+        "(start: Some((at: (x: 285.0, y: 350.0, z: 3085.0), heading_deg: 120.0)))".into(),
+    );
+    s.reset_with(cfg.clone()).expect("reset");
+    enter_dive(&mut s);
+    let v = s.oracle().and_then(|o| o.vessel).expect("oracle vessel");
+    assert!(
+        (v.x_m - 285.0).abs() < 0.01
+            && (v.y_m - 350.0).abs() < 0.01
+            && (v.z_m - 3085.0).abs() < 0.05,
+        "{v:?}"
+    );
+    assert_eq!(heading(&s), 120.0);
+    assert!(s.recording().header.tunables["dive"].contains("285.0"));
+
+    cfg.tunables.insert(
+        "dive".into(),
+        "(start: Some((at: (x: NaN, y: 0.0, z: 0.0))))".into(),
+    );
+    assert!(s.reset_with(cfg).is_err(), "a non-finite start is refused");
+}
+
 /// P2-17 through the session: a refused ping shows up in the fair `sonar`
 /// readout (when and which kind, never the charge), the gauge is in the HUD,
 /// and the exact charge is oracle-only.

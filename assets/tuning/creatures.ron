@@ -69,4 +69,19 @@
         accel_mps2: 1.0,
         contact_gap_m: 1.0,
     ),
+    // The Listener's presence (P3-12, open question Q60): the low wash of its
+    // body moving through the water, one continuous Low-band sound per tick
+    // while it moves at least min_speed_mps, at
+    // level_db + db_per_doubling * log2(speed / ref_speed_mps): silent at rest,
+    // ~95 dB on patrol (1.5 m/s), ~104 investigating (2.5), 110 hunting (3.5).
+    // The pilot hears it (`listener.presence`) running dark from ~100 m when it
+    // hunts, ~55 m investigating, ~20 m on patrol (crawling with the scrubber
+    // on: ~70 m hunting); across the thermocline 13 dB less.
+    listener_presence: (
+        level_db: 110.0,
+        ref_speed_mps: 3.5,
+        db_per_doubling: 12.0,
+        min_speed_mps: 0.25,
+        band: Low,
+    ),
 )

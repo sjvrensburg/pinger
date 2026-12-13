@@ -44,7 +44,7 @@ use crate::determinism::{DeterminismSystems, StateHash};
 use crate::hud::HudTuning;
 use crate::perception::{FathometerTuning, HydrophoneTuning, ScopeTuning};
 use crate::runtime::RuntimeMode;
-use crate::vessel::ImpactTuning;
+use crate::vessel::{DiveTuning, ImpactTuning};
 
 /// A struct loaded from `assets/tuning/<NAME>.ron`.
 pub trait Tunable:
@@ -227,6 +227,14 @@ impl Tunable for NoiseTuning {
 
     fn validate(&self) -> Result<(), String> {
         NoiseTuning::validate(self)
+    }
+}
+
+impl Tunable for DiveTuning {
+    const NAME: &'static str = "dive";
+
+    fn validate(&self) -> Result<(), String> {
+        DiveTuning::validate(self)
     }
 }
 
@@ -535,6 +543,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<InFlightTuning>::default(),
             TunablesPlugin::<HydrophoneTuning>::default(),
             TunablesPlugin::<ListenerBodyTuning>::default(),
+            TunablesPlugin::<DiveTuning>::default(),
         ));
     }
 }

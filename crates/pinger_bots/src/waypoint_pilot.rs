@@ -53,6 +53,12 @@ pub struct PilotConfig {
     pub cruise_throttle: f32,
     /// Throttle when the way ahead is not known.
     pub cautious_throttle: f32,
+    /// Most throttle it ever asks for (`0.8` keeps below cavitation; `1.0`
+    /// cavitates).
+    pub max_throttle: f32,
+    /// The ping it looks ahead with: a Sweep aimed where it wants to go
+    /// (`waypoint_pilot`), a Pulse (`reckless`) or a Tick (`cautious`).
+    pub look_ping: PingKind,
     /// A transit leg is done within this distance of its end, metres.
     pub arrive_m: f32,
     /// Stop this close to a shaft's mouth before looking for it, metres.
@@ -93,6 +99,8 @@ impl Default for PilotConfig {
             step_s: 0.5,
             cruise_throttle: 0.75,
             cautious_throttle: 0.4,
+            max_throttle: 0.8,
+            look_ping: PingKind::Sweep,
             arrive_m: 6.0,
             shaft_arrive_m: 2.5,
             sweep_every_s: 6.0,
@@ -178,30 +186,30 @@ pub struct PilotStats {
 
 /// What one decision asks for.
 #[derive(Debug, Clone, Copy)]
-struct Plan {
-    heading: Option<f32>,
-    throttle: f32,
-    depth: f32,
-    ping: Option<(PingKind, Option<f32>)>,
-    hold_s: f32,
+pub(crate) struct Plan {
+    pub(crate) heading: Option<f32>,
+    pub(crate) throttle: f32,
+    pub(crate) depth: f32,
+    pub(crate) ping: Option<(PingKind, Option<f32>)>,
+    pub(crate) hold_s: f32,
 }
 
 /// The gauges read this decision.
 #[derive(Debug, Clone, Copy)]
-struct Gauges {
-    t: f64,
-    pos: Xy,
-    depth: f32,
-    heading: f32,
-    speed: f32,
-    vz: f32,
-    ceiling: Option<f32>,
-    floor: Option<f32>,
-    floor_warning: bool,
-    ceiling_warning: bool,
-    ready_tick: bool,
-    ready_sweep: bool,
-    ready_pulse: bool,
+pub(crate) struct Gauges {
+    pub(crate) t: f64,
+    pub(crate) pos: Xy,
+    pub(crate) depth: f32,
+    pub(crate) heading: f32,
+    pub(crate) speed: f32,
+    pub(crate) vz: f32,
+    pub(crate) ceiling: Option<f32>,
+    pub(crate) floor: Option<f32>,
+    pub(crate) floor_warning: bool,
+    pub(crate) ceiling_warning: bool,
+    pub(crate) ready_tick: bool,
+    pub(crate) ready_sweep: bool,
+    pub(crate) ready_pulse: bool,
 }
 
 /// The waypoint pilot. See the [module docs](self).
@@ -322,8 +330,27 @@ impl WaypointPilot {
         &self.briefing
     }
 
-    fn note(&mut self, text: impl Into<String>) {
+    /// The pilot's configuration.
+    pub fn config(&self) -> &PilotConfig {
+        &self.cfg
+    }
+
+    /// The briefing's legs as waypoints in the bot's frame.
+    pub fn route(&self) -> &[Waypoint] {
+        &self.route
+    }
+
+    /// Leave a note for the replay (sent with the next requests).
+    pub(crate) fn note(&mut self, text: impl Into<String>) {
         self.notes.push(text.into());
+    }
+
+    /// The notes not yet sent, as `note` requests.
+    pub(crate) fn drain_notes(&mut self) -> Vec<Request> {
+        self.notes
+            .drain(..)
+            .map(|text| Request::Note { text })
+            .collect()
     }
 
     fn start_leg(&mut self, i: usize, g: &Gauges) {
@@ -364,7 +391,7 @@ impl WaypointPilot {
         ));
     }
 
-    fn next_leg(&mut self, g: &Gauges) {
+    pub(crate) fn next_leg(&mut self, g: &Gauges) {
         if let Some(c) = self
             .route
             .get(self.leg)
@@ -539,7 +566,7 @@ impl WaypointPilot {
     }
 
     /// Steer to `target` and stop on it (shafts). Returns heading and throttle.
-    fn station_keep(&self, target: Xy, tol_m: f32, g: &Gauges) -> (Option<f32>, f32) {
+    pub(crate) fn station_keep(&self, target: Xy, tol_m: f32, g: &Gauges) -> (Option<f32>, f32) {
         let d = g.pos.distance(target);
         let brake = (-0.8 * g.speed).clamp(-0.4, 0.4);
         if d < tol_m {
@@ -585,8 +612,16 @@ impl WaypointPilot {
             }
         };
         let gap_ok = since.is_none_or(|(dt, ..)| dt >= f64::from(self.cfg.sweep_min_gap_s));
-        if uncertain && gap_ok && g.ready_sweep {
+        let ready = match self.cfg.look_ping {
+            PingKind::Tick => g.ready_tick,
+            PingKind::Sweep => g.ready_sweep,
+            PingKind::Pulse => g.ready_pulse,
+        };
+        if uncertain && gap_ok && ready {
             self.last_sweep = Some((g.t, g.pos, band));
+            if self.cfg.look_ping != PingKind::Sweep {
+                return Some((self.cfg.look_ping, None));
+            }
             let aim = turn_deg(g.heading, heading_cmd).clamp(-45.0, 45.0);
             return Some((PingKind::Sweep, (aim.abs() >= 3.0).then_some(aim)));
         }
@@ -988,7 +1023,7 @@ impl WaypointPilot {
         trim
     }
 
-    fn command(&mut self, plan: Plan, g: &Gauges) -> PilotCommand {
+    pub(crate) fn command(&mut self, plan: Plan, g: &Gauges) -> PilotCommand {
         let mut actions = Vec::new();
         let mut plan = plan;
         let mut yaw_bias = 0.0;
@@ -1015,7 +1050,7 @@ impl WaypointPilot {
             None => (-self.yaw_rate / 30.0).clamp(-1.0, 1.0),
         };
         PilotCommand {
-            throttle: plan.throttle.clamp(-1.0, 0.8),
+            throttle: plan.throttle.clamp(-1.0, self.cfg.max_throttle),
             yaw: (yaw + yaw_bias).clamp(-1.0, 1.0),
             trim,
             actions,
@@ -1024,22 +1059,21 @@ impl WaypointPilot {
     }
 }
 
-impl Policy for WaypointPilot {
-    fn name(&self) -> &str {
-        "waypoint_pilot"
+impl WaypointPilot {
+    /// Not in a dive yet: the requests that start one (gives up after 20).
+    pub(crate) fn board(&mut self, obs: &Observation) -> Vec<Request> {
+        self.boarding += 1;
+        if self.boarding > 20 {
+            self.status =
+                PolicyStatus::Failed(format!("could not start a dive (screen {:?})", obs.screen));
+        }
+        enter_dive()
     }
 
-    fn act(&mut self, obs: &Observation) -> Vec<Request> {
-        let Some(hud) = obs.hud.as_ref().filter(|_| obs.screen == "dive") else {
-            self.boarding += 1;
-            if self.boarding > 20 {
-                self.status = PolicyStatus::Failed(format!(
-                    "could not start a dive (screen {:?})",
-                    obs.screen
-                ));
-            }
-            return enter_dive();
-        };
+    /// Read the gauges, the scope and the fathometer into the plot and the
+    /// map, and handle new impacts. `None` when not in a dive.
+    pub(crate) fn sense(&mut self, obs: &Observation) -> Option<Gauges> {
+        let hud = obs.hud.as_ref().filter(|_| obs.screen == "dive")?;
         let g = self.read_gauges(obs, hud);
         if let Some(scope) = &obs.scope {
             self.map.integrate_scope(scope, g.pos, g.depth, g.t as f32);
@@ -1053,8 +1087,13 @@ impl Policy for WaypointPilot {
             self.start_leg(0, &g);
         }
         self.handle_events(obs, &g);
+        Some(g)
+    }
 
-        let plan = match self.route.get(self.leg).cloned() {
+    /// What to do on the leg being flown (or stop, when the route is done
+    /// or the pilot gave up).
+    pub(crate) fn plan(&mut self, obs: &Observation, g: &Gauges) -> Plan {
+        match self.route.get(self.leg).cloned() {
             Some(wp) if self.status == PolicyStatus::Running => {
                 // Stop dead on the mouth of a shaft and at the end of the route.
                 let stop_at_end = self
@@ -1062,8 +1101,8 @@ impl Policy for WaypointPilot {
                     .get(self.leg + 1)
                     .is_none_or(|w| w.leg.kind == LegKind::Shaft);
                 match wp.leg.kind {
-                    LegKind::Shaft => self.shaft(&wp, obs, &g),
-                    _ => self.cruise(&wp, stop_at_end, &g),
+                    LegKind::Shaft => self.shaft(&wp, obs, g),
+                    _ => self.cruise(&wp, stop_at_end, g),
                 }
             }
             _ => Plan {
@@ -1073,14 +1112,30 @@ impl Policy for WaypointPilot {
                 ping: None,
                 hold_s: 1.0,
             },
+        }
+    }
+
+    /// End the run as failed (a wrapper's verdict, e.g. the dive ended).
+    pub(crate) fn fail(&mut self, why: String) {
+        if self.status == PolicyStatus::Running {
+            self.status = PolicyStatus::Failed(why);
+        }
+    }
+}
+
+impl Policy for WaypointPilot {
+    fn name(&self) -> &str {
+        "waypoint_pilot"
+    }
+
+    fn act(&mut self, obs: &Observation) -> Vec<Request> {
+        let Some(g) = self.sense(obs) else {
+            return self.board(obs);
         };
+        let plan = self.plan(obs, &g);
         let hold_s = plan.hold_s;
         let pilot = self.command(plan, &g);
-        let mut out: Vec<Request> = self
-            .notes
-            .drain(..)
-            .map(|text| Request::Note { text })
-            .collect();
+        let mut out = self.drain_notes();
         out.push(Request::Macro {
             action: MacroAction::Hold {
                 pilot,

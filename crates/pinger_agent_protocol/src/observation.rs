@@ -469,7 +469,8 @@ pub struct HeardCue {
     pub id: u64,
     /// What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,
     /// `pump`, `vent_hiss`, `flood`, `manipulator`, `hull_creak`, `impact`,
-    /// `ping.tick`, `ping.sweep`, `ping.pulse` (the signature sheet of P5-05
+    /// `ping.tick`, `ping.sweep`, `ping.pulse`, and the creatures'
+    /// `latcher.scrape` and `listener.presence` (the signature sheet of P5-05
     /// adds more; skip unknown ones).
     pub signature_id: String,
     /// Its band.

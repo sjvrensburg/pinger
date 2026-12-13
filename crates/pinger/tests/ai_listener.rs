@@ -349,6 +349,71 @@ fn it_changes_depth_band_only_through_the_chimney_and_never_enters_rock() {
     assert_eq!(s.creature(1).brain.state().label(), "patrol");
 }
 
+// --- Its presence (P3-12) ----------------------------------------------------
+
+/// The loudest `listener.presence` cue the sub hears now, dB.
+fn presence_db(s: &Scenario) -> Option<i16> {
+    let obs = observation(s.app.world(), Channel::Fair, &ObsConfig::default());
+    obs.heard?
+        .active
+        .iter()
+        .filter(|c| c.signature_id == "listener.presence")
+        .inspect(|c| {
+            assert!(!c.is_self, "a creature's sound");
+            assert!(c.bearing_deg.is_some(), "with a bearing");
+        })
+        .map(|c| c.level_db)
+        .max()
+}
+
+/// At rest the Listener is silent; coming for the sub it is heard (the
+/// `listener.presence` cue, Q60), louder as it closes; its own ears skip it.
+#[test]
+fn a_listener_coming_is_heard_one_at_rest_is_not() {
+    let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    s.step(3 * HZ);
+    assert_eq!(presence_db(&s), None, "silent at rest");
+    assert!(s.creature(1).own_sounds.is_empty());
+    s.act(ping(PingKind::Pulse));
+    s.step(2 * HZ);
+    s.act(ping(PingKind::Tick));
+    let mut levels = Vec::new();
+    for _ in 0..12 * HZ {
+        s.step(1);
+        let c = s.creature(1);
+        if c.body.speed() >= 0.25 {
+            assert!(
+                c.own_sounds
+                    .iter()
+                    .any(|e| e.kind == pinger_core::EmissionKind::ListenerPresence),
+                "a moving Listener makes its presence"
+            );
+        }
+        assert!(
+            c.brain
+                .memory()
+                .last_heard
+                .is_none_or(|h| h.emission_kind != pinger_core::EmissionKind::ListenerPresence),
+            "it never hears itself"
+        );
+        if let Some(db) = presence_db(&s) {
+            levels.push(db);
+        }
+        if !s.contacts().is_empty() {
+            break;
+        }
+    }
+    println!("presence heard on {} ticks", levels.len());
+    let (first, loudest) = (
+        *levels.first().expect("heard it coming"),
+        *levels.iter().max().expect("heard"),
+    );
+    assert!(
+        loudest >= first + 3,
+        "louder as it closes: {first} -> {loudest} dB"
+    );
+}
+
 // --- Contact and the end of the dive ----------------------------------------
 
 #[test]
@@ -484,6 +549,9 @@ fn fair_observations_carry_nothing_of_the_listener() {
     s.step(HZ / 2);
     let obs = observation(s.app.world(), Channel::Fair, &ObsConfig::default());
     let json = serde_json::to_string(&obs).expect("json");
+    // What the hydrophone hears of it moving is fair (Q60): a cue named for the
+    // sound, with a level and a rounded bearing. Nothing else may name it.
+    let json = json.replace("\"listener.presence\"", "\"<heard>\"");
     for word in [
         "oracle",
         "creature",

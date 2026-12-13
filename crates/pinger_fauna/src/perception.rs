@@ -121,6 +121,7 @@ pub(crate) fn kind_code(kind: EmissionKind) -> u8 {
         EmissionKind::Ping(PingKind::Sweep) => 11,
         EmissionKind::Ping(PingKind::Pulse) => 12,
         EmissionKind::LatcherScrape => 13,
+        EmissionKind::ListenerPresence => 14,
     }
 }
 

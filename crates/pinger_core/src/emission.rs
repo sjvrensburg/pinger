@@ -104,6 +104,10 @@ pub enum EmissionKind {
     /// creature's sound, P3-05). Its origin is on the sub's hull, but it is
     /// **not** one of the sub's own sounds ([`EmissionKind::is_creature`]).
     LatcherScrape,
+    /// The Listener's presence: the low wash of its body moving through the
+    /// water (continuous, Low band, louder the faster it goes; silent at
+    /// rest). A creature's sound (P3-12, open question Q60).
+    ListenerPresence,
 }
 
 impl EmissionKind {
@@ -119,6 +123,7 @@ impl EmissionKind {
                 | Self::Cavitation
                 | Self::Pump
                 | Self::LatcherScrape
+                | Self::ListenerPresence
         )
     }
 
@@ -127,7 +132,7 @@ impl EmissionKind {
     /// is the sub's own unless its kind is a creature's (the hydrophone's
     /// `self` test, P3-10, and an attached Latcher's scrape, P3-05).
     pub fn is_creature(self) -> bool {
-        matches!(self, Self::LatcherScrape)
+        matches!(self, Self::LatcherScrape | Self::ListenerPresence)
     }
 
     /// The ping kind, if this is a ping.
@@ -155,6 +160,7 @@ impl EmissionKind {
             Self::Ping(PingKind::Sweep) => 11,
             Self::Ping(PingKind::Pulse) => 12,
             Self::LatcherScrape => 13,
+            Self::ListenerPresence => 14,
         }
     }
 }
@@ -288,6 +294,7 @@ mod tests {
             EmissionKind::HullCreak,
             EmissionKind::Impact,
             EmissionKind::LatcherScrape,
+            EmissionKind::ListenerPresence,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -314,6 +321,8 @@ mod tests {
         assert!(!EmissionKind::Ping(PingKind::Tick).is_continuous());
         assert!(EmissionKind::LatcherScrape.is_continuous());
         assert!(EmissionKind::LatcherScrape.is_creature());
+        assert!(EmissionKind::ListenerPresence.is_continuous());
+        assert!(EmissionKind::ListenerPresence.is_creature());
         assert!(!EmissionKind::Thrusters.is_creature());
         assert!(!EmissionKind::Impact.is_creature());
     }
