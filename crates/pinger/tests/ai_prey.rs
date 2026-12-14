@@ -161,6 +161,9 @@ fn a_hunt_on_a_swarm_that_runs_silent_is_lost() {
     let mut s = Scenario::new_with(3, &listener_and_swarms(&[(swarm, &[])]), dark());
     let mut fled = false;
     let mut silent_in_flight = false;
+    // Sounds are emitted before the brain thinks, so the tick on which the
+    // panic ends may still carry that tick's click: check from the tick after.
+    let mut was_silent = false;
     let mut story: Vec<(String, Option<Quarry>)> = Vec::new();
     let brain_t = pinger_fauna::PreyBrainTuning::default();
     for _ in 0..70 * HZ {
@@ -170,8 +173,20 @@ fn a_hunt_on_a_swarm_that_runs_silent_is_lost() {
             fled = true;
             if !p.brain.vocal(&brain_t) {
                 silent_in_flight = true;
-                assert!(p.own_sounds.is_empty(), "no clicks once the panic is over");
+                if was_silent {
+                    assert!(
+                        p.own_sounds
+                            .iter()
+                            .all(|e| e.kind != pinger_core::EmissionKind::ChattererClick),
+                        "no clicks once the panic is over"
+                    );
+                }
+                was_silent = true;
+            } else {
+                was_silent = false;
             }
+        } else {
+            was_silent = false;
         }
         let c = s.creature(1);
         let now = (

@@ -109,8 +109,9 @@
             interest_per_db: 0.005,
             max_gain_per_heard: 0.45,
             interest_decay_per_s: 0.02,
-            investigate_interest: 0.2,
-            hunt_interest: 0.6,
+            // 0.4 / 0.8: Q223, user decision 2026-12-14 (was 0.2 / 0.6).
+            investigate_interest: 0.4,
+            hunt_interest: 0.8,
             // P3-06: loses track within 30 s of the sub going quiet.
             lose_interest_after_s: 20.0,
             release_after_s: 8.0,

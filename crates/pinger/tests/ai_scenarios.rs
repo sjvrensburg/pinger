@@ -280,6 +280,16 @@ fn q64_an_investigation_of_a_sound_in_rock_beside_the_chimney_ends() {
         "too deep in rock for the shortcut to bring it out"
     );
     let mut s = Scenario::new_with(1, &tuning, dark());
+    // A test of where the body can go, not of how much it takes to stir
+    // the Listener: one heard flood must start the investigation, so pin
+    // the investigate threshold P3-06 had (the shipped 0.4 is Q223).
+    s.app
+        .world_mut()
+        .resource_mut::<Tuned<FaunaTuning>>()
+        .0
+        .listener
+        .brain
+        .investigate_interest = 0.2;
     let brain = fauna(&s).listener.brain;
     s.step(HZ);
     s.hear(1, flood_in_rock());

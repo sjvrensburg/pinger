@@ -21,10 +21,10 @@
 //! | `Flood` | a flood fired | 115 | Mid (rushing water) | 2.0 s |
 //! | `ManipulatorWhine` | the arm is working (P6-02) | 105 | Mid (whine) | tick |
 //! | `HullCreak` | below the rated depth, on the creak timer | 110 → 130 | Low (groan) | 1.0 s |
-//! | `Impact` | the hull hit rock | 120 + 10·v | Low (thud) | 0.3 s |
-//! | `Ping(Tick)` | a Tick fired | 150 | High | 0.05 s |
-//! | `Ping(Sweep)` | a Sweep fired | 170 | Mid | 0.08 s, cone ±45° |
-//! | `Ping(Pulse)` | a Pulse fired | 190 | Low | 0.15 s |
+//! | `Impact` | the hull hit rock | 110 + 6·v | Low (thud) | 0.3 s |
+//! | `Ping(Tick)` | a Tick fired | 110 | High | 0.05 s |
+//! | `Ping(Sweep)` | a Sweep fired | 130 | Mid | 0.08 s, cone ±45° |
+//! | `Ping(Pulse)` | a Pulse fired | 150 | Low | 0.15 s |
 //!
 //! * **Continuous sources** (the first five, and the arm's whine) are aggregated per tick: one
 //!   emission per running source per tick, starting at `t` with
@@ -167,16 +167,17 @@ impl Default for NoiseTuning {
             blow: imp(115.0, Band::High, 2.0),
             flood: imp(115.0, Band::Mid, 2.0),
             manipulator: cont(105.0, Band::Mid),
-            impact: imp(120.0, Band::Low, 0.3),
-            impact_db_per_mps: 10.0,
+            impact: imp(110.0, Band::Low, 0.3),
+            impact_db_per_mps: 6.0,
             creak: imp(110.0, Band::Low, 1.0),
             creak_max_db: 130.0,
             creak_full_over_depth: 0.25,
             creak_interval_s: 8.0,
             creak_interval_full_s: 1.5,
-            ping_tick: imp(150.0, Band::High, 0.05),
-            ping_sweep: imp(170.0, Band::Mid, 0.08),
-            ping_pulse: imp(190.0, Band::Low, 0.15),
+            // Q220 (user, 2026-12-14): creatures no longer hear pings sector-wide.
+            ping_tick: imp(110.0, Band::High, 0.05),
+            ping_sweep: imp(130.0, Band::Mid, 0.08),
+            ping_pulse: imp(150.0, Band::Low, 0.15),
             sweep_half_angle_deg: 45.0,
         }
     }
@@ -678,12 +679,12 @@ mod tests {
             },
             Case {
                 events: impact(1.0),
-                expect: vec![(K::Impact, 130.0, Low)],
+                expect: vec![(K::Impact, 116.0, Low)],
                 ..case("impact at 1 m/s")
             },
             Case {
                 events: impact(3.0),
-                expect: vec![(K::Impact, 150.0, Low)],
+                expect: vec![(K::Impact, 128.0, Low)],
                 ..case("impact at 3 m/s")
             },
             Case {
@@ -708,17 +709,17 @@ mod tests {
             },
             Case {
                 pings: vec![PingFired::ahead(PingKind::Tick)],
-                expect: vec![(K::Ping(PingKind::Tick), 150.0, High)],
+                expect: vec![(K::Ping(PingKind::Tick), 110.0, High)],
                 ..case("ping Tick")
             },
             Case {
                 pings: vec![PingFired::ahead(PingKind::Sweep)],
-                expect: vec![(K::Ping(PingKind::Sweep), 170.0, Mid)],
+                expect: vec![(K::Ping(PingKind::Sweep), 130.0, Mid)],
                 ..case("ping Sweep")
             },
             Case {
                 pings: vec![PingFired::ahead(PingKind::Pulse)],
-                expect: vec![(K::Ping(PingKind::Pulse), 190.0, Low)],
+                expect: vec![(K::Ping(PingKind::Pulse), 150.0, Low)],
                 ..case("ping Pulse")
             },
         ]
@@ -1055,12 +1056,12 @@ mod tests {
         assert_eq!(t.thruster_level_db(0.0), 100.0);
         assert_eq!(t.thruster_level_db(1.0), 125.0);
         assert_eq!(t.thruster_level_db(f32::NAN), 100.0);
-        assert_eq!(t.impact_level_db(0.0), 120.0);
+        assert_eq!(t.impact_level_db(0.0), 110.0);
         assert_eq!(t.creak_level_db(0.0), 110.0);
         assert_eq!(t.creak_level_db(1.0), 130.0);
-        assert_eq!(t.ping(PingKind::Tick).level_db, 150.0);
-        assert_eq!(t.ping(PingKind::Sweep).level_db, 170.0);
-        assert_eq!(t.ping(PingKind::Pulse).level_db, 190.0);
+        assert_eq!(t.ping(PingKind::Tick).level_db, 110.0);
+        assert_eq!(t.ping(PingKind::Sweep).level_db, 130.0);
+        assert_eq!(t.ping(PingKind::Pulse).level_db, 150.0);
     }
 
     #[test]

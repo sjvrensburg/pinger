@@ -211,7 +211,8 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
     for later in &ram.impacts[1..] {
         assert!(later.speed < hit.speed, "{later:?}");
     }
-    assert!(ram.thuds[0].1.source_level_db > crawl.thuds[0].1.source_level_db + 15.0);
+    // 6 dB per m/s (Q221): a ~3 m/s ram is ~13 dB over a crawl scrape.
+    assert!(ram.thuds[0].1.source_level_db > crawl.thuds[0].1.source_level_db + 10.0);
 
     println!(
         "crawl: {} impacts, first {:.3} m/s, hull {:.3} %; ram: {} impacts, first {:.3} m/s \

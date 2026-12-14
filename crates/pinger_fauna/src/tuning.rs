@@ -148,6 +148,9 @@ impl Default for FaunaTuning {
                     fuse_window_s: 30.0,
                     track_gate_sigmas: 5.0,
                     attack_hold_s: Some(3.0),
+                    // Q223 (user, 2026-12-14): needs a close or loud sound.
+                    investigate_interest: 0.4,
+                    hunt_interest: 0.8,
                     lose_interest_after_s: 20.0,
                     patrol_speed_mps: 1.5,
                     investigate_speed_mps: 2.5,

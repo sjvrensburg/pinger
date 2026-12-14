@@ -173,7 +173,9 @@ fn full_throttle_shrinks_the_observed_range() {
     assert_eq!(still, 30.0);
     assert!((18.0..=22.0).contains(&half), "half throttle {half} m");
     assert!(full < 10.5 && full < half, "full throttle {full} m");
-    // An own ping deafens the sweep for the ping's duration.
+    // An own ping masks the sweep for the ping's duration. Since Q220 the
+    // ledger's Tick is 110 dB, so it shortens the range rather than
+    // deafening it to the floor.
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .set_pilot(PilotCommand {
@@ -185,7 +187,11 @@ fn full_throttle_shrinks_the_observed_range() {
         });
     step_fixed(&mut app, 1);
     let t = tuning(&app);
-    assert_eq!(readout(&app).range_m, t.min_range_m, "a ping deafens");
+    let masked = readout(&app).range_m;
+    assert!(
+        masked >= t.min_range_m && masked < still,
+        "a ping masks: {masked} m"
+    );
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .set_pilot(PilotCommand::default());

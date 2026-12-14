@@ -19,7 +19,7 @@
 //! * It patrols on the nav graph and changes depth band only through the
 //!   chimney, never inside rock.
 //! * One contact rule: one hit per strike, the strike event a notification
-//!   of that hit, the cooldown respected. Two hits breach the hull and end
+//!   of that hit, the cooldown respected. Enough hits breach the hull and end
 //!   the dive: the sub takes no more commands; HUD, observation and agent
 //!   event say so.
 //! * Determinism, checksums and replay; fair observations carry nothing of
@@ -147,6 +147,22 @@ struct Outcome {
     sub_depth_m: f32,
 }
 
+/// The P3-06 drop is a test of the thermocline, not of the difficulty: it
+/// needs a Listener that hunts on the two scripted pings. The shipped
+/// difficulty (Q220, Q223: quieter pings for creatures, higher interest
+/// thresholds) would leave it patrolling, so pin the levels P3-06 was
+/// accepted with.
+fn p3_06_hearing(s: &mut Scenario) {
+    let w = s.app.world_mut();
+    let mut noise = w.resource_mut::<Tuned<pinger_vessel::NoiseTuning>>();
+    noise.0.ping_tick.level_db = 150.0;
+    noise.0.ping_sweep.level_db = 170.0;
+    noise.0.ping_pulse.level_db = 190.0;
+    let mut fauna = w.resource_mut::<Tuned<pinger_fauna::FaunaTuning>>();
+    fauna.0.listener.brain.investigate_interest = 0.2;
+    fauna.0.listener.brain.hunt_interest = 0.6;
+}
+
 /// The window after the flood, seconds (P3-06: "loses track within 30 s").
 const WINDOW_S: f32 = 30.0;
 
@@ -154,6 +170,7 @@ const WINDOW_S: f32 = 30.0;
 fn run(seed: u64, cross: bool) -> Outcome {
     let st = setup(seed, cross);
     let mut s = Scenario::new(seed, &listener_at(st.listener, &[]));
+    p3_06_hearing(&mut s);
     s.place_sub(st.sub);
     s.step(secs(st.ping_after_s));
     s.act(ping(PingKind::Pulse));
@@ -419,12 +436,10 @@ fn a_listener_coming_is_heard_one_at_rest_is_not() {
 #[test]
 fn one_hit_per_strike_and_two_end_the_dive() {
     let mut s = careless(7, &near_spawn());
-    let cooldown = s
-        .app
-        .world()
-        .resource::<Tuned<ListenerBodyTuning>>()
-        .0
-        .cooldown_ticks();
+    let body = s.app.world().resource::<Tuned<ListenerBodyTuning>>().0;
+    let cooldown = body.cooldown_ticks();
+    let damage = body.contact_damage_pct;
+    let needed = (100.0 / damage).ceil() as usize;
     let ended = |s: &Scenario| s.app.world().get_resource::<DiveEnded>().is_some();
     s.run_until(ended, 150 * HZ)
         .expect("a careless, idling sub is hit until its hull breaks");
@@ -437,17 +452,24 @@ fn one_hit_per_strike_and_two_end_the_dive() {
         .map(|e| e.tick)
         .collect();
     println!("hits at ticks {hits:?}");
-    assert_eq!(contacts.len(), 2, "50 % each: two hits");
+    assert_eq!(contacts.len(), needed, "{damage} % each: {needed} hits");
     assert_eq!(struck, hits, "every hit is a strike, the same tick");
-    assert!(contacts.iter().all(|c| c.damage_pct == 50.0 && c.body == 1));
-    let gap = hits[1] - hits[0];
-    assert!(gap >= cooldown, "the cooldown holds: {gap} ticks");
+    assert!(
+        contacts
+            .iter()
+            .all(|c| c.body == 1 && (c.damage_pct == damage || c == contacts.last().expect("hits")))
+    );
+    for pair in hits.windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(gap >= cooldown, "the cooldown holds: {gap} ticks");
+    }
+    let last = *hits.last().expect("hits");
 
     // Over: why and when, for the pilot and the agent.
     // The Listener's hit breached it (P6-01: not rock).
     let end = *s.app.world().resource::<DiveEnded>();
     assert_eq!(end.cause, DiveEndCause::Listener);
-    assert!((hits[1]..=hits[1] + 2).contains(&end.tick), "{end:?}");
+    assert!((last..=last + 2).contains(&end.tick), "{end:?}");
     assert_eq!(s.sub().resources.hull_pct, 0.0);
     s.step(1);
     assert_eq!(
@@ -481,7 +503,13 @@ fn a_struck_sub_that_goes_dark_is_not_struck_again() {
     s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
         .expect("a careless, idling sub is hit");
     assert_eq!(s.contacts().len(), 1, "one strike so far");
-    assert_eq!(s.sub().resources.hull_pct, 50.0, "one 50 % hit");
+    let after_one = 100.0
+        - s.app
+            .world()
+            .resource::<Tuned<ListenerBodyTuning>>()
+            .0
+            .contact_damage_pct as f64;
+    assert_eq!(s.sub().resources.hull_pct, after_one, "one hit");
     // The struck sub goes dark: machinery off, no more pings.
     s.pilot(dark());
     s.step(30 * HZ);
@@ -493,7 +521,7 @@ fn a_struck_sub_that_goes_dark_is_not_struck_again() {
     );
     assert_eq!(
         s.sub().resources.hull_pct,
-        50.0,
+        after_one,
         "the hull took only the one hit"
     );
     assert!(

@@ -430,6 +430,14 @@ fn contact_hits_once_per_cooldown() {
     // the debrief would follow the 4 s death sequence).
     pinger::tuning::apply_tunable_text(app.world_mut(), "flow", "(death_sequence_s: 30.0)")
         .expect("flow override");
+    // A test of the cooldown and the clamp: two hits breach the hull at 50 %
+    // (the shipped 33 % is Q222).
+    pinger::tuning::apply_tunable_text(
+        app.world_mut(),
+        "listener_body",
+        "(contact_damage_pct: 50.0)",
+    )
+    .expect("listener_body override");
     app.init_resource::<Contacts>().add_systems(
         FixedUpdate,
         collect_contacts.after(ListenerBodySystems::Contact),

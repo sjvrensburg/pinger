@@ -187,8 +187,8 @@ impl Default for ListenerBodyTuning {
             ghost_min_m: 20.0,
             ghost_max_m: 40.0,
             sounder_beam_half_angle_deg: 30.0,
-            contact_damage_pct: 50.0,
-            contact_cooldown_s: 5.0,
+            contact_damage_pct: 33.0,
+            contact_cooldown_s: 8.0,
             contact_feel_speed_mps: 4.0,
         }
     }

@@ -47,12 +47,12 @@
     ),
     // Hull impact; `level_db` is the level at 0 m/s.
     impact: (
-        level_db: 120.0,
+        level_db: 110.0,
         band: Low,
         duration_s: 0.3,
     ),
-    // Impact level added per m/s of impact speed, dB.
-    impact_db_per_mps: 10.0,
+    // Impact level added per m/s of impact speed, dB. (110 + 6/m/s: Q221, user decision 2026-12-14.)
+    impact_db_per_mps: 6.0,
     // Hull creak; `level_db` is the level just past the rated depth.
     creak: (
         level_db: 110.0,
@@ -68,21 +68,23 @@
     creak_interval_s: 8.0,
     // Seconds between creaks at `creak_full_over_depth` (> 0).
     creak_interval_full_s: 1.5,
+    // Ping levels as creatures hear them (the ledger); the scope's wave amplitude is `pings.ron`.
+    // 110/130/150 dB: Q220, user decision 2026-12-14 (was 150/170/190, heard sector-wide).
     // Tick ping.
     ping_tick: (
-        level_db: 150.0,
+        level_db: 110.0,
         band: High,
         duration_s: 0.05,
     ),
     // Sweep ping (directional).
     ping_sweep: (
-        level_db: 170.0,
+        level_db: 130.0,
         band: Mid,
         duration_s: 0.08,
     ),
     // Pulse ping.
     ping_pulse: (
-        level_db: 190.0,
+        level_db: 150.0,
         band: Low,
         duration_s: 0.15,
     ),
