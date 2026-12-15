@@ -675,7 +675,7 @@ fn ai_clatter_write_demo() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(1);
     let path = std::env::var("PINGER_CLATTER_DEMO")
-        .unwrap_or_else(|_| "target/tmp/clatter-decoy.pingrec".into());
+        .unwrap_or_else(|_| concat!(env!("CARGO_TARGET_TMPDIR"), "/clatter-decoy.pingrec").into());
     let (s, out) = encounter(seed, true);
     println!("seed {seed}: {out:?}");
     assert!(out.led_away());

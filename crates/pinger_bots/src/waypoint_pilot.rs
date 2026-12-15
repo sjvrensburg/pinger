@@ -200,6 +200,11 @@ pub(crate) struct Gauges {
     pub(crate) t: f64,
     pub(crate) pos: Xy,
     pub(crate) depth: f32,
+    /// The hull's depth rating on the gauge, metres (below it the hull
+    /// creaks).
+    pub(crate) rating: f32,
+    /// Cabin CO2 on the gauge, percent.
+    pub(crate) co2: f32,
     pub(crate) heading: f32,
     pub(crate) speed: f32,
     pub(crate) vz: f32,
@@ -426,6 +431,8 @@ impl WaypointPilot {
             t,
             pos: self.dr.position(),
             depth: hud.depth_m,
+            rating: hud.depth_rating_m,
+            co2: hud.co2_pct,
             heading,
             speed: hud.speed_mps,
             vz: fath.map_or(0.0, |f| f.v_z_mps),

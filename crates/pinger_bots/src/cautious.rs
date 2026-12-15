@@ -48,7 +48,35 @@
 //! [`CautiousConfig::hide_quiet_s`] after the last threat cue ("waits out
 //! the hunt"), then flies on.
 //!
+//! **Never resting below the depth rating.** Past the rating on the gauge
+//! the hull creaks every few seconds, loud enough to carry about 100 m,
+//! and nothing switches that off. Drifting or waiting dark, the bot
+//! retrims (one burst of the pumps) once it has sunk to within
+//! [`CautiousConfig::rating_margin_m`] of the rating; only a leg whose
+//! charted depth lies below the rating takes it deeper.
+//!
+//! **Air before silence.** Dark means the scrubber is off, and the dive
+//! ends at 5 % cabin CO2. Above [`CautiousConfig::co2_scrub_above_pct`] it
+//! runs the scrubber whatever it is doing (a hum that carries about 20 m),
+//! until the air is back under [`CautiousConfig::co2_scrub_until_pct`].
+//!
+//! **Waiting has an end.** Hidden for [`CautiousConfig::hide_max_s`] or
+//! dark for [`CautiousConfig::alert_max_s`], with nothing judged closing in
+//! for the usual quiet time, it flies on: sounds that neither stop nor come
+//! closer are not a hunt.
+//!
+//! **Background sounds.** A signature heard for
+//! [`CautiousConfig::habituate_s`] without growing louder (less than
+//! [`CautiousConfig::habituate_margin_db`] above where it started, and below
+//! [`CautiousConfig::near_db`]) is not coming for the sub: the bot stops
+//! counting it (a grazing Chatterer swarm clicks for minutes, and waiting
+//! for it to stop is waiting forever). It counts again the moment it is
+//! that much louder, or near. Nothing is known by name: any signature can
+//! become background, and any background can become a threat again.
+//!
 //! Every decision is a replay note ("ran dark at tick N: heard ...").
+
+use std::collections::BTreeMap;
 
 use pinger_agent_protocol::{
     HeardCue, MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request, SalientEvent,
@@ -87,6 +115,26 @@ pub struct CautiousConfig {
     pub hide_min_s: f32,
     /// ... and this long after the last threat cue, seconds.
     pub hide_quiet_s: f32,
+    /// Hidden this long after the flood, it flies on once nothing has been
+    /// closing in for [`Self::hide_quiet_s`], seconds.
+    pub hide_max_s: f32,
+    /// Dark this long on an alert, it resumes once nothing has been closing
+    /// in for [`Self::all_clear_s`], seconds.
+    pub alert_max_s: f32,
+    /// Run the scrubber, even dark, above this cabin CO2, percent ...
+    pub co2_scrub_above_pct: f32,
+    /// ... until it is back under this, percent.
+    pub co2_scrub_until_pct: f32,
+    /// Drifting or dark, hold the sink this far above the depth rating,
+    /// metres (below the rating the hull creaks).
+    pub rating_margin_m: f32,
+    /// A signature heard this long without growing louder is background,
+    /// seconds ...
+    pub habituate_s: f32,
+    /// ... where "heard this long" allows silences up to this, seconds ...
+    pub habituate_gap_s: f32,
+    /// ... and "louder" is this much above the level it started at, dB.
+    pub habituate_margin_db: f32,
     /// Dropping: blow to stop this far below the thermocline, metres ...
     pub blow_below_m: f32,
     /// ... or when the fathometer's floor is this close, metres.
@@ -119,6 +167,14 @@ impl Default for CautiousConfig {
             drop_reach_m: 40.0,
             hide_min_s: 75.0,
             hide_quiet_s: 25.0,
+            hide_max_s: 110.0,
+            alert_max_s: 60.0,
+            rating_margin_m: 6.0,
+            co2_scrub_above_pct: 3.0,
+            co2_scrub_until_pct: 1.5,
+            habituate_s: 45.0,
+            habituate_gap_s: 10.0,
+            habituate_margin_db: 6.0,
             blow_below_m: 32.0,
             blow_floor_m: 10.0,
             over_m: 2.5,
@@ -146,6 +202,13 @@ pub struct ThreatEars {
     last_heard_s: Option<f64>,
     /// The signature of the last one.
     last_signature: String,
+    /// Per signature: its hearings (time, level) of the last
+    /// [`CautiousConfig::habituate_s`], without a long silence between.
+    runs: BTreeMap<String, Vec<(f64, f32)>>,
+    /// Background signatures, and the level at which each counts again.
+    background: BTreeMap<String, f32>,
+    /// What changed (for the replay notes), drained by [`Self::take_news`].
+    news: Vec<String>,
 }
 
 /// Signatures the pilot knows are harmless: the recorders' locator beacons
@@ -160,16 +223,97 @@ impl ThreatEars {
         !cue.is_self && !KNOWN_HARMLESS.contains(&cue.signature_id.as_str())
     }
 
-    /// Take in an observation's hearing.
+    /// Take in an observation's hearing, with the default settings.
     pub fn hear(&mut self, obs: &Observation) {
+        self.hear_with(obs, &CautiousConfig::default());
+    }
+
+    /// One hearing of `sig` at `at`: keeps its run, and moves it into or
+    /// out of the background.
+    fn track(&mut self, sig: &str, at: f64, level: f32, cfg: &CautiousConfig) {
+        let run = self.runs.entry(sig.to_owned()).or_default();
+        if run
+            .last()
+            .is_some_and(|(l, _)| at - l > f64::from(cfg.habituate_gap_s))
+        {
+            run.clear();
+        }
+        if run.last().is_none_or(|(l, _)| at > *l) {
+            run.push((at, level));
+        }
+        if let Some(limit) = self.background.get(sig).copied() {
+            if level >= limit || level >= cfg.near_db {
+                self.background.remove(sig);
+                run.clear();
+                run.push((at, level));
+                self.news
+                    .push(format!("{sig} grew louder ({level:.0} dB): a threat again"));
+            }
+            return;
+        }
+        // Slide the window, keeping one hearing at or before its start.
+        let start = at - f64::from(cfg.habituate_s);
+        let keep_from = run.iter().rposition(|(s, _)| *s <= start).unwrap_or(0);
+        run.drain(..keep_from);
+        let (first_t, first_db) = run[0];
+        let loudest = run.iter().map(|(_, l)| *l).fold(f32::MIN, f32::max);
+        if first_t <= start && loudest < first_db + cfg.habituate_margin_db && loudest < cfg.near_db
+        {
+            self.background
+                .insert(sig.to_owned(), first_db + cfg.habituate_margin_db);
+            self.news.push(format!(
+                "{sig} heard for {:.0} s without closing ({first_db:.0} -> {level:.0} dB): background, not counted until louder",
+                at - first_t
+            ));
+        }
+    }
+
+    /// Whether `cue` counts: a threat signature that is not background.
+    fn counts(&self, cue: &HeardCue) -> bool {
+        Self::is_threat(cue) && !self.background.contains_key(&cue.signature_id)
+    }
+
+    /// Signatures now treated as background.
+    pub fn background(&self) -> impl Iterator<Item = &str> {
+        self.background.keys().map(String::as_str)
+    }
+
+    /// What changed since the last call (for notes).
+    pub fn take_news(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.news)
+    }
+
+    /// Take in an observation's hearing.
+    pub fn hear_with(&mut self, obs: &Observation, cfg: &CautiousConfig) {
         let t = obs.time_s;
         let Some(heard) = &obs.heard else {
             return;
         };
+        // Every threat signature's loudest hearing, sounding now or ended
+        // since the last look, in a stable order.
+        let mut by_sig: BTreeMap<&str, (f64, f32)> = BTreeMap::new();
+        for c in heard.recent.iter().filter(|c| Self::is_threat(c)) {
+            let end = ((c.onset_tick + u64::from(c.duration_ticks)) as f64 / 60.0).min(t);
+            let e = by_sig
+                .entry(c.signature_id.as_str())
+                .or_insert((end, f32::MIN));
+            e.0 = e.0.max(end);
+            e.1 = e.1.max(f32::from(c.level_db));
+        }
+        for c in heard.active.iter().filter(|c| Self::is_threat(c)) {
+            let e = by_sig
+                .entry(c.signature_id.as_str())
+                .or_insert((t, f32::MIN));
+            e.0 = t;
+            e.1 = e.1.max(f32::from(c.level_db));
+        }
+        for (sig, (at, level)) in by_sig {
+            self.track(sig, at, level, cfg);
+        }
         let loudest = heard
             .active
             .iter()
-            .filter(|c| Self::is_threat(c))
+            .filter(|c| self.counts(c))
             .max_by_key(|c| (c.level_db, std::cmp::Reverse(c.id)));
         if let Some(c) = loudest {
             self.samples.push(Sample {
@@ -182,14 +326,14 @@ impl ThreatEars {
         } else if let Some(end) = heard
             .recent
             .iter()
-            .filter(|c| Self::is_threat(c))
+            .filter(|c| self.counts(c))
             .map(|c| (c.onset_tick + u64::from(c.duration_ticks)) as f64 / 60.0)
             .reduce(f64::max)
         {
             // A short impulse that came and went between two observations.
             if self.last_heard_s.is_none_or(|l| end > l + 1e-9) {
                 self.last_heard_s = Some(end);
-                if let Some(c) = heard.recent.iter().rev().find(|c| Self::is_threat(c)) {
+                if let Some(c) = heard.recent.iter().rev().find(|c| self.counts(c)) {
                     self.last_signature.clone_from(&c.signature_id);
                 }
             }
@@ -348,6 +492,10 @@ pub struct Cautious {
     stats: CautiousStats,
     last_sweep_s: f64,
     last_retrim_s: f64,
+    /// When a threat was last judged closing in.
+    last_closing_s: f64,
+    /// Scrubbing the air although dark (CO2 came first).
+    scrubbing: bool,
     thermocline_m: Option<f32>,
     last_t: f64,
 }
@@ -369,6 +517,8 @@ impl Cautious {
             stats: CautiousStats::default(),
             last_sweep_s: f64::NEG_INFINITY,
             last_retrim_s: f64::NEG_INFINITY,
+            last_closing_s: f64::NEG_INFINITY,
+            scrubbing: false,
             thermocline_m,
             last_t: 0.0,
         }
@@ -492,6 +642,40 @@ impl Cautious {
             );
         }
         cmd.actions = actions;
+        let leg_is_shallow = self
+            .pilot
+            .route()
+            .get(self.pilot.leg())
+            .is_none_or(|w| w.leg.depth_m <= g.rating - self.cfg.rating_margin_m);
+        if leg_is_shallow {
+            self.hold_above_rating(g, &mut cmd);
+        }
+        cmd
+    }
+
+    /// Sinking towards the depth rating with nothing to do down there: one
+    /// retrim, so the sub settles above it and the hull does not creak.
+    fn hold_above_rating(&mut self, g: &Gauges, cmd: &mut PilotCommand) {
+        if g.depth >= g.rating - self.cfg.rating_margin_m
+            && g.vz > 0.02
+            && g.t - self.last_retrim_s >= 10.0
+        {
+            self.last_retrim_s = g.t;
+            cmd.actions.push(PilotAction::Retrim);
+            self.note(
+                g.t,
+                format!(
+                    "sinking at {:.1} m, the hull creaks below {:.0} m: a brief retrim to settle above it",
+                    g.depth, g.rating
+                ),
+            );
+        }
+    }
+
+    /// The dark command, held above the depth rating.
+    fn dark_held(&mut self, g: &Gauges) -> PilotCommand {
+        let mut cmd = self.dark(g);
+        self.hold_above_rating(g, &mut cmd);
         cmd
     }
 
@@ -514,6 +698,9 @@ impl Cautious {
     fn step(&mut self, obs: &Observation, g: &Gauges) -> (PilotCommand, f32) {
         let t = g.t;
         let closing = self.ears.closing(t, &self.cfg);
+        if closing.is_some() {
+            self.last_closing_s = t;
+        }
         let threat_now = self.ears.quiet_for_s(t) < 0.75;
         if threat_now && self.stats.first_threat_s.is_none() {
             self.stats.first_threat_s = Some(t);
@@ -586,7 +773,23 @@ impl Cautious {
                             holding: true,
                         };
                     }
-                    return (self.dark(g), 0.25);
+                    return (self.dark_held(g), 0.25);
+                }
+                let all_clear = f64::from(self.cfg.all_clear_s);
+                if self.ears.quiet_for_s(t) < all_clear
+                    && t - since_s >= f64::from(self.cfg.alert_max_s)
+                    && t - self.last_closing_s >= all_clear
+                {
+                    self.note(
+                        t,
+                        format!(
+                            "dark {:.0} s and {} neither stops nor closes in: resuming",
+                            t - since_s,
+                            self.ears.signature()
+                        ),
+                    );
+                    self.phase = Phase::Transit;
+                    return (self.dark_held(g), 0.25);
                 }
                 if self.ears.quiet_for_s(t) >= f64::from(self.cfg.all_clear_s) {
                     self.note(
@@ -599,7 +802,7 @@ impl Cautious {
                     );
                     self.phase = Phase::Transit;
                 }
-                (self.dark(g), 0.25)
+                (self.dark_held(g), 0.25)
             }
             Phase::Approach {
                 leg,
@@ -640,13 +843,21 @@ impl Cautious {
             Phase::Hide { leg, flood_s } => {
                 let waited = t - flood_s;
                 let quiet = self.ears.quiet_for_s(t);
-                if waited >= f64::from(self.cfg.hide_min_s)
-                    && quiet >= f64::from(self.cfg.hide_quiet_s)
-                {
+                let waited_out = waited >= f64::from(self.cfg.hide_min_s)
+                    && quiet >= f64::from(self.cfg.hide_quiet_s);
+                // Still hearing things, but none of them is coming.
+                let not_hunted = waited >= f64::from(self.cfg.hide_max_s)
+                    && t - self.last_closing_s >= f64::from(self.cfg.hide_quiet_s);
+                if waited_out || not_hunted {
                     self.note(
                         t,
                         format!(
-                            "waited out the hunt ({waited:.0} s since the flood, nothing heard for {}): flying on from {:.1} m, no retrim yet (pumps carry: a Listener may lie in the shaft above)",
+                            "waited out the hunt ({waited:.0} s since the flood, {}{}): flying on from {:.1} m, no retrim yet (pumps carry: a Listener may lie in the shaft above)",
+                            if waited_out {
+                                "nothing heard for "
+                            } else {
+                                "nothing closing in, last heard "
+                            },
                             if quiet.is_finite() {
                                 format!("{quiet:.0} s")
                             } else {
@@ -668,7 +879,7 @@ impl Cautious {
                         0.5,
                     );
                 }
-                (self.dark(g), 0.5)
+                (self.dark_held(g), 0.5)
             }
         }
     }
@@ -824,15 +1035,31 @@ impl Policy for Cautious {
             return self.pilot.board(obs);
         };
         self.last_t = g.t;
-        self.ears.hear(obs);
+        self.ears.hear_with(obs, &self.cfg);
+        for news in self.ears.take_news() {
+            self.note(obs.time_s, news);
+        }
         if let Some(why) = dive_over(obs) {
             self.pilot.fail(why);
         }
-        let (pilot, hold_s) = if self.pilot.status() == PolicyStatus::Running {
+        let (mut pilot, hold_s) = if self.pilot.status() == PolicyStatus::Running {
             self.step(obs, &g)
         } else {
             (self.dark(&g), 1.0)
         };
+        if !self.scrubbing && g.co2 > self.cfg.co2_scrub_above_pct {
+            self.scrubbing = true;
+            self.note(
+                g.t,
+                format!(
+                    "cabin CO2 {:.1} %: scrubber on whatever else, air before silence",
+                    g.co2
+                ),
+            );
+        } else if self.scrubbing && g.co2 < self.cfg.co2_scrub_until_pct {
+            self.scrubbing = false;
+        }
+        pilot.scrubber |= self.scrubbing;
         let mut out = self.pilot.drain_notes();
         out.push(Request::Macro {
             action: MacroAction::Hold {
@@ -910,6 +1137,57 @@ mod tests {
             ears.hear(&obs(1.0, vec![c]));
         }
         assert!(ears.quiet_for_s(1.0).is_infinite());
+    }
+
+    #[test]
+    fn a_steady_sound_becomes_background_until_it_grows_louder() {
+        let cfg = CautiousConfig::default();
+        let mut ears = ThreatEars::default();
+        let click = |level: i16| {
+            let mut c = cue(7, level, 150, false);
+            c.signature_id = "chatterer.click".into();
+            c
+        };
+        // A swarm clicking away at a wobbling 63-65 dB: a threat at first.
+        let mut t = 0.0;
+        while t < f64::from(cfg.habituate_s) - 0.5 {
+            ears.hear_with(&obs(t, vec![click(63 + (t as i16 % 3))]), &cfg);
+            assert_eq!(ears.quiet_for_s(t), 0.0, "t {t}");
+            t += 0.5;
+        }
+        // ... then background: the silence timer runs although it clicks on.
+        for _ in 0..60 {
+            ears.hear_with(&obs(t, vec![click(64)]), &cfg);
+            t += 0.5;
+        }
+        assert_eq!(ears.background().collect::<Vec<_>>(), ["chatterer.click"]);
+        assert!(ears.quiet_for_s(t) >= 25.0, "{}", ears.quiet_for_s(t));
+        assert!(ears.closing(t, &cfg).is_none());
+        assert_eq!(ears.take_news().len(), 1);
+        // Another signature still counts while the clicks are background.
+        ears.hear_with(&obs(t, vec![click(64), cue(2, 60, 20, false)]), &cfg);
+        assert_eq!(ears.quiet_for_s(t), 0.0);
+        assert_eq!(ears.signature(), "listener.presence");
+        // Louder by the margin: a threat again.
+        t += 30.0;
+        ears.hear_with(&obs(t, vec![click(63 + 6)]), &cfg);
+        assert_eq!(ears.quiet_for_s(t), 0.0);
+        assert_eq!(ears.signature(), "chatterer.click");
+        assert_eq!(ears.background().count(), 0);
+    }
+
+    #[test]
+    fn a_sound_growing_louder_never_becomes_background() {
+        let cfg = CautiousConfig::default();
+        let mut ears = ThreatEars::default();
+        // +1 dB every 5 s: always more than the margin above the window's start
+        // by the time the window is full.
+        for i in 0..400 {
+            let t = 0.5 * f64::from(i);
+            ears.hear_with(&obs(t, vec![cue(2, 50 + (i / 10) as i16, 90, false)]), &cfg);
+            assert_eq!(ears.quiet_for_s(t), 0.0, "t {t}");
+        }
+        assert_eq!(ears.background().count(), 0);
     }
 
     #[test]

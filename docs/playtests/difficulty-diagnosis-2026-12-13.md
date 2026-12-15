@@ -280,3 +280,51 @@ Reading:
 Net: Q224/Q225 close the post-contact kill loop the diagnosis flagged; the survival they buy shows up once the
 Listener is also distracted by prey (the default). Without prey the sector remains lethal, which is the tuning half
 (Q220–Q223) the lead still decides. The two new open questions (Q230, Q231) record the reset's chosen scope.
+
+## 12. On the combined defaults (2026-12-15)
+
+Main `cfc3815` ships the Q220–Q223 "combined" set. Same matrix as §11 (test sector, seeds 1–10, 120 runs, 0 errors,
+0 divergences), now with a Q227 arm (`fauna.listener.brain.lose_interest_after_s` 20 → 12). Logs:
+`playtest_logs/2026-12-15-combined-defaults`.
+
+| variant | goal met (cautious / waypoint / completionist) | died to Listener (cautious / waypoint / completionist) | median dive time, s (cautious / waypoint / completionist) |
+|---|---|---|---|
+| normal (prey) | 0/10 · 7/10 · 0/10 | 6/10 · 3/10 · 10/10 | 512 · 516 · 718 |
+| noprey | 0/10 · 0/10 · 0/10 | 10/10 · 10/10 · 10/10 | 474 · 187 · 454 |
+| q227 (prey) | 0/10 · 6/10 · 0/10 | 7/10 · 4/10 · 10/10 | 498 · 511 · 706 |
+| q227-noprey | 0/10 · 0/10 · 0/10 | 10/10 · 10/10 · 10/10 | 474 · 187 · 454 |
+
+* **The shipped defaults reproduce §11's `combined` row** (waypoint_pilot 7/10).
+* **Q227 does nothing measurable.** 12 s instead of 20 s changes one waypoint_pilot dive (7 → 6 goals, inside the
+  noise) and no dive at all without prey. The bots never stay quiet long enough for either timer to run out.
+* **Prey still decides everything**: without swarms, 0/30 goals and 30/30 dead.
+
+### The cautious bot's stalls, and what was behind them
+
+The 4/10 cautious dives that "stalled alive" were three bot faults, fixed in `pinger_bots::cautious` (no game or
+tunable change):
+
+1. **It hid from the prey for ever.** `chatterer.click` is an unknown signature, so the bot went dark and waited for
+   25 s of silence that a grazing swarm never gives. Now a signature heard for 45 s without growing louder (< 6 dB
+   above where it started, below `near_db`) is background and not counted until it is 6 dB louder; nothing is known by
+   name. Hiding and alerts also end after 110 s / 60 s when nothing has been judged closing in.
+2. **It rested below the depth rating.** After the drop it let the sub sink "quietly" to the floor of C, 3150.4 m,
+   0.4 m past the 3150 m rating, where the hull creaks at 110 dB every 8 s (heard to ~95 m). `hull_creak` was the
+   first sound that summoned the Listener in 29 of 30 no-prey dives. It now retrims once within 6 m of the rating
+   unless the leg's charted depth lies below it.
+3. **It suffocated in the dark** once it lived long enough (4/10 CO2 blackouts): scrubber on above 3 % CO2 until 1.5 %.
+
+Cautious after the fixes (`playtest_logs/2026-12-15-cautious-v3`):
+
+| variant | goal met | died to Listener | hull breached | stall / timeout | median dive time, s |
+|---|---|---|---|---|---|
+| normal (prey) | 1/10 | 5/10 | 2/10 | 1 / 1 | 908 (was 512) |
+| noprey | 0/10 | 9/10 | 1/10 | 0 / 0 | 829 (was 474) |
+
+It now lives almost twice as long and gets further round the ring (reaches D in most dives), but **the quiet pilot
+still does far worse than the one that just flies** (1/10 against waypoint_pilot's 7/10). What first summons the
+Listener to it, over the 10 prey dives: thrusters 27 times (median 40 m away; silent running, crawl cap), scrubber 8
+(20 m), pings 4, creak 1. Without prey: thrusters 44 (51 m), creak 10 (41 m; the tunnel C–D and D itself lie below
+the rating, Q17). Crawling keeps the sub inside the Listener's hearing for about three times as long as flying
+through, and holding dark does not shake a Listener that is already close: it arrives on the last heard position
+and strikes on contact. This is a design finding, not a bot fault: see Q234–Q236.
