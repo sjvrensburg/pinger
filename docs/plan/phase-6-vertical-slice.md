@@ -17,7 +17,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
 | P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (33f084a), Windows smoke test pending |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
-| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5), manual LLM run pending |
+| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5); manual LLM run 2026-12-15: title to debrief works, contract not fulfilled |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
@@ -140,8 +140,11 @@ screen to the debrief using only the fair channel. The automated playtest report
   cockpit's words and describes sounds without naming creatures (Q195); levers change only where named,
   macros stop on salient events (Q196); the scope in text (Q197); replays and notes (Q198; the telemetry
   summary now lists the notes, `recording.note_log`). Tests: unit tests, and the ignored
-  `agent_mcp_session_end_to_end` / `agent_mcp_survives_a_dead_game`. **The manual Claude Code run of the
-  acceptance is pending** (steps in `docs/agent/mcp.md`).
+  `agent_mcp_session_end_to_end` / `agent_mcp_survives_a_dead_game`. **Manual run, 2026-12-15:** two headless
+  Claude Code sessions played from the title to the debrief and their replays re-run cleanly; one recovered a
+  recorder and was killed by the Listener, neither fulfilled the contract
+  (`docs/playtests/llm-acceptance-2026-12-15.md`, with the confusion points for P6-11). Watching those replays in
+  the window is left to a human.
 
 ### P6-10 · `pinger-playtest` runner + report
 - **Depends:** P4-11, P3-12, P6-05
