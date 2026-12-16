@@ -1,0 +1,480 @@
+//! `stealthy`: flies a [`Briefing`] at speed, and goes dark only while it
+//! hears the Listener (open question Q243).
+//!
+//! This is the play the game means to reward (user, 2026-12-16: "stealthy,
+//! but not slow"; crawling the whole dive is turtling). [`Quiet`](crate::Quiet)
+//! crawls and never reacts; [`Cautious`](crate::Cautious) hides from every
+//! sound it does not know. This pilot knows two sounds by ear, as a player
+//! does after the tutorial, and ignores the rest (prey clicks, beacons):
+//!
+//! * **`listener.presence`** (the wash of its body): **go dark**. Thrusters,
+//!   scrubber and heater off, levers at rest, no pings, until the presence
+//!   has not been heard for [`StealthyConfig::all_clear_s`]. Dark for
+//!   [`StealthyConfig::dark_max_s`] with the sound still there, it flies on
+//!   for [`StealthyConfig::deaf_s`] (a Listener circling a chamber is not
+//!   waited out).
+//! * **`listener.warning`** (its call after a strike, Q238 and Q240: for a
+//!   while the sub's sounds do not draw it, a ping ends that at once):
+//!   **leave**. It flies on along the route with no pings for
+//!   [`StealthyConfig::flee_s`], then goes dark before the warning runs out
+//!   and waits for the all-clear.
+//!
+//! Between threats an inner [`WaypointPilot`] flies the route at its cruise
+//! throttle (below cavitation), looking ahead with
+//! [`StealthyConfig::pilot`]'s ping. **Air before silence**: above
+//! [`StealthyConfig::scrub_above_pct`] cabin CO2 the scrubber runs even
+//! dark.
+//!
+//! Every change of mind is a replay note.
+//!
+//! Measured (diagnosis section 18): the contract in 39 of 50 generated
+//! sectors, against 2 of 10 with both reactions off
+//! ([`StealthyConfig::dark_on_presence`], [`StealthyConfig::leave_on_warning`]).
+//! Leaving on the warning carries nearly all of it.
+
+use pinger_agent_protocol::{
+    MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request, TrimSetting,
+};
+
+use crate::briefing::Briefing;
+use crate::cautious::dive_over;
+use crate::policy::{Policy, PolicyStatus};
+use crate::runner::{RunConfig, RunLimits};
+use crate::waypoint_pilot::{PilotConfig, WaypointPilot};
+
+/// The Listener's presence, as the hydrophone names it.
+pub const PRESENCE: &str = "listener.presence";
+/// The Listener's warning call.
+pub const WARNING: &str = "listener.warning";
+
+/// The stealthy bot's knobs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StealthyConfig {
+    /// The inner pilot's settings.
+    pub pilot: PilotConfig,
+    /// Go dark on the Listener's presence (off: an experiment's control).
+    pub dark_on_presence: bool,
+    /// Leave on its warning call (off: an experiment's control).
+    pub leave_on_warning: bool,
+    /// Dark ends when the Listener has not been heard for this long, seconds.
+    pub all_clear_s: f32,
+    /// Dark this long with the Listener still heard, it flies on, seconds ...
+    pub dark_max_s: f32,
+    /// ... and does not go dark for its presence again for this long, seconds.
+    pub deaf_s: f32,
+    /// After the warning call starts, fly on (no pings) this long, seconds,
+    /// then go dark. Keep it under the game's warning time.
+    pub flee_s: f32,
+    /// Run the scrubber, even dark, above this cabin CO2, percent ...
+    pub scrub_above_pct: f32,
+    /// ... until it is back under this, percent.
+    pub scrub_until_pct: f32,
+}
+
+impl Default for StealthyConfig {
+    fn default() -> Self {
+        Self {
+            pilot: PilotConfig {
+                look_ping: PingKind::Tick,
+                ..PilotConfig::default()
+            },
+            dark_on_presence: true,
+            leave_on_warning: true,
+            all_clear_s: 8.0,
+            dark_max_s: 90.0,
+            deaf_s: 30.0,
+            flee_s: 18.0,
+            scrub_above_pct: 3.5,
+            scrub_until_pct: 2.0,
+        }
+    }
+}
+
+/// What it is doing about the Listener.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mode {
+    /// Flying the route.
+    Fly,
+    /// Dark since this game time.
+    Dark { since_s: f64 },
+    /// Leaving after a warning call first heard at this game time.
+    Flee { since_s: f64 },
+}
+
+/// Counters for the run record.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct StealthyStats {
+    /// Times it went dark.
+    pub darks: u32,
+    /// Game seconds spent dark.
+    pub dark_s: f64,
+    /// Warning calls it left on.
+    pub flees: u32,
+    /// Times it gave up waiting dark.
+    pub gave_up: u32,
+}
+
+/// The stealthy bot. See the [module docs](self).
+#[derive(Debug, Clone)]
+pub struct Stealthy {
+    pilot: WaypointPilot,
+    cfg: StealthyConfig,
+    mode: Mode,
+    /// Game time the presence was last heard.
+    presence_s: Option<f64>,
+    /// Game time the warning call was last heard.
+    warning_s: Option<f64>,
+    /// The presence is ignored until this game time.
+    deaf_until_s: f64,
+    scrubbing: bool,
+    last_t: f64,
+    stats: StealthyStats,
+    notes: Vec<Request>,
+}
+
+/// The game time `sig` was last heard in `obs` (now, if it is sounding).
+fn last_heard(obs: &Observation, sig: &str) -> Option<f64> {
+    let heard = obs.heard.as_ref()?;
+    let is = |c: &&pinger_agent_protocol::HeardCue| !c.is_self && c.signature_id == sig;
+    if heard.active.iter().any(|c| is(&c)) {
+        return Some(obs.time_s);
+    }
+    heard
+        .recent
+        .iter()
+        .filter(is)
+        .map(|c| ((c.onset_tick + u64::from(c.duration_ticks)) as f64 / 60.0).min(obs.time_s))
+        .reduce(f64::max)
+}
+
+impl Stealthy {
+    /// A stealthy bot for `briefing` with default settings.
+    pub fn new(briefing: Briefing) -> Self {
+        Self::with_config(briefing, StealthyConfig::default())
+    }
+
+    /// A stealthy bot for `briefing` with `cfg`.
+    pub fn with_config(briefing: Briefing, cfg: StealthyConfig) -> Self {
+        Self {
+            pilot: WaypointPilot::with_config(briefing, cfg.pilot.clone()),
+            cfg,
+            mode: Mode::Fly,
+            presence_s: None,
+            warning_s: None,
+            deaf_until_s: 0.0,
+            scrubbing: false,
+            last_t: 0.0,
+            stats: StealthyStats::default(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// The run settings: the pilot's, with time for the waits (the game
+    /// judges the hull).
+    pub fn run_config(seed: u64) -> RunConfig {
+        let mut cfg = WaypointPilot::run_config(seed);
+        cfg.limits = RunLimits {
+            max_game_s: 2400.0,
+            stall_s: 300.0,
+            max_hull_loss_pct: 101.0,
+            max_idle_batches: 50,
+        };
+        cfg
+    }
+
+    /// The inner pilot.
+    pub fn pilot(&self) -> &WaypointPilot {
+        &self.pilot
+    }
+
+    /// The counters.
+    pub fn stats(&self) -> StealthyStats {
+        self.stats
+    }
+
+    fn note(&mut self, obs: &Observation, text: &str) {
+        self.notes.push(Request::Note {
+            text: format!("{text} at tick {}", obs.tick),
+        });
+    }
+
+    /// Seconds since `at` (infinite: never).
+    fn since(t: f64, at: Option<f64>) -> f64 {
+        at.map_or(f64::INFINITY, |a| t - a)
+    }
+
+    /// Hear, and change mode.
+    fn decide(&mut self, obs: &Observation) {
+        let t = obs.time_s;
+        let step = f64::from(self.cfg.pilot.step_s);
+        if let Some(at) = last_heard(obs, PRESENCE) {
+            self.presence_s = Some(self.presence_s.map_or(at, |p| p.max(at)));
+        }
+        let before = self.warning_s;
+        if let Some(at) = last_heard(obs, WARNING) {
+            self.warning_s = Some(before.map_or(at, |p| p.max(at)));
+        }
+        let warning_now = self.cfg.leave_on_warning && Self::since(t, self.warning_s) <= step;
+        // A call that was not sounding at the last look: it struck.
+        let warning_onset = warning_now && Self::since(t, before) > 2.0 * step + 1e-6;
+        let presence_now = self.cfg.dark_on_presence
+            && Self::since(t, self.presence_s) <= step
+            && t >= self.deaf_until_s;
+        let clear = f64::from(self.cfg.all_clear_s);
+        match self.mode {
+            Mode::Fly => {
+                if warning_onset {
+                    self.mode = Mode::Flee { since_s: t };
+                    self.stats.flees += 1;
+                    self.note(obs, "warning call: leaving, no pings");
+                } else if presence_now {
+                    self.mode = Mode::Dark { since_s: t };
+                    self.stats.darks += 1;
+                    self.note(obs, "heard the Listener: dark");
+                }
+            }
+            Mode::Flee { since_s } => {
+                if t - since_s >= f64::from(self.cfg.flee_s) {
+                    self.mode = Mode::Dark { since_s: t };
+                    self.stats.darks += 1;
+                    self.note(obs, "the warning is running out: dark");
+                }
+            }
+            Mode::Dark { since_s } => {
+                let quiet = Self::since(t, self.presence_s).min(Self::since(t, self.warning_s));
+                if warning_onset {
+                    self.mode = Mode::Flee { since_s: t };
+                    self.stats.flees += 1;
+                    self.note(obs, "warning call while dark: leaving, no pings");
+                } else if quiet >= clear {
+                    self.mode = Mode::Fly;
+                    self.note(obs, "all clear: flying on");
+                } else if t - since_s >= f64::from(self.cfg.dark_max_s) {
+                    self.mode = Mode::Fly;
+                    self.deaf_until_s = t + f64::from(self.cfg.deaf_s);
+                    self.stats.gave_up += 1;
+                    self.note(obs, "it is not leaving: flying on");
+                }
+            }
+        }
+    }
+
+    fn dark() -> PilotCommand {
+        PilotCommand {
+            throttle: 0.0,
+            yaw: 0.0,
+            trim: TrimSetting::Neutral,
+            scrubber: false,
+            heater: false,
+            thrusters: false,
+            silent_running: true,
+            actions: Vec::new(),
+        }
+    }
+}
+
+impl Policy for Stealthy {
+    fn name(&self) -> &str {
+        "stealthy"
+    }
+
+    fn act(&mut self, obs: &Observation) -> Vec<Request> {
+        let Some(g) = self.pilot.sense(obs) else {
+            return self.pilot.board(obs);
+        };
+        if let Some(why) = dive_over(obs) {
+            self.pilot.fail(why);
+        }
+        let dt = (g.t - self.last_t).max(0.0);
+        self.last_t = g.t;
+        if matches!(self.mode, Mode::Dark { .. }) {
+            self.stats.dark_s += dt;
+        }
+        if self.pilot.status() == PolicyStatus::Running {
+            self.decide(obs);
+        }
+        let (mut pilot, hold_s) = match self.mode {
+            Mode::Dark { .. } => (Self::dark(), self.cfg.pilot.step_s),
+            Mode::Fly | Mode::Flee { .. } => {
+                let plan = self.pilot.plan(obs, &g);
+                let hold_s = plan.hold_s;
+                let mut cmd = self.pilot.command(plan, &g);
+                if matches!(self.mode, Mode::Flee { .. }) {
+                    cmd.actions
+                        .retain(|a| !matches!(a, PilotAction::Ping { .. }));
+                }
+                (cmd, hold_s)
+            }
+        };
+        if self.scrubbing {
+            self.scrubbing = g.co2 > self.cfg.scrub_until_pct;
+        } else {
+            self.scrubbing = g.co2 >= self.cfg.scrub_above_pct;
+        }
+        pilot.scrubber |= self.scrubbing;
+        let mut out = self.pilot.drain_notes();
+        out.append(&mut self.notes);
+        out.push(Request::Macro {
+            action: MacroAction::Hold {
+                pilot,
+                seconds: hold_s,
+            },
+        });
+        out
+    }
+
+    fn status(&self) -> PolicyStatus {
+        self.pilot.status()
+    }
+
+    fn progress(&self) -> f64 {
+        self.pilot.progress()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pinger_agent_protocol::{HeardCue, HearingReadout, HudFrame};
+
+    use super::*;
+    use crate::briefing::{Leg, LegKind};
+
+    fn bot() -> Stealthy {
+        Stealthy::new(Briefing {
+            name: "test".into(),
+            start: "here".into(),
+            start_depth_m: 100.0,
+            thermoclines_m: vec![],
+            legs: vec![Leg {
+                name: "leg".into(),
+                kind: LegKind::Transit,
+                bearing_deg: 0.0,
+                distance_m: 2000.0,
+                depth_m: 100.0,
+                arrives_in: None,
+                radius_m: None,
+                task: None,
+            }],
+        })
+    }
+
+    fn obs(t: f64, heard: &[&str]) -> Observation {
+        Observation {
+            tick: (t * 60.0) as u64,
+            time_s: t,
+            screen: "dive".into(),
+            hud: Some(HudFrame {
+                depth_m: 100.0,
+                co2_pct: 0.5,
+                ..Default::default()
+            }),
+            heard: Some(HearingReadout {
+                active: heard
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| HeardCue {
+                        id: i as u64,
+                        signature_id: (*s).into(),
+                        level_db: 70,
+                        onset_tick: (t * 60.0) as u64,
+                        duration_ticks: 1,
+                        ..Default::default()
+                    })
+                    .collect(),
+                recent: vec![],
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn command(requests: &[Request]) -> PilotCommand {
+        requests
+            .iter()
+            .find_map(|r| match r {
+                Request::Macro {
+                    action: MacroAction::Hold { pilot, .. },
+                } => Some(pilot.clone()),
+                _ => None,
+            })
+            .expect("a hold")
+    }
+
+    fn pings(c: &PilotCommand) -> bool {
+        c.actions
+            .iter()
+            .any(|a| matches!(a, PilotAction::Ping { .. }))
+    }
+
+    /// Fly from `from` to `to` in half-second steps hearing `heard`; the
+    /// commands.
+    fn fly(b: &mut Stealthy, from: f64, to: f64, heard: &[&str]) -> Vec<PilotCommand> {
+        let mut out = Vec::new();
+        let mut t = from;
+        while t < to {
+            out.push(command(&b.act(&obs(t, heard))));
+            t += 0.5;
+        }
+        out
+    }
+
+    #[test]
+    fn it_flies_at_speed_and_ignores_prey() {
+        let mut b = bot();
+        let cmds = fly(&mut b, 0.0, 10.0, &["chatterer.click", "recorder.beacon"]);
+        let last = cmds.last().expect("commands");
+        assert!(last.thrusters && !last.silent_running);
+        assert!(last.throttle > 0.3, "above the crawl: {}", last.throttle);
+        assert_eq!(b.stats().darks, 0);
+    }
+
+    #[test]
+    fn the_presence_sends_it_dark_until_the_all_clear() {
+        let mut b = bot();
+        fly(&mut b, 0.0, 5.0, &[]);
+        let dark = fly(&mut b, 5.0, 10.0, &[PRESENCE]);
+        for c in &dark {
+            assert!(!c.thrusters && !c.scrubber && !c.heater && c.throttle == 0.0);
+            assert!(!pings(c));
+        }
+        // Still dark just after it fades, flying again after the all-clear.
+        let after = fly(&mut b, 10.0, 25.0, &[]);
+        assert!(!after[2].thrusters);
+        assert!(after.last().expect("commands").thrusters);
+        assert_eq!(b.stats().darks, 1);
+        assert!(b.stats().dark_s > 10.0);
+    }
+
+    #[test]
+    fn a_listener_that_stays_is_not_waited_out() {
+        let mut b = bot();
+        let cmds = fly(&mut b, 0.0, 100.0, &[PRESENCE]);
+        assert!(!cmds[10].thrusters);
+        assert!(cmds.last().expect("commands").thrusters);
+        assert_eq!(b.stats().gave_up, 1);
+    }
+
+    #[test]
+    fn the_warning_call_means_leave_without_pings_then_dark() {
+        let mut b = bot();
+        fly(&mut b, 0.0, 5.0, &[]);
+        let flee = fly(&mut b, 5.0, 22.0, &[WARNING, PRESENCE]);
+        for c in &flee {
+            assert!(c.thrusters && c.throttle > 0.0);
+            assert!(!pings(c));
+        }
+        let dark = fly(&mut b, 22.0, 30.0, &[WARNING]);
+        assert!(!dark.last().expect("commands").thrusters);
+        let after = fly(&mut b, 30.0, 45.0, &[]);
+        assert!(after.last().expect("commands").thrusters);
+        assert_eq!((b.stats().flees, b.stats().darks), (1, 1));
+    }
+
+    #[test]
+    fn air_comes_before_silence() {
+        let mut b = bot();
+        let mut o = obs(0.0, &[PRESENCE]);
+        o.hud.as_mut().expect("hud").co2_pct = 4.0;
+        let c = command(&b.act(&o));
+        assert!(!c.thrusters && c.scrubber);
+    }
+}

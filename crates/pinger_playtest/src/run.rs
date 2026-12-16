@@ -21,7 +21,7 @@ use pinger_agent_protocol::telemetry::TelemetrySummary;
 use pinger_bots::playability::agent_command;
 use pinger_bots::{
     Briefing, Cautious, Completionist, CompletionistConfig, Quiet, Reckless, RunConfig, RunLimits,
-    RunOutcome, RunReport, WaypointPilot, run, run_oracle,
+    RunOutcome, RunReport, Stealthy, WaypointPilot, run, run_oracle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -364,6 +364,27 @@ fn play_bot(
                 "recorders_aboard": pilot.recorders_aboard,
                 "extracted": pilot.extracted,
                 "dock_escapes": pilot.dock_escapes,
+            });
+            (r, done, stats)
+        }
+        Agent::Stealthy => {
+            let mut bot = Stealthy::new(briefing());
+            let r = run(
+                &mut game,
+                &mut bot,
+                &config(Stealthy::run_config(spec.seed)),
+            );
+            let done = route_done(&r) && bot.pilot().goal_met();
+            let pilot = bot.pilot().stats();
+            let st = bot.stats();
+            let stats = serde_json::json!({
+                "recorders_aboard": pilot.recorders_aboard,
+                "extracted": pilot.extracted,
+                "dock_escapes": pilot.dock_escapes,
+                "darks": st.darks,
+                "dark_s": st.dark_s,
+                "flees": st.flees,
+                "gave_up": st.gave_up,
             });
             (r, done, stats)
         }

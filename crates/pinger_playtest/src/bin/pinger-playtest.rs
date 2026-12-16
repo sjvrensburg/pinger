@@ -23,7 +23,7 @@ USAGE:
   pinger-playtest --from-recordings REC_DIR --out DIR
 
 OPTIONS:
-  --agents A,B,...     cautious, reckless, waypoint_pilot, quiet, completionist
+  --agents A,B,...     cautious, reckless, waypoint_pilot, quiet, stealthy, completionist
                        (default cautious,reckless,waypoint_pilot)
   --seeds S            run seeds: 1..=50, 1..51 (end excluded), 3, or a comma list (default 1..=10)
   --tunables K=V1,V2   a tunable axis (repeatable; the variants are the product).

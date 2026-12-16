@@ -109,7 +109,7 @@ target/release/pinger-playtest --report-only --out playtest_logs/2026-12-13   # 
 target/release/pinger-playtest --from-recordings out/playtests --out playtest_logs/humans
 ```
 
-* **Matrix:** `--agents` (`cautious`, `reckless`, `waypoint_pilot`, and the oracle `completionist`),
+* **Matrix:** `--agents` (the bots listed below),
   `--seeds` (`1..=50`, `1..51`, `7`, or a comma list), and the tunable variants. Each run gets the
   shipped files with the chosen values replaced (comments and every other field kept) as session
   tunables overrides, so its `.pingrec` records them and replays them; the game validates them when
@@ -132,6 +132,9 @@ target/release/pinger-playtest --from-recordings out/playtests --out playtest_lo
   pinger-playtest --variant normal \
       --variant 'easy=fauna.listener.brain.hunt_speed_mps=*0.7;fauna.listener.hearing.threshold_db=65;clatter.charges=5'
   ```
+* **Agents:** `cautious`, `reckless`, `waypoint_pilot`, `quiet` (silent at the crawl, never listens: Q241),
+  `stealthy` (at speed, dark while it hears the Listener, leaves on its warning call: the intended play,
+  Q243) and the oracle `completionist`.
 * **Sector:** `--sector test` (default) or `generated` (sector 0 of campaign SEED, with the game's
   usual retries). In the test sector the fair bots fly the ring route briefing; with `--contract`
   they fly the contract there (the ring with a stop at each recorder, ending at the buoy). In a

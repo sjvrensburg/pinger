@@ -28,6 +28,24 @@
 //! the Listener does after it hears something. The score says what the
 //! layout offers, not how a dive ends; bot matrices say that.
 //!
+//! ## Checked against play (Q243, 2026-12-16)
+//! **The fast pilot's exposure (`fast.exposure_s`) is the score to read.**
+//! The `stealthy` bot (at speed, dark while it hears the Listener, leaving
+//! on its warning call: the intended play) flew generated sectors 1 to 50.
+//! The Listener's strikes per dive rise with the sector's fast exposure
+//! (Spearman +0.45; +0.47 for a second variant of the bot). By thirds of
+//! the sectors: up to 67 s heard, 0.5 strikes a dive and no deaths in 16
+//! dives; 70 to 117 s, 1.75 strikes and 3 deaths in 16; 119 s and more,
+//! 1.9 strikes and 5 deaths in 18. Tour length does not predict strikes
+//! (+0.12). Adding the prey swarms' routes to where the Listener is tried
+//! does not improve it (+0.44).
+//!
+//! `quiet_payoff` does **not** predict how a dive ends, for any bot: the
+//! `quiet` bot (this module's quiet pilot) dies more often than the fast
+//! ones, because a tour three times as long gives a Listener that roams
+//! after prey three times the passes, and a sub at the crawl cannot leave
+//! when warned (Q241). Do not accept or reject sectors by it.
+//!
 //! # Wayfinding
 //! Along the fast pilot's tour, at every chamber it passes through (the
 //! entry chamber apart: the tutorial is there):

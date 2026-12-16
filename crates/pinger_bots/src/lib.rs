@@ -13,6 +13,9 @@
 //! * [`cautious`] and [`reckless`]: the phase-3 gate bots (P3-12), the same
 //!   route flown quietly (running dark on a heard threat, crossing the
 //!   thermocline by the drop) and loudly;
+//! * [`quiet`] and [`stealthy`]: two more ways to fly the route (Q241, Q243):
+//!   silent at the crawl without listening, and at speed, dark only while
+//!   the Listener is heard and leaving on its warning call;
 //! * [`completionist`]: the phase-4 playability bot (P4-11), an
 //!   [`OraclePolicy`] that plans over the oracle's nav graph and recovers
 //!   every recorder, then extracts; [`playability`] runs it against a
@@ -48,6 +51,7 @@ pub mod policy;
 pub mod quiet;
 pub mod reckless;
 pub mod runner;
+pub mod stealthy;
 pub mod transport;
 pub mod waypoint_pilot;
 
@@ -63,5 +67,6 @@ pub use runner::{
     RunConfig, RunLimits, RunOutcome, RunReport, run, run_oracle, run_oracle_with_hook,
     run_with_hook,
 };
+pub use stealthy::{Stealthy, StealthyConfig, StealthyStats};
 pub use transport::{FnTransport, Transport, TransportError};
 pub use waypoint_pilot::{PilotConfig, WaypointPilot};

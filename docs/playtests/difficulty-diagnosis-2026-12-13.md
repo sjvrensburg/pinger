@@ -489,3 +489,50 @@ Every death but one is the Listener's. Successful tours take about 520–560 s (
   a standstill) is equal to `0.0` for the command log, which merged it away, but not for the vessel's hash.
   `PilotCommand::sanitized` now has one zero.
 
+## 18. Stealthy, not slow: a pilot that reacts (Q243, 2026-12-16)
+
+User decision after §17: the play to reward is "stealthy, but not slow"; crawling the whole dive is turtling.
+The `stealthy` bot flies the chart at the cruise throttle with Ticks, goes dark while it hears the Listener's
+presence, and on the Listener's warning call leaves (18 s on along the route without a ping, then dark until
+the call and the presence are gone). Shipped tunables, creatures on, contract = extraction with 3 of 3.
+Outputs: `playtest_logs/2026-12-16-stealthy/`.
+
+| Pilot (seeds 1 to 10) | Generated | Test sector |
+|---|---|---|
+| `stealthy` | 7 of 10 | 8 of 10 |
+| the same, leaving on the warning only | 10 of 10 | 8 of 10 |
+| the same, dark for the presence only | 5 of 10 | 5 of 10 |
+| the same, no reaction (Ticks at the cruise) | 2 of 10 | 2 of 10 |
+| `reckless` / `waypoint_pilot` / `quiet` (§17) | 5 / 3 / 1 | 2 / 1 / 0 |
+
+On generated seeds 1 to 50: `stealthy` 39 of 50 (8 killed by the Listener, 3 pilot stalls in shafts);
+leaving on the warning only 41 of 50. Successful tours take about 700 s in generated sectors and 600 s in
+the test sector, against 650 to 680 s and 520 to 560 s for the loud bots.
+
+* **The game rewards the reaction, strongly.** The same pilot with and without it: 2 of 10 against 7 to 10
+  of 10. Quieter pings alone change nothing (2 of 10, like the Sweep pilot's 3 and 1).
+* **The warning call (Q238, Q240) is what a player can act on.** Leaving on it, without a ping, and going
+  dark before it runs out, carries nearly all of the gain. A struck dive is no longer a lost dive: of the 36
+  struck `stealthy` dives in 50, 25 finished the contract.
+* **Going dark before a strike adds little.** `stealthy` is still struck in 36 of 50 dives. At the cruise the
+  sub's own noise masks the Listener: before 13 of those 36 first strikes its presence was not heard at all,
+  and before the others it was first heard a median 5.6 s ahead. There is not much "before" to react in.
+* **Two strikes are survivable, three are not.** A strike costs about a third of the hull. No `stealthy`
+  dive with one or two strikes was lost to the Listener (23 of 26 finished; 3 pilot stalls); of the 10 with
+  three or four, 8 were. Several successful dives end at 1 % hull.
+* **The map decides how often it comes** (the user's map hypothesis, for the intended play). Strikes per
+  dive against the sector's `fast.exposure_s` (the map score of §16: seconds a fast pilot is heard from the
+  Listener's patrol), 50 generated sectors, Spearman +0.45 (+0.47 for the warning-only variant):
+
+  | Fast exposure | Sectors | Strikes per dive | Never struck | Killed | Contract |
+  |---|---|---|---|---|---|
+  | up to 67 s | 16 | 0.5 | 10 | 0 | 16 |
+  | 70 to 117 s | 16 | 1.75 | 1 | 3 | 12 |
+  | 119 s and more | 18 | 1.9 | 3 | 5 | 11 |
+
+  The test sector scores 118 s. Tour length does not predict strikes (+0.12), nor does `quiet_payoff`
+  (−0.21). Trying the Listener on the prey swarms' routes as well as its patrol does not improve the score
+  (+0.44), so the scorer stays as it is and its headline changes: read the fast exposure.
+* **Limits.** One bot, one tuning, 50 sectors, one dive each; the thirds are cut from the same data they
+  describe. The bot knows the two sounds by name, as a player will only after the tutorial.
+

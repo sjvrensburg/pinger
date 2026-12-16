@@ -18,6 +18,10 @@ pub enum Agent {
     /// the scrubber only for air; it ignores the hydrophone too. The map
     /// scores' quiet pilot.
     Quiet,
+    /// `stealthy` (Q243): the route at speed; dark while it hears the
+    /// Listener, and it leaves on the warning call. The play the game means
+    /// to reward.
+    Stealthy,
     /// `completionist` (P4-11): an **oracle** bot that recovers every
     /// recorder and extracts (a playability reference, not a fair player).
     Completionist,
@@ -25,11 +29,12 @@ pub enum Agent {
 
 impl Agent {
     /// Every agent, in report order.
-    pub const ALL: [Agent; 5] = [
+    pub const ALL: [Agent; 6] = [
         Agent::Cautious,
         Agent::Reckless,
         Agent::WaypointPilot,
         Agent::Quiet,
+        Agent::Stealthy,
         Agent::Completionist,
     ];
 
@@ -40,6 +45,7 @@ impl Agent {
             Self::Reckless => "reckless",
             Self::WaypointPilot => "waypoint_pilot",
             Self::Quiet => "quiet",
+            Self::Stealthy => "stealthy",
             Self::Completionist => "completionist",
         }
     }
