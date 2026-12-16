@@ -69,3 +69,40 @@ What killed it, from the replay's telemetry (the same pattern as run 2, same pla
   The clatter charge landed 8 m from the sub; the Listener investigated it and hit the sub on the way.
 - So the first recorder sits where the prey lead the Listener, on the sub's side of the layer. The correction to
   diagnosis §13: the Listener's *patrol* stays below the layer, but its prey hunts take it above.
+
+## Run 4 (2026-12-16): after the territorial Listener (Q238), the tinted cross-layer mark and the briefing line (Q239)
+
+Opus 5.5, same prompt as runs 2 and 3, seed 0, branch `p6/listener-territorial` at a8590d3. 276 tool calls, 945 s
+of game time (twice run 3), 1/3 recorders, dive lost to the Listener. The replay re-runs cleanly (`replay=ok`).
+Cost 7.13 USD.
+
+| | run 3 | run 4 |
+|---|---|---|
+| understood what the layer does | no ("a hazard, a goal, or just a temperature change?") | **yes**, from the briefing line, and reasoned with it: "82 dB even through 15 dB of muffling, so it's under the thermal layer and big"; "the creature has come up through the shaft onto my side of the layer" |
+| crossed the layer | no | yes, three times, on purpose (down the chimney to look for recorders, back up to shake a sound, down again) |
+| first recorder | lost the dive working it | **recovered it with the Listener 20 m away**, by going dark ("stop, silent running, listen") and crawling off |
+| the dashed, tinted mark for cross-layer sounds | (amber then) merged with ghost contours | not mentioned once; only 4 of its observations carried one. Ghost-contour amber still puzzles it ("the same ring of rock showed up amber and green at once") |
+| how it died | 3 strikes in 16 s | 3 hits in 20 s, but for two new reasons (below) |
+
+What killed it, from the replay's telemetry:
+- At 714 s, below the layer, **the Latcher attached** (its first appearance in an LLM dive). Its 111 dB scrape
+  rode on the hull for the last 230 s. The player worked out "something is stuck to my starboard hull" from the
+  bearing turning with the sub, and that silent running was pointless, but "the game doesn't say what it is or how
+  to get rid of it". It never tried to shake it off.
+- The Listener, done feeding 91 m away, heard the scrape and hunted it: strike 1 at 925.5 s (hull 96 → 63 %).
+- **A bug in the warning** (fixed in the next commit): 8 s later the wary Listener went for a prey click 6 m from
+  the sub, and its body hit the hull on the way (63 → 30 %). The brain was wary, the body was not: the body hits
+  whenever the brain is engaged, whatever it is chasing. Now a wary Listener's body deals no hit.
+- At 945 s, fleeing, the player sent a Tick. **The ping ended the warning** (`ping_ends_warning`) with the Listener
+  15 m away: strike, hull breached. By the rules; but the player had no way to know there was a warning, or that
+  the ping forfeited it. Its debrief: "the strikes came without warning".
+
+Findings:
+- **The briefing line taught the layer** where the tint and marker alone had not. One sentence was enough.
+- **The warning is invisible.** Nothing tells the player that the Listener has backed off, for how long, or what
+  ends it. The intended lesson ("it wants me gone; leave or go quiet") cannot be learned from one silent grace
+  period. It needs a cue: a sound of the Listener's own, or Moss.
+- **The Latcher needs a way off that the player can find.** Its scrape makes every quiet tactic useless and it is
+  what brought the Listener. (Brushing the hull on rock was the player's own idea; it did not try it.)
+- Smaller: recorders do not show on the scope (found by ear only, as designed, but it reads as a gap); re-trim
+  overshoots by 3–5 m beside the crush depth; the second recorder lies 1 m above the crush depth (Q235).

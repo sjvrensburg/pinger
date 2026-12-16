@@ -390,3 +390,19 @@ Time between two attacks of the Listener, over all 30 dives of a variant (from i
 * **None of the bots uses the warning on purpose** (they do not know a strike buys time, or that a ping forfeits
   it). Whether leaving or going dark inside 25 s ends the encounter for a player needs a player: see the LLM dive
   (llm-acceptance run 4).
+
+**After the body fix** (a wary Listener's body deals no hit; LLM acceptance run 4 found the leak), the same matrix
+(`playtest_logs/2026-12-16-territorial-final`): goals unchanged (cautious 2 and 2, waypoint_pilot 6 and 0,
+completionist 0 and 0 of 10). With prey, struck dives that did not end on the Listener rise from 6 to 9 of 26, and
+the median first strike to death from 156 to 171 s; four cautious dives now end on the rock (hull creaks and
+impacts below the rating, Q235) instead of on the Listener. Without prey nothing changes: the hit only happened
+when the Listener chased prey past the hull.
+
+## 15. A first look at generated sectors (2026-12-16)
+
+The oracle `completionist` on generated sectors, seeds 1–10, shipped tunables
+(`playtest_logs/2026-12-16-generated-oracle`; the fair bots have no briefing there, Q180): **6 of 10 goals**
+(3 lost to the Listener, 1 timeout with all recorders aboard), against **0 of 10 on the test sector** in every
+matrix above. The generator already keeps recorders 6 m above the rating (Q160) and one recorder chamber off
+the Listener's patrol (Q161); the hand-built test sector does neither. So much of what sections 12–14 measure is
+the test sector, not the game.
