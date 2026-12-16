@@ -40,3 +40,32 @@ Tools
 - `step` does not stop on events (a strike arrived unseen inside an 8 s step); `hold` and `wait_until` are cut
   short by every decoy click; `grid` works on `observe` but not on `step`; the manipulator says nothing when
   nothing is in reach.
+
+## Run 3 (2026-12-16): after the colour-coded fathometer (Q237) and the quieter silent running (Q234)
+
+Opus 5.5, same prompt as run 2, seed 0, branch `p6/thermocline-readability`. 159 tool calls, 443 s of game time,
+1/3 recorders, dive lost to the Listener (three strikes in 16 s). The replay re-runs cleanly.
+
+| | run 2 | run 3 |
+|---|---|---|
+| noticed the thermocline before reaching it | no (never mentioned) | yes, in its first note: "an amber LAYER 60 m marker on the bottom edge ... maybe a thermocline 60 m below?" |
+| read amber on the scope | chased "an amber blob" | guessed "amber means crossed a layer / something at another depth", but could not confirm it |
+| used the layer | no | no: it died at 3088 m, 12 m above it, without crossing |
+| time to find the exit of A | about 3 min | about 3.5 min |
+
+What it says about the new cues:
+- **The edge marker is seen and half understood.** The player connected `LAYER 60 m` with a thermocline at once,
+  but in the debrief still asked "is it a hazard, a goal, or just a temperature change?". The cue says where the
+  layer is, not that sound does not cross it. Nothing in the game says that yet (Moss's job, P6-03).
+- **Amber is overloaded on the scope.** Ghost contours of other depths were already amber; a sound from across a
+  layer is now amber and dashed too. The player merged the two into "amber = another depth", which is close but
+  not the lesson. A different mark for cross-layer sounds (not just dashes) would separate them.
+- **The tint was never tested**: the sub stayed in the warm layer for the whole dive.
+
+What killed it, from the replay's telemetry (the same pattern as run 2, same place):
+- The Listener hunted a prey swarm up to the top of the chimney, **above the layer** (3097 m), and finished
+  feeding 30 m from the sub, which was holding at 3088 m to work the arm on the first recorder.
+- It heard the re-trim pump (87 dB at 30 m), struck, then heard the heater and scrubber at 5 m and struck again.
+  The clatter charge landed 8 m from the sub; the Listener investigated it and hit the sub on the way.
+- So the first recorder sits where the prey lead the Listener, on the sub's side of the layer. The correction to
+  diagnosis §13: the Listener's *patrol* stays below the layer, but its prey hunts take it above.
