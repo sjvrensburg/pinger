@@ -39,7 +39,7 @@ with the tools. `act` sets levers and fires actions; time passes only with `step
 | blow ballast (rise fast, loud) | B | action `{"type":"blow"}` |
 | flood ballast (sink fast, loud) | V | action `{"type":"flood"}` |
 | **Systems (on/off)** | | |
-| silent running (crawl speed only) | Q | `act {"pilot":{"silent_running":true}}` / `false` |
+| silent running (crawl speed only, quieter thrusters) | Q | `act {"pilot":{"silent_running":true}}` / `false` |
 | CO2 scrubber | Z | `act {"pilot":{"scrubber":false}}` / `true` |
 | heater | X | `act {"pilot":{"heater":false}}` / `true` |
 | thrusters | C | `act {"pilot":{"thrusters":false}}` / `true` |

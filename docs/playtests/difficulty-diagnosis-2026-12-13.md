@@ -328,3 +328,27 @@ Listener to it, over the 10 prey dives: thrusters 27 times (median 40 m away; si
 the rating, Q17). Crawling keeps the sub inside the Listener's hearing for about three times as long as flying
 through, and holding dark does not shake a Listener that is already close: it arrives on the last heard position
 and strikes on contact. This is a design finding, not a bot fault: see Q234–Q236.
+
+## 13. Silent running lowers the thruster hum by 10 dB (Q234, user decision 2026-12-16)
+
+New tunable `noise.thrusters_silent_db` = −10: with silent running on, the thrusters hum at 90 dB + 25 per unit
+throttle instead of 100 dB (idle reach for the Listener about 45 m → 15 m). Same matrix (prey on / off, seeds 1–10,
+60 runs, `playtest_logs/2026-12-16-silent-thrusters`). Only the cautious bot uses silent running; the other two
+rows are unchanged, as expected.
+
+| variant | cautious: goal / died to Listener / median s | what first summoned the Listener to it (count, median distance) |
+|---|---|---|
+| normal (prey), before | 1/10 · 5/10 · 908 | thrusters 27 (40 m), scrubber 8 (20 m), pings 4, creak 1 |
+| normal (prey), after | 2/10 · 8/10 · 956 | scrubber 17 (24 m), creak 6 (20 m), sweep 4 (39 m), thrusters 4 (14 m) |
+| noprey, before | 0/10 · 9/10 · 829 | thrusters 44 (51 m), creak 10 (41 m) |
+| noprey, after | 0/10 · 10/10 · 667 | scrubber 21 (21 m), creak 12 (7 m), impact 8 (35 m), thrusters 1 |
+
+* **The lever does what it was meant to**: the crawl's thrusters all but stop summoning the Listener (27 → 4, and
+  only from 14 m).
+* **It does not make the quiet pilot succeed** (1/10 → 2/10). The next-loudest thing takes over: the scrubber, which
+  the bot leaves running while it flies, heard at about 20 m, then the creaks below the rating (Q235). The route
+  itself goes through the Listener's patrol (the chimney, C, the C–D tunnel, D), so the sub passes within 20 m of it
+  sooner or later, and inside 20 m almost anything is heard.
+* **The thermocline does not help on this route.** The one layer is at 3100 m; the Listener patrols from D up to
+  3107 m, all below it. The "drop" takes the sub from the shielded side (A, B) into the Listener's side. The layer
+  only protects a pilot who is above it.

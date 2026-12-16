@@ -19,6 +19,9 @@
     ),
     // Thruster level added per unit of `|throttle|`, dB.
     thrusters_db_per_throttle: 25.0,
+    // Thruster level change while silent running, dB (<= 0). -10: Q234, user decision
+    // 2026-12-16 (was 0: silent running only capped the speed).
+    thrusters_silent_db: -10.0,
     // Cavitation level above the thruster level, dB (>= 0).
     cavitation_gain_db: 20.0,
     // Cavitation band.

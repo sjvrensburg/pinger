@@ -500,7 +500,7 @@ Depth
   V             flood ballast (sink fast, loud)
 
 Systems (on/off)
-  Q             silent running (crawl speed only)
+  Q             silent running (crawl speed only, quieter thrusters)
   Z             CO2 scrubber
   X             heater
   C             thrusters

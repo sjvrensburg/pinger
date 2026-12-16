@@ -14,7 +14,7 @@
 //! |---|---|---|---|---|
 //! | `Scrubber` | scrubber switched on | 95 | Low (hum) | tick |
 //! | `HeaterTick` | heater switched on | 90 | High (clicks) | tick |
-//! | `Thrusters` | thrusters switched on | 100 + 25·\|throttle\| | Low (motor/blade hum) | tick |
+//! | `Thrusters` | thrusters switched on | 100 + 25·\|throttle\|, −10 silent running | Low (motor/blade hum) | tick |
 //! | `Cavitation` | thrusters on and cavitating | thrusters + 20 | High (crackle) | tick |
 //! | `Pump` | pumps moving water (`pump_flow ≠ 0`) | 120 | Low (thrum) | tick |
 //! | `VentHiss` | a blow fired | 115 | High (hiss) | 2.0 s |
@@ -109,6 +109,9 @@ pub struct NoiseTuning {
     pub thrusters: ContinuousSpec,
     /// Thruster level added per unit of `|throttle|`, dB.
     pub thrusters_db_per_throttle: f32,
+    /// Thruster level change while silent running, dB (<= 0): the drive
+    /// runs its quiet regime, on top of the crawl cap (open question Q234).
+    pub thrusters_silent_db: f32,
     /// Cavitation level above the thruster level, dB (>= 0).
     pub cavitation_gain_db: f32,
     /// Cavitation band.
@@ -161,6 +164,8 @@ impl Default for NoiseTuning {
             heater: cont(90.0, Band::High),
             thrusters: cont(100.0, Band::Low),
             thrusters_db_per_throttle: 25.0,
+            // Q234 (user, 2026-12-16): silent running is quieter, not only slower.
+            thrusters_silent_db: -10.0,
             cavitation_gain_db: 20.0,
             cavitation_band: Band::High,
             pump: cont(120.0, Band::Low),
@@ -201,6 +206,17 @@ impl NoiseTuning {
             0.0
         };
         self.thrusters.level_db + self.thrusters_db_per_throttle * t
+    }
+
+    /// Thruster level at effective throttle `throttle`, dB, with silent
+    /// running on or off (no cavitation).
+    pub fn thruster_level_db_in(&self, throttle: f32, silent_running: bool) -> f32 {
+        let quiet = if silent_running {
+            self.thrusters_silent_db
+        } else {
+            0.0
+        };
+        self.thruster_level_db(throttle) + quiet
     }
 
     /// Impact level at `speed` m/s into the wall, dB.
@@ -267,6 +283,12 @@ impl NoiseTuning {
                     s.duration_s
                 ));
             }
+        }
+        if !(self.thrusters_silent_db <= 0.0 && self.thrusters_silent_db.is_finite()) {
+            return Err(format!(
+                "thrusters_silent_db {} must be <= 0 and finite",
+                self.thrusters_silent_db
+            ));
         }
         let non_negative = [
             ("thrusters_db_per_throttle", self.thrusters_db_per_throttle),
@@ -338,6 +360,9 @@ pub struct NoiseInput<'a> {
     /// The manipulator arm is working this tick (P6-02: the game's recorder
     /// rules decide when it works).
     pub manipulator: bool,
+    /// Silent running is on: the thrusters hum
+    /// [`NoiseTuning::thrusters_silent_db`] quieter.
+    pub silent_running: bool,
     /// Pings fired this tick, in firing order.
     pub pings: &'a [PingFired],
 }
@@ -408,7 +433,7 @@ pub fn emissions(
             out.push(continuous(EmissionKind::HeaterTick, s.level_db, s.band));
         }
         if switches.thrusters {
-            let level = tuning.thruster_level_db(state.throttle);
+            let level = tuning.thruster_level_db_in(state.throttle, input.silent_running);
             out.push(continuous(
                 EmissionKind::Thrusters,
                 level,
@@ -536,6 +561,7 @@ mod tests {
             dt: DT,
             over_depth: -0.2,
             manipulator: false,
+            silent_running: false,
             pings,
         }
     }
@@ -560,6 +586,7 @@ mod tests {
         events: StepEvents,
         over_depth: f32,
         manipulator: bool,
+        silent_running: bool,
         pings: Vec<PingFired>,
         expect: Vec<(EmissionKind, f32, Band)>,
     }
@@ -572,6 +599,7 @@ mod tests {
             events: StepEvents::default(),
             over_depth: -0.2,
             manipulator: false,
+            silent_running: false,
             pings: Vec::new(),
             expect: Vec::new(),
         }
@@ -606,7 +634,30 @@ mod tests {
                     ..DARK
                 },
                 expect: vec![(K::Thrusters, 100.0 + 25.0 * crawl, Low)],
-                ..case("crawl (silent running)")
+                ..case("crawl throttle, silent running off")
+            },
+            Case {
+                state: with_throttle(crawl, false),
+                switches: SystemSwitches {
+                    thrusters: true,
+                    ..DARK
+                },
+                silent_running: true,
+                expect: vec![(K::Thrusters, 90.0 + 25.0 * crawl, Low)],
+                ..case("crawl (silent running): 10 dB quieter")
+            },
+            Case {
+                switches: SystemSwitches {
+                    thrusters: true,
+                    ..DARK
+                },
+                silent_running: true,
+                expect: vec![(K::Thrusters, 90.0, Low)],
+                ..case("idle, silent running")
+            },
+            Case {
+                silent_running: true,
+                ..case("silent running with the thrusters off is silent")
             },
             Case {
                 state: with_throttle(0.8, false),
@@ -730,6 +781,7 @@ mod tests {
         let inp = NoiseInput {
             over_depth: c.over_depth,
             manipulator: c.manipulator,
+            silent_running: c.silent_running,
             ..input(&c.pings)
         };
         emissions(

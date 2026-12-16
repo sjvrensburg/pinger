@@ -400,6 +400,7 @@ pub fn tick_vessel(
         dt,
         over_depth: resources.over_depth(vessel.state.pos.z),
         manipulator,
+        silent_running: cmd.silent_running,
         pings: &pings,
     };
     let sounds = pinger_vessel::emissions(
