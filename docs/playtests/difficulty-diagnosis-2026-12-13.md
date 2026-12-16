@@ -465,11 +465,20 @@ Every death but one is the Listener's. Successful tours take about 520–560 s (
 * **Being quiet is not what pays; being quick is, or hiding well.** The `quiet` bot is the map scorer's quiet
   pilot made real, and it does *worse* than the loud pilots on both maps (1 of 20 against 11 of 40). Section
   16 predicted the opposite for generated sectors (payoff 0.19). So the map score's "seconds heard" does not
-  predict who survives. Not yet diagnosed; candidates: the quiet tour lasts three times as long, so the
-  Listener (which leaves its patrol for prey and for old sounds) crosses it more often; the arm's whine, the
-  Ticks and the ballast are as loud for the quiet pilot as for the fast one; the scorer keeps the Listener on
-  its patrol. The oracle's result says the reward is for *reacting* (go dark when it is near, move when it is
-  not), which neither `quiet` nor the fast pilots do.
+  predict who survives. Diagnosed from the summaries' `listener_triggers` (20 quiet dives, 40 fast ones):
+  * *The quiet sub is hard to hear, as scored.* The sound that starts the Listener's fatal approach is the sub's
+    own at 7–44 m for the quiet pilot (trim pump, Tick, scrubber, crawling thrusters; the pump once at 92 m),
+    against 11–200 m for the fast ones (thrusters, Sweeps and Pulses).
+  * *But the Listener is not on its patrol.* It hunts prey 7–30 times in a quiet dive, all over the sector,
+    and in 4 of 18 quiet deaths prey clicks are what bring it to the sub. A dive three times as long gives it
+    three times as many passes within 40 m. The scorer puts it on its patrol with equal chance.
+  * *Nearly everyone is struck; who survives is who can leave.* 39 of 40 fast dives and 18 of 20 quiet dives
+    take a first strike (median 213 s in, against 467 s). Ten fast dives still extract; no quiet dive does.
+    The territorial warning (Q238) asks the intruder to go, and a sub capped at the crawl cannot.
+  * *Silent running does not quiet the trim pump*, which is the quiet pilot's loudest steady sound (67 dB at
+    the Listener from 94 m in one dive); the pilot retrims all the time.
+  The oracle's result says the reward is for *reacting* (go dark when it is near, move when it is not), which
+  neither `quiet` nor the fast pilots do.
 * **`cautious` cannot play the contract yet.** In generated sectors it goes dark for prey clicks near the spawn
   and for each pass of the Listener until the stall limit; in the test sector it stops making progress at the
   first recorder (not diagnosed).
