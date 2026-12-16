@@ -155,6 +155,8 @@ impl Default for FaunaTuning {
                     // Q238 (user, 2026-12-16): territorial, not feeding.
                     post_strike_warning_s: 25.0,
                     ping_ends_warning: true,
+                    // Q244: a hull silent this long is rock to it.
+                    contact_needs_sound_within_s: Some(3.0),
                     // Q223 (user, 2026-12-14): needs a close or loud sound.
                     investigate_interest: 0.4,
                     hunt_interest: 0.8,

@@ -2,12 +2,13 @@
 source: crates/pinger_procgen/tests/snapshots.rs
 expression: text
 ---
-seed 2: content 3b6e26fbfa8ef544 volume e81bcc5de178a569; 6 chambers, 8 passages, 374046 open cells, worst coverage 1.0000
-seed 3: content 53d206cff6567dde volume 46e3782aa844bdbb; 8 chambers, 12 passages, 568705 open cells, worst coverage 0.9793
-seed 5: content 5d2eb59deb591fcf volume dd82c83bd4317e91; 8 chambers, 12 passages, 662561 open cells, worst coverage 1.0000
-seed 6: content aef8e0fae1bd394c volume 9570dbf69d3a31e6; 8 chambers, 12 passages, 540348 open cells, worst coverage 0.9835
-seed 7: content 404d4db8378e1dc5 volume 597d25d12d6d4362; 7 chambers, 11 passages, 580579 open cells, worst coverage 0.9839
-seed 10: content f020a3446815eec2 volume beb3dc09db1b21d8; 8 chambers, 11 passages, 483266 open cells, worst coverage 0.9942
+seed 2: content 2dd5dda9f6ce7ce8 volume 9ae29c51c8949982; 6 chambers, 8 passages, 374046 open cells, worst coverage 1.0000
+seed 6: content 4614a3fc84ea1dbd volume d5fd1b01df9dff27; 8 chambers, 12 passages, 540348 open cells, worst coverage 0.9835
+seed 7: content 42866c99c4bfb3a8 volume 597d25d12d6d4362; 7 chambers, 11 passages, 580579 open cells, worst coverage 0.9839
+seed 10: content 3c17f69ba86c0ada volume beb3dc09db1b21d8; 8 chambers, 11 passages, 483266 open cells, worst coverage 0.9942
+seed 12: content e99b2bce6e4d4327 volume ac18b6785ca42eef; 7 chambers, 9 passages, 418125 open cells, worst coverage 1.0000
+seed 15: content d4d8d9f70408460a volume 3bf8733f319f035e; 8 chambers, 10 passages, 538337 open cells, worst coverage 0.9889
 seed 1: rejected: no recorder chambers far enough apart with sites above the depth rating
+seed 3: rejected: fast exposure 74.83004 s is outside the wanted 15..70 s
 seed 4: rejected: no Listener patrol clear of the buoy and of a quiet recorder chamber
 seed 19: rejected: no recorder chambers far enough apart, with enough below the thermocline

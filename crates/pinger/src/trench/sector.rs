@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn the_spawn_faces_a_passage_mouth() {
-        let s = generate(Seed(3), 0, &GenConfig::default()).expect("seed 3 generates");
+        let s = generate(Seed(2), 0, &GenConfig::default()).expect("seed 2 generates");
         let h = spawn_heading(&s);
         assert!((0.0..std::f32::consts::TAU).contains(&h), "{h}");
         // Some chamber link leaves the spawn in that direction.

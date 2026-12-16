@@ -569,6 +569,35 @@ fn a_striker_is_wary_of_the_sub_after_its_strike() {
     assert_eq!(sim.brain.state(), BrainState::Attack);
 }
 
+/// Q244: with `contact_needs_sound_within_s`, a hull that has been silent
+/// for longer is not struck when touched; one heard just now is.
+#[test]
+fn a_silent_hull_is_rock() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning.contact_needs_sound_within_s = Some(6.0);
+    let at = TrenchPos::new(5.0, 0.0, 3050.0);
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    assert!(sim.brain.state().engaged());
+    // Silent for longer than that, then touched: no strike, still looking.
+    sim.run(6.5);
+    for _ in 0..60 {
+        let intent = sim.step(&[], Touch::Contact);
+        assert_ne!(sim.brain.state(), BrainState::Attack);
+        assert!(!intent.actions.strike);
+    }
+    // It makes a sound: the next touch is a strike.
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+
+    // Without the rule every touch strikes, however long the silence.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    sim.run(6.5);
+    sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+}
+
 /// Q238: with `ping_ends_warning`, a ping the wary striker hears ends the
 /// warning at once; the sub's other sounds do not.
 #[test]

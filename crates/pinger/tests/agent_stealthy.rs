@@ -1,8 +1,10 @@
 //! Open question Q243: the `stealthy` bot plays the contract the way the
 //! game means it to be played: at speed, dark while it hears the Listener,
 //! and leaving on the Listener's warning call. With the shipped tunables
-//! and creatures, on generated sector 1, the Listener strikes it once, it
-//! leaves on the warning, and it extracts with every recorder.
+//! and creatures, on generated sector 1, it hears the Listener in time
+//! (Q244), goes dark, is not struck, and extracts with every recorder.
+//! (Before Q244 the Listener struck it once here and it left on the
+//! warning; the bot's unit tests cover that reaction.)
 //!
 //! Gated (`#[ignore]`, `agent_` prefix): `PINGER_AGENT_TESTS=1 scripts/check.sh`
 //! runs it in release. By hand:
@@ -17,7 +19,7 @@ use pinger_playtest::tunables::{file_reader, variants_with};
 
 #[test]
 #[ignore = "agent test: one full dive through the game binary (PINGER_AGENT_TESTS=1)"]
-fn agent_stealthy_survives_a_strike_and_extracts() {
+fn agent_stealthy_goes_dark_in_time_and_extracts() {
     let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("agent-stealthy");
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).expect("out dir");
@@ -47,7 +49,8 @@ fn agent_stealthy_survives_a_strike_and_extracts() {
     let m = r.metrics.as_ref().expect("metrics");
     assert!(m.extracted, "the game's summary: {:?}", m.outcome);
     assert_eq!(m.recorders_recovered, 3);
-    // It was not luck: it heard the Listener, and it was warned.
+    // It was not luck: it heard the Listener and went dark, and (no
+    // warning call) it was never struck.
     assert!(r.bot.stats["darks"].as_u64() >= Some(1), "{}", r.bot.stats);
-    assert!(r.bot.stats["flees"].as_u64() >= Some(1), "{}", r.bot.stats);
+    assert_eq!(r.bot.stats["flees"].as_u64(), Some(0), "{}", r.bot.stats);
 }

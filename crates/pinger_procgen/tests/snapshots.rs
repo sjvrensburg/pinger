@@ -21,10 +21,11 @@ use pinger_core::Seed;
 use pinger_procgen::{GenConfig, GenError, GeneratedSector, generate};
 
 /// Accepted under the shipped config.
-const SEEDS: [u64; 6] = [2, 3, 5, 6, 7, 10];
-/// Rejected: 19 for recorder spacing (P4-06), 1 for the depth rating and 4
-/// for the patrol against the objectives (P4-12).
-const REJECTED: [u64; 3] = [1, 4, 19];
+const SEEDS: [u64; 6] = [2, 6, 7, 10, 12, 15];
+/// Rejected: 19 for recorder spacing (P4-06), 1 for the depth rating, 4
+/// for the patrol against the objectives (P4-12), and 3 by the threat dial
+/// (Q245: no placement brings its fast exposure inside the first span).
+const REJECTED: [u64; 4] = [1, 3, 4, 19];
 
 fn on_pool(
     threads: Option<usize>,

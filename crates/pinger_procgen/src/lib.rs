@@ -48,6 +48,7 @@ pub mod output;
 pub mod placement;
 pub mod readability;
 pub mod thermal;
+pub mod threat;
 
 use pinger_core::Seed;
 use pinger_vessel::ResourceTuning;
@@ -71,6 +72,7 @@ pub use readability::{
     ChamberReadability, ReadabilityAcoustics, ReadabilityFailure, ReadabilityMetrics,
 };
 pub use thermal::{Thermal, ThermalMetrics, listener_chambers, listener_ok, place_thermoclines};
+pub use threat::{ThreatConfig, ThreatMetrics};
 
 /// Stage labels, in pipeline order. Each gets its own [`stage_seed`].
 pub const STAGES: [&str; 6] = [
@@ -125,14 +127,18 @@ pub fn generate_with(
     }
     let (mut materials, faults) = paint_materials(seed("materials"), cfg, &graph, &mut volume);
     let nav = build_nav(&graph, &carving, &volume, &thermal.thermoclines);
-    let (placements, placement_metrics) = place(
-        seed("placement"),
+    let (placements, placement_metrics, threat) = threat::place_for_threat(
+        &seed,
+        sector,
         cfg,
         rated_depth_m(),
-        &graph,
-        &nav,
-        &volume,
-        &thermal.thermoclines,
+        &threat::Cave {
+            graph: &graph,
+            nav: &nav,
+            volume: &volume,
+            thermoclines: &thermal.thermoclines,
+            sofar: &thermal.sofar,
+        },
     )?;
     paint_wrecks(&mut volume, &placements.wrecks, &mut materials);
     check_proportions(&cfg.materials, &materials)?;
@@ -148,6 +154,7 @@ pub fn generate_with(
         thermal: thermal.metrics,
         materials,
         placement: placement_metrics,
+        threat,
         readability,
     };
     Ok(GeneratedSector {
@@ -223,7 +230,9 @@ mod tests {
 
     #[test]
     fn sectors_of_one_campaign_differ() {
-        let cfg = GenConfig::default();
+        // Not about the threat dial: keep whatever it finds.
+        let mut cfg = GenConfig::default();
+        cfg.threat.reject = false;
         let a = generate(Seed(5), 0, &cfg).expect("sector 0");
         let b = generate(Seed(5), 1, &cfg).expect("sector 1");
         assert_ne!(a.graph, b.graph);

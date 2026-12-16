@@ -421,6 +421,8 @@ fn listener_only(at: TrenchPos) -> CreatureTuning {
 
 /// The window after the throw (or, in the control, the first ping), seconds.
 const WINDOW_S: u64 = 75;
+/// The Listener this close has come to the sub, metres.
+const REACHED_M: f32 = 12.0;
 
 /// How one run went.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -435,6 +437,8 @@ struct Outcome {
     target_on_charge: bool,
     /// Closest it came to the sub after hearing a click, metres.
     min_range_after_m: f32,
+    /// Closest it came to the sub at all, metres.
+    min_range_m: f32,
     /// Its distance from the sub at the end, metres.
     final_range_m: f32,
     /// It gave up (lost interest) within the window.
@@ -449,6 +453,12 @@ impl Outcome {
             && self.heard_click_after_s.is_some()
             && self.target_on_charge
             && self.final_range_m > self.range_at_click_m
+    }
+
+    /// It came for the sub: a hit, or (Q244: a hull silent for a few
+    /// seconds is rock, nosed and not bitten) right up to it.
+    fn reached(&self) -> bool {
+        self.caught_after_s.is_some() || self.min_range_m < REACHED_M
     }
 }
 
@@ -475,6 +485,7 @@ fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
     s.act(ping(PingKind::Tick));
     let mut out = Outcome {
         min_range_after_m: f32::INFINITY,
+        min_range_m: f32::INFINITY,
         ..Outcome::default()
     };
     let secs = |s: &Scenario| (s.tick() - t0) as f32 / HZ as f32;
@@ -482,6 +493,7 @@ fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
         s.step(1);
         let c = s.creature(1);
         let range = s.range(1);
+        out.min_range_m = out.min_range_m.min(range);
         if out.caught_after_s.is_none() && !s.contacts().is_empty() {
             out.caught_after_s = Some(secs(&s));
         }
@@ -512,7 +524,7 @@ fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
 }
 
 /// Seeds `1..=n` of the decoy run and the control (in parallel); prints
-/// each and the rates; returns (led away, control caught).
+/// each and the rates; returns (led away, control reached).
 fn sweep(n: u64) -> (u64, u64) {
     let results: Vec<(u64, Outcome, Outcome)> = std::thread::scope(|sc| {
         let handles: Vec<_> = (1..=n)
@@ -527,10 +539,10 @@ fn sweep(n: u64) -> (u64, u64) {
     for (seed, d, c) in &results {
         println!("seed {seed:3}: decoy   {d:?}\n          control {c:?}");
         led += u64::from(d.led_away());
-        caught += u64::from(c.caught_after_s.is_some());
+        caught += u64::from(c.reached());
     }
     println!(
-        "clatter decoy: led away in {led}/{n} ({:.0} %); control: caught in {caught}/{n} ({:.0} %)",
+        "clatter decoy: led away in {led}/{n} ({:.0} %); control: reached in {caught}/{n} ({:.0} %)",
         100.0 * led as f64 / n as f64,
         100.0 * caught as f64 / n as f64
     );
@@ -542,7 +554,7 @@ fn decoy_and_control_go_opposite_ways() {
     let n = 3;
     let (led, caught) = sweep(n);
     assert_eq!(led, n, "the charge leads the Listener away");
-    assert_eq!(caught, n, "without it the Listener strikes");
+    assert_eq!(caught, n, "without it the Listener comes to the sub");
 }
 
 /// The P3-07 acceptance over 50 seeds each, ≥ 80 % both ways.
@@ -554,7 +566,7 @@ fn ai_clatter_decoy_sweep() {
     assert!(led * 5 >= n * 4, "decoy: led away in {led}/{n} (< 80 %)");
     assert!(
         caught * 5 >= n * 4,
-        "control: caught in {caught}/{n} (< 80 %)"
+        "control: reached in {caught}/{n} (< 80 %)"
     );
 }
 

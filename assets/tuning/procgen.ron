@@ -245,4 +245,24 @@
         max_clutter: 1.0,
         max_dead_zones: 0,
     ),
+    // The threat dial (Q245): how often the Listener will come, steered by
+    // where things are put. The cave is carved once; the placement stage is
+    // tried up to `attempts` times and each result scored with the map
+    // score's fast exposure (seconds a pilot at speed is heard from the
+    // Listener's patrol; it predicts strikes per dive, diagnosis section 18).
+    // Kept: the first placement inside the wanted span, else the nearest.
+    // `exposure_s` is by sector index (the campaign's progress); the last
+    // entry holds for every later sector.
+    threat: (
+        enabled: true,
+        attempts: 12,
+        // Reject the seed when none of them is inside the span (false: keep
+        // the nearest).
+        reject: true,
+        exposure_s: [
+            (min: 15.0, max: 70.0),
+            (min: 60.0, max: 120.0),
+            (min: 110.0, max: 400.0),
+        ],
+    ),
 )

@@ -9,4 +9,5 @@ fathometer = "fathometer"
 SOFAR = "SOFAR"
 
 [files]
-extend-exclude = ["target", "assets/**/*.png", "assets/**/*.ogg", "assets/**/*.wav"]
+# *.snap: insta snapshots (hex hashes, e.g. "...69ba86...").
+extend-exclude = ["target", "assets/**/*.png", "assets/**/*.ogg", "assets/**/*.wav", "*.snap"]

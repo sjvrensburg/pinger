@@ -107,7 +107,10 @@ fn check_clearance(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
 
 #[test]
 fn entry_reaches_every_chamber_and_passages_keep_their_clearance() {
-    let cfg = GenConfig::default();
+    // Not about the threat dial (its own tests are in `threat.rs`): keep
+    // whatever placement it finds.
+    let mut cfg = GenConfig::default();
+    cfg.threat.reject = false;
     let mut worst = (f32::INFINITY, f32::INFINITY);
     let mut placed = 0;
     for seed in 0..sweep_seeds() {

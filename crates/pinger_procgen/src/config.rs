@@ -96,6 +96,9 @@ pub struct GenConfig {
     pub placement: PlacementConfig,
     /// The headless readability check and its rejection thresholds (P4-07).
     pub readability: ReadabilityConfig,
+    /// The threat dial (Q245): placements steered by the map score.
+    #[serde(default)]
+    pub threat: crate::threat::ThreatConfig,
 }
 
 impl Default for GenConfig {
@@ -110,6 +113,7 @@ impl Default for GenConfig {
             materials: MaterialConfig::default(),
             placement: PlacementConfig::default(),
             readability: ReadabilityConfig::default(),
+            threat: crate::threat::ThreatConfig::default(),
         }
     }
 }
@@ -955,6 +959,7 @@ impl GenConfig {
     }
 
     fn check(&self) -> Result<(), String> {
+        self.threat.check()?;
         let b = &self.band;
         let c = &self.chambers;
         let p = &self.passages;

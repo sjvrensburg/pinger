@@ -24,12 +24,12 @@
 //! tick's continuous sources, plus own impulses (blows, floods, impacts,
 //! creaks, own pings) within their `duration_s`. Unlike `OwnNoise` it keeps
 //! each source's power, so a self cue's SNR can leave the cue's own source
-//! out exactly. The isolation (40 dB by default) is how much quieter the
+//! out exactly. The isolation (50 dB in Low, 40 above, by default; Q244) is how much quieter the
 //! sub's own machinery is at its hydrophone than at 1 m. So running loud
 //! raises the noise floor and masks quiet contacts; running dark (scrubber,
 //! heater, thrusters off) leaves only the ambient. With the defaults a sound
-//! must exceed 68 / 62 / 60 dB (Low / Mid / High) running dark, ≈ 70.6 dB in
-//! Low idling with everything on, ≈ 79 dB at half throttle and ≈ 91 dB at
+//! must exceed 68 / 62 / 60 dB (Low / Mid / High) running dark, ≈ 68.3 dB in
+//! Low idling with everything on, ≈ 71 dB at half throttle and ≈ 81 dB at
 //! full throttle (whose cavitation also lifts High to ≈ 111 dB).
 //!
 //! # Own sounds: `self` cues
@@ -193,7 +193,12 @@ impl Default for HydrophoneTuning {
         Self {
             threshold_db: 55.0,
             snr_min_db: 6.0,
-            self_noise_isolation_db: PerBand::splat(40.0),
+            // Low: Q244, the Listener is heard in time at cruise.
+            self_noise_isolation_db: PerBand {
+                low: 50.0,
+                mid: 40.0,
+                high: 40.0,
+            },
             bearing_jitter_deg: 7.5,
             bearing_step_deg: 5.0,
             elevation_level_deg: 10.0,

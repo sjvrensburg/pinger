@@ -536,3 +536,81 @@ the test sector, against 650 to 680 s and 520 to 560 s for the loud bots.
 * **Limits.** One bot, one tuning, 50 sectors, one dive each; the thirds are cut from the same data they
   describe. The bot knows the two sounds by name, as a player will only after the tutorial.
 
+
+## 19. Hearing it in time, and a threat dial (Q244, Q245, 2026-12-16)
+
+User decisions after §18: make early detection pay, and steer the generator by the fast exposure as a
+difficulty dial by sector index. All runs: the `stealthy` bot, generated sectors, contract = extraction with
+3 of 3, creatures on. Outputs: `playtest_logs/2026-12-16-hearing/`.
+
+**The dial (Q245).** `procgen.ron` `threat` asks for a fast exposure of 15 to 70 s in sector 0, 60 to 120 s
+in sector 1 and 110 to 400 s after. The placement stage is tried up to 12 times and scored each time; a
+sector still outside its span is refused and the game makes another. Seeds 1 to 50, sector 0: under 70 s in
+17 sectors without the dial, 31 by placement alone, all 50 with refusal (median 52 s, no fallback to the
+test sector). Held to one tuning (rule 6 s, isolation 50 dB, the §18 bot), 40 sectors:
+
+| | Struck | Strikes per dive | Killed |
+|---|---|---|---|
+| Without the dial | 28 | 1.38 | 6 |
+| With it | 24 | 1.02 | 3 |
+
+So the dial works in the direction §18 said and by less than its thirds suggested: those were cut from the
+data they described.
+
+**Why hearing sooner did nothing at first.** Better hydrophone isolation alone (the Low band at 40, 50 and
+60 dB; 50 sectors, no dial): struck in 36, 35 and 34 dives. Two reasons, read from what the bot was doing at
+each first strike:
+
+* The Listener was already coming (on the sub's trail in 29 of 34 first strikes), and a sub that went dark
+  and still was bitten on contact all the same. Silence did not save a pilot it had already started for.
+* A Listener at rest, looking around or feeding is silent. The bot resumed 8 s after the presence faded,
+  beside it.
+
+**What was changed.**
+
+* *Silent is rock* (game, `contact_needs_sound_within_s`): a touch strikes only if the Listener heard the
+  sub in the last few seconds. A hull that has been silent longer is nosed past.
+* *Isolation 50 dB in the Low band* (game, `hearing.ron`): at the cruise a sound must exceed about 75 dB
+  instead of 85.
+* *Patience* (bot): dark until 30 s after the presence fades; after `listener.kill`, on for 24 s while it
+  feeds, then dark for 20 s while it starts listening again.
+
+The patient bot with the dial, 40 sectors:
+
+| Setting | Struck | Strikes per dive | Killed | Contract | Stalls |
+|---|---|---|---|---|---|
+| No rule, isolation 50 | 20 | 0.82 | 3 | 33 | 4 |
+| Rule 6 s, isolation 50 | 18 | 0.70 | 1 | 34 | 4 |
+| Rule 3 s, isolation 40 | 20 | 0.68 | 0 | 33 | 6 |
+| **Rule 3 s, isolation 50** | **14** | **0.53** | **0** | **36** | **3** |
+
+The §18 bot under the same settings stays at 23 to 25 struck of 40 whatever the rule or isolation: the
+changes pay only a pilot who waits.
+
+**Shipped (rule 3 s, isolation 50 dB, the dial), 50 sectors**, after the bot's kill-cue wait was limited to
+one in 110 s (it was holding still for a Listener feeding through a shoal):
+
+| | §18 | Now |
+|---|---|---|
+| Contract | 39 | 42 |
+| Never struck | 14 | 31 |
+| Strikes per dive | about 1.4 | 0.56 |
+| Lost to the Listener | 8 | 0 |
+| Successful tour, median | about 700 s | 792 s (145 s of it dark) |
+
+Before 15 of the 19 first strikes the presence had been heard, a median 42 s ahead (§18: 23 of 36, 5.6 s).
+The 8 dives that missed the contract are all the pilot's: 3 extracted early by the automatic dock (Q242),
+3 stalled dodging its countdown, 2 made no headway (one of them working the arm at a recorder). Test sector, 10 dives: contract 8 as
+before, struck in 8 (1.1 strikes a dive), 1 lost. Its exposure is 118 s; by the dial it is a late sector.
+
+* **Going dark in time now pays, and costs time.** That is the trade the user asked for: about 100 s a dive
+  spent listening instead of flying, for a dive that is usually not struck at all.
+* **What still strikes** (14 first strikes at rule 3 s, isolation 50): dark for less than 6 s when it
+  arrived, 6; dark longer, 3 (it had heard the sub within the 3 s); flying, never or long ago dark, 4;
+  just resumed, 1. The trim pump (120 dB) is often what draws it, from 36 to 212 m.
+* **Side effects.** A silent sub beside the Listener is now safe, so the clatter decoy is for a sub that
+  must keep moving; with the scrubber running the Listener comes back from the charge and strikes (seen
+  while reworking the decoy test, true before this change too). The isolation change is audible: more of
+  the world is heard at speed.
+* **Limits.** One bot that knows three sounds by name; one dive per sector; sector 0 only. The later spans
+  of the dial have not been played.

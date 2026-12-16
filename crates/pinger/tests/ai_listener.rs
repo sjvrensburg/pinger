@@ -531,6 +531,55 @@ fn a_struck_sub_that_goes_dark_is_not_struck_again() {
     );
 }
 
+/// Q244, silent is rock: a dark sub pings twice and stays dark. The Listener
+/// comes to look, right up to the hull, and does not strike what has made
+/// no sound for `contact_needs_sound_within_s`. Without the rule the same
+/// sub is bitten.
+#[test]
+fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
+    let far = || {
+        let s = spawn();
+        listener_at(TrenchPos::new(s.x + 26.0, s.y + 26.0, s.z), &[])
+    };
+    let run = |rule: bool| {
+        let mut s = Scenario::new_with(9, &far(), dark());
+        if !rule {
+            s.app
+                .world_mut()
+                .resource_mut::<Tuned<pinger_fauna::FaunaTuning>>()
+                .0
+                .listener
+                .brain
+                .contact_needs_sound_within_s = None;
+        }
+        s.step(3 * HZ);
+        s.act(ping(PingKind::Pulse));
+        s.step(2 * HZ);
+        s.act(ping(PingKind::Tick));
+        let mut nearest = f32::INFINITY;
+        for _ in 0..70 * HZ {
+            s.step(1);
+            nearest = nearest.min(s.range(1));
+            if !s.contacts().is_empty() {
+                break;
+            }
+        }
+        (s, nearest)
+    };
+    let (s, nearest) = run(true);
+    println!("nearest {nearest:.1} m, contacts {:?}", s.contacts());
+    assert!(nearest < 12.0, "it came to the hull: {nearest} m");
+    assert!(s.contacts().is_empty(), "{:?}", s.contacts());
+    assert_eq!(s.sub().resources.hull_pct, 100.0);
+    assert!(
+        !s.creature(1).brain.state().engaged(),
+        "and gave up: {:?}",
+        s.creature(1).brain.state()
+    );
+    let (s, _) = run(false);
+    assert!(!s.contacts().is_empty(), "every touch strikes without it");
+}
+
 /// Q238: the Listener is territorial, not feeding. Its strike is an
 /// exploratory bite; for `post_strike_warning_s` after it a sub that stays
 /// as loud as before is left alone, and then it is struck again.

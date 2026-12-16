@@ -496,6 +496,9 @@ fn accepted_sectors_satisfy_every_placement_and_material_rule() {
     // own tests and would reject a few more seeds.
     let mut cfg = GenConfig::default();
     cfg.readability.enabled = false;
+    // Nor the threat dial's rejections (`threat.rs`): whatever placement it
+    // keeps must satisfy the rules.
+    cfg.threat.reject = false;
     let n = sweep_seeds();
     let mut accepted = 0u64;
     let mut loops = 0u32;
@@ -589,6 +592,7 @@ fn placements_follow_the_config() {
     // Every recorder chamber off the patrol: met, or the seed is rejected.
     let mut cfg = GenConfig::default();
     cfg.readability.enabled = false;
+    cfg.threat.reject = false;
     cfg.placement.patrol_quiet_recorders = 3;
     let mut met = 0;
     for seed in 0..6 {

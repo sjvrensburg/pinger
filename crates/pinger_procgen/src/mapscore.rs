@@ -40,6 +40,11 @@
 //! (+0.12). Adding the prey swarms' routes to where the Listener is tried
 //! does not improve it (+0.44).
 //!
+//! The generator steers by it ([`crate::threat`], Q245). Held to the same
+//! tunables, sectors chosen for a low fast exposure are struck less, but
+//! by less than the thirds above suggest (1.02 against 1.38 strikes a dive
+//! over 40 sectors): the thirds were cut from the data they describe.
+//!
 //! `quiet_payoff` does **not** predict how a dive ends, for any bot: the
 //! `quiet` bot (this module's quiet pilot) dies more often than the fast
 //! ones, because a tour three times as long gives a Listener that roams
@@ -75,6 +80,10 @@ use pinger_trench::fixtures::TestSector;
 use pinger_vessel::{MotionTuning, NoiseTuning, ResourceTuning};
 use serde::{Deserialize, Serialize};
 
+use pinger_trench::TrenchSectorVolume;
+
+use crate::nav::SectorNav;
+use crate::placement::Placements;
 use crate::{CreatureKind, GeneratedSector};
 
 /// How a pilot flies, for the exposure model.
@@ -619,18 +628,36 @@ pub fn patrol_walk(graph: &NavGraph, names: &[String]) -> Vec<TrenchPos> {
 
 /// Score a generated sector.
 pub fn score_generated(sector: &GeneratedSector, cfg: &ScoreConfig) -> Option<MapScores> {
-    let nav = sector.nav.nav_graph();
-    let patrol = sector
-        .placements
+    score_placements(
+        &sector.volume,
+        &sector.thermoclines,
+        &sector.sofar,
+        &sector.nav,
+        &sector.placements,
+        cfg,
+    )
+}
+
+/// Score `placements` in a sector's rock and passages (the generator scores
+/// each placement it tries, before the sector is assembled: [`crate::threat`]).
+pub fn score_placements(
+    volume: &TrenchSectorVolume,
+    thermoclines: &[Thermocline],
+    sofar: &[SofarChannel],
+    sector_nav: &SectorNav,
+    p: &Placements,
+    cfg: &ScoreConfig,
+) -> Option<MapScores> {
+    let nav = sector_nav.nav_graph();
+    let patrol = p
         .creature(CreatureKind::Listener)
-        .map(|c| patrol_walk(&sector.nav.listener_nav_graph(), &c.patrol))
+        .map(|c| patrol_walk(&sector_nav.listener_nav_graph(), &c.patrol))
         .unwrap_or_default();
-    let p = &sector.placements;
     score(
         &ScoreInputs {
-            field: &sector.volume,
-            thermoclines: &sector.thermoclines,
-            sofar: &sector.sofar,
+            field: volume,
+            thermoclines,
+            sofar,
             nav: &nav,
             spawn: NodeId(p.spawn.node),
             recorders: p.recorders.iter().map(|s| (s.at, NodeId(s.node))).collect(),

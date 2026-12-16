@@ -83,6 +83,17 @@ pub enum GenError {
     /// No silt basin for the Latcher (P4-06).
     #[error("no silt basin for the Latcher")]
     LatcherTerritory,
+    /// The threat dial (Q245): no placement tried brings the sector's fast
+    /// exposure inside the span wanted for its index.
+    #[error("fast exposure {exposure_s} s is outside the wanted {min_s}..{max_s} s")]
+    Threat {
+        /// The nearest placement's exposure, seconds.
+        exposure_s: f32,
+        /// The wanted span's low end, seconds.
+        min_s: f32,
+        /// Its high end, seconds.
+        max_s: f32,
+    },
     /// A chamber fails the headless readability check (P4-07).
     #[error("chamber {chamber} is unreadable: {metric} {value}")]
     Unreadable {
@@ -205,6 +216,9 @@ pub struct SectorMetrics {
     pub materials: MaterialMetrics,
     /// Placement (P4-06).
     pub placement: PlacementMetrics,
+    /// What the threat dial did (Q245).
+    #[serde(default)]
+    pub threat: crate::threat::ThreatMetrics,
     /// Sonar readability of every chamber (P4-07).
     pub readability: ReadabilityMetrics,
 }
@@ -235,6 +249,7 @@ impl SectorMetrics {
             h.write_u64(v);
         }
         self.placement.hash_into(h);
+        self.threat.hash_into(h);
         self.readability.hash_into(h);
     }
 }

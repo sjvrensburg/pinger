@@ -24,7 +24,10 @@ fn sweep_seeds() -> u64 {
 
 #[test]
 fn every_chamber_is_measured_and_failures_reject() {
-    let cfg = GenConfig::default();
+    // Not about the threat dial (its own tests are in `threat.rs`): keep
+    // whatever placement it finds.
+    let mut cfg = GenConfig::default();
+    cfg.threat.reject = false;
     let mut measure_only = cfg.clone();
     measure_only.readability.reject = false;
     let n = sweep_seeds();

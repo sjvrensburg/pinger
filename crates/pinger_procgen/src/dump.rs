@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn dumps_mention_every_chamber_and_passage() {
         let cfg = GenConfig::default();
-        let sector = generate(Seed(3), 0, &cfg).expect("generate");
+        let sector = generate(Seed(2), 0, &cfg).expect("generate");
         let svg = graph_svg(&sector, &cfg.band);
         let n = sector.graph.chambers.len();
         assert!(svg.starts_with("<svg"));
@@ -758,10 +758,10 @@ mod tests {
 
     #[test]
     fn graph_dot_lists_chambers_and_passages_with_readability() {
-        let sector = generate(Seed(3), 0, &GenConfig::default()).expect("generate");
+        let sector = generate(Seed(2), 0, &GenConfig::default()).expect("generate");
         let dot = graph_dot(&sector);
         let n = sector.graph.chambers.len();
-        assert!(dot.starts_with("graph sector_3_0 {"));
+        assert!(dot.starts_with("graph sector_2_0 {"));
         assert!(dot.trim_end().ends_with('}'));
         assert_eq!(
             dot.matches(" [label=\"").count(),
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn readability_raster_colours_the_walls() {
         let cfg = GenConfig::default();
-        let sector = generate(Seed(3), 0, &cfg).expect("generate");
+        let sector = generate(Seed(2), 0, &cfg).expect("generate");
         let view = crate::readability::chamber_view(
             &cfg.readability,
             &crate::ReadabilityAcoustics::default(),
@@ -806,7 +806,7 @@ mod tests {
     #[test]
     fn rasters_show_water_where_the_volume_is_open() {
         let cfg = GenConfig::default();
-        let sector = generate(Seed(3), 0, &cfg).expect("generate");
+        let sector = generate(Seed(2), 0, &cfg).expect("generate");
         let v = &sector.volume;
         let entry = sector.graph.chambers[sector.graph.entry].centre;
         let slice = ((entry.z - v.z_origin()) / SLICE_SPACING_M).round() as u32;
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn placement_plan_marks_the_placements_and_colours_materials() {
         let cfg = GenConfig::default();
-        let sector = generate(Seed(3), 0, &cfg).expect("generate");
+        let sector = generate(Seed(2), 0, &cfg).expect("generate");
         let plan = placement_raster(&sector);
         let v = &sector.volume;
         assert_eq!((plan.width, plan.height), (v.width(), v.height()));

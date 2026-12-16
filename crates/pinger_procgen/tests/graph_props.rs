@@ -96,7 +96,10 @@ fn fixed_seeds_0_to_255() {
 
 #[test]
 fn same_seed_same_sector_bit_for_bit() {
-    let cfg = GenConfig::default();
+    // Not about the threat dial (its own tests are in `threat.rs`): keep
+    // whatever placement it finds.
+    let mut cfg = GenConfig::default();
+    cfg.threat.reject = false;
     for seed in [0, 1234, u64::MAX] {
         let a = generate(Seed(seed), 3, &cfg).expect("a");
         let b = generate(Seed(seed), 3, &cfg).expect("b");

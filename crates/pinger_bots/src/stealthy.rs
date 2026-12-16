@@ -9,7 +9,11 @@
 //!
 //! * **`listener.presence`** (the wash of its body): **go dark**. Thrusters,
 //!   scrubber and heater off, levers at rest, no pings, until the presence
-//!   has not been heard for [`StealthyConfig::all_clear_s`]. Dark for
+//!   has not been heard for [`StealthyConfig::all_clear_s`]. That is long
+//!   on purpose: a Listener that has stopped to look around is silent, and
+//!   a hull that has been silent for a few seconds is rock to it (Q244). It
+//!   gives up after about 20 s and is heard again as it moves off; flying
+//!   on sooner is flying on beside it. Dark for
 //!   [`StealthyConfig::dark_max_s`] with the sound still there, it flies on
 //!   for [`StealthyConfig::deaf_s`] (a Listener circling a chamber is not
 //!   waited out).
@@ -19,6 +23,14 @@
 //!   [`StealthyConfig::flee_s`], then goes dark before the warning runs out
 //!   and waits for the all-clear.
 //!
+//! * **`listener.kill`** (it caught prey): it feeds, still, silent and deaf.
+//!   The pilot flies on for [`StealthyConfig::feed_deaf_s`], then goes dark
+//!   for [`StealthyConfig::feed_wait_s`]: when it is done feeding it listens
+//!   again from wherever it sat, and nothing told the pilot where that is.
+//!   One such wait, then none for [`StealthyConfig::feed_rest_s`]: a
+//!   Listener feeding its way through a shoal would otherwise hold the
+//!   pilot still for the whole dive.
+//!
 //! Between threats an inner [`WaypointPilot`] flies the route at its cruise
 //! throttle (below cavitation), looking ahead with
 //! [`StealthyConfig::pilot`]'s ping. **Air before silence**: above
@@ -27,10 +39,12 @@
 //!
 //! Every change of mind is a replay note.
 //!
-//! Measured (diagnosis section 18): the contract in 39 of 50 generated
-//! sectors, against 2 of 10 with both reactions off
-//! ([`StealthyConfig::dark_on_presence`], [`StealthyConfig::leave_on_warning`]).
-//! Leaving on the warning carries nearly all of it.
+//! Measured (diagnosis sections 18 and 19): the contract in 39 of 50
+//! generated sectors, against 2 of 10 with both reactions off
+//! ([`StealthyConfig::dark_on_presence`], [`StealthyConfig::leave_on_warning`]);
+//! leaving on the warning carried nearly all of it. Since Q244 (silent is
+//! rock, a keener hydrophone, the waits above, the threat dial) 42 of 50,
+//! never struck in 31 and none lost to the Listener.
 
 use pinger_agent_protocol::{
     MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request, TrimSetting,
@@ -46,6 +60,8 @@ use crate::waypoint_pilot::{PilotConfig, WaypointPilot};
 pub const PRESENCE: &str = "listener.presence";
 /// The Listener's warning call.
 pub const WARNING: &str = "listener.warning";
+/// The Listener catching prey.
+pub const KILL: &str = "listener.kill";
 
 /// The stealthy bot's knobs.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,6 +74,12 @@ pub struct StealthyConfig {
     pub leave_on_warning: bool,
     /// Dark ends when the Listener has not been heard for this long, seconds.
     pub all_clear_s: f32,
+    /// After it catches prey it is deaf about this long, seconds: fly on ...
+    pub feed_deaf_s: f32,
+    /// ... and then be dark this long while it starts listening again, seconds.
+    pub feed_wait_s: f32,
+    /// After such a wait, kills are not acted on for this long, seconds.
+    pub feed_rest_s: f32,
     /// Dark this long with the Listener still heard, it flies on, seconds ...
     pub dark_max_s: f32,
     /// ... and does not go dark for its presence again for this long, seconds.
@@ -80,7 +102,10 @@ impl Default for StealthyConfig {
             },
             dark_on_presence: true,
             leave_on_warning: true,
-            all_clear_s: 8.0,
+            all_clear_s: 30.0,
+            feed_deaf_s: 24.0,
+            feed_wait_s: 20.0,
+            feed_rest_s: 90.0,
             dark_max_s: 90.0,
             deaf_s: 30.0,
             flee_s: 18.0,
@@ -122,6 +147,10 @@ pub struct Stealthy {
     mode: Mode,
     /// Game time the presence was last heard.
     presence_s: Option<f64>,
+    /// Game time it was last heard catching prey.
+    kill_s: Option<f64>,
+    /// Kills heard before this game time are not acted on.
+    kill_rest_until_s: f64,
     /// Game time the warning call was last heard.
     warning_s: Option<f64>,
     /// The presence is ignored until this game time.
@@ -160,6 +189,8 @@ impl Stealthy {
             cfg,
             mode: Mode::Fly,
             presence_s: None,
+            kill_s: None,
+            kill_rest_until_s: 0.0,
             warning_s: None,
             deaf_until_s: 0.0,
             scrubbing: false,
@@ -210,6 +241,13 @@ impl Stealthy {
         if let Some(at) = last_heard(obs, PRESENCE) {
             self.presence_s = Some(self.presence_s.map_or(at, |p| p.max(at)));
         }
+        if let Some(at) = last_heard(obs, KILL).filter(|at| *at >= self.kill_rest_until_s) {
+            self.kill_s = Some(self.kill_s.map_or(at, |k| k.max(at)));
+        }
+        // It has fed and is about to listen again.
+        let fed = Self::since(t, self.kill_s);
+        let waking = fed >= f64::from(self.cfg.feed_deaf_s)
+            && fed < f64::from(self.cfg.feed_deaf_s + self.cfg.feed_wait_s);
         let before = self.warning_s;
         if let Some(at) = last_heard(obs, WARNING) {
             self.warning_s = Some(before.map_or(at, |p| p.max(at)));
@@ -231,6 +269,12 @@ impl Stealthy {
                     self.mode = Mode::Dark { since_s: t };
                     self.stats.darks += 1;
                     self.note(obs, "heard the Listener: dark");
+                } else if waking {
+                    self.mode = Mode::Dark { since_s: t };
+                    self.kill_rest_until_s =
+                        t + f64::from(self.cfg.feed_wait_s + self.cfg.feed_rest_s);
+                    self.stats.darks += 1;
+                    self.note(obs, "it has fed and will listen again: dark");
                 }
             }
             Mode::Flee { since_s } => {
@@ -246,6 +290,8 @@ impl Stealthy {
                     self.mode = Mode::Flee { since_s: t };
                     self.stats.flees += 1;
                     self.note(obs, "warning call while dark: leaving, no pings");
+                } else if waking {
+                    // Stay down until it has had time to move off.
                 } else if quiet >= clear {
                     self.mode = Mode::Fly;
                     self.note(obs, "all clear: flying on");
@@ -437,11 +483,32 @@ mod tests {
             assert!(!pings(c));
         }
         // Still dark just after it fades, flying again after the all-clear.
-        let after = fly(&mut b, 10.0, 25.0, &[]);
-        assert!(!after[2].thrusters);
+        let after = fly(&mut b, 10.0, 45.0, &[]);
+        assert!(!after[40].thrusters, "still dark 20 s after it faded");
         assert!(after.last().expect("commands").thrusters);
         assert_eq!(b.stats().darks, 1);
-        assert!(b.stats().dark_s > 10.0);
+        assert!(b.stats().dark_s > 30.0);
+    }
+
+    #[test]
+    fn after_a_kill_it_flies_on_then_waits_dark_while_the_listener_wakes() {
+        let mut b = bot();
+        fly(&mut b, 0.0, 2.0, &[]);
+        fly(&mut b, 2.0, 3.0, &[KILL]);
+        // Deaf while it feeds: on along the route.
+        let on = fly(&mut b, 3.0, 25.0, &[]);
+        assert!(on.iter().all(|c| c.thrusters));
+        // Then dark while it starts listening again ...
+        let wait = fly(&mut b, 27.0, 45.0, &[]);
+        assert!(wait.iter().all(|c| !c.thrusters));
+        // ... and on.
+        let after = fly(&mut b, 47.0, 60.0, &[]);
+        assert!(after.last().expect("commands").thrusters);
+        // A second kill soon after does not stop it again.
+        fly(&mut b, 60.0, 61.0, &[KILL]);
+        let on = fly(&mut b, 61.0, 110.0, &[]);
+        assert!(on.iter().all(|c| c.thrusters));
+        assert_eq!(b.stats().darks, 1);
     }
 
     #[test]
@@ -464,7 +531,7 @@ mod tests {
         }
         let dark = fly(&mut b, 22.0, 30.0, &[WARNING]);
         assert!(!dark.last().expect("commands").thrusters);
-        let after = fly(&mut b, 30.0, 45.0, &[]);
+        let after = fly(&mut b, 30.0, 65.0, &[]);
         assert!(after.last().expect("commands").thrusters);
         assert_eq!((b.stats().flees, b.stats().darks), (1, 1));
     }

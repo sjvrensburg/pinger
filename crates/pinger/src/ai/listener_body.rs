@@ -122,6 +122,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
 use crate::ai::creature::Creature;
+use crate::ai::species_tuning;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
 use crate::perception::{EchoSurface, Fathometer, FathometerTuning, PerceptionSystems};
@@ -132,7 +133,7 @@ use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 use crate::wave::cpu::digest;
 use crate::wave::{StreamedMaterial, WaveSimSettings, WaveSystems, WaveWindow};
-use pinger_fauna::Brain;
+use pinger_fauna::{Brain, FaunaTuning};
 
 /// The cell an absorbed footprint cell becomes: water-density absorber.
 pub const ABSORBER_CELL: Cell = Cell {
@@ -874,6 +875,7 @@ fn listener_contact(
     tuning: Res<Tuned<ListenerBodyTuning>>,
     motion: Res<Tuned<MotionTuning>>,
     noise: Res<Tuned<NoiseTuning>>,
+    fauna: Res<Tuned<FaunaTuning>>,
     mut subs: Query<&mut Vessel>,
     mut bodies: Query<(&mut ListenerBody, Option<&mut Creature>)>,
     mut impacts: MessageWriter<HullImpact>,
@@ -893,11 +895,14 @@ fn listener_contact(
         // (investigating or hunting): resting, patrolling, striking or
         // recoiling, a hull that drifts into it is not struck (open
         // question Q51; the Latcher's rule, Q40). Nor while it is wary of
-        // the sub after a strike (Q238), whatever else it is chasing.
-        if creature
-            .as_ref()
-            .is_some_and(|c| !c.brain.state().engaged() || c.brain.wary_s() > 0.0)
-        {
+        // the sub after a strike (Q238), whatever else it is chasing. Nor
+        // a hull that has been silent long enough to be rock to it (Q244).
+        if creature.as_ref().is_some_and(|c| {
+            !c.brain.state().engaged()
+                || c.brain.wary_s() > 0.0
+                || c.brain
+                    .hull_is_rock(&species_tuning(&fauna, c.species).brain)
+        }) {
             continue;
         }
         let Some((point, normal)) = hull_contact(&body, &sub.state, &motion, &tuning) else {

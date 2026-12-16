@@ -81,6 +81,12 @@
 //! `ping_ends_warning`, an active ping it hears ends the warning at once: the
 //! intruder answered back.
 //!
+//! **Silent is rock** (open question Q244): with
+//! `contact_needs_sound_within_s`, a touch is `Contact` only if the sub was
+//! heard within that many seconds. A sub that went dark in time is nosed
+//! past, not bitten, however close the creature comes; the investigation
+//! ends by silence as always.
+//!
 //! # Configurations, not rewrites
 //! [`CreatureBrain`] runs this machine for any species; [`BrainTuning`] is
 //! what differs (speeds, interest mapping, timers, [`ContactMode`]), and
@@ -338,6 +344,10 @@ pub struct BrainTuning {
     /// Strike mode: hearing one of the sub's active pings while wary ends
     /// the warning at once (and counts as any heard sound).
     pub ping_ends_warning: bool,
+    /// A touch counts as `Contact` only if the sub was heard within this
+    /// many seconds (Q244): what has made no sound for longer is rock to
+    /// the creature, and it noses past. `None`: every touch counts.
+    pub contact_needs_sound_within_s: Option<f32>,
     /// Seconds spent lingering after losing interest.
     pub linger_s: f32,
     /// Random spread of the linger, a fraction `[0, 1)`: `linger_s · (1 ± j)`.
@@ -382,6 +392,7 @@ impl Default for BrainTuning {
             post_strike_interest: 0.0,
             post_strike_warning_s: 0.0,
             ping_ends_warning: false,
+            contact_needs_sound_within_s: None,
             linger_s: 6.0,
             linger_jitter: 0.25,
             fuse_window_s: 5.0,
@@ -457,6 +468,15 @@ impl BrainTuning {
             return Err(format!(
                 "post_strike_warning_s {} must be >= 0 and finite",
                 self.post_strike_warning_s
+            ));
+        }
+        if self
+            .contact_needs_sound_within_s
+            .is_some_and(|s| !(s > 0.0 && s.is_finite()))
+        {
+            return Err(format!(
+                "contact_needs_sound_within_s {:?} must be > 0 and finite, or None",
+                self.contact_needs_sound_within_s
             ));
         }
         if self.linger_jitter >= 1.0 {
@@ -631,6 +651,14 @@ impl CreatureBrain {
     /// Seconds it stays wary of the sub after its last strike (0: not wary).
     pub fn wary_s(&self) -> f32 {
         self.wary_s
+    }
+
+    /// Whether the sub's hull is rock to it now (Q244): with
+    /// `contact_needs_sound_within_s`, the sub has not been heard for
+    /// longer than that. The game's contact test asks before it hits.
+    pub fn hull_is_rock(&self, t: &BrainTuning) -> bool {
+        t.contact_needs_sound_within_s
+            .is_some_and(|fresh| self.memory.channel(Quarry::Sub).since_heard_s > fresh)
     }
 
     /// What it remembers.
@@ -809,6 +837,8 @@ impl Brain for CreatureBrain {
         match inputs.touch {
             // Wary: it knows the hull is not food and gives it room.
             Touch::Contact if wary => {}
+            // A hull that has been silent this long is rock to it (Q244).
+            Touch::Contact if self.hull_is_rock(t) => {}
             Touch::Contact => self.apply(Stimulus::Contact, inputs, rng, &mut actions),
             Touch::Dislodged => self.apply(Stimulus::Released, inputs, rng, &mut actions),
             Touch::Caught => self.apply(Stimulus::Caught, inputs, rng, &mut actions),

@@ -165,14 +165,14 @@ fn self_noise_raises_the_floor_per_band() {
     let mut rig = Rig::new();
     rig.step_own(&own_sources(false, 0.0), &[]);
     let idle = rig.state.noise_db().expect("noise");
-    // 62 ⊕ (100 − 40) ⊕ (95 − 40) = 64.6 dB in Low; 50 ⊕ (90 − 40) = 53 in High.
-    assert!((idle.low - 64.63).abs() < 0.01, "{idle:?}");
+    // 62 ⊕ (100 − 50) ⊕ (95 − 50) = 62.3 dB in Low; 50 ⊕ (90 − 40) = 53 in High.
+    assert!((idle.low - 62.35).abs() < 0.01, "{idle:?}");
     assert_eq!(idle.mid, 56.0);
     assert!((idle.high - 53.01).abs() < 0.01, "{idle:?}");
     let mut rig = Rig::new();
     rig.step_own(&own_sources(false, 1.0), &[]);
     let full = rig.state.noise_db().expect("noise");
-    assert!((full.low - 85.02).abs() < 0.01, "{full:?}");
+    assert!((full.low - 75.22).abs() < 0.01, "{full:?}");
     assert!(full.high > 104.0, "cavitation: {full:?}");
 }
 
@@ -183,16 +183,16 @@ fn quiet_contacts_are_masked_while_the_sub_is_loud() {
     let dark = own_sources(true, 0.0);
     let idle = own_sources(false, 0.0);
     let full = own_sources(false, 1.0);
-    // (own, source level, heard): needs 68 dB dark, 70.6 idle, 91.0 at full throttle.
+    // (own, source level, heard): needs 68 dB dark, 68.3 idle, 81.2 at full throttle.
     let table: [(&[(EmissionKind, f32, Band)], f32, bool); 8] = [
         (&dark, 115.0, true),  // 72.5
         (&idle, 115.0, true),  // 72.5
         (&full, 115.0, false), // 72.5
-        (&dark, 112.0, true),  // 69.5: only running dark reveals it
-        (&idle, 112.0, false), // 69.5
-        (&dark, 130.0, true),  // 87.5
-        (&full, 130.0, false), // 87.5
-        (&full, 135.0, true),  // 92.5
+        (&dark, 110.7, true),  // 68.2: only running dark reveals it
+        (&idle, 110.7, false), // 68.2
+        (&dark, 123.0, true),  // 80.5
+        (&full, 123.0, false), // 80.5
+        (&full, 125.0, true),  // 82.5
     ];
     for (i, (own, level, want)) in table.into_iter().enumerate() {
         let got = hears(own, level);
@@ -411,7 +411,7 @@ fn own_systems_are_self_cues_that_end_when_switched_off() {
     assert_eq!(scrubber.duration_ticks, 10);
     assert_eq!(scrubber.bearing_deg, None);
     assert_eq!(scrubber.elevation, Elevation::Level);
-    assert_eq!(scrubber.level_db, 55, "95 dB at 1 m, 40 dB isolation");
+    assert_eq!(scrubber.level_db, 45, "95 dB at 1 m, 50 dB isolation");
     assert!(
         rig.world().is_empty(),
         "own sounds never come through the ledger"

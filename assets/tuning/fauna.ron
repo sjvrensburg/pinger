@@ -131,6 +131,10 @@
             post_strike_warning_s: 25.0,
             // ... unless the intruder pings: a ping it hears ends the warning.
             ping_ends_warning: true,
+            // Silent is rock (Q244): a touch strikes only if it heard the
+            // sub within this many seconds. A sub that went dark in time is
+            // nosed past, not bitten. None: every touch strikes.
+            contact_needs_sound_within_s: Some(3.0),
             linger_s: 6.0,
             linger_jitter: 0.25,
             // Q54: a wide gate and a long window, so one noisy estimate of a
