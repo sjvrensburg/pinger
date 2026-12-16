@@ -86,8 +86,8 @@ the hull and the hydrophone through headphones. Every answer shows the same as t
 | `SONAR charge L/N, ready: ...` | the sonar gauge: lit segments and the ready lamps of the three pings; `decoys` left |
 | `RECORD a/b` | the recorder panel and its prompt |
 | `WARNINGS` | the alarm panel |
-| `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the echoes of your pings from above and below, and its warnings |
-| `HEARD` | the hydrophone: each sound with its number (`#id`, kept while it lasts), compass bearing, above / level / below, level in dB, how far it stands above the background (snr), its pitch band, how muffled it sounds, and how long it has lasted. `own:` your sub's own sounds; `ended:` sounds that stopped recently |
+| `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the tint of the strip at your depth marker (warm, or cold and hatched; the strip changes tint at an amber band), an amber marker on the strip's top or bottom edge with a distance when a band lies beyond the strip, the echoes of your pings from above and below, and its warnings |
+| `HEARD` | the hydrophone: each sound with its number (`#id`, kept while it lasts), compass bearing, above / level / below, level in dB, how far it stands above the background (snr), its pitch band, how muffled it sounds, whether its streak on the scope is amber and dashed instead of green, and how long it has lasted. `own:` your sub's own sounds; `ended:` sounds that stopped recently |
 | `SCOPE` | the round display, centred on you, north up: in each of eight compass sectors, the distance in metres to the nearest bright green and the nearest amber on it (`-`: none) |
 | `PASSIVE` | the faint line that turns around the display and the faint dots it leaves |
 | `EVENTS` | what happened since your last look |

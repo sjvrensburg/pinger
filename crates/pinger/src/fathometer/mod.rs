@@ -85,6 +85,21 @@ enum ScaleLabel {
     Bottom,
 }
 
+/// Which edge marker's label a text node is: a thermocline off the strip.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+enum LayerLabel {
+    Above,
+    Below,
+}
+
+/// The label of an edge marker: `LAYER 60 m` for a thermocline at `layer_m`
+/// seen from `depth_m`; empty without one.
+pub fn layer_label(layer_m: Option<f32>, depth_m: f32) -> String {
+    layer_m.map_or_else(String::new, |d| {
+        format!("LAYER {:.0} m", (d - depth_m).abs())
+    })
+}
+
 /// Draws the fathometer strip. Added by the presentation plugin (render
 /// modes only).
 pub struct FathometerRenderPlugin;
@@ -158,6 +173,27 @@ fn spawn_strip(
             which,
         )
     };
+    let layer_text = |which: LayerLabel| {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(4.0),
+            ..default()
+        };
+        match which {
+            LayerLabel::Above => node.top = Val::Px(16.0),
+            LayerLabel::Below => node.bottom = Val::Px(16.0),
+        }
+        (
+            Text::new(""),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(palette::AMBER),
+            node,
+            which,
+        )
+    };
     commands.spawn((
         Name::new("fathometer strip"),
         Node {
@@ -171,7 +207,12 @@ fn spawn_strip(
         MaterialNode(material),
         FathometerStrip,
         DespawnOnExit(AppState::Dive),
-        children![label(ScaleLabel::Top), label(ScaleLabel::Bottom)],
+        children![
+            label(ScaleLabel::Top),
+            label(ScaleLabel::Bottom),
+            layer_text(LayerLabel::Above),
+            layer_text(LayerLabel::Below)
+        ],
     ));
 }
 
@@ -184,7 +225,8 @@ fn update_strip(
     crt: Res<Tuned<CrtTuning>>,
     tick: Res<SimTick>,
     mut strips: Query<(&mut Node, &MaterialNode<FathometerMaterial>), With<FathometerStrip>>,
-    mut labels: Query<(&mut Text, &ScaleLabel)>,
+    mut labels: Query<(&mut Text, &ScaleLabel), Without<LayerLabel>>,
+    mut layer_labels: Query<(&mut Text, &LayerLabel), Without<ScaleLabel>>,
     mut materials: ResMut<Assets<FathometerMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -214,6 +256,16 @@ fn update_strip(
             ScaleLabel::Bottom => state.range.bottom_m,
         };
         let want = format!("{depth:.0} m");
+        if text.0 != want {
+            text.0 = want;
+        }
+    }
+    for (mut text, which) in &mut layer_labels {
+        let layer = match which {
+            LayerLabel::Above => state.layer_above_m,
+            LayerLabel::Below => state.layer_below_m,
+        };
+        let want = layer_label(layer, state.depth_m);
         if text.0 != want {
             text.0 = want;
         }

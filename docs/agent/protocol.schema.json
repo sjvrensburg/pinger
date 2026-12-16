@@ -480,6 +480,22 @@
           "format": "float",
           "default": 0.0
         },
+        "layer_above_m": {
+          "description": "The nearest thermocline above the strip's top, if within the\nmarker's range: its depth, metres (an amber marker on the top edge).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "layer_below_m": {
+          "description": "The nearest thermocline below the strip's bottom, likewise.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
         "now_s": {
           "description": "Game time of this state, seconds.",
           "type": "number",
@@ -524,6 +540,14 @@
           "type": "number",
           "format": "float",
           "default": 0.0
+        },
+        "water_layer": {
+          "description": "Which water layer the sub is in: the number of thermoclines above\nit (0 = above them all). The strip tints the layers alternately (even\nwarm, odd cold) and the caret takes its layer's tint.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
         }
       }
     },
@@ -739,6 +763,10 @@
       "description": "One sound the sub's hydrophone hears (P3-10, ADR 0008 R3): what a human\nin the sub would hear, at a human's precision. Never the true origin,\nthe range, or which creature made it beyond its signature.",
       "type": "object",
       "properties": {
+        "across_layer": {
+          "description": "It came through at least one thermocline (never for `is_self` cues).\nThe scope draws such a sound's bearing amber and dashed, the colour\nof the fathometer's thermocline band, instead of green.",
+          "type": "boolean"
+        },
         "band": {
           "description": "Its band.",
           "$ref": "#/$defs/SoundBand",

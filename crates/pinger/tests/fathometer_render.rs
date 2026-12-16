@@ -36,6 +36,8 @@ fn fathometer_params_match_the_wgsl_struct() {
         ("dim", offset_of!(FathometerParams, dim)),
         ("amber", offset_of!(FathometerParams, amber)),
         ("danger", offset_of!(FathometerParams, danger)),
+        ("warm", offset_of!(FathometerParams, warm)),
+        ("cold", offset_of!(FathometerParams, cold)),
         ("thermoclines", offset_of!(FathometerParams, thermoclines)),
         ("range_top_m", offset_of!(FathometerParams, range_top_m)),
         (
@@ -68,6 +70,10 @@ fn fathometer_params_match_the_wgsl_struct() {
             "trace_fraction",
             offset_of!(FathometerParams, trace_fraction),
         ),
+        ("water_layer", offset_of!(FathometerParams, water_layer)),
+        ("marker_above", offset_of!(FathometerParams, marker_above)),
+        ("marker_below", offset_of!(FathometerParams, marker_below)),
+        ("_pad0", offset_of!(FathometerParams, _pad0)),
         ("blips", offset_of!(FathometerParams, blips)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
@@ -223,4 +229,104 @@ fn gpu_strip_draws_in_a_dive() {
     }
     assert!(lit > 200, "the strip draws: {lit} lit pixels");
     assert!(amber > 20, "the ceiling warning shows amber: {amber}");
+}
+
+/// The strip tints the water layers (warm above the thermocline, cold and
+/// hatched below it) and marks a layer that is off the strip on its edge.
+/// Frames go to the test tmp dir for eyeballing.
+#[test]
+#[ignore = "needs a GPU adapter (PINGER_GPU_TESTS=1)"]
+fn gpu_strip_tints_the_water_layers() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use pinger::AppState;
+    use pinger::crt::CrtTuning;
+    use pinger::perception::{LatestScreenshot, ScreenshotCapture};
+    use pinger::testing::run_until;
+    use pinger::tuning::Tuned;
+    use pinger::vessel::Vessel;
+    use pinger_vessel::{MotionTuning, ResourceTuning};
+
+    let built = catch_unwind(AssertUnwindSafe(|| {
+        headless_app_with(&LaunchOptions {
+            mode: RuntimeMode::HeadlessGpu,
+            dive: true,
+            screen_size: Some(UVec2::new(1600, 900)),
+            ..Default::default()
+        })
+    }));
+    let mut app = match built {
+        Ok(app)
+            if app
+                .world()
+                .contains_resource::<bevy::render::renderer::RenderDevice>() =>
+        {
+            app
+        }
+        _ => {
+            eprintln!("gpu_strip_tints_the_water_layers: no GPU adapter; skipped");
+            return;
+        }
+    };
+    run_until(
+        &mut app,
+        |w| *w.resource::<State<AppState>>().get() == AppState::Dive,
+        10,
+    )
+    .expect("dive entered");
+    step_fixed(&mut app, 30);
+
+    // Mean colour of the strip's trace area between two heights (fractions
+    // of the screen), away from the labels and the caret column.
+    let frame = |app: &mut App, name: &str, rows: (f32, f32)| -> [f32; 3] {
+        app.world_mut().insert_resource(ScreenshotCapture::Once);
+        step_fixed(app, 4);
+        let shot = app
+            .world()
+            .resource::<LatestScreenshot>()
+            .0
+            .clone()
+            .expect("a screenshot");
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::write(&path, shot.to_png().expect("png")).expect("write");
+        eprintln!("strip frame: {}", path.display());
+        let x0 = (shot.size.x as f32 * CrtTuning::default().scope_fraction).ceil() as u32 + 4;
+        let x1 = x0 + (shot.size.x - x0) / 2;
+        let (y0, y1) = (
+            (shot.size.y as f32 * rows.0) as u32,
+            (shot.size.y as f32 * rows.1) as u32,
+        );
+        let mut sum = [0.0f32; 3];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let [r, g, b, _] = shot.pixel(x, y).expect("in frame");
+                sum[0] += f32::from(r);
+                sum[1] += f32::from(g);
+                sum[2] += f32::from(b);
+            }
+        }
+        let n = ((y1 - y0) * (x1 - x0)) as f32;
+        sum.map(|v| v / n)
+    };
+
+    // At the spawn (3040 m, strip 2990-3090 m): all warm; the layer at
+    // 3100 m is marked amber on the bottom edge.
+    let warm = frame(&mut app, "fathometer-layer-warm.png", (0.42, 0.48));
+    assert!(warm[2] < warm[0], "warm water is not blue: {warm:?}");
+    let s = app.world().resource::<Fathometer>().state().clone();
+    assert_eq!((s.water_layer, s.layer_below_m), (0, Some(3100.0)));
+
+    // In C (3135 m, strip 3090-3190 m): the band at 3100 m is at a tenth of
+    // the strip's height, cold below it.
+    let c = pinger_trench::shared_test_sector().chambers[2].centre;
+    let motion = app.world().resource::<Tuned<MotionTuning>>().0.clone();
+    let resources = app.world().resource::<Tuned<ResourceTuning>>().0.clone();
+    let mut q = app.world_mut().query::<&mut Vessel>();
+    *q.single_mut(app.world_mut()).expect("sub") = Vessel::new(c, 0.0, &motion, &resources);
+    step_fixed(&mut app, 30);
+    let cold = frame(&mut app, "fathometer-layer-cold.png", (0.2, 0.3));
+    assert!(
+        cold[2] > cold[0] && cold[2] > warm[2] * 1.5,
+        "cold water is blue: {cold:?} against warm {warm:?}"
+    );
 }

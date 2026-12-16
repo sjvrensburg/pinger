@@ -230,32 +230,41 @@ fn passive_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
 }
 
 // Sweep smear brightness (after the tone curve) at `offset` cells from the
-// PPI centre: the brightest streak there.
-fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
-    var b = 0.0;
+// PPI centre: the brightest streak there, as (green, amber). A streak with
+// a negative persistence came across a thermocline: amber and dashed.
+fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> vec2<f32> {
+    var b = vec2<f32>(0.0);
     for (var i = 0u; i < min(bearings.smear_count, 16u); i = i + 1u) {
         let s = bearings.smears[i];
         let dir = vec2<f32>(sin(s.x), cos(s.x));
         let along = dot(offset, dir);
         let across = offset.x * dir.y - offset.y * dir.x;
         if along >= 0.0 && along <= s.y && s.y > 0.0 {
-            let p = s.z * (1.0 - along / s.y);
-            b = max(b, tone(p, params.green_gain) * line(across / cells_per_px, 2.0 * s.w));
+            let p = abs(s.z) * (1.0 - along / s.y);
+            let v = tone(p, params.green_gain) * line(across / cells_per_px, 2.0 * s.w);
+            if s.z < 0.0 {
+                // Brighter than a green streak (amber is the dimmer primary) and dashed.
+                b.y = max(b.y, 1.6 * v * step(fract(along / (10.0 * cells_per_px)), 0.6));
+            } else {
+                b.x = max(b.x, v);
+            }
         }
     }
     return b;
 }
 
 // Bearing ring brightness (after the tone curve) at `offset` cells from the
-// PPI centre, `from_ring_px` pixels from the ring's radius.
-fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> f32 {
+// PPI centre, `from_ring_px` pixels from the ring's radius, as (green,
+// amber). A sector with a negative persistence is lit by a sound from across
+// a thermocline: amber, with a gap in the middle of the arc.
+fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> vec2<f32> {
     let n = min(bearings.sector_count, 72u);
     if n == 0u {
-        return 0.0;
+        return vec2<f32>(0.0);
     }
     let radial = line(from_ring_px, bearings.ring_width_px);
     if radial <= 0.0 {
-        return 0.0;
+        return vec2<f32>(0.0);
     }
     // Compass bearing in sectors (sector k centred on k sectors).
     let turn = atan2(offset.x, offset.y) / TAU;
@@ -265,8 +274,13 @@ fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> f32 {
     let off = abs(pos - nearest);
     let half = 0.5 * bearings.arc_fill;
     let ends = 1.0 - smoothstep(half - 0.06, half, off);
-    let arc = bearings.sectors[k / 4u][k % 4u] * ends;
-    return tone(max(arc, bearings.track), params.green_gain) * radial;
+    let raw = bearings.sectors[k / 4u][k % 4u];
+    let track = tone(bearings.track, params.green_gain) * radial;
+    if raw < 0.0 {
+        let gap = smoothstep(0.06, 0.1, off);
+        return vec2<f32>(track, 1.6 * tone(-raw * ends * gap, params.green_gain) * radial);
+    }
+    return vec2<f32>(tone(max(raw * ends, bearings.track), params.green_gain) * radial, 0.0);
 }
 
 @fragment
@@ -291,9 +305,11 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     if ppi.ok {
         let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
         lit.x = max(lit.x, passive_at(ppi.offset, cells_per_px));
-        lit.x = max(lit.x, smear_at(ppi.offset, cells_per_px));
+        let smear = smear_at(ppi.offset, cells_per_px);
         let from_ring_px = (ppi.radius - params.ppi_radius * bearings.ring_radius) / px;
-        lit.x = max(lit.x, ring_at(ppi.offset, from_ring_px));
+        let ring = ring_at(ppi.offset, from_ring_px);
+        lit.x = max(lit.x, max(smear.x, ring.x));
+        lit.y = max(lit.y, max(smear.y, ring.y));
     }
     var colour = palette(lit) * inside;
     if params.glow_intensity > 0.0 && ppi.ok {

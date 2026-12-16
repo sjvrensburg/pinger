@@ -432,7 +432,29 @@ fn fathometer_line(f: &FathometerFrame) -> String {
             .iter()
             .map(|d| format!("{d:.0} m"))
             .collect();
-        let _ = write!(s, ", amber band at {}", t.join(", "));
+        let _ = write!(
+            s,
+            ", amber band at {} (the strip changes tint there)",
+            t.join(", ")
+        );
+    }
+    let _ = write!(
+        s,
+        ", tint at the caret: {}",
+        if f.water_layer.is_multiple_of(2) {
+            "warm"
+        } else {
+            "cold, hatched"
+        }
+    );
+    for (edge, layer) in [("top", f.layer_above_m), ("bottom", f.layer_below_m)] {
+        if let Some(d) = layer {
+            let _ = write!(
+                s,
+                ", amber marker on the {edge} edge: LAYER {:.0} m",
+                (d - f.depth_m).abs()
+            );
+        }
     }
     let mut echoes = Vec::new();
     for surface in [EchoSurface::Ceiling, EchoSurface::Floor] {
@@ -515,6 +537,9 @@ fn cue_text(c: &HeardCue) -> String {
     );
     if c.muffle_db > 0 {
         let _ = write!(s, ", muffled {} dB", c.muffle_db);
+    }
+    if c.across_layer {
+        s.push_str(", amber on the scope");
     }
     s
 }

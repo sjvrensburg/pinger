@@ -210,8 +210,9 @@ fn ticks(s: f32) -> u64 {
 /// was last lit (phosphor-like). See the [module docs](self#state).
 #[derive(Clone, PartialEq, Default)]
 pub struct BearingGlow {
-    /// Per slot: the intensity it was last lit with and the tick it was.
-    slots: Vec<(f32, u64)>,
+    /// Per slot: the intensity it was last lit with, the tick it was, and
+    /// whether the cue that lit it came across a thermocline.
+    slots: Vec<(f32, u64, bool)>,
 }
 
 impl std::fmt::Debug for BearingGlow {
@@ -227,7 +228,7 @@ impl BearingGlow {
     /// A dark glow of `n` slots.
     pub fn new(n: usize) -> Self {
         Self {
-            slots: vec![(0.0, 0); n],
+            slots: vec![(0.0, 0, false); n],
         }
     }
 
@@ -244,25 +245,31 @@ impl BearingGlow {
     /// Everything dark, `n` slots.
     pub fn reset(&mut self, n: usize) {
         self.slots.clear();
-        self.slots.resize(n, (0.0, 0));
+        self.slots.resize(n, (0.0, 0, false));
     }
 
     /// Light slot `slot` with `intensity` on `tick` (the brighter of what
-    /// it shows now and `intensity` wins).
-    pub fn light(&mut self, slot: usize, intensity: f32, tick: u64, fade_ticks: u64) {
+    /// it shows now and `intensity` wins, and with it whether it came
+    /// `across` a thermocline).
+    pub fn light(&mut self, slot: usize, intensity: f32, tick: u64, fade_ticks: u64, across: bool) {
         let now = self.at(slot, tick, fade_ticks);
         if let Some(s) = self.slots.get_mut(slot)
             && intensity >= now
             && intensity > 0.0
         {
-            *s = (intensity, tick);
+            *s = (intensity, tick, across);
         }
+    }
+
+    /// Whether the cue that last lit `slot` came across a thermocline.
+    pub fn across(&self, slot: usize) -> bool {
+        self.slots.get(slot).is_some_and(|s| s.2)
     }
 
     /// Slot `slot`'s intensity on `tick`: as lit, fading linearly to 0
     /// `fade_ticks` after it was lit (at once with 0).
     pub fn at(&self, slot: usize, tick: u64, fade_ticks: u64) -> f32 {
-        let Some(&(i, lit)) = self.slots.get(slot) else {
+        let Some(&(i, lit, _)) = self.slots.get(slot) else {
             return 0.0;
         };
         let age = tick.saturating_sub(lit);
@@ -273,11 +280,14 @@ impl BearingGlow {
     }
 }
 
-/// Non-self cues with a bearing that are being heard now.
-fn contacts<'a>(cues: impl IntoIterator<Item = &'a HeardCue>) -> impl Iterator<Item = (u16, i16)> {
+/// Non-self cues with a bearing that are being heard now: bearing, level,
+/// and whether it came across a thermocline.
+fn contacts<'a>(
+    cues: impl IntoIterator<Item = &'a HeardCue>,
+) -> impl Iterator<Item = (u16, i16, bool)> {
     cues.into_iter()
         .filter(|c| !c.is_self)
-        .filter_map(|c| c.bearing_deg.map(|b| (b % 360, c.level_db)))
+        .filter_map(|c| c.bearing_deg.map(|b| (b % 360, c.level_db, c.across_layer)))
 }
 
 /// One lit arc of the ring.
@@ -291,6 +301,9 @@ pub struct RingArc {
     pub width_deg: f32,
     /// How lit, `(0, 1]` (level and fade).
     pub intensity: f32,
+    /// The sound came across a thermocline: drawn amber with a gap in the
+    /// middle, not green.
+    pub across: bool,
 }
 
 /// The accessibility bearing ring this tick: the lit arcs, by sector, and
@@ -329,9 +342,10 @@ impl BearingRing {
             return;
         }
         let fade = ticks(tuning.fade_s);
-        for (bearing, level) in contacts(active) {
+        for (bearing, level, across) in contacts(active) {
             let s = tuning.sector_of(bearing);
-            self.glow.light(s, tuning.intensity(level), tick, fade);
+            self.glow
+                .light(s, tuning.intensity(level), tick, fade, across);
         }
         for s in 0..n {
             let intensity = self.glow.at(s, tick, fade);
@@ -341,17 +355,19 @@ impl BearingRing {
                     centre_deg: s as f32 * tuning.sector_deg,
                     width_deg: tuning.sector_deg,
                     intensity,
+                    across: self.glow.across(s),
                 });
             }
         }
     }
 
-    /// Per sector, `0..sectors`, its intensity (0 dark).
-    pub fn sector_intensities(&self, sectors: usize) -> Vec<f32> {
-        let mut out = vec![0.0; sectors];
+    /// Per sector, `0..sectors`, its intensity (0 dark) and whether it is
+    /// lit by a sound from across a thermocline.
+    pub fn sector_intensities(&self, sectors: usize) -> Vec<(f32, bool)> {
+        let mut out = vec![(0.0, false); sectors];
         for a in &self.arcs {
             if let Some(v) = out.get_mut(usize::from(a.sector)) {
-                *v = a.intensity;
+                *v = (a.intensity, a.across);
             }
         }
         out
@@ -368,6 +384,9 @@ pub struct Streak {
     /// How lit at the sub, `(0, 1]` (level and fade); it tapers linearly to
     /// 0 at `length_m`.
     pub intensity: f32,
+    /// The sound came across a thermocline: drawn amber and dashed, not
+    /// green.
+    pub across: bool,
 }
 
 impl Streak {
@@ -416,9 +435,14 @@ impl SweepSmear {
         }
         self.streaks.clear();
         let fade = ticks(tuning.smear_fade_s);
-        for (bearing, level) in contacts(active) {
-            self.glow
-                .light(usize::from(bearing), tuning.intensity(level), tick, fade);
+        for (bearing, level, across) in contacts(active) {
+            self.glow.light(
+                usize::from(bearing),
+                tuning.intensity(level),
+                tick,
+                fade,
+                across,
+            );
         }
         let Some(range) = range_m.filter(|r| *r > 0.0) else {
             return;
@@ -433,6 +457,7 @@ impl SweepSmear {
                     bearing_deg: deg,
                     length_m: range,
                     intensity,
+                    across: self.glow.across(usize::from(deg)),
                 });
             }
         }
@@ -509,6 +534,7 @@ mod tests {
             bearing_deg: bearing,
             elevation: Elevation::Level,
             muffle_db: 0,
+            across_layer: false,
             onset_tick: 1,
             duration_ticks: 1,
             is_self,
@@ -673,6 +699,41 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_from_across_a_thermocline_lights_amber() {
+        let t = BearingRingTuning::default();
+        let mut across = cue(1, Some(90), 100, false);
+        across.across_layer = true;
+        let same = cue(2, Some(270), 100, false);
+        let mut ring = BearingRing::default();
+        ring.step(true, &[across, same], 1, &t);
+        assert_eq!(
+            ring.arcs
+                .iter()
+                .map(|a| (a.sector, a.across))
+                .collect::<Vec<_>>(),
+            [(3, true), (9, false)]
+        );
+        let mut smear = SweepSmear::default();
+        smear.step(&[across, same], Some(30.0), 1, &t);
+        assert_eq!(
+            smear
+                .streaks
+                .iter()
+                .map(|s| (s.bearing_deg, s.across))
+                .collect::<Vec<_>>(),
+            [(90, true), (270, false)]
+        );
+        // It stays amber while it fades; a louder same-water sound on the
+        // bearing takes the slot over.
+        smear.step(&[], Some(30.0), 2, &t);
+        assert!(smear.streaks[0].across);
+        let mut louder = cue(3, Some(90), 120, false);
+        louder.across_layer = false;
+        smear.step(&[louder], Some(30.0), 3, &t);
+        assert!(!smear.streaks[0].across);
+    }
+
+    #[test]
     fn the_smear_streaks_heard_bearings_out_to_the_sweep_range() {
         let t = BearingRingTuning::default();
         let mut smear = SweepSmear::default();
@@ -683,7 +744,8 @@ mod tests {
             vec![Streak {
                 bearing_deg: 90,
                 length_m: 30.0,
-                intensity: 1.0
+                intensity: 1.0,
+                across: false,
             }]
         );
         // East of the sub, on the streak, tapering out to the range.

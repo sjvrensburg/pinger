@@ -27,7 +27,7 @@ pub const WARN_FLOOR: u32 = 2;
 ///
 /// WGSL twin: `struct FathometerParams` in `assets/shaders/fathometer.wgsl`
 /// (keep in sync; `tests/fathometer_render.rs` compares the layouts with
-/// naga). Every field sits at its natural WGSL uniform alignment: 400 bytes.
+/// naga). Every field sits at its natural WGSL uniform alignment: 448 bytes.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, ShaderType)]
 pub struct FathometerParams {
@@ -39,6 +39,10 @@ pub struct FathometerParams {
     pub amber: Vec4,
     /// Linear RGB of danger red (`palette::DANGER`).
     pub danger: Vec4,
+    /// Linear RGB of the even water layers' tint (`palette::LAYER_WARM`).
+    pub warm: Vec4,
+    /// Linear RGB of the odd water layers' tint (`palette::LAYER_COLD`).
+    pub cold: Vec4,
     /// Thermocline depths, metres (the first `thermocline_count`).
     pub thermoclines: Vec4,
     /// Depth at the top of the strip, metres.
@@ -74,6 +78,14 @@ pub struct FathometerParams {
     /// Share of the strip's width the trace takes, from the left; the
     /// caret column fills the rest.
     pub trace_fraction: f32,
+    /// The water layer the caret is in (thermoclines above the sub).
+    pub water_layer: u32,
+    /// 1: a thermocline lies above the strip's top (the top edge marker).
+    pub marker_above: u32,
+    /// 1: a thermocline lies below the strip's bottom.
+    pub marker_below: u32,
+    /// Padding.
+    pub _pad0: u32,
     /// Echo blips: `(depth_m, age_s since heard, surface (0 ceiling, 1 floor), 0)`.
     pub blips: [Vec4; MAX_BLIPS],
 }
@@ -115,6 +127,8 @@ impl FathometerParams {
             dim: linear(palette::PHOSPHOR_DIM),
             amber: linear(palette::AMBER),
             danger: linear(palette::DANGER),
+            warm: linear(palette::LAYER_WARM),
+            cold: linear(palette::LAYER_COLD),
             thermoclines: Vec4::from_array(thermoclines),
             range_top_m: state.range.top_m,
             range_bottom_m: state.range.bottom_m,
@@ -132,6 +146,10 @@ impl FathometerParams {
             blip_count: shown as u32,
             warnings,
             trace_fraction,
+            water_layer: u32::from(state.water_layer),
+            marker_above: u32::from(state.layer_above_m.is_some()),
+            marker_below: u32::from(state.layer_below_m.is_some()),
+            _pad0: 0,
             blips,
         }
     }
@@ -161,8 +179,8 @@ mod tests {
     use crate::perception::fathometer::{DepthRange, EchoBlip, TraceSample};
 
     #[test]
-    fn layout_is_400_bytes_and_matches_encase() {
-        assert_eq!(size_of::<FathometerParams>(), 400);
+    fn layout_is_448_bytes_and_matches_encase() {
+        assert_eq!(size_of::<FathometerParams>(), 448);
         assert_eq!(
             <FathometerParams as ShaderType>::min_size().get() as usize,
             size_of::<FathometerParams>()
@@ -191,6 +209,9 @@ mod tests {
             },
             crush_depth_m: 3150.0,
             thermoclines_m: vec![3080.0],
+            water_layer: 1,
+            layer_above_m: Some(2990.0),
+            layer_below_m: None,
             blips: (0..20)
                 .map(|i| EchoBlip {
                     surface: if i % 2 == 0 {
@@ -222,6 +243,8 @@ mod tests {
         assert_eq!(p.warnings, WARN_CEILING);
         assert_eq!(p.crush_depth_m, 3150.0);
         assert_eq!(p.frame, 7);
+        assert_eq!((p.water_layer, p.marker_above, p.marker_below), (1, 1, 0));
+        assert_ne!(p.warm, p.cold);
     }
 
     #[test]

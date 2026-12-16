@@ -363,6 +363,17 @@ pub struct FathometerFrame {
     /// Thermocline depths on the scale, metres, shallowest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thermoclines_m: Vec<f32>,
+    /// Which water layer the sub is in: the number of thermoclines above
+    /// it (0 = above them all). The strip tints the layers alternately (even
+    /// warm, odd cold) and the caret takes its layer's tint.
+    pub water_layer: u8,
+    /// The nearest thermocline above the strip's top, if within the
+    /// marker's range: its depth, metres (an amber marker on the top edge).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_above_m: Option<f32>,
+    /// The nearest thermocline below the strip's bottom, likewise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_below_m: Option<f32>,
     /// Heard echoes still shown, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blips: Vec<FathometerBlip>,
@@ -555,6 +566,11 @@ pub struct HeardCue {
     /// across thermoclines. A human hears it as a duller, darker sound (the
     /// audio lowers its cutoff by it); it never says which, or where.
     pub muffle_db: i16,
+    /// It came through at least one thermocline (never for `is_self` cues).
+    /// The scope draws such a sound's bearing amber and dashed, the colour
+    /// of the fathometer's thermocline band, instead of green.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub across_layer: bool,
     /// The tick it was first heard (after its travel time).
     pub onset_tick: u64,
     /// Ticks it has lasted (so far, if ongoing); at least 1.

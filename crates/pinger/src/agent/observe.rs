@@ -233,6 +233,9 @@ pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
         range_bottom_m: f.range.bottom_m,
         crush_depth_m: f.crush_depth_m,
         thermoclines_m: f.thermoclines_m.clone(),
+        water_layer: f.water_layer,
+        layer_above_m: f.layer_above_m,
+        layer_below_m: f.layer_below_m,
         blips: f
             .blips
             .iter()
@@ -451,6 +454,7 @@ pub fn heard_cue(c: &HeardCue) -> pinger_agent_protocol::HeardCue {
         bearing_deg: c.bearing_deg,
         elevation: cue_elevation(c.elevation),
         muffle_db: c.muffle_db,
+        across_layer: c.across_layer,
         onset_tick: c.onset_tick,
         duration_ticks: c.duration_ticks,
         is_self: c.is_self,

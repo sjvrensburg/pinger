@@ -245,6 +245,45 @@ fn thermocline_band_shows_near_it() {
     );
 }
 
+#[test]
+fn water_layer_tint_and_edge_markers_follow_the_sub() {
+    let sector = shared_test_sector();
+    let layer = sector.thermocline.depth_m;
+    let mut app = launch(true);
+    enter(&mut app);
+    // At the spawn (3040 m): the warm layer; the band is below the strip,
+    // marked on its bottom edge.
+    let s = state(&app);
+    assert_eq!(
+        (s.water_layer, s.layer_above_m, s.layer_below_m),
+        (0, None, Some(layer))
+    );
+    // In C, under the layer: the cold layer, the band on the strip itself.
+    place(&mut app, sector.chambers[2].centre);
+    step_fixed(&mut app, 1);
+    let s = state(&app);
+    assert_eq!(
+        (s.water_layer, s.layer_above_m, s.layer_below_m),
+        (1, None, None)
+    );
+    assert_eq!(s.thermoclines_m, [layer]);
+    // Deep in D: still cold, the band now above the strip's top edge.
+    place(&mut app, sector.chambers[3].centre);
+    step_fixed(&mut app, 1);
+    let s = state(&app);
+    assert!(!s.range.contains(layer), "{:?}", s.range);
+    assert_eq!(
+        (s.water_layer, s.layer_above_m, s.layer_below_m),
+        (1, Some(layer), None)
+    );
+    // The same reaches an agent.
+    let frame = pinger::agent::observe::fathometer_frame(&s, false);
+    assert_eq!(
+        (frame.water_layer, frame.layer_above_m, frame.layer_below_m),
+        (1, Some(layer), None)
+    );
+}
+
 /// A dive with pings and vertical motion.
 fn scripted(app: &mut App) {
     enter(app);

@@ -19,4 +19,7 @@
     warning_min_speed_mps: 0.1,
     // The strip's v_z vector points to where the caret will be in this many seconds.
     vz_vector_s: 5.0,
+    // A thermocline off the strip is marked on the strip's edge (an amber arrow and its
+    // distance) while it is within this many metres of the sub (0 = no markers).
+    layer_marker_range_m: 200.0,
 )

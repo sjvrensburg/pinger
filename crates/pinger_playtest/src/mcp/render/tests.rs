@@ -91,6 +91,9 @@ fn dive_obs() -> Observation {
             range_bottom_m: 3090.0,
             crush_depth_m: 3150.0,
             thermoclines_m: vec![3100.0],
+            water_layer: 0,
+            layer_above_m: None,
+            layer_below_m: Some(3100.0),
             blips: vec![FathometerBlip {
                 surface: EchoSurface::Floor,
                 depth_m: 3059.4,
@@ -132,6 +135,7 @@ fn dive_obs() -> Observation {
                     bearing_deg: Some(95),
                     elevation: CueElevation::Below,
                     muffle_db: 6,
+                    across_layer: true,
                     onset_tick: 3600,
                     duration_ticks: 120,
                     is_self: false,
@@ -176,9 +180,9 @@ SYSTEMS scrubber on, heater on, thrusters on | silent running off
 SONAR charge 3/5, ready: tick sweep | decoys 3
 RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH
-FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m | echoes: floor 3059.4 m (1.5 s ago)
+FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago)
 HEARD
-  low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, for 2.0 s
+  low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, amber on the scope, for 2.0 s
   own: scrubber 55 dB
   ended: regular high click #9: brg 300 level, 45 dB (snr +3), high, 3.7 s ago
 PASSIVE beam 073, reach 20 m | faint dots 1, nearest m: N 8 NE - E - SE - S - SW - W - NW -

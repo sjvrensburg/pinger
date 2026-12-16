@@ -37,10 +37,14 @@ pub const RING_VEC4S: usize = MAX_RING_SECTORS / 4;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, ShaderType)]
 pub struct BearingParams {
-    /// Ring sector `k`'s persistence is component `k % 4` of `sectors[k / 4]`.
+    /// Ring sector `k`'s persistence is component `k % 4` of `sectors[k / 4]`;
+    /// negative: lit by a sound from across a thermocline (drawn amber with
+    /// a gap in the middle, at the absolute value).
     pub sectors: [Vec4; RING_VEC4S],
     /// Smear streaks: (compass bearing in radians, length in cells,
-    /// persistence at the centre, half-width in pixels).
+    /// persistence at the centre, half-width in pixels). A negative
+    /// persistence: from across a thermocline (drawn amber and dashed, at
+    /// the absolute value).
     pub smears: [Vec4; MAX_SMEAR_STREAKS],
     /// Ring sectors in a turn (0: no ring).
     pub sector_count: u32,
@@ -72,8 +76,9 @@ impl BearingParams {
         let mut p = Self::default();
         if ring.on {
             let n = tuning.sectors().min(MAX_RING_SECTORS);
-            for (k, i) in ring.sector_intensities(n).into_iter().enumerate() {
-                p.sectors[k / 4][k % 4] = i * tuning.arc_brightness;
+            for (k, (i, across)) in ring.sector_intensities(n).into_iter().enumerate() {
+                let sign = if across { -1.0 } else { 1.0 };
+                p.sectors[k / 4][k % 4] = sign * i * tuning.arc_brightness;
             }
             p.sector_count = n as u32;
             p.ring_radius = tuning.radius;
@@ -85,7 +90,7 @@ impl BearingParams {
             *slot = Vec4::new(
                 f32::from(s.bearing_deg).to_radians(),
                 s.length_m / CELL_SIZE_M,
-                s.intensity * tuning.smear_brightness,
+                if s.across { -1.0 } else { 1.0 } * s.intensity * tuning.smear_brightness,
                 0.5 * tuning.smear_width_px,
             );
         }
@@ -140,12 +145,14 @@ mod tests {
             centre_deg: 150.0,
             width_deg: 30.0,
             intensity: 0.5,
+            across: false,
         }];
         let mut smear = SweepSmear::default();
         smear.streaks = vec![Streak {
             bearing_deg: 90,
             length_m: 30.0,
             intensity: 1.0,
+            across: false,
         }];
         let p = BearingParams::new(&ring, &smear, &t);
         assert_eq!(p.sector_count, 12);
@@ -161,6 +168,14 @@ mod tests {
         assert!((p.smears[0].x - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(p.smears[0].y, 30.0 / CELL_SIZE_M);
         assert_eq!(p.smears[0].z, t.smear_brightness);
+
+        // From across a thermocline: the same values, negative.
+        ring.arcs[0].across = true;
+        smear.streaks[0].across = true;
+        let a = BearingParams::new(&ring, &smear, &t);
+        assert_eq!(a.sectors[1].y, -p.sectors[1].y);
+        assert_eq!(a.smears[0].z, -p.smears[0].z);
+        assert_eq!(a.smears[0].w, p.smears[0].w);
 
         // The setting off: no ring at all (not even the track), the smear stays.
         let off = BearingParams::new(&BearingRing::default(), &smear, &t);

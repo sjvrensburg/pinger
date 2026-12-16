@@ -411,6 +411,10 @@ pub struct HeardCue {
     /// a duller, darker sound (P5-03 lowers the cutoff of its low-pass by
     /// it, open question Q113); never which of the two it was, or where.
     pub muffle_db: i16,
+    /// It came through at least one thermocline (the ledger charged a
+    /// thermocline loss); never for a self cue. The scope draws its bearing
+    /// in the thermocline band's amber (open question Q237).
+    pub across_layer: bool,
     /// The tick it was first heard.
     pub onset_tick: u64,
     /// Ticks it has lasted so far (ongoing) or lasted (ended); at least 1.
@@ -432,6 +436,7 @@ impl HeardCue {
                 self.band as u8,
                 self.elevation.code(),
                 u8::from(self.is_self),
+                u8::from(self.across_layer),
             ])
             .write_i64(i64::from(self.level_db))
             .write_i64(i64::from(self.snr_db))
@@ -608,6 +613,7 @@ impl HearingState {
                 level_db: level,
                 snr_db: level - noise_without(e.band, Some(s.id)),
                 muffle_db: 0.0,
+                across_layer: false,
                 origin: None,
                 duration_s: e.duration_s,
             };
@@ -649,6 +655,7 @@ impl HearingState {
                 level_db: a.reception.received_level_db,
                 snr_db: a.reception.snr_db,
                 muffle_db: a.reception.loss.occlusion_db + a.reception.loss.thermocline_db,
+                across_layer: a.reception.loss.thermocline_db > 0.0,
                 origin: Some(a.sound.emission.pos),
                 duration_s: a.sound.emission.duration_s,
             })
@@ -713,6 +720,7 @@ impl HearingState {
             level_db: whole_db(h.level_db),
             snr_db: whole_db(h.snr_db),
             muffle_db: whole_db(h.muffle_db.max(0.0)),
+            across_layer: h.across_layer,
             bearing_deg,
             elevation,
             onset_tick,
@@ -827,6 +835,8 @@ struct Heard {
     snr_db: f32,
     /// Occlusion plus thermocline loss, dB (0 for own sounds).
     muffle_db: f32,
+    /// Some of it was thermocline loss.
+    across_layer: bool,
     /// The true origin (world sounds; quantised away before it is stored).
     origin: Option<TrenchPos>,
     duration_s: f32,

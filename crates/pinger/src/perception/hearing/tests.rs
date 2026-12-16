@@ -362,6 +362,14 @@ fn a_contact_across_the_thermocline_is_quieter_by_its_loss() {
     };
     assert_eq!(muffle("impact"), Some(0));
     assert_eq!(muffle("flood"), Some(13));
+    // ... and the scope draws it amber: it came across a layer (Q237).
+    let across = |sig: &str| {
+        cues.iter()
+            .find(|c| c.signature_id == sig)
+            .map(|c| c.across_layer)
+    };
+    assert_eq!(across("impact"), Some(false));
+    assert_eq!(across("flood"), Some(true));
 }
 
 #[test]
@@ -374,7 +382,10 @@ fn self_cues_are_never_muffled() {
     rig.step_own(&own_sources(false, 1.0), &[]);
     let own: Vec<HeardCue> = rig.state.active().filter(|c| c.is_self).copied().collect();
     assert!(!own.is_empty());
-    assert!(own.iter().all(|c| c.muffle_db == 0), "{own:?}");
+    assert!(
+        own.iter().all(|c| c.muffle_db == 0 && !c.across_layer),
+        "{own:?}"
+    );
 }
 
 #[test]

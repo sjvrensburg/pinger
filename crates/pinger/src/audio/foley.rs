@@ -853,6 +853,7 @@ mod tests {
             duration_ticks: 1,
             is_self,
             muffle_db: 0,
+            across_layer: false,
         }
     }
 

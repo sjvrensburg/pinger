@@ -106,6 +106,9 @@ pub struct FathometerTuning {
     /// Length of the strip's `v_z` vector: where the caret will be in this
     /// many seconds (presentation only).
     pub vz_vector_s: f32,
+    /// A thermocline off the strip is marked on the strip's edge while it is
+    /// within this many metres of the sub (0: no markers).
+    pub layer_marker_range_m: f32,
 }
 
 impl Default for FathometerTuning {
@@ -120,6 +123,7 @@ impl Default for FathometerTuning {
             warning_lead_s: 4.0,
             warning_min_speed_mps: 0.1,
             vz_vector_s: 5.0,
+            layer_marker_range_m: 200.0,
         }
     }
 }
@@ -144,6 +148,7 @@ impl FathometerTuning {
             ("range_step_m", self.range_step_m),
             ("warning_min_speed_mps", self.warning_min_speed_mps),
             ("vz_vector_s", self.vz_vector_s),
+            ("layer_marker_range_m", self.layer_marker_range_m),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
@@ -261,6 +266,16 @@ pub struct FathometerState {
     /// Thermocline depths within `range`, metres, shallowest first (at most
     /// [`MAX_THERMOCLINES`]).
     pub thermoclines_m: Vec<f32>,
+    /// The water layer the sub is in: the number of the sector's
+    /// thermoclines above it (0 = above them all). The strip tints the
+    /// layers alternately, and the caret takes its layer's tint.
+    pub water_layer: u8,
+    /// The nearest thermocline above the strip's top within
+    /// [`FathometerTuning::layer_marker_range_m`] of the sub: its depth,
+    /// metres (the marker on the strip's top edge).
+    pub layer_above_m: Option<f32>,
+    /// The nearest thermocline below the strip's bottom, likewise.
+    pub layer_below_m: Option<f32>,
     /// Heard echoes younger than the blip lifetime, oldest first.
     pub blips: Vec<EchoBlip>,
     /// Rising into the ceiling within the warning lead time.
@@ -444,9 +459,24 @@ impl Fathometer {
             top_m: centre - tuning.half_range_m,
             bottom_m: centre + tuning.half_range_m,
         };
-        let mut bands: Vec<f32> = input
-            .volume
-            .thermoclines()
+        let layers = input.volume.thermoclines();
+        s.water_layer = layers
+            .iter()
+            .filter(|t| t.depth_m < z)
+            .count()
+            .min(usize::from(u8::MAX)) as u8;
+        let reach = tuning.layer_marker_range_m;
+        s.layer_above_m = layers
+            .iter()
+            .map(|t| t.depth_m)
+            .filter(|d| *d < s.range.top_m && z - d <= reach)
+            .reduce(f32::max);
+        s.layer_below_m = layers
+            .iter()
+            .map(|t| t.depth_m)
+            .filter(|d| *d > s.range.bottom_m && d - z <= reach)
+            .reduce(f32::min);
+        let mut bands: Vec<f32> = layers
             .iter()
             .map(|t| t.depth_m)
             .filter(|d| s.range.contains(*d))
@@ -498,7 +528,12 @@ impl Fathometer {
             opt(h, t.ceiling_m);
             opt(h, t.floor_m);
         }
-        h.write_u64(s.thermoclines_m.len() as u64)
+        h.write_u64(u64::from(s.water_layer))
+            .write_f32s(&[
+                s.layer_above_m.unwrap_or(f32::NAN),
+                s.layer_below_m.unwrap_or(f32::NAN),
+            ])
+            .write_u64(s.thermoclines_m.len() as u64)
             .write_f32s(&s.thermoclines_m)
             .write_u64(s.blips.len() as u64);
         for b in &s.blips {
@@ -833,10 +868,29 @@ mod tests {
             }
         );
         assert_eq!(s.thermoclines_m, [3100.0]);
-        // Far above the thermocline: out of the scale, not reported.
+        // On the strip: no edge marker. Above it: the warm layer, 0.
+        assert_eq!(
+            (s.water_layer, s.layer_above_m, s.layer_below_m),
+            (0, None, None)
+        );
+        // Far above the thermocline: out of the scale, not reported, but
+        // marked on the strip's bottom edge.
         let mut run = Run::new(&v, 3041.0);
         run.ticks(1);
-        assert!(run.f.state().thermoclines_m.is_empty());
+        let s = run.f.state();
+        assert!(s.thermoclines_m.is_empty());
+        assert_eq!(
+            (s.water_layer, s.layer_above_m, s.layer_below_m),
+            (0, None, Some(3100.0))
+        );
+        // ... unless it is farther than the marker's range.
+        run.tuning.layer_marker_range_m = 50.0;
+        run.ticks(1);
+        assert_eq!(run.f.state().layer_below_m, None);
+        // Below it: layer 1; far below, marked on the top edge.
+        let mut run = Run::new(&v, 3104.0);
+        run.ticks(1);
+        assert_eq!(run.f.state().water_layer, 1);
         // A continuous scale.
         let mut run = Run::new(&v, 3083.0);
         run.tuning.range_step_m = 0.0;
