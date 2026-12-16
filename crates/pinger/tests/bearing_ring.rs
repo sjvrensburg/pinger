@@ -572,3 +572,79 @@ fn gpu_the_scope_draws_the_ring_and_smear_faintly_where_heard() {
         "faint: green rises by at most {smear_rise}"
     );
 }
+
+/// A sound from across the thermocline (the sub at 3040 m, the layer at
+/// 3100 m, the source 30 m east and 75 m down) is drawn in the fathometer's
+/// cold tint, not green: where the ring and smear change the frame, blue
+/// rises above red. The frame is written to the test tmp dir for eyeballing.
+#[test]
+#[ignore = "needs a GPU adapter (PINGER_GPU_TESTS=1)"]
+fn gpu_a_sound_from_across_the_layer_is_drawn_in_the_cold_tint() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use pinger::perception::{LatestScreenshot, ScreenshotCapture};
+
+    let frame = |sound: bool| {
+        let mut app = catch_unwind(AssertUnwindSafe(|| {
+            launch_with(RuntimeMode::HeadlessGpu, 1, true)
+        }))
+        .ok()
+        .filter(|app| {
+            app.world()
+                .contains_resource::<bevy::render::renderer::RenderDevice>()
+        })?;
+        enter(&mut app);
+        set_ring(&mut app, true);
+        if sound {
+            let below = Vec3::new(30.0, 0.0, 75.0);
+            schedule(
+                &mut app,
+                1,
+                900,
+                below,
+                EmissionKind::ListenerPresence,
+                170.0,
+            );
+        }
+        step_fixed(&mut app, 420);
+        if sound {
+            let r = ring(&app);
+            assert!(
+                !r.arcs.is_empty() && r.arcs.iter().all(|a| a.across),
+                "heard across the layer: {r:?}"
+            );
+        }
+        app.world_mut().insert_resource(ScreenshotCapture::Once);
+        step_fixed(&mut app, 4);
+        app.world().resource::<LatestScreenshot>().0.clone()
+    };
+    let Some(on) = frame(true) else {
+        eprintln!(
+            "gpu_a_sound_from_across_the_layer_is_drawn_in_the_cold_tint: no GPU adapter; skipped"
+        );
+        return;
+    };
+    let off = frame(false).expect("adapter");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bearing-across-layer.png");
+    std::fs::write(&path, on.to_png().expect("png")).expect("write");
+    eprintln!("frame: {}", path.display());
+
+    let (mut changed, mut blue) = (0usize, 0usize);
+    for y in 0..on.size.y {
+        for x in 0..on.size.x {
+            let a = on.pixel(x, y).expect("in frame");
+            let b = off.pixel(x, y).expect("in frame");
+            if a[2] > b[2].saturating_add(20) {
+                changed += 1;
+                if a[2] > a[0] && a[2] > a[1] {
+                    blue += 1;
+                }
+            }
+        }
+    }
+    assert!(changed > 200, "the mark is drawn: {changed} pixels");
+    assert!(
+        blue * 10 > changed * 8,
+        "and it is blue: {blue} of {changed}"
+    );
+}

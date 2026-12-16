@@ -470,7 +470,7 @@ fn a_fair_observation_carries_heard_and_never_an_origin_or_range() {
                     "elevation",
                     // What an ear hears as dullness (P5-03, open question Q113).
                     "muffle_db",
-                    // Drawn amber on the scope: it crossed a thermocline (Q237).
+                    // Drawn dashed in a layer's tint on the scope: it crossed a thermocline (Q237).
                     "across_layer",
                     "onset_tick",
                     "duration_ticks",

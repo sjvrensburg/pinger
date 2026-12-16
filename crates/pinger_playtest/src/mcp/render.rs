@@ -107,7 +107,8 @@ pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
         line(&mut out, &fathometer_line(f));
     }
     if let Some(h) = &obs.heard {
-        heard_block(&mut out, obs.tick, h);
+        let layer = obs.fathometer.as_ref().map(|f| f.water_layer);
+        heard_block(&mut out, obs.tick, h, layer);
     }
     // The scope while it shows something: in a dive, or lit (the sandbox).
     if let Some(scope) = obs
@@ -522,7 +523,8 @@ fn event_sound_name(signature_id: &str) -> String {
     })
 }
 
-fn cue_text(c: &HeardCue) -> String {
+/// `layer`: the sub's water layer (the fathometer's), if known.
+fn cue_text(c: &HeardCue, layer: Option<u8>) -> String {
     let mut s = format!("{} #{}:", sound_name(c), c.id);
     if let Some(b) = c.bearing_deg {
         let _ = write!(s, " brg {b:03}");
@@ -539,12 +541,18 @@ fn cue_text(c: &HeardCue) -> String {
         let _ = write!(s, ", muffled {} dB", c.muffle_db);
     }
     if c.across_layer {
-        s.push_str(", amber on the scope");
+        // The scope draws it dashed, in the strip's tint of the layers next
+        // to the sub's own.
+        s.push_str(match layer {
+            Some(l) if l.is_multiple_of(2) => ", dashed on the scope in the strip's cold tint",
+            Some(_) => ", dashed on the scope in the strip's warm tint",
+            None => ", dashed on the scope",
+        });
     }
     s
 }
 
-fn heard_block(out: &mut String, now: u64, h: &HearingReadout) {
+fn heard_block(out: &mut String, now: u64, h: &HearingReadout, layer: Option<u8>) {
     line(out, "HEARD");
     let others: Vec<&HeardCue> = h.active.iter().filter(|c| !c.is_self).collect();
     if others.is_empty() {
@@ -554,7 +562,7 @@ fn heard_block(out: &mut String, now: u64, h: &HearingReadout) {
         let _ = writeln!(
             out,
             "  {}, for {}",
-            cue_text(c),
+            cue_text(c, layer),
             secs(u64::from(c.duration_ticks))
         );
     }
@@ -574,7 +582,7 @@ fn heard_block(out: &mut String, now: u64, h: &HearingReadout) {
         let _ = writeln!(
             out,
             "  ended: {}, {} ago",
-            cue_text(c),
+            cue_text(c, layer),
             secs(now.saturating_sub(end))
         );
     }

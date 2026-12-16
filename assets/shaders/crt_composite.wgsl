@@ -87,7 +87,7 @@ struct PassiveParams {
     _pad2: u32,
 }
 
-// keep in sync with pinger::crt::bearing::BearingParams (576 bytes)
+// keep in sync with pinger::crt::bearing::BearingParams (592 bytes)
 struct BearingParams {
     sectors: array<vec4<f32>, 18>,
     smears: array<vec4<f32>, 16>,
@@ -99,6 +99,9 @@ struct BearingParams {
     track: f32,
     _pad0: u32,
     _pad1: u32,
+    // Linear RGB of sounds from across a thermocline (the fathometer's tint
+    // of the water layers next to the sub's).
+    layer_tint: vec4<f32>,
 }
 
 @group(2) @binding(0) var<uniform> params: CrtParams;
@@ -230,8 +233,9 @@ fn passive_at(offset: vec2<f32>, cells_per_px: f32) -> f32 {
 }
 
 // Sweep smear brightness (after the tone curve) at `offset` cells from the
-// PPI centre: the brightest streak there, as (green, amber). A streak with
-// a negative persistence came across a thermocline: amber and dashed.
+// PPI centre: the brightest streak there, as (green, layer tint). A streak
+// with a negative persistence came across a thermocline: dashed, in the tint
+// of the water layer beyond it.
 fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> vec2<f32> {
     var b = vec2<f32>(0.0);
     for (var i = 0u; i < min(bearings.smear_count, 16u); i = i + 1u) {
@@ -243,8 +247,7 @@ fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> vec2<f32> {
             let p = abs(s.z) * (1.0 - along / s.y);
             let v = tone(p, params.green_gain) * line(across / cells_per_px, 2.0 * s.w);
             if s.z < 0.0 {
-                // Brighter than a green streak (amber is the dimmer primary) and dashed.
-                b.y = max(b.y, 1.6 * v * step(fract(along / (10.0 * cells_per_px)), 0.6));
+                b.y = max(b.y, v * step(fract(along / (10.0 * cells_per_px)), 0.6));
             } else {
                 b.x = max(b.x, v);
             }
@@ -255,8 +258,9 @@ fn smear_at(offset: vec2<f32>, cells_per_px: f32) -> vec2<f32> {
 
 // Bearing ring brightness (after the tone curve) at `offset` cells from the
 // PPI centre, `from_ring_px` pixels from the ring's radius, as (green,
-// amber). A sector with a negative persistence is lit by a sound from across
-// a thermocline: amber, with a gap in the middle of the arc.
+// layer tint). A sector with a negative persistence is lit by a sound from
+// across a thermocline: the tint of the water layer beyond it, with a gap in
+// the middle of the arc.
 fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> vec2<f32> {
     let n = min(bearings.sector_count, 72u);
     if n == 0u {
@@ -278,7 +282,7 @@ fn ring_at(offset: vec2<f32>, from_ring_px: f32) -> vec2<f32> {
     let track = tone(bearings.track, params.green_gain) * radial;
     if raw < 0.0 {
         let gap = smoothstep(0.06, 0.1, off);
-        return vec2<f32>(track, 1.6 * tone(-raw * ends * gap, params.green_gain) * radial);
+        return vec2<f32>(track, tone(-raw * ends * gap, params.green_gain) * radial);
     }
     return vec2<f32>(tone(max(raw * ends, bearings.track), params.green_gain) * radial, 0.0);
 }
@@ -302,6 +306,7 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
 
     // Phosphor (with the passive sweep in green), palette, glow.
     var lit = phosphor_at(logical);
+    var tinted = 0.0;
     if ppi.ok {
         let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
         lit.x = max(lit.x, passive_at(ppi.offset, cells_per_px));
@@ -309,9 +314,9 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         let from_ring_px = (ppi.radius - params.ppi_radius * bearings.ring_radius) / px;
         let ring = ring_at(ppi.offset, from_ring_px);
         lit.x = max(lit.x, max(smear.x, ring.x));
-        lit.y = max(lit.y, max(smear.y, ring.y));
+        tinted = max(smear.y, ring.y);
     }
-    var colour = palette(lit) * inside;
+    var colour = (palette(lit) + bearings.layer_tint.rgb * tinted) * inside;
     if params.glow_intensity > 0.0 && ppi.ok {
         let r = params.glow_radius_cells;
         let k = vec3<f32>(params.glow_threshold);

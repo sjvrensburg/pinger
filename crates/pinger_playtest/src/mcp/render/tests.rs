@@ -182,7 +182,7 @@ RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH
 FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago)
 HEARD
-  low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, amber on the scope, for 2.0 s
+  low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, dashed on the scope in the strip's cold tint, for 2.0 s
   own: scrubber 55 dB
   ended: regular high click #9: brg 300 level, 45 dB (snr +3), high, 3.7 s ago
 PASSIVE beam 073, reach 20 m | faint dots 1, nearest m: N 8 NE - E - SE - S - SW - W - NW -

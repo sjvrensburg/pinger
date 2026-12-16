@@ -143,6 +143,7 @@ fn bearing_params_match_the_wgsl_struct() {
         ("track", offset_of!(BearingParams, track)),
         ("_pad0", offset_of!(BearingParams, _pad0)),
         ("_pad1", offset_of!(BearingParams, _pad1)),
+        ("layer_tint", offset_of!(BearingParams, layer_tint)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
     for (m, (name, offset)) in members.iter().zip(rust) {

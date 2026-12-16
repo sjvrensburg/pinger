@@ -764,7 +764,7 @@
       "type": "object",
       "properties": {
         "across_layer": {
-          "description": "It came through at least one thermocline (never for `is_self` cues).\nThe scope draws such a sound's bearing amber and dashed, the colour\nof the fathometer's thermocline band, instead of green.",
+          "description": "It came through at least one thermocline (never for `is_self` cues).\nThe scope draws such a sound's bearing dashed, in the fathometer's\ntint of the water layers next to the sub's own, instead of green.",
           "type": "boolean"
         },
         "band": {

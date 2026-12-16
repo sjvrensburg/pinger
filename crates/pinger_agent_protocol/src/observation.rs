@@ -567,8 +567,8 @@ pub struct HeardCue {
     /// audio lowers its cutoff by it); it never says which, or where.
     pub muffle_db: i16,
     /// It came through at least one thermocline (never for `is_self` cues).
-    /// The scope draws such a sound's bearing amber and dashed, the colour
-    /// of the fathometer's thermocline band, instead of green.
+    /// The scope draws such a sound's bearing dashed, in the fathometer's
+    /// tint of the water layers next to the sub's own, instead of green.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub across_layer: bool,
     /// The tick it was first heard (after its travel time).

@@ -301,7 +301,7 @@ pub struct RingArc {
     pub width_deg: f32,
     /// How lit, `(0, 1]` (level and fade).
     pub intensity: f32,
-    /// The sound came across a thermocline: drawn amber with a gap in the
+    /// The sound came across a thermocline: drawn in a layer's tint with a gap in the
     /// middle, not green.
     pub across: bool,
 }
@@ -384,8 +384,8 @@ pub struct Streak {
     /// How lit at the sub, `(0, 1]` (level and fade); it tapers linearly to
     /// 0 at `length_m`.
     pub intensity: f32,
-    /// The sound came across a thermocline: drawn amber and dashed, not
-    /// green.
+    /// The sound came across a thermocline: drawn dashed, in the
+    /// fathometer's tint of the water layer beyond it, not green.
     pub across: bool,
 }
 
@@ -699,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_from_across_a_thermocline_lights_amber() {
+    fn a_sound_from_across_a_thermocline_is_marked_across() {
         let t = BearingRingTuning::default();
         let mut across = cue(1, Some(90), 100, false);
         across.across_layer = true;
@@ -723,7 +723,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(90, true), (270, false)]
         );
-        // It stays amber while it fades; a louder same-water sound on the
+        // It stays marked while it fades; a louder same-water sound on the
         // bearing takes the slot over.
         smear.step(&[], Some(30.0), 2, &t);
         assert!(smear.streaks[0].across);
