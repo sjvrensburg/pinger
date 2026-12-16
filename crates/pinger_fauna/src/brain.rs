@@ -70,6 +70,17 @@
 //! to Patrol (the patrol node nearest it) or, with no patrol, to Idle (it
 //! returns home).
 //!
+//! **Wary** (strike mode, open question Q238): a striker is territorial, not
+//! feeding on the sub. Its strike is an exploratory bite; when the strike
+//! ends it is wary of the sub for `post_strike_warning_s`: the sub's sounds
+//! still move its track (it knows where the intruder is) but raise no
+//! interest and start no investigation or hunt, and touching the hull is no
+//! Contact. The intruder gets that long to leave or go quiet. After it,
+//! what it still hears of the sub counts as before, and it strikes again to
+//! drive the sub out. Prey are hunted all the while. With
+//! `ping_ends_warning`, an active ping it hears ends the warning at once: the
+//! intruder answered back.
+//!
 //! # Configurations, not rewrites
 //! [`CreatureBrain`] runs this machine for any species; [`BrainTuning`] is
 //! what differs (speeds, interest mapping, timers, [`ContactMode`]), and
@@ -105,7 +116,7 @@
 //! Actions: entering Attack sets `strike` or `attach` (once); leaving Attack
 //! in attach mode sets `release`.
 
-use pinger_core::{StableHasher, TrenchPos};
+use pinger_core::{EmissionKind, StableHasher, TrenchPos};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 use serde::{Deserialize, Serialize};
@@ -320,6 +331,13 @@ pub struct BrainTuning {
     /// (Q225), so a struck sub gets a window to go dark before fresh noise
     /// re-engages the hunter. `[0, 1]`, default 0.
     pub post_strike_interest: f32,
+    /// Strike mode: seconds after a strike ends during which the creature is
+    /// wary of the sub (see the [module docs](self)): the sub's sounds raise
+    /// no interest and its hull is not struck. `>= 0`; 0: none.
+    pub post_strike_warning_s: f32,
+    /// Strike mode: hearing one of the sub's active pings while wary ends
+    /// the warning at once (and counts as any heard sound).
+    pub ping_ends_warning: bool,
     /// Seconds spent lingering after losing interest.
     pub linger_s: f32,
     /// Random spread of the linger, a fraction `[0, 1)`: `linger_s · (1 ± j)`.
@@ -362,6 +380,8 @@ impl Default for BrainTuning {
             attack_hold_s: Some(2.0),
             contact: ContactMode::Strike,
             post_strike_interest: 0.0,
+            post_strike_warning_s: 0.0,
+            ping_ends_warning: false,
             linger_s: 6.0,
             linger_jitter: 0.25,
             fuse_window_s: 5.0,
@@ -431,6 +451,12 @@ impl BrainTuning {
             return Err(format!(
                 "post_strike_interest {} must be in 0..=1",
                 self.post_strike_interest
+            ));
+        }
+        if !(self.post_strike_warning_s >= 0.0 && self.post_strike_warning_s.is_finite()) {
+            return Err(format!(
+                "post_strike_warning_s {} must be >= 0 and finite",
+                self.post_strike_warning_s
             ));
         }
         if self.linger_jitter >= 1.0 {
@@ -577,6 +603,8 @@ pub struct CreatureBrain {
     /// Where it was on its last tick (`None` before the first): how far it
     /// moved tells a stall.
     last_pos: Option<TrenchPos>,
+    /// Seconds it stays wary of the sub after a strike (0: not wary).
+    wary_s: f32,
 }
 
 impl CreatureBrain {
@@ -596,7 +624,13 @@ impl CreatureBrain {
             linger_for_s: 0.0,
             at_goal_s: 0.0,
             last_pos: None,
+            wary_s: 0.0,
         }
+    }
+
+    /// Seconds it stays wary of the sub after its last strike (0: not wary).
+    pub fn wary_s(&self) -> f32 {
+        self.wary_s
     }
 
     /// What it remembers.
@@ -642,6 +676,7 @@ impl CreatureBrain {
         {
             self.memory
                 .set_interest(Quarry::Sub, t.post_strike_interest);
+            self.wary_s = t.post_strike_warning_s.max(0.0);
         }
         match next {
             BrainState::Attack => match t.contact {
@@ -744,10 +779,22 @@ impl Brain for CreatureBrain {
         let mut actions = Actions::default();
         self.state_time_s += dt.max(0.0);
         self.memory.pass(dt, t);
+        self.wary_s = (self.wary_s - dt.max(0.0)).max(0.0);
+        let mut wary = self.wary_s > 0.0;
 
         // 1. Hearing (and the choice of quarry, P6-12).
         for heard in inputs.heard {
             if !self.memory.hear(heard, t) {
+                continue;
+            }
+            // Wary of the sub: its sounds move the track and nothing else.
+            if wary && t.ping_ends_warning && matches!(heard.emission_kind, EmissionKind::Ping(_)) {
+                self.wary_s = 0.0;
+                wary = false;
+            }
+            if wary && Quarry::of(heard, t) == Quarry::Sub {
+                self.memory
+                    .set_interest(Quarry::Sub, t.post_strike_interest);
                 continue;
             }
             let attended = Quarry::of(heard, t) == self.memory.quarry;
@@ -760,6 +807,8 @@ impl Brain for CreatureBrain {
         }
         // 2. Touch.
         match inputs.touch {
+            // Wary: it knows the hull is not food and gives it room.
+            Touch::Contact if wary => {}
             Touch::Contact => self.apply(Stimulus::Contact, inputs, rng, &mut actions),
             Touch::Dislodged => self.apply(Stimulus::Released, inputs, rng, &mut actions),
             Touch::Caught => self.apply(Stimulus::Caught, inputs, rng, &mut actions),
@@ -846,7 +895,12 @@ impl Brain for CreatureBrain {
         self.state.hash_into(h);
         self.memory.hash_into(h);
         self.nav.hash_into(h);
-        h.write_f32s(&[self.state_time_s, self.linger_for_s, self.at_goal_s]);
+        h.write_f32s(&[
+            self.state_time_s,
+            self.linger_for_s,
+            self.at_goal_s,
+            self.wary_s,
+        ]);
         match self.last_pos {
             Some(p) => h.write_bool(true).write_f32s(&[p.x, p.y, p.z]),
             None => h.write_bool(false),

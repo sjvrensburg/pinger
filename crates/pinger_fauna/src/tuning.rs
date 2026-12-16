@@ -148,6 +148,9 @@ impl Default for FaunaTuning {
                     fuse_window_s: 30.0,
                     track_gate_sigmas: 5.0,
                     attack_hold_s: Some(3.0),
+                    // Q238 (user, 2026-12-16): territorial, not feeding.
+                    post_strike_warning_s: 25.0,
+                    ping_ends_warning: true,
                     // Q223 (user, 2026-12-14): needs a close or loud sound.
                     investigate_interest: 0.4,
                     hunt_interest: 0.8,

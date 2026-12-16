@@ -122,6 +122,15 @@
             // sub's interest to this, so a sub that goes dark gets a window
             // to slip away before fresh noise re-engages it (Q225).
             post_strike_interest: 0.0,
+            // Territorial, not feeding (Q238, user decision 2026-12-16): the
+            // strike is an exploratory bite. For this long after it the
+            // Listener is wary of the sub: the sub's sounds raise no interest
+            // and it does not strike the hull, so the intruder can leave or
+            // go quiet. After it, what it still hears counts again, and the
+            // next strike is to drive the sub out.
+            post_strike_warning_s: 25.0,
+            // ... unless the intruder pings: a ping it hears ends the warning.
+            ping_ends_warning: true,
             linger_s: 6.0,
             linger_jitter: 0.25,
             // Q54: a wide gate and a long window, so one noisy estimate of a

@@ -352,3 +352,41 @@ rows are unchanged, as expected.
 * **The thermocline does not help on this route.** The one layer is at 3100 m; the Listener patrols from D up to
   3107 m, all below it. The "drop" takes the sub from the shielded side (A, B) into the Listener's side. The layer
   only protects a pilot who is above it.
+
+## 14. The Listener is territorial: a warning after each strike (Q238, user decision 2026-12-16)
+
+New tunables `fauna.listener.brain.post_strike_warning_s` = 25 and `ping_ends_warning` = true: after a strike ends
+the Listener is wary of the sub for 25 s (its sounds only update the Listener's idea of where it is; contact does
+not strike), then it listens again. A ping it hears during the warning ends the warning at once. Same matrix (prey
+on / off, seeds 1–10, 60 runs each), against §13: first the warning alone
+(`playtest_logs/2026-12-16-territorial`), then with the ping rule (`…-territorial-ping`, what ships).
+
+| variant | bot | goals: before → warning → warning + ping rule | median dive s |
+|---|---|---|---|
+| normal (prey) | cautious | 2 → 2 → 2 of 10 (2 now die on the rock, not to the Listener) | 956 → 1020 → 1020 |
+| normal (prey) | waypoint_pilot | 7 → 8 → 6 | 516 → 508 → 502 |
+| normal (prey) | completionist | 0 → 0 → 0 | 718 → 841 → 841 |
+| noprey | cautious | 0 → 1 → 2 | 667 → 739 → 739 |
+| noprey | waypoint_pilot | 0 → 3 → 0 | 187 → 329 → 190 |
+| noprey | completionist | 0 → 0 → 0 | 454 → 516 → 516 |
+
+Time between two attacks of the Listener, over all 30 dives of a variant (from its `attack` states):
+
+| variant | gaps under 20 s: before → warning → + ping rule | median gap | struck dives that did not end on the Listener | first strike to death, median |
+|---|---|---|---|---|
+| normal (prey) | 35 of 62 → 0 of 36 → 11 of 46 | 11 → 88 → 73 s | 5 → 8 → 6 of 26 | 170 → 174 → 156 s |
+| noprey | 62 of 90 → 0 of 86 → 28 of 87 | 11 → 51 → 37 s | 0 → 4 → 2 of 30 | 60 → 171 → 125 s |
+
+* **The warning alone removes the burst**: no two attacks closer than 20 s; before, more than half were about
+  10 s apart (the attack hold plus one heard sound).
+* **The warning alone is too generous to a loud pilot.** The P3-12 gate (`agent_threat_bots_gate`: a reckless bot
+  that pings its way past a Listener may survive at most 20 % of 50 seeds) went from 0/50 survivals to **50/50**:
+  one bite, then 25 s to finish a 90 s route at full speed, pinging. Hence the ping rule: it puts the reckless bot
+  back at 0/50 (cautious 50/50 by the drop, as before), and the short gaps that return are all dives of the two
+  bots that ping on a timer (waypoint_pilot and completionist; the cautious bot's rows are unchanged from the
+  warning alone, and better than before).
+* **It is a warning, not mercy.** A bot that stays and stays audible still dies; the oracle bot, which works every
+  recorder whatever is near, dies 10 times of 10 in every column.
+* **None of the bots uses the warning on purpose** (they do not know a strike buys time, or that a ping forfeits
+  it). Whether leaving or going dark inside 25 s ends the encounter for a player needs a player: see the LLM dive
+  (llm-acceptance run 4).

@@ -531,6 +531,35 @@ fn a_struck_sub_that_goes_dark_is_not_struck_again() {
     );
 }
 
+/// Q238: the Listener is territorial, not feeding. Its strike is an
+/// exploratory bite; for `post_strike_warning_s` after it a sub that stays
+/// as loud as before is left alone, and then it is struck again.
+#[test]
+fn a_struck_sub_that_stays_loud_gets_a_warning_before_the_next_strike() {
+    let mut s = careless(8, &near_spawn());
+    s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
+        .expect("a careless, idling sub is hit");
+    let first = s.contacts()[0].tick;
+    let fauna = s
+        .app
+        .world()
+        .resource::<Tuned<pinger_fauna::FaunaTuning>>()
+        .0
+        .clone();
+    let warning_s = fauna.listener.brain.post_strike_warning_s;
+    assert!(warning_s >= 20.0, "shipped warning: {warning_s} s");
+    // Nothing changes aboard: scrubber, heater and thrusters keep running.
+    s.run_until(|s| s.contacts().len() > 1, 120 * HZ)
+        .expect("a sub that stays in its water is struck again");
+    let second = s.contacts()[1].tick;
+    let gap_s = (second - first) as f64 / HZ as f64;
+    let hold_s = f64::from(fauna.listener.brain.attack_hold_s.expect("strike hold"));
+    assert!(
+        gap_s >= hold_s + f64::from(warning_s),
+        "the second strike came {gap_s:.1} s after the first, inside the warning"
+    );
+}
+
 #[test]
 fn an_agent_is_told_the_dive_ended() {
     let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 7);
