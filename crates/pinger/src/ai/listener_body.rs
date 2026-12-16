@@ -892,10 +892,11 @@ fn listener_contact(
         // A body with a brain hits only while it is homing on a sound
         // (investigating or hunting): resting, patrolling, striking or
         // recoiling, a hull that drifts into it is not struck (open
-        // question Q51; the Latcher's rule, Q40).
+        // question Q51; the Latcher's rule, Q40). Nor while it is wary of
+        // the sub after a strike (Q238), whatever else it is chasing.
         if creature
             .as_ref()
-            .is_some_and(|c| !c.brain.state().engaged())
+            .is_some_and(|c| !c.brain.state().engaged() || c.brain.wary_s() > 0.0)
         {
             continue;
         }

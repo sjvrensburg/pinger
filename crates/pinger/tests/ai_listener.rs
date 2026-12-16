@@ -560,6 +560,49 @@ fn a_struck_sub_that_stays_loud_gets_a_warning_before_the_next_strike() {
     );
 }
 
+/// Q238: the warning holds while the Listener hunts prey beside the sub. A
+/// swarm clicking at the hull draws it straight through the sub's water;
+/// its body does not hit the hull while it is wary (LLM acceptance run 4:
+/// that hit came 8 s after the strike).
+#[test]
+fn a_wary_listener_chasing_prey_past_the_hull_does_not_hit_it() {
+    let mut s = careless(8, &near_spawn());
+    s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
+        .expect("a careless, idling sub is hit");
+    let first = s.contacts()[0].tick;
+    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 10 * HZ)
+        .expect("the strike ends and the warning starts");
+    let mut engaged = 0;
+    while s.creature(1).brain.wary_s() > 1.0 {
+        // Clicks from the far side of the sub, each second.
+        if s.tick().is_multiple_of(HZ) {
+            let sub = s.sub().state.pos;
+            let me = s.creature(1).body.pos;
+            let beyond = TrenchPos::new(2.0 * sub.x - me.x, 2.0 * sub.y - me.y, sub.z);
+            s.hear(
+                1,
+                pinger_fauna::Heard {
+                    emission_kind: pinger_core::EmissionKind::ChattererClick,
+                    band: pinger_core::Band::High,
+                    origin_estimate: beyond,
+                    sigma_m: 1.0,
+                    level_db: 90.0,
+                    snr_db: 30.0,
+                    t_arrival_s: 0.0,
+                    duration_s: 0.1,
+                },
+            );
+        }
+        s.step(1);
+        if s.creature(1).brain.state().engaged() {
+            engaged += 1;
+        }
+    }
+    assert!(engaged > 5 * HZ, "it went for the prey: {engaged} ticks");
+    let hits: Vec<u64> = s.contacts().iter().map(|c| c.tick).collect();
+    assert_eq!(hits, vec![first], "no hit during the warning");
+}
+
 #[test]
 fn an_agent_is_told_the_dive_ended() {
     let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 7);
