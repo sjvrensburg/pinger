@@ -21,6 +21,9 @@
 //!    player could not read are rejected ([`readability::measure`],
 //!    [`readability::check`]).
 //!
+//! [`mapscore`] *(Q241)* scores a sector's layout for quiet play and
+//! wayfinding with the game's hearing model (`mapscore` binary).
+//!
 //! [`heatmap`] *(P6-05)* draws a dive's playtest telemetry summary over the
 //! sector's slices (`trenchgen --heatmap`).
 //!
@@ -36,6 +39,7 @@ pub mod config;
 pub mod dump;
 pub mod graph;
 pub mod heatmap;
+pub mod mapscore;
 pub mod materials;
 pub mod nav;
 mod noise;

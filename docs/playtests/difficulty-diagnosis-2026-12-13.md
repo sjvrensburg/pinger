@@ -406,3 +406,38 @@ The oracle `completionist` on generated sectors, seeds 1–10, shipped tunables
 matrix above. The generator already keeps recorders 6 m above the rating (Q160) and one recorder chamber off
 the Listener's patrol (Q161); the hand-built test sector does neither. So much of what sections 12–14 measure is
 the test sector, not the game.
+
+## 16. Map scores: the test sector against 50 generated sectors (Q241, 2026-12-16)
+
+`cargo run --release -p pinger_procgen --bin mapscore -- --seeds 1..=50` (the model is in Q241 and the module
+docs; table in `playtest_logs/2026-12-16-mapscores/mapscores.tsv`). 33 of 50 seeds are accepted by the
+generator; the scores are of the layout alone, no dive is played.
+
+| | test sector | generated, median (range) of 33 |
+|---|---|---|
+| fast pilot, expected seconds heard by the Listener | 118 | 90 (0–303) |
+| quiet pilot **on the same route** | **158** | 30 (0–178) |
+| quiet pilot on its least-heard route | 94 | 19 (0–73) |
+| quiet payoff (quiet / fast; below 1 rewards quiet) | **0.80** | **0.19** (0.00–0.59) |
+| share of the quiet route no patrol point can hear | 0.76 | 0.93 (0.75–1.00) |
+| quiet tour time / fast tour time | 4.6 | 3.4 |
+| share of the quiet route below the depth rating | 0.11 | 0.00 (0–0.26) |
+| exits not open at the arrival depth | 2 of 3 chambers | 0 (one sector: 1) |
+| legs that start within earshot of the next beacon | 0 of 4 | 0 of 4 (four sectors: 1) |
+
+* **The test sector is the worst map measured for quiet play.** It is the only one of 34 where crawling the
+  direct route gets the pilot heard for *longer* than flying it (158 s against 118 s; one generated sector does
+  the same), and its best quiet route still costs 80 % of the fast pilot's exposure. No generated sector is
+  above 0.59, and 19 of 31 are below 0.25. This is section 12's finding ("crawling keeps the sub inside the
+  Listener's hearing for about three times as long") as a property of that map: its only route runs along the
+  Listener's patrol, below the rating, on the Listener's side of the layer.
+* **Generated sectors already reward quiet play on paper**, because the generator keeps a recorder chamber off
+  the patrol and the patrol away from the spawn and the buoy (Q161). Nothing in it aims at quiet routes; a
+  rule that does (reject payoff above some bound, or choose the patrol to lower it) is now cheap to add.
+* **No map has beacons to steer by**: the next objective's beacon is almost never audible from the previous
+  one (a 94 dB High-band click carries about 40 m). Wayfinding by ear starts only inside the right chamber.
+* **The wayfinding score is not yet trustworthy.** It says the test sector's first exit is open at the spawn
+  depth, and every LLM player took minutes to find it. It reads the nav graph's depth bands, which are wider
+  than what a ping shows. To do: the readability check's method (ping from the arrival point).
+* **Not yet checked against play.** These are predictions. The check is the fast and the quiet bot on the same
+  generated sectors (needs a route chart for them, Q180), and whether the payoff predicts who survives.
