@@ -84,6 +84,18 @@
         min_speed_mps: 0.25,
         band: Low,
     ),
+    // The Listener's warning call (open question Q240, user decision
+    // 2026-12-16): while it is wary of the sub after a strike (fauna.ron
+    // post_strike_warning_s) it calls from where it is, at once and then
+    // every period_s until the warning ends or a ping ends it. Heard as one
+    // ongoing `listener.warning` cue (keep period_s under hearing.ron
+    // periodic_hold_s); when it stops, the warning is over.
+    listener_warning: (
+        level_db: 120.0,
+        band: Low,
+        duration_s: 1.2,
+        period_s: 3.0,
+    ),
     // The Chatterer swarms (P6-12, open questions Q210, Q213, Q215): the
     // Listener's prey. Their brain (ears, fleeing, grazing) is fauna.ron
     // `chatterer`. One swarm is one body with a member count.

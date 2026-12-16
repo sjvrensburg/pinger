@@ -139,8 +139,12 @@ impl Default for FaunaTuning {
                 }),
                 perception: PerceptionTuning {
                     sigma_k_m: 60.0,
-                    // ... and its own kills (P6-12).
-                    ignores: [BEACONS.as_slice(), &[EmissionKind::ListenerKill]].concat(),
+                    // ... and its own kills (P6-12) and warning calls (Q240).
+                    ignores: [
+                        BEACONS.as_slice(),
+                        &[EmissionKind::ListenerKill, EmissionKind::ListenerWarning],
+                    ]
+                    .concat(),
                     ..PerceptionTuning::default()
                 },
                 brain: BrainTuning {

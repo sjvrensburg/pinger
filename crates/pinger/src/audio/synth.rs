@@ -105,6 +105,9 @@ pub enum Sound {
     /// The Listener catching prey (P6-12): a heavy crunch under a burst of
     /// panicked clicks. Synth placeholder until the user approves a take.
     ListenerKill,
+    /// The Listener's warning call (Q240): four slow, hollow knocks. Synth
+    /// placeholder until the user approves a take.
+    ListenerWarning,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -119,7 +122,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 22] = [
+    pub const ALL: [Sound; 23] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -142,12 +145,17 @@ impl Sound {
         Sound::CondensationDrip,
         Sound::ChattererClick,
         Sound::ListenerKill,
+        Sound::ListenerWarning,
     ];
 
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 2] = [Sound::ChattererClick, Sound::ListenerKill];
+    pub const SYNTH_ONLY: [Sound; 3] = [
+        Sound::ChattererClick,
+        Sound::ListenerKill,
+        Sound::ListenerWarning,
+    ];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
     /// replacement: `assets/audio/<name>.wav`).
@@ -175,6 +183,7 @@ impl Sound {
             Sound::CondensationDrip => "condensation_drip",
             Sound::ChattererClick => "chatterer_click",
             Sound::ListenerKill => "listener_kill",
+            Sound::ListenerWarning => "listener_warning",
         }
     }
 
@@ -187,7 +196,8 @@ impl Sound {
             | Sound::ListenerPresence
             | Sound::ClatterClick
             | Sound::ChattererClick
-            | Sound::ListenerKill => BusKind::Hydrophone,
+            | Sound::ListenerKill
+            | Sound::ListenerWarning => BusKind::Hydrophone,
             _ => BusKind::Hull,
         }
     }
@@ -235,6 +245,7 @@ impl Sound {
             Sound::CondensationDrip => (800.0, 2500.0),
             Sound::ChattererClick => (1200.0, 2400.0),
             Sound::ListenerKill => (500.0, 1600.0),
+            Sound::ListenerWarning => (120.0, 400.0),
         }
     }
 
@@ -263,6 +274,7 @@ impl Sound {
             "clatter.launch" => Sound::ClatterLaunch,
             "chatterer.click" => Sound::ChattererClick,
             "listener.kill" => Sound::ListenerKill,
+            "listener.warning" => Sound::ListenerWarning,
             _ => return None,
         })
     }
@@ -295,6 +307,7 @@ impl Sound {
             Sound::CondensationDrip => condensation_drip(sr, &mut rng),
             Sound::ChattererClick => chatterer_click(sr, &mut rng),
             Sound::ListenerKill => listener_kill(sr, &mut rng),
+            Sound::ListenerWarning => listener_warning(sr, &mut rng),
         };
         normalize(&mut out, PEAK);
         out
@@ -715,6 +728,32 @@ fn listener_kill(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             let tick = if unit(rng) < rate { 1.0 } else { 0.0 };
             let scatter = 1.5 * clicks.process(tick);
             (body + thump + scatter) * fade(i, n, frames(sr, 0.02))
+        })
+        .collect()
+}
+
+fn listener_warning(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Low. Four hollow knocks over 1.2 s, each a damped 210 Hz
+    // resonance with a 320 Hz overtone and a short noisy onset; the gaps
+    // widen (0.22, 0.30, 0.40 s) and each knock is a little weaker, like
+    // something big rapping slowly on a hollow log.
+    let n = frames(sr, 1.2);
+    let onsets = [(0.02_f32, 1.0_f32), (0.24, 0.85), (0.54, 0.7), (0.94, 0.6)];
+    let mut skin = Biquad::bandpass(260.0, 1.5, sr);
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let mut knock = 0.0;
+            let mut drive = 0.0;
+            for (o, a) in onsets {
+                if t >= o {
+                    let u = t - o;
+                    let env = attack(u, 0.002) * (-u / 0.07).exp();
+                    knock += a * env * ((TAU * 210.0 * u).sin() + 0.4 * (TAU * 320.0 * u).sin());
+                    drive += a * (-u / 0.006).exp();
+                }
+            }
+            (knock + 1.5 * skin.process(noise(rng) * drive)) * fade(i, n, frames(sr, 0.02))
         })
         .collect()
 }

@@ -101,7 +101,7 @@
             // ... but the recorders' and the buoy's locator beacons (P6-02,
             // Q122): steady machine clicks it has learned are not prey. The
             // manipulator's whine still draws it. Nor its own kills (P6-12).
-            ignores: [RecorderBeacon, BuoyBeacon, ListenerKill],
+            ignores: [RecorderBeacon, BuoyBeacon, ListenerKill, ListenerWarning],
         ),
         brain: (
             min_snr_db: 6.0,

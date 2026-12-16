@@ -187,6 +187,8 @@ pub struct CreatureTuning {
     pub listener: BodyTuning,
     /// The sound of the Listener moving (P3-12, open question Q60).
     pub listener_presence: PresenceTuning,
+    /// The Listener's warning call while it is wary of the sub (Q240).
+    pub listener_warning: WarningTuning,
     /// The Chatterer swarms, the Listener's prey (P6-12, [`prey`]).
     pub chatterer: ChattererTuning,
 }
@@ -269,6 +271,85 @@ impl PresenceTuning {
     }
 }
 
+/// The Listener's warning call (`creatures.ron` `listener_warning`; open
+/// question Q240): while its brain is wary of the sub after a strike
+/// (`fauna.ron` `post_strike_warning_s`, Q238) it calls from its body's
+/// centre, first on the tick the warning starts and then every `period_s`
+/// until the warning ends (or a ping ends it). One
+/// [`EmissionKind::ListenerWarning`] impulse per call; the pilot hears one
+/// ongoing `listener.warning` cue that stops when the warning does. The
+/// Listener never hears its own.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WarningTuning {
+    /// Source level, dB at 1 m.
+    pub level_db: f32,
+    /// Its band.
+    pub band: Band,
+    /// How long one call lasts, seconds (> 0).
+    pub duration_s: f32,
+    /// Seconds from one call to the next (> 0). Keep it under the
+    /// hydrophone's `periodic_hold_s` so the calls read as one cue.
+    pub period_s: f32,
+}
+
+impl Default for WarningTuning {
+    fn default() -> Self {
+        Self {
+            level_db: 120.0,
+            band: Band::Low,
+            duration_s: 1.2,
+            period_s: 3.0,
+        }
+    }
+}
+
+impl WarningTuning {
+    /// Reject values the runtime cannot run with.
+    pub fn validate(&self) -> Result<(), String> {
+        let finite = [self.level_db, self.duration_s, self.period_s]
+            .iter()
+            .all(|v| v.is_finite());
+        if !finite || self.duration_s <= 0.0 || self.period_s <= 0.0 {
+            return Err(format!(
+                "warning {self:?}: finite, duration_s and period_s > 0"
+            ));
+        }
+        Ok(())
+    }
+
+    /// The call due on tick `tick` (1-based) from a Listener at `pos` whose
+    /// warning of `warning_s` has `wary_s` left, if one is: the first call
+    /// on the warning's first tick, then one each `period_s` of it.
+    pub fn emission(
+        &self,
+        pos: TrenchPos,
+        wary_s: f32,
+        warning_s: f32,
+        tick: u64,
+    ) -> Option<Emission> {
+        if !(wary_s > 0.0 && warning_s > 0.0) {
+            return None;
+        }
+        let dt = (1.0 / FIXED_TICK_HZ) as f32;
+        // Whole ticks into the warning (0 on its first tick).
+        let ticks_in = ((warning_s - wary_s) / dt).round().max(0.0) as u64;
+        let period = ((self.period_s / dt).round() as u64).max(1);
+        if !ticks_in.is_multiple_of(period) {
+            return None;
+        }
+        Some(Emission {
+            kind: EmissionKind::ListenerWarning,
+            pos,
+            t: tick.saturating_sub(1) as f64 / FIXED_TICK_HZ,
+            source_level_db: self.level_db,
+            band: self.band,
+            duration_s: self.duration_s,
+            directivity: None,
+        })
+    }
+}
+
 /// The default Latcher home: chamber C's silt bed, west of the centre,
 /// 2 m above the silt (3152 m), away from both passage mouths.
 pub const TEST_SECTOR_LATCHER_HOME: TrenchPos = TrenchPos {
@@ -318,6 +399,7 @@ impl Default for CreatureTuning {
                 contact_gap_m: 1.0,
             },
             listener_presence: PresenceTuning::default(),
+            listener_warning: WarningTuning::default(),
             chatterer: ChattererTuning::default(),
         }
     }
@@ -356,6 +438,9 @@ impl CreatureTuning {
             .validate()
             .map_err(|e| format!("listener.{e}"))?;
         self.listener_presence
+            .validate()
+            .map_err(|e| format!("listener_{e}"))?;
+        self.listener_warning
             .validate()
             .map_err(|e| format!("listener_{e}"))?;
         self.chatterer
@@ -640,10 +725,23 @@ pub fn clear_own_sounds(mut creatures: Query<&mut Creature>) {
 pub fn emit_creature_sounds(
     tick: Res<SimTick>,
     tuning: Res<Tuned<CreatureTuning>>,
+    fauna: Res<Tuned<FaunaTuning>>,
     mut creatures: Query<&mut Creature>,
     mut out: MessageWriter<SoundEmitted>,
 ) {
     for mut c in in_id_order(creatures.iter_mut()) {
+        // A wary Listener calls its warning (Q240).
+        if c.species == Species::Listener {
+            let warning_s = fauna.listener.brain.post_strike_warning_s;
+            let call =
+                tuning
+                    .listener_warning
+                    .emission(c.body.pos, c.brain.wary_s(), warning_s, tick.0);
+            if let Some(e) = call {
+                c.own_sounds.push(e);
+                out.write(SoundEmitted(e));
+            }
+        }
         let sound = match (c.species, c.attached.is_some()) {
             (Species::Latcher, true) => Some(latcher::scrape(c.body.pos, tick.0, &tuning.latcher)),
             (Species::Latcher, false) => None,

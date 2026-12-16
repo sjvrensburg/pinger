@@ -503,7 +503,8 @@ pub fn voice_params(
         | Sound::ListenerPresence
         | Sound::ClatterClick
         | Sound::ChattererClick
-        | Sound::ListenerKill => VoiceParams::fixed(super::settings::MUTE_DB),
+        | Sound::ListenerKill
+        | Sound::ListenerWarning => VoiceParams::fixed(super::settings::MUTE_DB),
     }
 }
 

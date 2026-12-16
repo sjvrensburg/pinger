@@ -455,7 +455,8 @@ Observations grow phase by phase (`scope` in P1-13: the PPI disc as two base64 b
 [Recorders and extraction](#recorders-and-extraction); in P6-12 the prey: `chatterer.click`, a non-self
 Mid cue of a grazing or panicking Chatterer swarm (bursts every ~1.5 s, held as one ongoing cue), and
 `listener.kill`, a loud one-off Mid cue where a Listener caught a swarm; where swarms are is oracle-only,
-`oracle.prey`, Q210–Q214). Every new field is optional.
+`oracle.prey`, Q210–Q214); `listener.warning` (Q238, Q240): a non-self Low cue, held as one ongoing cue, for the
+25 s a Listener stays wary of the sub after a strike; a ping it hears ends the warning and the cue. Every new field is optional.
 
 Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in replays):
 `access.bearing_ring` (P5-06, bool, off by default) turns on the accessibility bearing ring, faint arcs at

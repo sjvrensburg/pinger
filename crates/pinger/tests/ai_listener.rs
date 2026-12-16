@@ -603,6 +603,61 @@ fn a_wary_listener_chasing_prey_past_the_hull_does_not_hit_it() {
     assert_eq!(hits, vec![first], "no hit during the warning");
 }
 
+/// Whether the hydrophone hears the Listener's warning call right now.
+fn warned(s: &Scenario) -> bool {
+    s.app
+        .world()
+        .resource::<pinger::perception::HearingState>()
+        .active()
+        .any(|c| c.signature_id == "listener.warning" && !c.is_self && c.bearing_deg.is_some())
+}
+
+/// Q240: a wary Listener says so. From the end of its strike the pilot
+/// hears `listener.warning`, one ongoing cue with a bearing, for as long
+/// as the warning lasts; it stops when the warning is over.
+#[test]
+fn the_pilot_hears_the_warning_for_as_long_as_it_lasts() {
+    let mut s = careless(8, &near_spawn());
+    assert!(!warned(&s));
+    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
+        .expect("a careless sub is struck and warned");
+    assert!(!warned(&s), "not before the call reaches the sub");
+    s.run_until(warned, 2 * HZ).expect("the call is heard");
+    let mut ids = Vec::new();
+    while s.creature(1).brain.wary_s() > 0.5 {
+        s.step(HZ / 2);
+        let h = s.app.world().resource::<pinger::perception::HearingState>();
+        let id = h
+            .active()
+            .find(|c| c.signature_id == "listener.warning")
+            .map(|c| c.id)
+            .expect("heard all through the warning");
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    assert_eq!(ids.len(), 1, "one ongoing cue: {ids:?}");
+    // The warning over: the calls stop, and the cue ends.
+    s.run_until(|s| !warned(s), 8 * HZ)
+        .expect("the cue ends with the warning");
+}
+
+/// Q240 with Q238's ping rule: a ping ends the warning, and the calls.
+#[test]
+fn a_ping_ends_the_warning_call() {
+    let mut s = careless(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
+        .expect("a careless sub is struck and warned");
+    s.run_until(warned, 2 * HZ).expect("the call is heard");
+    s.act(ping(PingKind::Tick));
+    s.run_until(|s| s.creature(1).brain.wary_s() == 0.0, 2 * HZ)
+        .expect("the ping ends the warning");
+    let calls_after = s.tick();
+    s.run_until(|s| !warned(s), 6 * HZ)
+        .expect("no more calls: the cue ends");
+    assert!(s.tick() > calls_after);
+}
+
 #[test]
 fn an_agent_is_told_the_dive_ended() {
     let mut cfg = SessionConfig::new(SessionMode::HeadlessCpu, 7);

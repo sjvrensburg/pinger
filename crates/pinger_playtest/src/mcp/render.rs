@@ -499,6 +499,7 @@ pub fn sound_name(c: &HeardCue) -> String {
     }
     let known = match c.signature_id.as_str() {
         "listener.presence" => "low breathing throb",
+        "listener.warning" => "slow hollow knocks",
         "latcher.scrape" => "wet scraping over a double knock",
         "clatter.click" => "sharp metallic clicks",
         "recorder.beacon" => "regular high click",

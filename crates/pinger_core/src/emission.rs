@@ -140,6 +140,11 @@ pub enum EmissionKind {
     /// panicked clicks where it struck a swarm. A creature's sound (an
     /// impulse): it tells the pilot where the Listener is feeding.
     ListenerKill,
+    /// The Listener's warning call (open question Q240): a run of slow,
+    /// hollow knocks it repeats every few seconds while it is wary of the
+    /// sub after a strike. A creature's sound and a periodic impulse: the
+    /// hydrophone hears one ongoing cue for as long as the warning lasts.
+    ListenerWarning,
 }
 
 impl EmissionKind {
@@ -168,7 +173,7 @@ impl EmissionKind {
     pub fn is_periodic(self) -> bool {
         matches!(
             self,
-            Self::RecorderBeacon | Self::BuoyBeacon | Self::ChattererClick
+            Self::RecorderBeacon | Self::BuoyBeacon | Self::ChattererClick | Self::ListenerWarning
         )
     }
 
@@ -183,6 +188,7 @@ impl EmissionKind {
                 | Self::ListenerPresence
                 | Self::ChattererClick
                 | Self::ListenerKill
+                | Self::ListenerWarning
         )
     }
 
@@ -232,6 +238,7 @@ impl EmissionKind {
             Self::ManipulatorWhine => 19,
             Self::ChattererClick => 20,
             Self::ListenerKill => 21,
+            Self::ListenerWarning => 22,
         }
     }
 }
@@ -373,6 +380,7 @@ mod tests {
             EmissionKind::ManipulatorWhine,
             EmissionKind::ChattererClick,
             EmissionKind::ListenerKill,
+            EmissionKind::ListenerWarning,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -422,6 +430,8 @@ mod tests {
         assert!(!click.is_continuous());
         let kill = EmissionKind::ListenerKill;
         assert!(kill.is_creature() && !kill.is_continuous() && !kill.is_periodic());
+        let warning = EmissionKind::ListenerWarning;
+        assert!(warning.is_creature() && warning.is_periodic() && !warning.is_continuous());
     }
 
     #[test]
