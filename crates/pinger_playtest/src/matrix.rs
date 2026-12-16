@@ -14,6 +14,10 @@ pub enum Agent {
     Reckless,
     /// `waypoint_pilot` (P2-16): the route, ignoring the hydrophone.
     WaypointPilot,
+    /// `quiet` (Q241): the route at the crawl, silent running, heater off,
+    /// the scrubber only for air; it ignores the hydrophone too. The map
+    /// scores' quiet pilot.
+    Quiet,
     /// `completionist` (P4-11): an **oracle** bot that recovers every
     /// recorder and extracts (a playability reference, not a fair player).
     Completionist,
@@ -21,10 +25,11 @@ pub enum Agent {
 
 impl Agent {
     /// Every agent, in report order.
-    pub const ALL: [Agent; 4] = [
+    pub const ALL: [Agent; 5] = [
         Agent::Cautious,
         Agent::Reckless,
         Agent::WaypointPilot,
+        Agent::Quiet,
         Agent::Completionist,
     ];
 
@@ -34,6 +39,7 @@ impl Agent {
             Self::Cautious => "cautious",
             Self::Reckless => "reckless",
             Self::WaypointPilot => "waypoint_pilot",
+            Self::Quiet => "quiet",
             Self::Completionist => "completionist",
         }
     }
@@ -56,19 +62,19 @@ impl Agent {
         self != Self::Completionist
     }
 
-    /// It flies a briefing (route) rather than the contract (recorders and
-    /// extraction): its goal is the route's end.
+    /// It flies a briefing (a route on paper): its goal is the route's end.
+    /// In the test sector that is the ring route; in a generated sector the
+    /// chart is the contract's tour, which ends in extraction (open
+    /// question Q180).
     pub fn flies_route(self) -> bool {
         self.is_fair()
     }
 
-    /// Whether it can play `sector`: the fair bots fly a briefing, and only
-    /// the test sector has one (open question Q180).
-    pub fn plays(self, sector: SectorKind) -> bool {
-        match sector {
-            SectorKind::Test => true,
-            SectorKind::Generated => !self.flies_route(),
-        }
+    /// Whether it can play `sector`. Every agent plays both: the fair bots
+    /// get a chart of a generated sector (open question Q180,
+    /// `run::briefing_for`).
+    pub fn plays(self, _sector: SectorKind) -> bool {
+        true
     }
 }
 
@@ -270,7 +276,7 @@ mod tests {
         assert!(parse_agents("cautious,nobody").is_err());
         assert!(parse_agents("").is_err());
         assert!(Agent::Completionist.plays(SectorKind::Generated));
-        assert!(!Agent::Cautious.plays(SectorKind::Generated));
+        assert!(Agent::Cautious.plays(SectorKind::Generated));
         assert!(Agent::Cautious.plays(SectorKind::Test));
         assert_eq!(SectorKind::parse("generated"), Ok(SectorKind::Generated));
         assert!(SectorKind::parse("random").is_err());
@@ -295,9 +301,9 @@ mod tests {
         assert!(!runs[0].tunables().contains_key("dive"));
 
         let (runs, skipped) = expand(&agents, &vars, &[5], SectorKind::Generated);
-        assert_eq!(skipped, [Agent::Cautious, Agent::Reckless]);
-        assert_eq!(runs.len(), 3);
-        assert_eq!(runs[0].id(), "completionist_speed60_gen_s0005");
+        assert!(skipped.is_empty());
+        assert_eq!(runs.len(), 9);
+        assert_eq!(runs[0].id(), "cautious_speed60_gen_s0005");
         assert_eq!(
             runs[0].tunables()["dive"],
             "(sector: Generated(campaign: Some(5), index: 0, retries: 8))"

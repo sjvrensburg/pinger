@@ -33,6 +33,7 @@ fn leg(
         depth_m: to.z.round(),
         arrives_in: arrives_in.map(|c| c.name.to_string()),
         radius_m: None,
+        task: None,
     }
 }
 

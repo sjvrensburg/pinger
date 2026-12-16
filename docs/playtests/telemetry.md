@@ -133,8 +133,10 @@ target/release/pinger-playtest --from-recordings out/playtests --out playtest_lo
       --variant 'easy=fauna.listener.brain.hunt_speed_mps=*0.7;fauna.listener.hearing.threshold_db=65;clatter.charges=5'
   ```
 * **Sector:** `--sector test` (default) or `generated` (sector 0 of campaign SEED, with the game's
-  usual retries). The fair bots fly the test sector's ring route briefing and are skipped in
-  generated sectors, which have no briefing yet (open question Q180).
+  usual retries). In the test sector the fair bots fly the ring route briefing; with `--contract`
+  they fly the contract there (the ring with a stop at each recorder, ending at the buoy). In a
+  generated sector they fly a chart of the contract made from the layout
+  (`pinger_procgen::chart`, open question Q180): their goal is extraction with every recorder.
 * **Per run:** `replays/<id>.pingrec`, `summaries/<id>.json`, and `runs/<id>.json` (what the bot did
   and the metrics; deterministic, no wall-clock time). Runs whose record exists are kept, so an
   interrupted matrix resumes (`--fresh` plays everything again). `timing.tsv` has the wall-clock

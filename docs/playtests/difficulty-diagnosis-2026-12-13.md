@@ -441,3 +441,42 @@ generator; the scores are of the layout alone, no dive is played.
   than what a ping shows. To do: the readability check's method (ping from the arrival point).
 * **Not yet checked against play.** These are predictions. The check is the fast and the quiet bot on the same
   generated sectors (needs a route chart for them, Q180), and whether the payoff predicts who survives.
+
+## 17. The contract from a chart: test sector against generated sectors (Q180, 2026-12-16)
+
+The fair bots now fly the contract from a chart (`pinger_procgen::chart`, Q180): every recorder, then the buoy.
+Seeds 1–10, shipped tunables, prey on; `playtest_logs/2026-12-16-generated-charts/` (`test-contract`, `gen2`,
+`quiet-test`, `quiet-gen`; the oracle's generated row is `gen`). "Contract" is extraction with 3 of 3 recorders.
+
+| bot | test sector: contract | recorders | generated: contract | recorders |
+|---|---|---|---|---|
+| `reckless` (full throttle, Pulses) | 2 of 10 | 23 of 30 | **5 of 10** | 21 of 30 |
+| `waypoint_pilot` (0.75 throttle, Sweeps) | 1 of 10 | 22 of 30 | **3 of 10** | 19 of 30 |
+| `quiet` (silent running at the crawl, Ticks, never hides) | 0 of 10 | 18 of 30 | **1 of 10** | 14 of 30 |
+| `completionist` (oracle: hides, waits out the Listener) | 0 of 10 | 11 of 30 | **6 of 10** | 22 of 30 |
+| `cautious` | 0 of 10 (stalls) | 0 | 0 of 10 (stalls) | 0 |
+
+Every death but one is the Listener's. Successful tours take about 520–560 s (fast, test sector), 650–680 s
+(fast, generated) and 1836 s (the one quiet success).
+
+* **The map matters.** Every bot that can finish does better in generated sectors than in the test sector:
+  the fast pilots 8 of 20 against 3 of 20, the oracle 6 of 10 against 0 of 10. Ten seeds a cell: a direction,
+  not a rate.
+* **Being quiet is not what pays; being quick is, or hiding well.** The `quiet` bot is the map scorer's quiet
+  pilot made real, and it does *worse* than the loud pilots on both maps (1 of 20 against 11 of 40). Section
+  16 predicted the opposite for generated sectors (payoff 0.19). So the map score's "seconds heard" does not
+  predict who survives. Not yet diagnosed; candidates: the quiet tour lasts three times as long, so the
+  Listener (which leaves its patrol for prey and for old sounds) crosses it more often; the arm's whine, the
+  Ticks and the ballast are as loud for the quiet pilot as for the fast one; the scorer keeps the Listener on
+  its patrol. The oracle's result says the reward is for *reacting* (go dark when it is near, move when it is
+  not), which neither `quiet` nor the fast pilots do.
+* **`cautious` cannot play the contract yet.** In generated sectors it goes dark for prey clicks near the spawn
+  and for each pass of the Listener until the stall limit; in the test sector it stops making progress at the
+  first recorder (not diagnosed).
+* **Docking by accident (Q242).** Before the bots were told to keep way on, two of twenty fast dives were
+  extracted with recorders missing because they slowed within 8 m of the buoy; the `quiet` bot (capped at the
+  crawl) still was, once.
+* **A replay bug, fixed.** One dive's replay diverged for one checkpoint: a lever at `-0.0` (a bot braking at
+  a standstill) is equal to `0.0` for the command log, which merged it away, but not for the vessel's hash.
+  `PilotCommand::sanitized` now has one zero.
+

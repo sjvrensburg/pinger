@@ -110,8 +110,9 @@ impl Default for PilotCommand {
 }
 
 impl PilotCommand {
-    /// Clamp levers to their ranges and replace non-finite values with 0, so
-    /// every consumer and the command log see the same, valid numbers.
+    /// Clamp levers to their ranges, replace non-finite values with 0 and
+    /// `-0.0` with `0.0`, so every consumer and the command log see the
+    /// same, valid numbers, bit for bit.
     pub fn sanitized(mut self) -> Self {
         self.throttle = clamp_unit(self.throttle);
         self.yaw = clamp_unit(self.yaw);
@@ -121,7 +122,7 @@ impl PilotCommand {
             } = action
             {
                 *aim = if aim.is_finite() {
-                    aim.rem_euclid(360.0)
+                    aim.rem_euclid(360.0) + 0.0
                 } else {
                     0.0
                 };
@@ -141,7 +142,10 @@ impl PilotCommand {
 
 fn clamp_unit(v: f32) -> f32 {
     if v.is_finite() {
-        v.clamp(-1.0, 1.0)
+        // `+ 0.0` turns `-0.0` into `0.0`: the two compare equal (so the
+        // command log's runs merge them) but differ in bits, and state kept
+        // from a lever is hashed by bit pattern.
+        v.clamp(-1.0, 1.0) + 0.0
     } else {
         0.0
     }
@@ -323,6 +327,26 @@ mod tests {
                 action: SandboxAction::Step { substeps: 1 }
             }
         );
+    }
+
+    #[test]
+    fn sanitize_has_one_zero() {
+        let cmd = PilotCommand {
+            throttle: -0.0,
+            yaw: -0.0,
+            actions: vec![PilotAction::Ping {
+                kind: PingKind::Sweep,
+                aim_deg: Some(-0.0),
+            }],
+            ..Default::default()
+        }
+        .sanitized();
+        assert_eq!(cmd.throttle.to_bits(), 0.0f32.to_bits());
+        assert_eq!(cmd.yaw.to_bits(), 0.0f32.to_bits());
+        let PilotAction::Ping { aim_deg, .. } = cmd.actions[0] else {
+            panic!("a ping");
+        };
+        assert_eq!(aim_deg.map(f32::to_bits), Some(0.0f32.to_bits()));
     }
 
     #[test]

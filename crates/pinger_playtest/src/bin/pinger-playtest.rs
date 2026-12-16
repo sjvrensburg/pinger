@@ -23,7 +23,7 @@ USAGE:
   pinger-playtest --from-recordings REC_DIR --out DIR
 
 OPTIONS:
-  --agents A,B,...     cautious, reckless, waypoint_pilot, completionist
+  --agents A,B,...     cautious, reckless, waypoint_pilot, quiet, completionist
                        (default cautious,reckless,waypoint_pilot)
   --seeds S            run seeds: 1..=50, 1..51 (end excluded), 3, or a comma list (default 1..=10)
   --tunables K=V1,V2   a tunable axis (repeatable; the variants are the product).
@@ -38,7 +38,9 @@ OPTIONS:
                        is the shipped tunables); the --tunables axes multiply each named variant
   --sector test|generated
                        the dive's sector (default test). Generated: sector 0 of campaign SEED;
-                       the fair bots have no briefing there and are skipped (open question Q180)
+                       the fair bots fly a chart of the contract there (open question Q180)
+  --contract           in the test sector the fair bots fly the contract too (the ring route
+                       with a stop at each recorder, ending at the buoy), not the plain ring
   --jobs N             games at once (default: half the cores, at most 8)
   --out DIR            output directory (default playtest_logs/<UTC date>)
   --game PATH          the game binary (default: pinger next to this executable)
@@ -74,6 +76,7 @@ struct Args {
     out: PathBuf,
     game: PathBuf,
     tuning: PathBuf,
+    contract: bool,
     fresh: bool,
     report_only: bool,
     recordings: Option<PathBuf>,
@@ -117,6 +120,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
         out: PathBuf::from("playtest_logs").join(utc_date()),
         game: default_game(),
         tuning: PathBuf::from("assets/tuning"),
+        contract: false,
         fresh: false,
         report_only: false,
         recordings: None,
@@ -147,6 +151,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
             "--game" => a.game = PathBuf::from(value()?),
             "--tuning" => a.tuning = PathBuf::from(value()?),
             "--fresh" => a.fresh = true,
+            "--contract" => a.contract = true,
             "--report-only" => a.report_only = true,
             "--from-recordings" => a.recordings = Some(PathBuf::from(value()?)),
             other => return Err(format!("unknown argument `{other}` (see --help)")),
@@ -227,6 +232,8 @@ fn from_recordings(args: &Args, argv: &[String], dir: &Path) -> Result<(), Strin
         game: args.game.clone(),
         out,
         rules: MetricRules::default(),
+        tuning: args.tuning.clone(),
+        contract: args.contract,
     };
     println!(
         "pinger-playtest: summarising {} recordings from {} into {}",
@@ -346,6 +353,8 @@ fn real_main(args: &Args, argv: &[String]) -> Result<(), String> {
         game: args.game.clone(),
         out: out.clone(),
         rules: MetricRules::default(),
+        tuning: args.tuning.clone(),
+        contract: args.contract,
     };
     println!(
         "pinger-playtest: {} runs ({} agents x {} variants x {} seeds, sector {}), {} games at once, into {}",

@@ -33,11 +33,11 @@
 //! * **Impacts**: back off from the side that hit and mark the rock in the map.
 
 use pinger_agent_protocol::{
-    GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, ObsConfig, Observation,
-    PilotAction, PilotCommand, PingKind, Request, SalientEvent, TrimSetting,
+    ArmLamp, GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, ObsConfig,
+    Observation, PilotAction, PilotCommand, PingKind, Request, SalientEvent, TrimSetting,
 };
 
-use crate::briefing::{Briefing, LegKind, Waypoint};
+use crate::briefing::{Briefing, LegKind, LegTask, Waypoint};
 use crate::geom::{Track, Xy, turn_deg, wrap_deg};
 use crate::map::{MapConfig, OccupancyMap, Plane, ScopeView, fit_circle_robust};
 use crate::nav::DeadReckoner;
@@ -144,7 +144,24 @@ enum Mode {
         /// Flood/blow already used.
         kicked: bool,
     },
+    /// At the end of a leg with a [`LegTask`]: the arm or the dock.
+    Work {
+        /// Where to try from: an index into [`SEARCH`].
+        search: usize,
+        /// When it got to that spot and found nothing, seconds.
+        waited_since_s: Option<f64>,
+    },
 }
+
+/// A transit or passage leg is steep when its depth change is more than
+/// its run and more than this, metres ...
+const STEEP_MIN_M: f32 = 6.0;
+/// ... and then it ends within this of its charted depth, metres.
+const STEEP_DEPTH_TOL_M: f32 = 3.0;
+
+/// How long to wait at a spot for the cargo panel before trying the next,
+/// seconds.
+const WORK_WAIT_S: f64 = 2.0;
 
 /// Offsets (bearing, metres) from the plotted shaft to look from when the
 /// first look finds nothing.
@@ -182,6 +199,15 @@ pub struct PilotStats {
     pub flood_blows: u32,
     /// Retrims.
     pub retrims: u32,
+    /// Recorders aboard, as the cargo panel last showed.
+    pub recorders_aboard: u8,
+    /// Recorders the contract asks for, as the cargo panel shows.
+    pub recorders_total: u8,
+    /// Times it sped up to leave the dock (the dock was counting down
+    /// before the route's end).
+    pub dock_escapes: u32,
+    /// The dive ended in extraction.
+    pub extracted: bool,
 }
 
 /// What one decision asks for.
@@ -239,6 +265,14 @@ pub struct WaypointPilot {
     last_tick_s: f64,
     last_event_tick: u64,
     recovery: Option<Recovery>,
+    /// Recorders aboard when the leg being flown began.
+    aboard_at_leg: u8,
+    /// This decision's command is the arm's: levers at rest, `Manipulator`
+    /// if set to `Some(true)`, nothing else (anything more cancels the arm).
+    still: Option<bool>,
+    /// The dock is counting down and the route is not at its end: keep
+    /// moving, or the dive ends here with what is aboard.
+    leave_dock: bool,
     boarding: u32,
     notes: Vec<String>,
     stats: PilotStats,
@@ -274,6 +308,9 @@ impl WaypointPilot {
             last_tick_s: f64::NEG_INFINITY,
             last_event_tick: 0,
             recovery: None,
+            aboard_at_leg: 0,
+            still: None,
+            leave_dock: false,
             boarding: 0,
             notes: Vec::new(),
             stats: PilotStats::default(),
@@ -330,6 +367,16 @@ impl WaypointPilot {
         self.stats
     }
 
+    /// Whether it did what the briefing asks: the route flown to its end,
+    /// and for a contract ([`Briefing::is_contract`]) extracted with every
+    /// recorder aboard (docking with fewer ends the dive too).
+    pub fn goal_met(&self) -> bool {
+        self.status == PolicyStatus::Done
+            && (!self.briefing.is_contract()
+                || (self.stats.extracted
+                    && self.stats.recorders_aboard >= self.stats.recorders_total))
+    }
+
     /// The briefing being flown.
     pub fn briefing(&self) -> &Briefing {
         &self.briefing
@@ -367,6 +414,7 @@ impl WaypointPilot {
             return;
         };
         let leg = wp.leg.clone();
+        self.aboard_at_leg = self.stats.recorders_aboard;
         self.mode = match leg.kind {
             LegKind::Shaft => Mode::Locate {
                 pinged_s: None,
@@ -653,8 +701,31 @@ impl WaypointPilot {
         } else {
             dist < self.cfg.arrive_m || along >= len
         };
+        // A leg that drops or climbs further than it runs (the foot of a
+        // chimney into a chamber) is not done until its depth is reached:
+        // hold over its end and sink or rise there.
+        let steep = (wp.leg.depth_m - wp.from_depth_m).abs() > len.max(STEEP_MIN_M);
+        let end_depth = self.clamp_depth(wp.leg.depth_m, g);
+        let at_depth = (g.depth - end_depth).abs() < STEEP_DEPTH_TOL_M;
+        if steep && !at_depth && (arrived || dist < self.cfg.arrive_m) {
+            let (heading, throttle) = self.station_keep(wp.to, 2.0, g);
+            return Plan {
+                heading,
+                throttle,
+                depth: end_depth,
+                ping: self.maybe_sweep(g.heading, g),
+                hold_s: 0.25,
+            };
+        }
         if arrived {
-            self.next_leg(g);
+            if wp.leg.task.is_some() {
+                self.mode = Mode::Work {
+                    search: 0,
+                    waited_since_s: None,
+                };
+            } else {
+                self.next_leg(g);
+            }
         }
 
         let goal = if passage && len - along > 10.0 {
@@ -885,7 +956,7 @@ impl WaypointPilot {
                 }
                 (Mode::Shaft { kicked }, plan)
             }
-            Mode::Cruise => (
+            Mode::Cruise | Mode::Work { .. } => (
                 Mode::Locate {
                     pinged_s: None,
                     points: Vec::new(),
@@ -905,6 +976,94 @@ impl WaypointPilot {
             self.mode = mode;
         }
         plan
+    }
+
+    /// The work at the end of a leg: the arm on a recorder, or the dock.
+    /// The cargo panel says when a recorder is in reach and when the hull
+    /// is at the buoy; the plot may be off, so with neither lit it tries
+    /// the spots of [`SEARCH`] around the charted point.
+    fn work(&mut self, wp: &Waypoint, task: LegTask, obs: &Observation, g: &Gauges) -> Plan {
+        let Mode::Work {
+            mut search,
+            mut waited_since_s,
+        } = self.mode.clone()
+        else {
+            return self.cruise(wp, true, g);
+        };
+        let cargo = obs.hud.as_ref().and_then(|h| h.cargo).unwrap_or_default();
+        let depth = self.clamp_depth(wp.leg.depth_m, g);
+        let brake = (-0.8 * g.speed).clamp(-0.4, 0.4);
+        let rest = Plan {
+            heading: None,
+            throttle: brake,
+            depth,
+            ping: None,
+            hold_s: 0.25,
+        };
+        let slow = g.speed.abs() < 0.25;
+        let here = match task {
+            LegTask::Recover => cargo.in_reach || cargo.arm == ArmLamp::Working,
+            LegTask::Extract => cargo.at_buoy,
+        };
+        if task == LegTask::Recover && cargo.recorders_aboard > self.aboard_at_leg {
+            self.note(format!(
+                "recorder aboard ({}/{})",
+                cargo.recorders_aboard, cargo.recorders_total
+            ));
+            self.next_leg(g);
+            return rest;
+        }
+        if here {
+            // On it: stop, then keep the levers at rest (a moved lever
+            // cancels the arm; a moving hull does not dock).
+            if !slow {
+                return rest;
+            }
+            let start = task == LegTask::Recover && cargo.arm != ArmLamp::Working;
+            if start {
+                self.note("recorder in reach: working the arm");
+            }
+            self.still = Some(start);
+            return Plan {
+                hold_s: if start { 0.5 } else { 0.25 },
+                ..rest
+            };
+        }
+        // Not here: go to the next spot around the charted point and wait.
+        let (b, r) = SEARCH[search.min(SEARCH.len() - 1)];
+        let spot = wp.to + Xy::from_bearing(b, r);
+        let (heading, throttle) = self.station_keep(spot, 2.0, g);
+        // (Not while still sinking or rising to the charted depth.)
+        if g.pos.distance(spot) < 3.0 && slow && (g.depth - depth).abs() < 2.0 {
+            let since = *waited_since_s.get_or_insert(g.t);
+            if g.t - since > WORK_WAIT_S {
+                search += 1;
+                waited_since_s = None;
+                if search >= SEARCH.len() {
+                    self.status = PolicyStatus::Failed(format!(
+                        "leg {}: {} not found at the charted point",
+                        self.leg + 1,
+                        match task {
+                            LegTask::Recover => "the recorder",
+                            LegTask::Extract => "the buoy",
+                        }
+                    ));
+                } else {
+                    self.note("nothing on the cargo panel here: looking around");
+                }
+            }
+        }
+        self.mode = Mode::Work {
+            search,
+            waited_since_s,
+        };
+        Plan {
+            heading,
+            throttle,
+            depth,
+            ping: None,
+            hold_s: 0.25,
+        }
     }
 
     /// Whether the fathometer shows open water through the shaft (the floor
@@ -1031,6 +1190,30 @@ impl WaypointPilot {
     }
 
     pub(crate) fn command(&mut self, plan: Plan, g: &Gauges) -> PilotCommand {
+        if let Some(start) = self.still.take() {
+            // The arm's command: levers at rest and no action but the arm
+            // (the trim lever is not input, so the depth still holds).
+            let e = plan.depth - (g.depth + g.vz * self.cfg.vz_lead_s);
+            let db = self.cfg.depth_deadband_m;
+            self.trim = if e > db {
+                TrimSetting::Negative
+            } else if e < -db {
+                TrimSetting::Positive
+            } else {
+                TrimSetting::Neutral
+            };
+            return PilotCommand {
+                throttle: 0.0,
+                yaw: 0.0,
+                trim: self.trim,
+                actions: if start {
+                    vec![PilotAction::Manipulator]
+                } else {
+                    Vec::new()
+                },
+                ..Default::default()
+            };
+        }
         let mut actions = Vec::new();
         let mut plan = plan;
         let mut yaw_bias = 0.0;
@@ -1047,6 +1230,10 @@ impl WaypointPilot {
         }
         if let Some((kind, aim_deg)) = plan.ping {
             actions.push(PilotAction::Ping { kind, aim_deg });
+        }
+        if self.leave_dock {
+            // Docking needs a nearly still hull: do not give it one.
+            plan.throttle = plan.throttle.max(0.5);
         }
         let trim = self.depth_control(plan.depth, g, &mut actions);
         let yaw = match plan.heading {
@@ -1071,6 +1258,16 @@ impl WaypointPilot {
     /// Out of a dive that has ended (the death sequence is over, P6-01):
     /// the run failed, nothing to send.
     pub(crate) fn board(&mut self, obs: &Observation) -> Vec<Request> {
+        if self.started && obs.screen == "extraction" {
+            // The contract's end: docked at the buoy.
+            if self.status == PolicyStatus::Running {
+                self.stats.extracted = true;
+                self.status = PolicyStatus::Done;
+                self.progress = self.route.len() as f64;
+                self.note("extracted");
+            }
+            return self.drain_notes();
+        }
         if let Some(why) = crate::cautious::dive_over(obs) {
             self.fail(why);
             return Vec::new();
@@ -1100,21 +1297,38 @@ impl WaypointPilot {
             self.start_leg(0, &g);
         }
         self.handle_events(obs, &g);
+        if let Some(cargo) = hud.cargo {
+            self.stats.recorders_aboard = cargo.recorders_aboard;
+            self.stats.recorders_total = cargo.recorders_total;
+            let at_end = self
+                .route
+                .get(self.leg)
+                .is_none_or(|w| w.leg.task == Some(LegTask::Extract));
+            let leave = cargo.docking_pct.is_some() && !at_end;
+            if leave && !self.leave_dock {
+                self.stats.dock_escapes += 1;
+                self.note("the dock is counting down: moving on");
+            }
+            self.leave_dock = leave;
+        }
         Some(g)
     }
 
     /// What to do on the leg being flown (or stop, when the route is done
     /// or the pilot gave up).
     pub(crate) fn plan(&mut self, obs: &Observation, g: &Gauges) -> Plan {
+        self.still = None;
         match self.route.get(self.leg).cloned() {
             Some(wp) if self.status == PolicyStatus::Running => {
                 // Stop dead on the mouth of a shaft and at the end of the route.
-                let stop_at_end = self
-                    .route
-                    .get(self.leg + 1)
-                    .is_none_or(|w| w.leg.kind == LegKind::Shaft);
-                match wp.leg.kind {
-                    LegKind::Shaft => self.shaft(&wp, obs, g),
+                let stop_at_end = wp.leg.task.is_some()
+                    || self
+                        .route
+                        .get(self.leg + 1)
+                        .is_none_or(|w| w.leg.kind == LegKind::Shaft);
+                match (wp.leg.kind, wp.leg.task, &self.mode) {
+                    (_, Some(task), Mode::Work { .. }) => self.work(&wp, task, obs, g),
+                    (LegKind::Shaft, ..) => self.shaft(&wp, obs, g),
                     _ => self.cruise(&wp, stop_at_end, g),
                 }
             }
@@ -1164,5 +1378,159 @@ impl Policy for WaypointPilot {
 
     fn progress(&self) -> f64 {
         self.progress
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pinger_agent_protocol::CargoFrame;
+
+    use super::*;
+    use crate::briefing::Leg;
+
+    fn leg(distance_m: f32, task: Option<LegTask>) -> Leg {
+        Leg {
+            name: "leg".into(),
+            kind: LegKind::Transit,
+            bearing_deg: 0.0,
+            distance_m,
+            depth_m: 100.0,
+            arrives_in: None,
+            radius_m: None,
+            task,
+        }
+    }
+
+    fn pilot(legs: Vec<Leg>) -> WaypointPilot {
+        WaypointPilot::new(Briefing {
+            name: "test".into(),
+            start: "here".into(),
+            start_depth_m: 100.0,
+            thermoclines_m: vec![],
+            legs,
+        })
+    }
+
+    /// A dive observation at `t`: still, at 100 m, with this cargo panel.
+    fn obs(t: f64, cargo: CargoFrame) -> Observation {
+        Observation {
+            tick: (t * 60.0) as u64,
+            time_s: t,
+            screen: "dive".into(),
+            hud: Some(HudFrame {
+                depth_m: 100.0,
+                cargo: Some(cargo),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn command(requests: &[Request]) -> &PilotCommand {
+        requests
+            .iter()
+            .find_map(|r| match r {
+                Request::Macro {
+                    action: MacroAction::Hold { pilot, .. },
+                } => Some(pilot),
+                _ => None,
+            })
+            .expect("a hold")
+    }
+
+    fn at_rest(cmd: &PilotCommand) -> bool {
+        cmd.throttle == 0.0 && cmd.yaw == 0.0
+    }
+
+    #[test]
+    fn a_recorder_in_reach_gets_the_arm_and_nothing_else() {
+        let mut p = pilot(vec![leg(0.0, Some(LegTask::Recover)), leg(50.0, None)]);
+        let panel = |in_reach, arm, aboard| CargoFrame {
+            recorders_aboard: aboard,
+            recorders_total: 3,
+            in_reach,
+            arm,
+            ..Default::default()
+        };
+        // Arriving, then on the spot with the lamp lit: the arm, levers at rest.
+        p.act(&obs(0.0, panel(true, ArmLamp::Idle, 0)));
+        let out = p.act(&obs(0.5, panel(true, ArmLamp::Idle, 0)));
+        let cmd = command(&out);
+        assert_eq!(cmd.actions, [PilotAction::Manipulator]);
+        assert!(at_rest(cmd));
+        // While it works: nothing that would cancel it.
+        let out = p.act(&obs(1.0, panel(true, ArmLamp::Working, 0)));
+        let cmd = command(&out);
+        assert!(cmd.actions.is_empty() && at_rest(cmd), "{cmd:?}");
+        assert_eq!(p.leg(), 0);
+        // Aboard: on to the next leg.
+        p.act(&obs(4.0, panel(false, ArmLamp::Recovered, 1)));
+        assert_eq!(p.leg(), 1);
+        assert_eq!(p.stats().recorders_aboard, 1);
+    }
+
+    #[test]
+    fn it_looks_around_when_nothing_is_in_reach() {
+        let mut p = pilot(vec![leg(0.0, Some(LegTask::Recover))]);
+        // On the charted spot with a dark panel: it waits there first.
+        let mut t = 0.0;
+        let mut out = p.act(&obs(t, CargoFrame::default()));
+        while t < WORK_WAIT_S {
+            assert!(at_rest(command(&out)), "waiting at {t} s");
+            t += 0.25;
+            out = p.act(&obs(t, CargoFrame::default()));
+        }
+        // Then it sets off for the next spot and says so.
+        t += 0.5;
+        let out = p.act(&obs(t, CargoFrame::default()));
+        assert!(
+            out.iter()
+                .any(|r| matches!(r, Request::Note { text } if text.contains("looking around")))
+        );
+        let out = p.act(&obs(t + 0.25, CargoFrame::default()));
+        assert!(!at_rest(command(&out)));
+        assert_eq!(p.leg(), 0);
+        assert_eq!(p.status(), PolicyStatus::Running);
+    }
+
+    #[test]
+    fn the_contract_ends_in_extraction_with_every_recorder() {
+        let dock = |aboard| CargoFrame {
+            recorders_aboard: aboard,
+            recorders_total: 3,
+            at_buoy: true,
+            docking_pct: Some(40),
+            ..Default::default()
+        };
+        for (aboard, met) in [(3, true), (1, false)] {
+            let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
+            p.act(&obs(0.0, dock(aboard)));
+            let out = p.act(&obs(0.5, dock(aboard)));
+            let cmd = command(&out);
+            assert!(cmd.actions.is_empty() && at_rest(cmd), "{cmd:?}");
+            assert_eq!(p.status(), PolicyStatus::Running);
+            p.act(&Observation {
+                screen: "extraction".into(),
+                ..Default::default()
+            });
+            assert_eq!(p.status(), PolicyStatus::Done);
+            assert!(p.stats().extracted);
+            assert_eq!(p.goal_met(), met, "{aboard} of 3 aboard");
+        }
+    }
+
+    #[test]
+    fn it_does_not_idle_at_the_dock_before_the_route_ends() {
+        let mut p = pilot(vec![leg(0.0, Some(LegTask::Recover)), leg(0.0, None)]);
+        let counting = CargoFrame {
+            recorders_aboard: 1,
+            recorders_total: 3,
+            at_buoy: true,
+            docking_pct: Some(10),
+            ..Default::default()
+        };
+        let out = p.act(&obs(0.0, counting));
+        assert!(command(&out).throttle >= 0.5);
+        assert_eq!(p.stats().dock_escapes, 1);
     }
 }

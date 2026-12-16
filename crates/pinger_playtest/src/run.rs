@@ -20,12 +20,15 @@ use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::telemetry::TelemetrySummary;
 use pinger_bots::playability::agent_command;
 use pinger_bots::{
-    Briefing, Cautious, Completionist, CompletionistConfig, Reckless, RunConfig, RunLimits,
+    Briefing, Cautious, Completionist, CompletionistConfig, Quiet, Reckless, RunConfig, RunLimits,
     RunOutcome, RunReport, WaypointPilot, run, run_oracle,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::matrix::{Agent, RunSpec};
+use pinger_core::Seed;
+use pinger_procgen::{GenConfig, chart};
+
+use crate::matrix::{Agent, GENERATED_RETRIES, RunSpec, SectorKind};
 use crate::metrics::{DiveMetrics, MetricRules, dive_metrics};
 use crate::tunables::{FieldKey, get_field};
 
@@ -167,6 +170,14 @@ pub struct RunContext {
     pub out: PathBuf,
     /// The metric windows.
     pub rules: MetricRules,
+    /// The shipped tunables (`assets/tuning`): `procgen.ron` there, unless
+    /// the variant overrides it, is what a generated sector's chart is
+    /// made from.
+    pub tuning: PathBuf,
+    /// The fair bots fly the contract in the test sector too (its ring
+    /// route with a stop at each recorder, ending at the buoy) instead of
+    /// the plain ring route: like for like with a generated sector.
+    pub contract: bool,
 }
 
 impl RunContext {
@@ -224,7 +235,43 @@ fn bot_outcome(report: &RunReport, goal_met: bool, stats: serde_json::Value) -> 
     }
 }
 
-/// A fair bot reached its route's end with the dive still on.
+/// The briefing the fair bots fly for `spec` (open question Q180): the
+/// test sector's ring route (with `contract`: the contract there, the ring
+/// with a stop at each recorder and the buoy), or the contract's chart of the generated
+/// sector the game will dive (`pinger_procgen::chart`: the same seed,
+/// retries and `procgen.ron`, the variant's if it overrides the file). A
+/// campaign the generator rejects every time is dived in the test sector,
+/// so it gets that briefing.
+pub fn briefing_for(spec: &RunSpec, tuning: &Path, contract: bool) -> Result<Briefing, String> {
+    let test = || {
+        if contract {
+            chart::test_sector_contract(&pinger_trench::fixtures::test_sector())
+        } else {
+            Briefing::test_sector()
+        }
+    };
+    if spec.sector == SectorKind::Test {
+        return Ok(test());
+    }
+    let text = match spec.variant.overrides.get("procgen") {
+        Some(t) => t.clone(),
+        None => {
+            let path = tuning.join("procgen.ron");
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+        }
+    };
+    let cfg = GenConfig::from_ron(&text).map_err(|e| format!("procgen.ron: {e}"))?;
+    match chart::accepted(Seed(spec.seed), 0, &cfg, GENERATED_RETRIES)
+        .map_err(|e| format!("procgen.ron: {e}"))?
+    {
+        Some((sector, _)) => chart::contract_chart(&sector)
+            .ok_or_else(|| format!("seed {}: no way to a recorder or the buoy", spec.seed)),
+        None => Ok(test()),
+    }
+}
+
+/// A fair bot reached its route's end with the dive still on (a contract
+/// chart ends in extraction).
 fn route_done(report: &RunReport) -> bool {
     report.outcome == RunOutcome::Completed
         && report
@@ -251,29 +298,45 @@ fn play_bot(
         cfg.limits = fair_limits();
         config(cfg)
     };
+    let briefing = if spec.agent.flies_route() {
+        Some(briefing_for(spec, &ctx.tuning, ctx.contract)?)
+    } else {
+        None
+    };
+    let briefing = || briefing.clone().unwrap_or_else(Briefing::test_sector);
     let out = match spec.agent {
         Agent::Cautious => {
-            let mut bot = Cautious::new(Briefing::test_sector());
+            let mut bot = Cautious::new(briefing());
             let r = run(&mut game, &mut bot, &fair(Cautious::run_config(spec.seed)));
             let st = bot.stats();
+            let pilot = bot.pilot().stats();
             let stats = serde_json::json!({
+                "recorders_aboard": pilot.recorders_aboard,
+                "extracted": pilot.extracted,
+                "dock_escapes": pilot.dock_escapes,
                 "alerts": st.alerts,
                 "drops": st.drops,
                 "drops_under_threat": st.drops_under_threat,
                 "closings": st.closings,
                 "first_threat_s": st.first_threat_s,
             });
-            let done = route_done(&r);
+            let done = route_done(&r) && bot.pilot().goal_met();
             (r, done, stats)
         }
         Agent::Reckless => {
-            let mut bot = Reckless::new(Briefing::test_sector());
+            let mut bot = Reckless::new(briefing());
             let r = run(&mut game, &mut bot, &fair(Reckless::run_config(spec.seed)));
-            let done = route_done(&r);
-            (r, done, serde_json::json!({}))
+            let done = route_done(&r) && bot.pilot().goal_met();
+            let pilot = bot.pilot().stats();
+            let stats = serde_json::json!({
+                "recorders_aboard": pilot.recorders_aboard,
+                "extracted": pilot.extracted,
+                "dock_escapes": pilot.dock_escapes,
+            });
+            (r, done, stats)
         }
         Agent::WaypointPilot => {
-            let mut bot = WaypointPilot::new(Briefing::test_sector());
+            let mut bot = WaypointPilot::new(briefing());
             let r = run(
                 &mut game,
                 &mut bot,
@@ -281,12 +344,27 @@ fn play_bot(
             );
             let st = bot.stats();
             let stats = serde_json::json!({
+                "recorders_aboard": st.recorders_aboard,
+                "extracted": st.extracted,
+                "dock_escapes": st.dock_escapes,
                 "fixes": st.fixes,
                 "fix_correction_m": st.fix_correction_m,
                 "flood_blows": st.flood_blows,
                 "retrims": st.retrims,
             });
-            let done = route_done(&r);
+            let done = route_done(&r) && bot.goal_met();
+            (r, done, stats)
+        }
+        Agent::Quiet => {
+            let mut bot = Quiet::new(briefing());
+            let r = run(&mut game, &mut bot, &config(Quiet::run_config(spec.seed)));
+            let done = route_done(&r) && bot.pilot().goal_met();
+            let pilot = bot.pilot().stats();
+            let stats = serde_json::json!({
+                "recorders_aboard": pilot.recorders_aboard,
+                "extracted": pilot.extracted,
+                "dock_escapes": pilot.dock_escapes,
+            });
             (r, done, stats)
         }
         Agent::Completionist => {
@@ -558,4 +636,62 @@ pub fn summarize_recording(path: &Path, ctx: &RunContext) -> Vec<RunRecord> {
         out.push(base);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tunables::Variant;
+
+    fn spec(sector: SectorKind, procgen: Option<&str>) -> RunSpec {
+        RunSpec {
+            agent: Agent::WaypointPilot,
+            seed: 1,
+            variant: Variant {
+                label: "default".into(),
+                settings: Vec::new(),
+                overrides: procgen
+                    .map(|t| ("procgen".to_string(), t.to_string()))
+                    .into_iter()
+                    .collect(),
+            },
+            sector,
+        }
+    }
+
+    fn tuning() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tuning")
+    }
+
+    #[test]
+    fn the_test_sector_briefing_is_the_ring_or_the_contract() {
+        let ring = briefing_for(&spec(SectorKind::Test, None), &tuning(), false).expect("ring");
+        assert_eq!(ring, Briefing::test_sector());
+        assert!(!ring.is_contract());
+        let contract =
+            briefing_for(&spec(SectorKind::Test, None), &tuning(), true).expect("contract");
+        assert!(contract.is_contract());
+    }
+
+    #[test]
+    fn a_generated_sector_gets_the_chart_of_the_sector_the_game_dives() {
+        let got =
+            briefing_for(&spec(SectorKind::Generated, None), &tuning(), false).expect("chart");
+        let cfg = GenConfig::load(&tuning().join("procgen.ron")).expect("procgen.ron");
+        let (sector, _) = chart::accepted(Seed(1), 0, &cfg, GENERATED_RETRIES)
+            .expect("valid")
+            .expect("accepted");
+        assert_eq!(Some(got), chart::contract_chart(&sector));
+    }
+
+    #[test]
+    fn a_bad_procgen_override_is_an_error_not_a_wrong_chart() {
+        let err = briefing_for(
+            &spec(SectorKind::Generated, Some("(nonsense")),
+            &tuning(),
+            false,
+        )
+        .expect_err("bad RON");
+        assert!(err.contains("procgen.ron"), "{err}");
+    }
 }

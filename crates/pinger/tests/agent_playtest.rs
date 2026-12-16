@@ -29,6 +29,8 @@ fn context(out: &Path) -> RunContext {
         game: PathBuf::from(env!("CARGO_BIN_EXE_pinger")),
         out: out.to_path_buf(),
         rules: MetricRules::default(),
+        tuning: tuning_dir(),
+        contract: false,
     }
 }
 

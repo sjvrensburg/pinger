@@ -45,17 +45,19 @@ pub mod map;
 pub mod nav;
 pub mod playability;
 pub mod policy;
+pub mod quiet;
 pub mod reckless;
 pub mod runner;
 pub mod transport;
 pub mod waypoint_pilot;
 
-pub use briefing::{Briefing, Leg, LegKind, Waypoint};
+pub use briefing::{Briefing, Leg, LegKind, LegTask, Waypoint};
 pub use cautious::{Cautious, CautiousConfig, CautiousStats, ThreatEars};
 pub use completionist::{Completionist, CompletionistConfig, CompletionistStats};
 pub use geom::Xy;
 pub use map::{MapConfig, Occupancy, OccupancyMap};
 pub use policy::{OraclePolicy, Policy, PolicyStatus};
+pub use quiet::{Quiet, QuietConfig};
 pub use reckless::{Reckless, reckless_config};
 pub use runner::{
     RunConfig, RunLimits, RunOutcome, RunReport, run, run_oracle, run_oracle_with_hook,

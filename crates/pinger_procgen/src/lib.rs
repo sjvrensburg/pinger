@@ -35,6 +35,7 @@
 //! (`tests/snapshots.rs`, P4-09).
 
 pub mod carve;
+pub mod chart;
 pub mod config;
 pub mod dump;
 pub mod graph;

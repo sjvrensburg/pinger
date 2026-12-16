@@ -1,7 +1,9 @@
-//! `mapscore [--seeds A..=B] [--config procgen.ron] [--json]`: the map scores
+//! `mapscore [--seeds A..=B] [--retries N] [--config procgen.ron] [--json]`: the map scores
 //! (`pinger_procgen::mapscore`, open question Q241) of the hand-built test
 //! sector and of sector 0 of each campaign seed, one row each (TSV, or JSON
-//! lines with `--json`). A seed the generator rejects prints `rejected`.
+//! lines with `--json`). A seed the generator rejects prints `rejected`;
+//! with `--retries 8` the row is the sector the game dives for that seed
+//! (the first accepted attempt, `pinger_procgen::chart::accepted`).
 //!
 //! Run from the repository root (reads `assets/tuning/procgen.ron`):
 //! `cargo run --release -p pinger_procgen --bin mapscore -- --seeds 1..=50`.
@@ -10,6 +12,7 @@ use std::path::PathBuf;
 use std::process::exit;
 
 use pinger_core::Seed;
+use pinger_procgen::chart::accepted;
 use pinger_procgen::mapscore::{MapScores, ScoreConfig, score_generated, score_test_sector};
 use pinger_procgen::{GenConfig, generate};
 use rayon::prelude::*;
@@ -49,6 +52,7 @@ fn main() {
     let mut seeds = 1..=10u64;
     let mut config: Option<PathBuf> = None;
     let mut json = false;
+    let mut retries = 0u32;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -69,9 +73,20 @@ fn main() {
                 ));
             }
             "--json" => json = true,
+            "--retries" => {
+                retries = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(|| fail("--retries needs a number"));
+            }
             "--" => {}
             "-h" | "--help" => {
-                println!("mapscore [--seeds A..=B] [--config procgen.ron] [--json]");
+                println!(
+                    "mapscore [--seeds A..=B] [--retries N] [--config procgen.ron] [--json]\n\
+                     --retries N: score the sector the game dives for the seed (the first of\n\
+                     N + 1 attempts the generator accepts; the game's default is 8). Default 0:\n\
+                     the seed itself, or `rejected`."
+                );
                 return;
             }
             other => fail(&format!("unknown argument {other:?}")),
@@ -101,9 +116,17 @@ fn main() {
     let rows: Vec<(u64, Result<Option<MapScores>, String>)> = seeds
         .par_iter()
         .map(|&seed| {
-            let scored = generate(Seed(seed), 0, &gen_cfg)
-                .map(|sector| score_generated(&sector, &cfg))
-                .map_err(|e| e.to_string());
+            let scored = if retries == 0 {
+                generate(Seed(seed), 0, &gen_cfg)
+                    .map(|sector| score_generated(&sector, &cfg))
+                    .map_err(|e| e.to_string())
+            } else {
+                match accepted(Seed(seed), 0, &gen_cfg, retries) {
+                    Ok(Some((sector, _))) => Ok(score_generated(&sector, &cfg)),
+                    Ok(None) => Err(format!("every one of {} attempts", retries + 1)),
+                    Err(e) => Err(e.to_string()),
+                }
+            };
             (seed, scored)
         })
         .collect();

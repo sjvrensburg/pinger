@@ -153,15 +153,7 @@ impl SectorRequest {
     }
 }
 
-/// The seed of generation attempt `attempt` (0: the campaign itself; `n`:
-/// `campaign.derive("retry/<n>")`).
-pub fn attempt_seed(campaign: Seed, attempt: u32) -> Seed {
-    if attempt == 0 {
-        campaign
-    } else {
-        campaign.derive(&format!("retry/{attempt}"))
-    }
-}
+pub use pinger_procgen::chart::attempt_seed;
 
 /// Where a dive's sector came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

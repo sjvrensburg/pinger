@@ -187,6 +187,7 @@ impl Encounter {
                 depth_m: to.z.round(),
                 arrives_in: arrives.map(str::to_owned),
                 radius_m: None,
+                task: None,
             }
         };
         let mut shaft = leg(

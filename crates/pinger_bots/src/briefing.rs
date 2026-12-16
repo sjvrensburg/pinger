@@ -29,6 +29,18 @@ pub enum LegKind {
     Shaft,
 }
 
+/// What the pilot does at the end of a leg (the contract's work: P6-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegTask {
+    /// A recorder lies here: stop, and work the arm once the cargo panel
+    /// shows one in reach, until it is aboard.
+    Recover,
+    /// The extraction buoy is here: stop at its dock and hold still until
+    /// the dive ends.
+    Extract,
+}
+
 /// One leg of a route.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leg {
@@ -48,6 +60,9 @@ pub struct Leg {
     /// For a [`LegKind::Shaft`]: its radius, metres, as charted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius_m: Option<f32>,
+    /// What to do at the end of the leg, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<LegTask>,
 }
 
 /// A route on paper. See the [module docs](self).
@@ -113,6 +128,12 @@ impl Briefing {
             .collect()
     }
 
+    /// Whether the route is the contract (it ends at the buoy): flown to
+    /// the end, the dive ends in extraction.
+    pub fn is_contract(&self) -> bool {
+        self.legs.iter().any(|l| l.task == Some(LegTask::Extract))
+    }
+
     /// The briefing as text, one line per leg (for notes and logs).
     pub fn describe(&self) -> String {
         let mut s = format!(
@@ -120,11 +141,16 @@ impl Briefing {
             self.name, self.start, self.start_depth_m
         );
         for (i, l) in self.legs.iter().enumerate() {
-            let place = l
+            let mut place = l
                 .arrives_in
                 .as_deref()
                 .map(|c| format!(", into {c}"))
                 .unwrap_or_default();
+            match l.task {
+                Some(LegTask::Recover) => place.push_str("; recover the recorder"),
+                Some(LegTask::Extract) => place.push_str("; dock at the buoy"),
+                None => {}
+            }
             match l.kind {
                 LegKind::Shaft => s.push_str(&format!(
                     "\n{}. {}: shaft to {:.0} m{place}",
@@ -174,6 +200,7 @@ mod tests {
                     depth_m: 110.0,
                     arrives_in: None,
                     radius_m: None,
+                    task: None,
                 },
                 Leg {
                     name: "down".into(),
@@ -183,6 +210,7 @@ mod tests {
                     depth_m: 150.0,
                     arrives_in: Some("C".into()),
                     radius_m: Some(10.0),
+                    task: None,
                 },
                 Leg {
                     name: "north".into(),
@@ -192,6 +220,7 @@ mod tests {
                     depth_m: 160.0,
                     arrives_in: None,
                     radius_m: None,
+                    task: None,
                 },
             ],
         };

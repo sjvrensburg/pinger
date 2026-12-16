@@ -5478,6 +5478,8 @@ dependencies = [
  "pinger_agent_protocol",
  "pinger_bots",
  "pinger_core",
+ "pinger_procgen",
+ "pinger_trench",
  "rand_chacha",
  "rmcp",
  "schemars",

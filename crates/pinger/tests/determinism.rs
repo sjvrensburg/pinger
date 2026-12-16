@@ -109,6 +109,54 @@ fn in_process_replay_matches_recording() {
     assert_eq!(got, rec.checkpoints);
 }
 
+/// A lever at `-0.0` equals one at `0.0`, so the command log's runs merge
+/// them, but state that keeps the lever (the vessel's throttle) is hashed
+/// by bit pattern: the latch must hand the rules `0.0` either way, or the
+/// replay's state differs from the live run's (found by a bot braking at a
+/// standstill, `-0.8 * 0.0`).
+#[test]
+fn a_negative_zero_lever_replays() {
+    #[derive(Resource, Default)]
+    struct Lever(f32);
+    fn keep(cmds: Res<CurrentCommands>, mut lever: ResMut<Lever>) {
+        lever.0 = cmds.pilot.throttle;
+    }
+    fn hash_lever(lever: Res<Lever>, mut hash: ResMut<StateHash>) {
+        hash.add("test.lever", |h| {
+            h.write_f32(lever.0);
+        });
+    }
+    let build = |seed| {
+        let mut app = app(seed);
+        app.init_resource::<Lever>()
+            .add_systems(FixedUpdate, keep)
+            .add_systems(FixedLast, hash_lever.in_set(DeterminismSystems::Contribute));
+        app
+    };
+    let mut original = build(7);
+    for throttle in [0.0, -0.0, 0.0, -0.0] {
+        original
+            .world_mut()
+            .resource_mut::<PendingCommands>()
+            .set_pilot(PilotCommand {
+                throttle,
+                yaw: throttle,
+                ..Default::default()
+            });
+        step_fixed(&mut original, 50);
+    }
+    let rec = recording(original.world());
+    let mut replay = build(rec.header.seed);
+    let ticks = install_replay(&mut replay, &rec).expect("install replay");
+    step_fixed(&mut replay, ticks);
+    let got = replay
+        .world()
+        .resource::<WorldChecksum>()
+        .history()
+        .to_vec();
+    assert_eq!(rec.first_divergence(&got), None);
+}
+
 // --- process level -------------------------------------------------------
 
 fn pinger(args: &[&str], rayon_threads: &str) -> (i32, String) {

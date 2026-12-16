@@ -160,8 +160,8 @@ screen to the debrief using only the fair channel. The automated playtest report
   `docs/playtests/telemetry.md` ("Automated playtests"). Metrics follow the P6-06 protocol's C2/C3 definitions
   (Q181, Q182) and also read human recordings (`--from-recordings`). Variants: `--tunables stem.path=V1,V2`
   (nested fields, `*K` scaling, `{a,b}` groups) and named `--variant`s (Q183). The telemetry summary gained
-  `thermoclines_m`, `cues` and `resources`. Fair bots fly the test sector only; generated sectors have no
-  briefing for them (Q180, follow-up). The acceptance matrix ran in full (plus the completionist, 600 runs,
+  `thermoclines_m`, `cues` and `resources`. Fair bots flew the test sector only until 2026-12-16; they now fly a
+  chart of the contract in generated sectors too (Q180, `pinger_procgen::chart`). The acceptance matrix ran in full (plus the completionist, 600 runs,
   about 76 min with 6 games at once): `docs/playtests/auto-2026-12-13.md`. Headline: every bot dies to the
   default test sector's Listener; the sound speed makes no measurable difference.
 
