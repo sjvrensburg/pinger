@@ -181,6 +181,17 @@ pub enum SectorSource {
 }
 
 impl SectorSource {
+    /// How far into its campaign this sector is (the test sector: 0). What
+    /// grows with progress is keyed on it (Q245, Q246).
+    pub fn sector_index(self) -> u32 {
+        match self {
+            Self::Test => 0,
+            Self::Generated { index, .. } | Self::Fallback { index, .. } => index,
+        }
+    }
+}
+
+impl SectorSource {
     /// Short description for logs and the loading screen.
     pub fn describe(&self) -> String {
         match self {

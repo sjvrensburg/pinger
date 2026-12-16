@@ -1,4 +1,4 @@
-//! `mapscore [--seeds A..=B] [--retries N] [--config procgen.ron] [--json]`: the map scores
+//! `mapscore [--seeds A..=B] [--retries N] [--sector I] [--config procgen.ron] [--json]`: the map scores
 //! (`pinger_procgen::mapscore`, open question Q241) of the hand-built test
 //! sector and of sector 0 of each campaign seed, one row each (TSV, or JSON
 //! lines with `--json`). A seed the generator rejects prints `rejected`;
@@ -53,6 +53,7 @@ fn main() {
     let mut config: Option<PathBuf> = None;
     let mut json = false;
     let mut retries = 0u32;
+    let mut index = 0u32;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -79,10 +80,17 @@ fn main() {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or_else(|| fail("--retries needs a number"));
             }
+            "--sector" => {
+                index = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(|| fail("--sector needs a sector index"));
+            }
             "--" => {}
             "-h" | "--help" => {
                 println!(
-                    "mapscore [--seeds A..=B] [--retries N] [--config procgen.ron] [--json]\n\
+                    "mapscore [--seeds A..=B] [--retries N] [--sector I] [--config procgen.ron] [--json]\n\
+                     --sector I: sector index I of each campaign (default 0; Q245).\n\
                      --retries N: score the sector the game dives for the seed (the first of\n\
                      N + 1 attempts the generator accepts; the game's default is 8). Default 0:\n\
                      the seed itself, or `rejected`."
@@ -117,11 +125,11 @@ fn main() {
         .par_iter()
         .map(|&seed| {
             let scored = if retries == 0 {
-                generate(Seed(seed), 0, &gen_cfg)
+                generate(Seed(seed), index, &gen_cfg)
                     .map(|sector| score_generated(&sector, &cfg))
                     .map_err(|e| e.to_string())
             } else {
-                match accepted(Seed(seed), 0, &gen_cfg, retries) {
+                match accepted(Seed(seed), index, &gen_cfg, retries) {
                     Ok(Some((sector, _))) => Ok(score_generated(&sector, &cfg)),
                     Ok(None) => Err(format!("every one of {} attempts", retries + 1)),
                     Err(e) => Err(e.to_string()),

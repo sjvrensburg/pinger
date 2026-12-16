@@ -629,3 +629,25 @@ before, struck in 8 (1.1 strikes a dive), 1 lost. Its exposure is 118 s; by the 
   sector, at 118 s a late-span map, stands in for it: struck in 8 of 10 dives against 19 of 50.
 * **Limits.** One bot that knows three sounds by name; one dive per sector; sector 0 only. The later spans
   of the dial have not been played.
+
+## 20. The Listener by sector (Q246, 2026-12-17)
+
+User decision after §19: tiers by sector index. `fauna.ron` `listener_later_sectors` replaces two of the
+Listener's values in later sectors: the silent-is-rock window and the warning after a strike. With the map
+dial (Q245) that makes three steps. The `stealthy` bot (its leave time now 15 s, under the shortest
+warning), sectors 0, 1 and 2 of campaigns 1 to 24 (`pinger-playtest --sector generated:N`). Outputs:
+`playtest_logs/2026-12-17-tiers/`.
+
+| Sector | Fast exposure wanted (got) | Rock window, warning | Struck | Strikes per dive | Lost | Contract |
+|---|---|---|---|---|---|---|
+| 0 | 15 to 70 s | 3 s, 25 s | 9 | 0.58 | 0 | 20 |
+| 1 | 60 to 120 s (60 to 119) | 2 s, 21 s | 8 | 0.54 | 0 | 21 |
+| 2 and later | 110 to 400 s (111 to 303) | 1 s, 18 s | 19 | 1.42 | 3 | 16 |
+
+* **The second step bites; the first does not.** Sector 1 plays like sector 0 for this pilot. In sector 2
+  the Listener comes for four dives in five, three dives are lost (each to four strikes), and tours are
+  about 80 s longer (978 s, 278 s of it dark).
+* **Which lever did it is not separated here.** §19 says the rock window sets how often and the warning
+  how deadly; in sector 2 the map changes with them. Every seed was accepted at both later indices.
+* **Limits.** 24 dives a sector, one bot. Nothing in the game advances the sector index yet, so a player
+  only meets sectors 1 and 2 through `--sector generated:N`.

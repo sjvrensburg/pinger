@@ -121,6 +121,8 @@ pub use listener_body::{
     ListenerBodyTuning, ListenerContact, ListenerOverlay, OverlayInput, OverlayStats,
 };
 
+use std::borrow::Cow;
+
 use bevy::prelude::*;
 use pinger_acoustics::ledger::{Ledger, LedgerTuning};
 use pinger_acoustics::timing::WaveTiming;
@@ -128,7 +130,7 @@ use pinger_agent_protocol::UiCommand;
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{Band, Emission, EmissionKind, Seed, StableHasher, TrenchPos};
 use pinger_fauna::{
-    BRAIN_STREAM, Brain, BrainInputs, CreatureBrain, FaunaTuning, NavGraph, OwnState,
+    BRAIN_STREAM, Brain, BrainInputs, BrainTuning, CreatureBrain, FaunaTuning, NavGraph, OwnState,
     SpeciesTuning, Territory, Touch, brain::patrol_by_name, creature_rng, test_sector_nav,
 };
 use pinger_trench::shared_test_sector;
@@ -463,6 +465,25 @@ pub fn set_creature_tuning(world: &mut World, tuning: &CreatureTuning) -> Result
     apply_tunable_text(world, CreatureTuning::NAME, &text)
 }
 
+/// The brain constants of `species` in sector `sector_index` of a campaign:
+/// the Listener's change with progress (`fauna.ron`
+/// `listener_later_sectors`, Q246).
+pub fn brain_tuning(
+    fauna: &FaunaTuning,
+    species: Species,
+    sector_index: u32,
+) -> Cow<'_, BrainTuning> {
+    match species {
+        Species::Latcher => Cow::Borrowed(&fauna.latcher.brain),
+        Species::Listener => fauna.listener_brain(sector_index),
+    }
+}
+
+/// The sector index of the dive under way (no sector: 0).
+pub fn sector_index(layout: Option<&SectorLayout>) -> u32 {
+    layout.map_or(0, |l| l.source.sector_index())
+}
+
 /// The species' section of `fauna.ron`.
 pub fn species_tuning(fauna: &FaunaTuning, species: Species) -> &SpeciesTuning {
     match species {
@@ -726,13 +747,15 @@ pub fn emit_creature_sounds(
     tick: Res<SimTick>,
     tuning: Res<Tuned<CreatureTuning>>,
     fauna: Res<Tuned<FaunaTuning>>,
+    layout: Option<Res<SectorLayout>>,
     mut creatures: Query<&mut Creature>,
     mut out: MessageWriter<SoundEmitted>,
 ) {
+    let index = sector_index(layout.as_deref());
     for mut c in in_id_order(creatures.iter_mut()) {
         // A wary Listener calls its warning (Q240).
         if c.species == Species::Listener {
-            let warning_s = fauna.listener.brain.post_strike_warning_s;
+            let warning_s = fauna.listener_brain(index).post_strike_warning_s;
             let call =
                 tuning
                     .listener_warning
@@ -770,7 +793,7 @@ pub fn think(
     ledger_t: Res<Tuned<LedgerTuning>>,
     timing: Res<Tuned<WaveTiming>>,
     motion: Res<Tuned<MotionTuning>>,
-    sector: Res<CurrentSector>,
+    (sector, layout): (Res<CurrentSector>, Option<Res<SectorLayout>>),
     nav: Res<CreatureNav>,
     sounds: Res<SoundsInFlight>,
     subs: Query<&Vessel>,
@@ -838,9 +861,11 @@ pub fn think(
         default_listener: &ledger_t.default_listener,
     };
     let (arrivals, heard) = &mut *scratch;
+    let index = sector_index(layout.as_deref());
 
     for mut c in in_id_order(creatures.iter_mut()) {
         let species = species_tuning(&fauna, c.species);
+        let brain_t = brain_tuning(&fauna, c.species, index);
         let body_t = *tuning.body(c.species);
         let c = &mut *c;
         let (id, kind_of) = (c.id, c.species);
@@ -892,7 +917,7 @@ pub fn think(
                 heard,
                 touch,
                 nav: &nav.0,
-                tuning: &species.brain,
+                tuning: &brain_t,
             },
             dt,
             &mut rng,

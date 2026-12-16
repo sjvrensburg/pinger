@@ -609,6 +609,38 @@ fn a_struck_sub_that_stays_loud_gets_a_warning_before_the_next_strike() {
     );
 }
 
+/// Q246: the Listener hardens with the campaign. In a later sector (here
+/// the test sector standing in for sector 2) its warning after a strike is
+/// the tier's (`fauna.ron` `listener_later_sectors`), shorter than sector
+/// 0's.
+#[test]
+fn in_a_later_sector_the_warning_is_shorter() {
+    let warned_s = |index: u32| {
+        let mut s = careless(8, &near_spawn());
+        let mut layout = s
+            .app
+            .world_mut()
+            .resource_mut::<pinger::trench::SectorLayout>();
+        layout.source = pinger::trench::SectorSource::Fallback {
+            campaign: pinger_core::Seed(8),
+            index,
+            attempts: 1,
+        };
+        s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
+            .expect("a careless, idling sub is struck, and warned");
+        let from = s.tick();
+        s.run_until(|s| s.creature(1).brain.wary_s() == 0.0, 40 * HZ)
+            .expect("the warning runs out");
+        (s.tick() - from) as f32 / HZ as f32
+    };
+    let fauna = pinger_fauna::FaunaTuning::default();
+    let (first, later) = (warned_s(0), warned_s(2));
+    let want = |i: u32| fauna.listener_brain(i).post_strike_warning_s;
+    assert!((first - want(0)).abs() < 0.5, "sector 0: {first} s");
+    assert!((later - want(2)).abs() < 0.5, "sector 2: {later} s");
+    assert!(later < first - 3.0, "{later} s against {first} s");
+}
+
 /// Q238: the warning holds while the Listener hunts prey beside the sub. A
 /// swarm clicking at the hull draws it straight through the sub's water;
 /// its body does not hit the hull while it is wary (LLM acceptance run 4:

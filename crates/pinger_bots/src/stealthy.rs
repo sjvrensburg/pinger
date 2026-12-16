@@ -45,6 +45,7 @@
 //! leaving on the warning carried nearly all of it. Since Q244 (silent is
 //! rock, a keener hydrophone, the waits above, the threat dial) 42 of 50,
 //! never struck in 31 and none lost to the Listener.
+//! In later sectors the Listener is harder (Q246, diagnosis section 20).
 
 use pinger_agent_protocol::{
     MacroAction, Observation, PilotAction, PilotCommand, PingKind, Request, TrimSetting,
@@ -85,7 +86,9 @@ pub struct StealthyConfig {
     /// ... and does not go dark for its presence again for this long, seconds.
     pub deaf_s: f32,
     /// After the warning call starts, fly on (no pings) this long, seconds,
-    /// then go dark. Keep it under the game's warning time.
+    /// then go dark. Keep it under the game's warning time, which is
+    /// shorter in later sectors (`fauna.ron` `listener_later_sectors`, Q246:
+    /// 18 s at the least).
     pub flee_s: f32,
     /// Run the scrubber, even dark, above this cabin CO2, percent ...
     pub scrub_above_pct: f32,
@@ -108,7 +111,7 @@ impl Default for StealthyConfig {
             feed_rest_s: 90.0,
             dark_max_s: 90.0,
             deaf_s: 30.0,
-            flee_s: 18.0,
+            flee_s: 15.0,
             scrub_above_pct: 3.5,
             scrub_until_pct: 2.0,
         }
@@ -524,12 +527,12 @@ mod tests {
     fn the_warning_call_means_leave_without_pings_then_dark() {
         let mut b = bot();
         fly(&mut b, 0.0, 5.0, &[]);
-        let flee = fly(&mut b, 5.0, 22.0, &[WARNING, PRESENCE]);
+        let flee = fly(&mut b, 5.0, 19.0, &[WARNING, PRESENCE]);
         for c in &flee {
             assert!(c.thrusters && c.throttle > 0.0);
             assert!(!pings(c));
         }
-        let dark = fly(&mut b, 22.0, 30.0, &[WARNING]);
+        let dark = fly(&mut b, 19.0, 30.0, &[WARNING]);
         assert!(!dark.last().expect("commands").thrusters);
         let after = fly(&mut b, 30.0, 65.0, &[]);
         assert!(after.last().expect("commands").thrusters);

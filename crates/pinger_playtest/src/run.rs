@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use pinger_core::Seed;
 use pinger_procgen::{GenConfig, chart};
 
-use crate::matrix::{Agent, GENERATED_RETRIES, RunSpec, SectorKind};
+use crate::matrix::{Agent, GENERATED_RETRIES, RunSpec};
 use crate::metrics::{DiveMetrics, MetricRules, dive_metrics};
 use crate::tunables::{FieldKey, get_field};
 
@@ -250,9 +250,9 @@ pub fn briefing_for(spec: &RunSpec, tuning: &Path, contract: bool) -> Result<Bri
             Briefing::test_sector()
         }
     };
-    if spec.sector == SectorKind::Test {
+    let Some(index) = spec.sector.index() else {
         return Ok(test());
-    }
+    };
     let text = match spec.variant.overrides.get("procgen") {
         Some(t) => t.clone(),
         None => {
@@ -261,7 +261,7 @@ pub fn briefing_for(spec: &RunSpec, tuning: &Path, contract: bool) -> Result<Bri
         }
     };
     let cfg = GenConfig::from_ron(&text).map_err(|e| format!("procgen.ron: {e}"))?;
-    match chart::accepted(Seed(spec.seed), 0, &cfg, GENERATED_RETRIES)
+    match chart::accepted(Seed(spec.seed), index, &cfg, GENERATED_RETRIES)
         .map_err(|e| format!("procgen.ron: {e}"))?
     {
         Some((sector, _)) => chart::contract_chart(&sector)
@@ -662,6 +662,7 @@ pub fn summarize_recording(path: &Path, ctx: &RunContext) -> Vec<RunRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::matrix::SectorKind;
     use crate::tunables::Variant;
 
     fn spec(sector: SectorKind, procgen: Option<&str>) -> RunSpec {

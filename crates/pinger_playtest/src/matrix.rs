@@ -99,6 +99,9 @@ pub enum SectorKind {
     /// Generated sector 0 of campaign `seed` (`procgen.ron`; with the
     /// game's usual retries, as `--sector generated --seed N`).
     Generated,
+    /// Generated sector `index` of campaign `seed`: a later sector, where
+    /// the map's threat span (Q245) and the Listener (Q246) are harder.
+    GeneratedAt(u32),
 }
 
 impl SectorKind {
@@ -106,30 +109,42 @@ impl SectorKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Test => "test",
-            Self::Generated => "generated",
+            Self::Generated | Self::GeneratedAt(_) => "generated",
         }
     }
 
-    /// Parse a name.
+    /// The sector index in the campaign, for a generated sector.
+    pub fn index(self) -> Option<u32> {
+        match self {
+            Self::Test => None,
+            Self::Generated => Some(0),
+            Self::GeneratedAt(i) => Some(i),
+        }
+    }
+
+    /// Parse a name: `test`, `generated`, or `generated:N` (sector index
+    /// `N`; `generated:0` is `generated`).
     pub fn parse(s: &str) -> Result<Self, String> {
+        let bad = || format!("unknown sector `{s}` (expected test, generated or generated:N)");
         match s.trim() {
             "test" => Ok(Self::Test),
             "generated" => Ok(Self::Generated),
-            other => Err(format!(
-                "unknown sector `{other}` (expected test or generated)"
-            )),
+            other => match other.strip_prefix("generated:").map(str::parse::<u32>) {
+                Some(Ok(0)) => Ok(Self::Generated),
+                Some(Ok(i)) => Ok(Self::GeneratedAt(i)),
+                _ => Err(bad()),
+            },
         }
     }
 
     /// The `dive` tunables override that picks it for run seed `seed`
     /// (`None`: the default dive, the test sector).
     pub fn dive_override(self, seed: u64) -> Option<String> {
-        match self {
-            Self::Test => None,
-            Self::Generated => Some(format!(
-                "(sector: Generated(campaign: Some({seed}), index: 0, retries: {GENERATED_RETRIES}))"
-            )),
-        }
+        self.index().map(|index| {
+            format!(
+                "(sector: Generated(campaign: Some({seed}), index: {index}, retries: {GENERATED_RETRIES}))"
+            )
+        })
     }
 }
 
@@ -187,8 +202,9 @@ impl RunSpec {
     /// A stable file name: `cautious_speed60_s0007` (`_gen` for generated).
     pub fn id(&self) -> String {
         let sector = match self.sector {
-            SectorKind::Test => "",
-            SectorKind::Generated => "_gen",
+            SectorKind::Test => String::new(),
+            SectorKind::Generated => "_gen".into(),
+            SectorKind::GeneratedAt(i) => format!("_gen{i}"),
         };
         format!(
             "{}_{}{sector}_s{:04}",
@@ -285,6 +301,16 @@ mod tests {
         assert!(Agent::Cautious.plays(SectorKind::Generated));
         assert!(Agent::Cautious.plays(SectorKind::Test));
         assert_eq!(SectorKind::parse("generated"), Ok(SectorKind::Generated));
+        assert_eq!(SectorKind::parse("generated:0"), Ok(SectorKind::Generated));
+        assert_eq!(
+            SectorKind::parse("generated:2"),
+            Ok(SectorKind::GeneratedAt(2))
+        );
+        assert!(SectorKind::parse("generated:x").is_err());
+        assert_eq!(
+            SectorKind::GeneratedAt(2).dive_override(5).as_deref(),
+            Some("(sector: Generated(campaign: Some(5), index: 2, retries: 8))")
+        );
         assert!(SectorKind::parse("random").is_err());
     }
 

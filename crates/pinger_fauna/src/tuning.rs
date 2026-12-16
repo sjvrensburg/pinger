@@ -6,6 +6,19 @@
 //! and retune them. A section left out of the file takes these defaults; a
 //! field left out of a section takes the **generic** default of its struct
 //! (`SpeciesTuning::default()`), so keep the shipped file complete.
+//!
+//! # The Listener by sector (open question Q246)
+//! The Listener grows more dangerous as a campaign goes on (user,
+//! 2026-12-16). The `listener` section is the Listener of a campaign's
+//! first sector (index 0, and of the test sector).
+//! [`FaunaTuning::listener_later_sectors`] lists what changes after it, one
+//! [`ListenerTier`] per sector index from 1; the last entry holds for every
+//! later sector. A tier sets two things only: how long a silent hull takes
+//! to be rock to it (how forgiving it is of a pilot who went dark late) and
+//! how long it warns after a strike (how long the pilot has to get out).
+//! [`FaunaTuning::listener_brain`] gives the brain constants in force.
+
+use std::borrow::Cow;
 
 use pinger_acoustics::ledger::{HearingSpec, PerBand};
 use pinger_core::EmissionKind;
@@ -100,6 +113,32 @@ pub struct FaunaTuning {
     pub listener: SpeciesTuning,
     /// The Chatterer swarm (P6-12): the Listener's prey.
     pub chatterer: PreySpeciesTuning,
+    /// The Listener in later sectors (Q246): entry `i` is for sector index
+    /// `i + 1`, and the last holds from there on. Empty: one Listener for
+    /// the whole campaign.
+    pub listener_later_sectors: Vec<ListenerTier>,
+}
+
+/// What changes about the Listener in a later sector (Q246). Both fields
+/// replace the `listener.brain` fields of the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ListenerTier {
+    /// A touch strikes only if it heard the sub within this many seconds
+    /// (Q244); `None`: every touch strikes.
+    pub contact_needs_sound_within_s: Option<f32>,
+    /// After a strike it is wary of the sub this long, seconds (Q238).
+    pub post_strike_warning_s: f32,
+}
+
+impl ListenerTier {
+    /// `brain` with this tier's values.
+    fn apply(&self, brain: &BrainTuning) -> BrainTuning {
+        BrainTuning {
+            contact_needs_sound_within_s: self.contact_needs_sound_within_s,
+            post_strike_warning_s: self.post_strike_warning_s,
+            ..brain.clone()
+        }
+    }
 }
 
 impl Default for FaunaTuning {
@@ -196,6 +235,18 @@ impl Default for FaunaTuning {
                 },
                 brain: PreyBrainTuning::default(),
             },
+            // Q246 (provisional, measured in diagnosis section 20): less
+            // forgiving and a shorter warning, in two steps.
+            listener_later_sectors: vec![
+                ListenerTier {
+                    contact_needs_sound_within_s: Some(2.0),
+                    post_strike_warning_s: 21.0,
+                },
+                ListenerTier {
+                    contact_needs_sound_within_s: Some(1.0),
+                    post_strike_warning_s: 18.0,
+                },
+            ],
         }
     }
 }
@@ -211,6 +262,74 @@ impl FaunaTuning {
             .map_err(|e| format!("listener.{e}"))?;
         self.chatterer
             .validate()
-            .map_err(|e| format!("chatterer.{e}"))
+            .map_err(|e| format!("chatterer.{e}"))?;
+        for (i, tier) in self.listener_later_sectors.iter().enumerate() {
+            tier.apply(&self.listener.brain)
+                .validate()
+                .map_err(|e| format!("listener_later_sectors[{i}].{e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The Listener's tier in sector `sector_index` of a campaign, if that
+    /// sector has one (sector 0 never does; the last tier holds).
+    pub fn listener_tier(&self, sector_index: u32) -> Option<&ListenerTier> {
+        let later = (sector_index as usize).checked_sub(1)?;
+        self.listener_later_sectors
+            .get(later)
+            .or(self.listener_later_sectors.last())
+    }
+
+    /// The Listener's brain constants in sector `sector_index` (Q246).
+    pub fn listener_brain(&self, sector_index: u32) -> Cow<'_, BrainTuning> {
+        match self.listener_tier(sector_index) {
+            Some(tier) => Cow::Owned(tier.apply(&self.listener.brain)),
+            None => Cow::Borrowed(&self.listener.brain),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_listener_hardens_by_sector_and_the_last_tier_holds() {
+        let t = FaunaTuning::default();
+        let base = &t.listener.brain;
+        assert_eq!(&*t.listener_brain(0), base, "sector 0: as written");
+        let mut warning = base.post_strike_warning_s;
+        let mut rock = base.contact_needs_sound_within_s.expect("the rule is on");
+        for index in 1..=2 {
+            let b = t.listener_brain(index);
+            let r = b.contact_needs_sound_within_s.expect("still on");
+            assert!(b.post_strike_warning_s < warning && r < rock, "{index}");
+            (warning, rock) = (b.post_strike_warning_s, r);
+            // Nothing else changes.
+            let mut same = b.into_owned();
+            same.post_strike_warning_s = base.post_strike_warning_s;
+            same.contact_needs_sound_within_s = base.contact_needs_sound_within_s;
+            assert_eq!(&same, base);
+        }
+        assert_eq!(t.listener_brain(9), t.listener_brain(2));
+    }
+
+    #[test]
+    fn no_tiers_is_one_listener_and_bad_tiers_are_rejected() {
+        let mut t = FaunaTuning {
+            listener_later_sectors: Vec::new(),
+            ..FaunaTuning::default()
+        };
+        assert_eq!(t.listener_tier(3), None);
+        assert_eq!(&*t.listener_brain(3), &t.listener.brain);
+        t.listener_later_sectors = vec![ListenerTier {
+            contact_needs_sound_within_s: None,
+            post_strike_warning_s: -1.0,
+        }];
+        let err = t.validate().expect_err("negative warning");
+        assert!(err.starts_with("listener_later_sectors[0]."), "{err}");
+        t.listener_later_sectors[0].post_strike_warning_s = 10.0;
+        t.validate().expect("every touch strikes is allowed");
+        assert_eq!(t.listener_brain(1).contact_needs_sound_within_s, None);
     }
 }

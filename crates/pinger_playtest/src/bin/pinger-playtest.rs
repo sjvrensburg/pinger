@@ -36,8 +36,9 @@ OPTIONS:
   --variant NAME=K=V;K=V;...
                        a named variant setting several fields together (repeatable; a bare NAME
                        is the shipped tunables); the --tunables axes multiply each named variant
-  --sector test|generated
-                       the dive's sector (default test). Generated: sector 0 of campaign SEED;
+  --sector test|generated|generated:N
+                       the dive's sector (default test). Generated: sector 0 of campaign SEED
+                       (generated:N: sector N, a later and harder one, Q245 and Q246);
                        the fair bots fly a chart of the contract there (open question Q180)
   --contract           in the test sector the fair bots fly the contract too (the ring route
                        with a stop at each recorder, ending at the buoy), not the plain ring

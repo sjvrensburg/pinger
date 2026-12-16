@@ -214,4 +214,15 @@
             threat_gate_sigmas: 5.0,
         ),
     ),
+    // The Listener in later sectors of a campaign (Q246; the user,
+    // 2026-12-16: it grows more dangerous as the player progresses). The
+    // `listener` section above is sector 0's (and the test sector's). Entry i
+    // is for sector index i + 1; the last holds from there on. Each replaces
+    // the two `listener.brain` fields of the same name: how long a silent
+    // hull takes to be rock to it, and how long it warns after a strike.
+    // Empty: one Listener throughout.
+    listener_later_sectors: [
+        (contact_needs_sound_within_s: Some(2.0), post_strike_warning_s: 21.0),
+        (contact_needs_sound_within_s: Some(1.0), post_strike_warning_s: 18.0),
+    ],
 )

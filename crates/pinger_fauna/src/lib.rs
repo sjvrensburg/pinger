@@ -51,7 +51,7 @@ pub use nav::{DepthBand, EdgeKind, NavEdge, NavGraph, NavNode, NavPath, Navigato
 pub use perception::{Heard, PerceptionTuning, perceive, snr_linear};
 pub use prey::{PreyBrain, PreyBrainTuning, PreyInputs, PreyState};
 pub use test_sector::test_sector_nav;
-pub use tuning::{FaunaTuning, PreySpeciesTuning, SpeciesTuning};
+pub use tuning::{FaunaTuning, ListenerTier, PreySpeciesTuning, SpeciesTuning};
 
 use pinger_core::Seed;
 use rand_chacha::ChaCha8Rng;

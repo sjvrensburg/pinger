@@ -122,12 +122,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
 use crate::ai::creature::Creature;
-use crate::ai::species_tuning;
+use crate::ai::{brain_tuning, sector_index};
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
 use crate::perception::{EchoSurface, Fathometer, FathometerTuning, PerceptionSystems};
 use crate::sim::SimTick;
 use crate::state::AppState;
+use crate::trench::SectorLayout;
 use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
 use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
@@ -876,6 +877,7 @@ fn listener_contact(
     motion: Res<Tuned<MotionTuning>>,
     noise: Res<Tuned<NoiseTuning>>,
     fauna: Res<Tuned<FaunaTuning>>,
+    layout: Option<Res<SectorLayout>>,
     mut subs: Query<&mut Vessel>,
     mut bodies: Query<(&mut ListenerBody, Option<&mut Creature>)>,
     mut impacts: MessageWriter<HullImpact>,
@@ -900,8 +902,11 @@ fn listener_contact(
         if creature.as_ref().is_some_and(|c| {
             !c.brain.state().engaged()
                 || c.brain.wary_s() > 0.0
-                || c.brain
-                    .hull_is_rock(&species_tuning(&fauna, c.species).brain)
+                || c.brain.hull_is_rock(&brain_tuning(
+                    &fauna,
+                    c.species,
+                    sector_index(layout.as_deref()),
+                ))
         }) {
             continue;
         }
