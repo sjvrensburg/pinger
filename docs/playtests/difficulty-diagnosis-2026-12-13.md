@@ -612,5 +612,20 @@ before, struck in 8 (1.1 strikes a dive), 1 lost. Its exposure is 118 s; by the 
   must keep moving; with the scrubber running the Listener comes back from the charge and strikes (seen
   while reworking the decoy test, true before this change too). The isolation change is audible: more of
   the world is heard at speed.
+* **Levers for a harder Listener later (Q246).** One change at a time from the shipped settings, sectors 1
+  to 24:
+
+  | Setting | Struck | Strikes per dive | Killed | Contract |
+  |---|---|---|---|---|
+  | Shipped | 9 | 0.58 | 0 | 21 |
+  | Investigate and hunt speeds × 1.3 | 8 | 0.50 | 0 | 21 |
+  | No silent-is-rock rule | 12 | 0.88 | 1 | 20 |
+  | Warning 12 s instead of 25 s | 9 | 1.12 | 5 | 18 |
+
+  Its speed changes nothing. The rule decides how often a careful pilot is struck. The warning time decides
+  whether a strike is survivable: at 12 s the five dives that were killed took four strikes each. The bot
+  is part of that: it leaves for 18 s before going dark, longer than a 12 s warning; a pilot who knew would
+  go dark sooner. The map lever was not played here (the runner's variants cannot set a list); the test
+  sector, at 118 s a late-span map, stands in for it: struck in 8 of 10 dives against 19 of 50.
 * **Limits.** One bot that knows three sounds by name; one dive per sector; sector 0 only. The later spans
   of the dial have not been played.
