@@ -7,7 +7,7 @@ SEED1_DIR holds the seed-1 takes, one per sound, named after it
 (`ping_tick.wav`, ...), generated with exactly the prompts and lengths of the
 table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
 the re-prompted takes `<name>-s<seed>.wav` (ping_pulse, vent_hiss,
-clatter_click, condensation_drip). OUT_DIR defaults to assets/audio. The raw
+clatter_click, condensation_drip, manipulator_whine). OUT_DIR defaults to assets/audio. The raw
 takes are not in the repository: regenerate them from the prompt and seed in
 assets/LICENSES.md ("Generated audio").
 
@@ -51,7 +51,7 @@ SOUNDS = {
     "clatter_launch": ("seed1:clatter_launch.wav", dict(keep_s=0.45, fade_s=0.1)),
     "vent_hiss": ("redo:vent_hiss-s2.wav", dict(keep_s=2.0, fade_s=0.02, thin_from_s=0.3)),
     "flood_rush": ("seed1:flood_rush.wav", dict(keep_s=2.0, fade_s=0.5)),
-    "manipulator_whine": ("seed1:manipulator_whine.wav", dict(keep_s=1.5, fade_s=0.08)),
+    "manipulator_whine": ("redo:manipulator_whine-s2.wav", dict(keep_s=1.5, fade_s=0.08)),
     "hull_creak": ("seed1:hull_creak.wav", dict(keep_s=1.6, fade_s=0.3)),
     "impact_thud": ("seed1:impact_thud.wav", dict(keep_s=0.8, fade_s=0.2)),
     "clatter_click": ("redo:clatter_click-s4.wav", dict(keep_s=0.12, fade_s=0.03)),
