@@ -221,12 +221,20 @@ fn gain_follows_the_received_level() {
     // The ledger: 12 dB of spreading and 4.8 dB of absorption between them.
     let tl = f32::from(near.level_db - far.level_db);
     assert!((tl - 16.8).abs() <= 1.0, "{tl}");
+    // With the shipped slope (0.35, Q247) both clicks are loud enough to
+    // play at the maximum, so the shipped gains are only ordered and bounded.
     let (gn, gf) = (voice(&near, 0.0).gain_db, voice(&far, 0.0).gain_db);
-    assert!(gn > gf);
+    assert!(gn >= gf);
     assert!(gn <= tuning.max_gain_db && gf >= tuning.min_gain_db);
-    if gn < tuning.max_gain_db && gf > tuning.min_gain_db {
-        assert!(((gn - gf) - tl * tuning.level_slope).abs() < 1e-4);
-    }
+    // Below the maximum the gain follows the level at the slope.
+    let open = CueAudioTuning {
+        reference_level_db: 160.0,
+        ..tuning.clone()
+    };
+    let (gn, gf) = (open.gain_db(near.level_db), open.gain_db(far.level_db));
+    assert!(gf > open.min_gain_db && gn < open.max_gain_db, "{gn} {gf}");
+    assert!(gn > gf);
+    assert!(((gn - gf) - tl * open.level_slope).abs() < 1e-4);
     // dB for dB with a slope of 1.
     let unity = CueAudioTuning {
         level_slope: 1.0,
@@ -243,7 +251,9 @@ fn gain_follows_the_received_level() {
         last = gain;
     }
     assert_eq!(tuning.gain_db(200), tuning.max_gain_db);
-    assert_eq!(tuning.gain_db(0), tuning.min_gain_db);
+    // The shipped slope never reaches the floor for a real level (0 dB plays
+    // at -42 dB), so the floor is checked below any level.
+    assert_eq!(tuning.gain_db(-100), tuning.min_gain_db);
 }
 
 #[test]

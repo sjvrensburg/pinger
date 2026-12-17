@@ -9,7 +9,7 @@ table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
 the re-prompted takes `<name>-s<seed>.wav` (ping_pulse, vent_hiss,
 clatter_click, condensation_drip, manipulator_whine) and the creature
 takes re-prompted to sound alive, `<name>-alive-s<seed>.wav` (chatterer_click,
-latcher_scrape). OUT_DIR defaults to assets/audio. The raw
+latcher_scrape, listener_presence, listener_warning, listener_kill). OUT_DIR defaults to assets/audio. The raw
 takes are not in the repository: regenerate them from the prompt and seed in
 assets/LICENSES.md ("Generated audio").
 
@@ -30,6 +30,12 @@ assets/LICENSES.md):
   4 s Listener swells) to within the nudge;
 * `condensation_drip`: the cleanest single drop of the take (highest ratio of
   the drop to the noise around it), as a one-shot; the foley spaces them;
+* `match`: the Listener's warning call and kill are equalised towards its
+  voice (the fitted `listener_presence`), so the three read as one creature
+  (Q247): a zero-phase EQ that moves the sound's long-term average spectrum
+  (third-octave smoothed) `MATCH_STRENGTH` of the way to the voice's, shape
+  only, at most `MATCH_CLAMP_DB` either way, between 30 Hz and 6 kHz, with
+  the rumble under 28 Hz rolled off;
 * everything: mono, DC removed, peak-normalised to -1 dBFS, 16-bit PCM at the
   take's rate (48 kHz). The game re-normalises on load (audio/wav.rs).
 
@@ -72,10 +78,16 @@ SOUNDS = {
     # sheet: "starting on a knock"; the bearing test hears it at once).
     "latcher_scrape": ("redo:latcher_scrape-alive-s3.wav", dict(loop=True, length_s=(11.2, 10.4), start_s=np.arange(0.0, 2.4, 0.005), nudge_s=0.0, xfade_s=0.1, seam="event")),
     # Three 4 s swells.
-    "listener_presence": ("seed1:listener_presence.wav", dict(loop=True, length_s=12.0, start_s=np.arange(0.5, 3.6, 0.05), nudge_s=0.02, xfade_s=0.25)),
+    "listener_presence": ("redo:listener_presence-alive-s2.wav", dict(loop=True, length_s=12.0, start_s=(2.0,), nudge_s=0.0, xfade_s=0.25)),
+    # --- the Listener's other sounds, matched to its voice (after it) ----
+    "listener_warning": ("redo:listener_warning-alive-s3.wav", dict(keep_s=2.9, fade_s=0.15, match="listener_presence")),
+    "listener_kill": ("redo:listener_kill-alive-s1.wav", dict(keep_s=1.8, fade_s=0.4, match="listener_presence")),
 }
 
 PEAK_DBFS = -1.0
+# `match`: how far towards the voice's spectrum, and the most it may move, dB.
+MATCH_STRENGTH = 0.7
+MATCH_CLAMP_DB = 12.0
 
 
 def load(path):
@@ -217,6 +229,38 @@ def make_loop(x, sr, length_s, start_s, nudge_s, xfade_s, seam="corr"):
     return y, s, L, r, law
 
 
+def average_spectrum_db(x, sr, n=16384):
+    """Long-term average power spectrum, smoothed over a third of an octave, dB."""
+    if len(x) < n:
+        x = np.concatenate([x, np.zeros(n - len(x))])
+    w = np.hanning(n)
+    frames = [np.abs(np.fft.rfft(x[i : i + n] * w)) ** 2 for i in range(0, len(x) - n + 1, n // 4)]
+    power = np.sum(frames, axis=0) / len(frames)
+    f = np.fft.rfftfreq(n, 1 / sr)
+    out = np.empty_like(power)
+    for i, fc in enumerate(f):
+        lo, hi = fc / 2 ** (1 / 6), fc * 2 ** (1 / 6)
+        out[i] = power[(f >= lo) & (f <= max(hi, lo + sr / n))].mean()
+    return f, 10 * np.log10(out + 1e-20)
+
+
+def match_voice(x, voice, sr):
+    """`x` equalised towards `voice`'s average spectrum (see the module docs)."""
+    peak = lambda v: v / np.max(np.abs(v))
+    x, voice = peak(x), peak(voice)
+    f, sx = average_spectrum_db(x, sr)
+    _, sv = average_spectrum_db(voice, sr)
+    d = sv - sx
+    d -= np.median(d[(f >= 60) & (f <= 2000)])  # shape only, not level
+    g = np.clip(MATCH_STRENGTH * d, -MATCH_CLAMP_DB, MATCH_CLAMP_DB)
+    fz = np.maximum(f, 1e-3)
+    g *= np.clip(np.log2(fz / 15.0), 0, 1) * np.clip(np.log2(12000.0 / fz), 0, 1)  # 30 Hz to 6 kHz
+    g += np.minimum(0.0, 24.0 * np.log2(np.maximum(f, 1.0) / 28.0))  # rumble out
+    spectrum = np.fft.rfft(x)
+    gain = np.interp(np.fft.rfftfreq(len(x), 1 / sr), f, g)
+    return np.fft.irfft(spectrum * 10 ** (gain / 20), len(x)), g[np.argmin(np.abs(f - 500.0))]
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
@@ -224,6 +268,7 @@ def main():
     out = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / "assets" / "audio"
     out.mkdir(parents=True, exist_ok=True)
     bad = []
+    fitted = {}
     for name, (src, cfg) in SOUNDS.items():
         kind, file = src.split(":")
         x, sr = load(dirs[kind] / file)
@@ -248,6 +293,10 @@ def main():
             y, s = one_shot(x, sr, cfg["keep_s"], cfg["fade_s"], cfg.get("thin_from_s"), start)
             print(f"{name:18} shot  {file:26} from {s / sr:6.3f} s, {len(y) / sr:.3f} s, "
                   f"fade-out {cfg['fade_s'] * 1000:.0f} ms{note}")
+        if "match" in cfg:
+            y, at_500 = match_voice(y, fitted[cfg["match"]], sr)
+            print(f"{'':18} matched to {cfg['match']} ({at_500:+.1f} dB at 500 Hz)")
+        fitted[name] = y
         save(out / f"{name}.wav", y, sr)
     if bad:
         raise SystemExit(f"rough loop seams: {bad}")

@@ -9,9 +9,11 @@
     // gain = clamp((level - reference) * level_slope, min_gain_db, max_gain_db), dB.
     // A contact received at reference_level_db plays at 0 dB (before the bus volumes).
     reference_level_db: 120.0,
-    // 1.0 follows the ledger dB for dB; 0.75 squeezes the 55-130 dB of audible levels into
-    // about 56 dB of gain so the faintest contacts are still there.
-    level_slope: 0.75,
+    // 1.0 follows the ledger dB for dB. 0.35 (Q247, by the user's ear; it was 0.75) plays
+    // the faintest contact (55 dB) at about -23 dB, not -48, so a Listener first heard
+    // at cruise is not buried under the thrusters; everything received above 103 dB
+    // plays at max_gain_db.
+    level_slope: 0.35,
     min_gain_db: -48.0,
     // Never louder than this (on -6 dBFS placeholders: peaks near -12 dBFS).
     max_gain_db: -6.0,

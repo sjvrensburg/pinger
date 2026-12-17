@@ -62,7 +62,7 @@ impl Default for CueAudioTuning {
     fn default() -> Self {
         Self {
             reference_level_db: 120.0,
-            level_slope: 0.75,
+            level_slope: 0.35,
             min_gain_db: -48.0,
             max_gain_db: -6.0,
             open_cutoff_hz: MAX_CUTOFF_HZ,
