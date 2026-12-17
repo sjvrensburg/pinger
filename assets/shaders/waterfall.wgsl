@@ -11,16 +11,17 @@
 // bottom the bearing letters (text nodes). Between them is the record:
 // bearing runs left to right from south through west, north (the middle) and
 // east back to south; time runs down from now to `history_s` ago.
-// Record texels (bin, row), newest row first: r = mid and high band (green),
-// g = low band (amber).
+// Record texels (bin, row), newest row first: r = the strength of the sound
+// heard at that bearing (from its SNR), colour-coded dim green, green, amber, red.
 //
 // Nothing reads the wall clock: the hiss uses `frame` (the fixed tick).
 
-// keep in sync with pinger::waterfall::params::WaterfallParams (96 bytes)
+// keep in sync with pinger::waterfall::params::WaterfallParams (112 bytes)
 struct WaterfallParams {
     green: vec4<f32>,
     dim: vec4<f32>,
     amber: vec4<f32>,
+    danger: vec4<f32>,
     rows: u32,
     filled: u32,
     history_s: f32,
@@ -65,13 +66,21 @@ fn tone(x: f32) -> f32 {
     return 1.0 - exp(-TONE_GAIN * max(x, 0.0));
 }
 
-// The two channels of bin `bin` (wrapped) in `row`; nothing past the rows written.
-fn load(bin: i32, row: i32) -> vec2<f32> {
+// The strength in bin `bin` (wrapped) of `row`; nothing past the rows written.
+fn load(bin: i32, row: i32) -> f32 {
     if row < 0 || row >= i32(params.filled) {
-        return vec2<f32>(0.0, 0.0);
+        return 0.0;
     }
     let b = ((bin % BINS) + BINS) % BINS;
-    return textureLoad(record, vec2<i32>(b, row), 0).rg;
+    return textureLoad(record, vec2<i32>(b, row), 0).r;
+}
+
+// The colour of a strength: dim green at 0, the phosphor's green at 0.4,
+// amber at 0.7, red at 1.
+fn strength_colour(s: f32) -> vec3<f32> {
+    let low = mix(params.dim.rgb, params.green.rgb, smoothstep(0.0, 0.4, s));
+    let mid = mix(low, params.amber.rgb, smoothstep(0.4, 0.7, s));
+    return mix(mid, params.danger.rgb, smoothstep(0.7, 1.0, s));
 }
 
 // How much of a bin's value shows `f` bins away from its centre.
@@ -111,7 +120,17 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let row = min(i32(v * f32(rows)), rows - 1);
     let a = load(b0, row);
     let b = load(b0 + 1, row);
-    let heard = max(a * spread(f), b * spread(1.0 - f));
+    // The nearer bin that holds a sound: its own strength gives the colour
+    // over the trace's whole width, and its distance the soft edge.
+    let wa = spread(f);
+    let wb = spread(1.0 - f);
+    var heard = a;
+    var cover = wa;
+    if b * wb > a * wa {
+        heard = b;
+        cover = wb;
+    }
+    cover = smoothstep(0.0, 0.5, cover) * step(0.001, heard);
     let fade = mix(1.0, params.oldest_share, v);
 
     // The receiver's hiss: coarse grains that hold for a few ticks.
@@ -135,8 +154,11 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let frame_line = 1.0 - smoothstep(0.8, 1.8, edge);
     let lines = params.grid_brightness * max(grid, 2.0 * frame_line);
 
-    let green = tone(params.brightness * heard.x * fade + hiss + lines);
-    let amber = tone(params.brightness * heard.y * fade);
-    let col = params.dim.rgb * 0.05 + params.green.rgb * green + params.amber.rgb * amber;
+    // A trace: its colour says how far the sound stood above the noise; a
+    // faint one is also dimmer, and old rows fade.
+    let glow = tone(params.brightness * mix(0.45, 1.0, heard) * fade) * cover;
+    let back = tone(hiss + lines);
+    let col = params.dim.rgb * 0.05 + params.green.rgb * back * (1.0 - glow)
+        + strength_colour(heard) * glow;
     return vec4<f32>(col, 1.0);
 }

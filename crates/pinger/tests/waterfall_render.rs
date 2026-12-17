@@ -38,6 +38,7 @@ fn waterfall_params_match_the_wgsl_struct() {
         ("green", offset_of!(WaterfallParams, green)),
         ("dim", offset_of!(WaterfallParams, dim)),
         ("amber", offset_of!(WaterfallParams, amber)),
+        ("danger", offset_of!(WaterfallParams, danger)),
         ("rows", offset_of!(WaterfallParams, rows)),
         ("filled", offset_of!(WaterfallParams, filled)),
         ("history_s", offset_of!(WaterfallParams, history_s)),
@@ -135,7 +136,7 @@ fn rows(s: &AgentSession) -> Vec<WaterfallRow> {
         .collect()
 }
 
-/// The B recorder's beacon (test sector, (300, 350, 3092)) writes a green
+/// The B recorder's beacon (test sector, (300, 350, 3092)) writes a
 /// trace at its bearing: north of a sub 20 m south of it, east of a sub 20 m
 /// west of it. The record scrolls: 4 rows a second, newest first. No display
 /// entity exists without a renderer.
@@ -157,12 +158,8 @@ fn a_beacon_writes_a_trace_at_its_bearing() {
         let lit: Vec<&WaterfallRow> = record.iter().filter(|r| !r.is_silent()).collect();
         assert!(lit.len() >= 16, "the beacon sounds: {} lit rows", lit.len());
         for row in lit {
-            assert!(
-                row.low.iter().all(|v| *v == 0.0),
-                "a beacon is not low band"
-            );
             let (bin, v) = row.loudest_bin().expect("lit");
-            assert!(v >= 0.3);
+            assert!(v >= 0.15);
             // The hydrophone's bearing jitter is ±7.5°, rounded to 5°.
             assert!(
                 bins_off(bin, bearing) <= 3,

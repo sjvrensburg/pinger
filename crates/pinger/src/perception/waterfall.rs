@@ -14,22 +14,23 @@
 //! [`WATERFALL_BINS`] bearing bins (5° each; bin `b` is the compass bearing
 //! `b · 5°`, 0 north, clockwise) by up to [`MAX_WATERFALL_ROWS`] rows, the
 //! newest first. A row covers `row_s` seconds ([`WaterfallTuning`]); rows
-//! older than `history_s` drop off the end. Each row has two channels:
-//!
-//! * `low`: sounds in the low band (the big things: the Listener's body and
-//!   its calls), drawn in amber;
-//! * `high`: sounds in the mid and high bands (clicks, scrapes, the
-//!   recorders' and the buoy's beacons), drawn in green.
+//! older than `history_s` drop off the end. A bin holds one number, the
+//! **strength** of the loudest sound heard at that bearing, `0..=1`, from its
+//! signal-to-noise ratio. The display colour-codes it like a sonar waterfall:
+//! dim green for a sound barely above the noise, bright green, amber, and red
+//! for one far above it (the user's request, 2026-12-17).
 //!
 //! # What writes it
 //!
 //! Only **non-self** cues with a bearing, while the hydrophone hears them
 //! (so nothing inaudible or masked by the sub's own noise, and nothing
 //! before its travel time: running dark shows more). On every tick an active
-//! cue lights the bin of its (jittered, 5°-rounded) bearing with an
-//! intensity from its received level (a floor `min_intensity` at
-//! `level_dim_db`, rising linearly to 1 at `level_full_db`); a row keeps the
-//! brightest value each bin saw during its `row_s`. The bearing jitter makes
+//! cue lights the bin of its (jittered, 5°-rounded) bearing with a strength
+//! from its SNR, how far it stands above the noise in its band, the sub's
+//! own running systems included (a floor `min_intensity` at `snr_dim_db`,
+//! rising linearly to 1 at `snr_full_db`); a row keeps the strongest value
+//! each bin saw during its `row_s`. So the same contact reads stronger when
+//! the sub runs quiet, and a closing one climbs from green to red. The bearing jitter makes
 //! a steady contact a slightly ragged line, as on a real record.
 //!
 //! The sub's own pings are loud enough to deafen the hydrophone for their
@@ -46,7 +47,6 @@
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
-use pinger_core::Band;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::{Deserialize, Serialize};
 
@@ -74,11 +74,12 @@ pub struct WaterfallTuning {
     /// Seconds one row covers (> 0; `history_s / row_s` rows, at most
     /// [`MAX_WATERFALL_ROWS`]).
     pub row_s: f32,
-    /// Received level that writes at `min_intensity`, dB.
-    pub level_dim_db: f32,
-    /// Received level that writes at full intensity, dB (> `level_dim_db`).
-    pub level_full_db: f32,
-    /// Intensity of the quietest heard cue, `[0, 1]`.
+    /// SNR that writes at `min_intensity`, dB (the hydrophone's detection
+    /// threshold is 6 dB).
+    pub snr_dim_db: f32,
+    /// SNR that writes at full strength, dB (> `snr_dim_db`).
+    pub snr_full_db: f32,
+    /// Strength of the faintest heard cue, `[0, 1]`.
     pub min_intensity: f32,
     /// The instrument's width, fraction of the screen height (> 0); it is
     /// narrowed to the room beside the scope.
@@ -101,9 +102,9 @@ impl Default for WaterfallTuning {
         Self {
             history_s: 60.0,
             row_s: 0.25,
-            level_dim_db: 55.0,
-            level_full_db: 100.0,
-            min_intensity: 0.3,
+            snr_dim_db: 6.0,
+            snr_full_db: 46.0,
+            min_intensity: 0.15,
             width: 0.26,
             height: 0.46,
             brightness: 1.6,
@@ -140,10 +141,10 @@ impl WaterfallTuning {
                 self.history_s / self.row_s
             ));
         }
-        if self.level_full_db.partial_cmp(&self.level_dim_db) != Some(std::cmp::Ordering::Greater) {
+        if self.snr_full_db.partial_cmp(&self.snr_dim_db) != Some(std::cmp::Ordering::Greater) {
             return Err(format!(
-                "level_full_db {} must exceed level_dim_db {}",
-                self.level_full_db, self.level_dim_db
+                "snr_full_db {} must exceed snr_dim_db {}",
+                self.snr_full_db, self.snr_dim_db
             ));
         }
         if self.height > 1.0 {
@@ -179,9 +180,10 @@ impl WaterfallTuning {
         ((self.history_s / self.row_s).round() as usize).clamp(1, MAX_WATERFALL_ROWS)
     }
 
-    /// The intensity a cue received at `level_db` writes, `min_intensity..=1`.
-    pub fn intensity(&self, level_db: f32) -> f32 {
-        let t = (level_db - self.level_dim_db) / (self.level_full_db - self.level_dim_db);
+    /// The strength a cue heard `snr_db` above the noise writes,
+    /// `min_intensity..=1`.
+    pub fn intensity(&self, snr_db: f32) -> f32 {
+        let t = (snr_db - self.snr_dim_db) / (self.snr_full_db - self.snr_dim_db);
         self.min_intensity + (1.0 - self.min_intensity) * t.clamp(0.0, 1.0)
     }
 }
@@ -191,34 +193,31 @@ pub fn bearing_bin(bearing_deg: u16) -> usize {
     ((f32::from(bearing_deg % 360) / WATERFALL_BIN_DEG).round() as usize) % WATERFALL_BINS
 }
 
-/// One row of the record: the brightest intensity each bearing bin saw
-/// during the row's time, per channel (`0..=1`).
+/// One row of the record: the greatest strength each bearing bin saw during
+/// the row's time (`0..=1`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WaterfallRow {
     /// The fixed tick the row closed on.
     pub tick: u64,
-    /// Low-band sounds (amber).
-    pub low: [f32; WATERFALL_BINS],
-    /// Mid- and high-band sounds (green).
-    pub high: [f32; WATERFALL_BINS],
+    /// Strength per bearing bin.
+    pub bins: [f32; WATERFALL_BINS],
 }
 
 impl WaterfallRow {
     const EMPTY: Self = Self {
         tick: 0,
-        low: [0.0; WATERFALL_BINS],
-        high: [0.0; WATERFALL_BINS],
+        bins: [0.0; WATERFALL_BINS],
     };
 
     /// Nothing was heard during the row.
     pub fn is_silent(&self) -> bool {
-        self.low.iter().chain(&self.high).all(|v| *v == 0.0)
+        self.bins.iter().all(|v| *v == 0.0)
     }
 
-    /// The brightest bin of either channel and its intensity, if any is lit.
+    /// The strongest bin and its strength, if any is lit.
     pub fn loudest_bin(&self) -> Option<(usize, f32)> {
         (0..WATERFALL_BINS)
-            .map(|b| (b, self.low[b].max(self.high[b])))
+            .map(|b| (b, self.bins[b]))
             .filter(|(_, v)| *v > 0.0)
             .max_by(|a, b| a.1.total_cmp(&b.1))
     }
@@ -270,12 +269,8 @@ impl BearingWaterfall {
             let Some(bearing) = cue.bearing_deg.filter(|_| !cue.is_self) else {
                 continue;
             };
-            let v = t.intensity(f32::from(cue.level_db));
-            let channel = match cue.band {
-                Band::Low => &mut self.open.low,
-                Band::Mid | Band::High => &mut self.open.high,
-            };
-            let slot = &mut channel[bearing_bin(bearing)];
+            let v = t.intensity(f32::from(cue.snr_db));
+            let slot = &mut self.open.bins[bearing_bin(bearing)];
             *slot = slot.max(v);
         }
         if tick.is_multiple_of(t.row_ticks()) {
@@ -314,16 +309,18 @@ pub(super) fn clear_waterfall(mut waterfall: ResMut<BearingWaterfall>) {
 
 #[cfg(test)]
 mod tests {
+    use pinger_core::Band;
+
     use super::super::hearing::Elevation;
     use super::*;
 
-    fn cue(bearing: Option<u16>, band: Band, level_db: i16, is_self: bool) -> HeardCue {
+    fn cue(bearing: Option<u16>, band: Band, snr_db: i16, is_self: bool) -> HeardCue {
         HeardCue {
             id: 1,
             signature_id: "impact",
             band,
-            level_db,
-            snr_db: 10,
+            level_db: 90,
+            snr_db,
             bearing_deg: bearing,
             elevation: Elevation::Level,
             muffle_db: 0,
@@ -358,7 +355,7 @@ mod tests {
                 ..ok
             },
             WaterfallTuning {
-                level_full_db: ok.level_dim_db,
+                snr_full_db: ok.snr_dim_db,
                 ..ok
             },
             WaterfallTuning {
@@ -387,38 +384,40 @@ mod tests {
     }
 
     #[test]
-    fn louder_cues_write_brighter() {
+    fn a_sound_further_above_the_noise_writes_stronger() {
         let t = WaterfallTuning::default();
-        assert_eq!(t.intensity(40.0), t.min_intensity);
-        assert_eq!(t.intensity(120.0), 1.0);
-        assert!(t.intensity(70.0) < t.intensity(90.0));
+        assert_eq!(t.intensity(0.0), t.min_intensity);
+        assert_eq!(t.intensity(6.0), t.min_intensity);
+        assert_eq!(t.intensity(60.0), 1.0);
+        assert!(t.intensity(15.0) < t.intensity(30.0));
     }
 
     #[test]
-    fn rows_close_on_time_and_keep_the_brightest_per_bin_and_band() {
+    fn rows_close_on_time_and_keep_the_strongest_per_bin() {
         let t = WaterfallTuning::default();
         let mut w = BearingWaterfall::default();
         let cues = [
-            cue(Some(90), Band::Low, 100, false),
-            cue(Some(90), Band::High, 60, false),
-            cue(Some(270), Band::Mid, 80, false),
+            cue(Some(90), Band::Low, 50, false),
+            cue(Some(90), Band::High, 10, false),
+            cue(Some(270), Band::Mid, 20, false),
             // Own sounds and cues without a bearing never write.
-            cue(None, Band::Mid, 120, true),
-            cue(Some(180), Band::Mid, 120, true),
+            cue(None, Band::Mid, 60, true),
+            cue(Some(180), Band::Mid, 60, true),
         ];
         for tick in 1..15 {
             w.step(&cues, 45.0, tick, &t);
             assert_eq!(w.rows().len(), 0, "the first row is still open");
         }
-        // A louder moment in the same bin wins; a quieter one does not lower it.
-        w.step(&[cue(Some(270), Band::Mid, 100, false)], 45.0, 15, &t);
+        // A stronger moment in the same bin wins; a weaker one does not lower it.
+        w.step(&[cue(Some(270), Band::Mid, 50, false)], 45.0, 15, &t);
         let row = *w.newest().expect("a row closed on tick 15");
         assert_eq!(row.tick, 15);
-        assert_eq!(row.low[18], 1.0);
-        assert_eq!(row.high[18], t.intensity(60.0));
-        assert_eq!(row.high[54], 1.0);
-        assert_eq!(row.low[54], 0.0);
-        assert_eq!(row.high[36], 0.0, "own sounds leave no trace");
+        assert_eq!(
+            row.bins[18], 1.0,
+            "the stronger of two sounds at one bearing"
+        );
+        assert_eq!(row.bins[54], 1.0);
+        assert_eq!(row.bins[36], 0.0, "own sounds leave no trace");
         assert_eq!(row.loudest_bin().map(|(_, v)| v), Some(1.0));
         assert_eq!(w.heading_deg(), 45.0);
 

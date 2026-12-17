@@ -155,10 +155,10 @@ Notes:
   of it between the life-support and systems readouts. Every sound the
   hydrophone hears from outside the sub writes a trace at its bearing
   (south, west, north in the middle, east, south); time runs down, now at
-  the top, a minute ago at the bottom, a line every 10 s. Low sounds (the
-  Listener's body and calls) are amber, everything else green; louder is
-  brighter. The triangle above it is the sub's own heading. It gives a
-  bearing and never a range: a steady trace that brightens is closing, a
+  the top, a minute ago at the bottom, a line every 10 s. The colour is the
+  sound's strength over the noise (SNR): dim green when it is barely heard,
+  then bright green, amber, and red for the strongest. The triangle above it is the sub's own heading. It gives a
+  bearing and never a range: a steady trace that climbs towards red is closing, a
   trace that drifts across is passing or circling, and your own noise hides
   quiet sounds from it as it does from your ears. Tunables in
   `assets/tuning/waterfall.ron`.

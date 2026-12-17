@@ -17,8 +17,8 @@
 //! The record: bearing runs left to right, south – west – north – east –
 //! south, so north is the middle (the scope is north-up) and the letters sit
 //! below it. Time runs down: now at the top, `history_s` ago at the bottom,
-//! a line every 10 s. Green traces are mid- and high-band sounds, amber ones
-//! low-band. The triangle above the record marks the sub's own heading.
+//! a line every 10 s. A trace's colour is its strength (SNR): dim green,
+//! green, amber, red. The triangle above the record marks the sub's own heading.
 
 pub mod params;
 

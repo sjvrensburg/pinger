@@ -629,9 +629,26 @@ fn gpu_a_sound_from_across_the_layer_is_drawn_in_the_cold_tint() {
     std::fs::write(&path, on.to_png().expect("png")).expect("write");
     eprintln!("frame: {}", path.display());
 
+    // The passive sonar's display beside the scope (Q254) draws the same
+    // sound in its own colours: leave its rectangle out (with its labels).
+    let waterfall = pinger::waterfall::waterfall_rect(
+        &pinger::perception::WaterfallTuning::default(),
+        &pinger::hud::HudTuning::default(),
+        &pinger::crt::CrtLayout::new(
+            &pinger::crt::CrtTuning::default(),
+            on.size.as_vec2(),
+            pinger_core::CellCoord::new(0, 0),
+            Vec2::ZERO,
+            0.0,
+        ),
+    )
+    .map(|r| r.inflate(24.0));
     let (mut changed, mut blue) = (0usize, 0usize);
     for y in 0..on.size.y {
         for x in 0..on.size.x {
+            if waterfall.is_some_and(|r| r.contains(Vec2::new(x as f32, y as f32))) {
+                continue;
+            }
             let a = on.pixel(x, y).expect("in frame");
             let b = off.pixel(x, y).expect("in frame");
             if a[2] > b[2].saturating_add(20) {
