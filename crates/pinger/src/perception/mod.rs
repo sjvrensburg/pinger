@@ -16,6 +16,7 @@
 //! | [`sonar`] | [`SonarObservation`]: pings refused for lack of charge (the "dry click"): the last one and a count | P2-17 |
 //! | [`passive`] | [`AmbientSweep`] / [`PassiveObservation`]: the passive ambient sweep, a slow silent beam that faintly paints nearby walls, masked by the sub's own noise; [`PassiveRaster`] is how the scope shows it | P2-18 |
 //! | [`hearing`] | [`HearingState`]: what the sub's hydrophone hears, as [`HeardCue`]s (signature, band, level, SNR, quantised bearing and elevation, onset, duration; own sounds as `self` cues), delayed by the travel time and masked by the sub's own noise | P3-10 |
+//! | [`waterfall`] | [`BearingWaterfall`]: the passive sonar's bearing-time record, every heard contact at its bearing with time running down | Q254 |
 //! | [`bearing`] | [`BearingRing`]: the optional accessibility bearing ring, heard contacts as fading 30° arcs; [`SweepSmear`]: heard bearings smeared faintly on the passive sweep, out to its masked range | P5-06 |
 //! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
@@ -31,6 +32,7 @@ pub mod screen;
 pub mod screenshot;
 pub mod sonar;
 pub mod thermocline;
+pub mod waterfall;
 
 use bevy::prelude::*;
 
@@ -53,6 +55,7 @@ pub use thermocline::{
     CommsDropout, CrossingDirection, ThermoclineCrossed, ThermoclineFxTuning,
     ThermoclineObservation,
 };
+pub use waterfall::{BearingWaterfall, WaterfallRow, WaterfallTuning};
 
 use crate::acoustics::AcousticsSystems;
 use crate::determinism::DeterminismSystems;
@@ -113,8 +116,8 @@ pub enum PerceptionSystems {
 /// the echoes in flight), so it is hashed, and so is the [`AmbientSweep`]
 /// (its dots, beam and the own impulses still sounding), and the
 /// [`HearingState`] (active and recent cues, the ear, own impulses). The
-/// [`BearingRing`] and [`SweepSmear`] are presentation derived from the cues
-/// and the sweep, and are not hashed. The [`ThermoclineObservation`] and
+/// [`BearingRing`], [`SweepSmear`] and [`BearingWaterfall`] are presentation
+/// derived from the cues and the sweep, and are not hashed. The [`ThermoclineObservation`] and
 /// [`CommsDropout`] carry history (which side of each layer the sub is on),
 /// so they are hashed.
 pub struct PerceptionPlugin;
@@ -237,6 +240,14 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedUpdate,
                 bearing::derive_bearings
+                    .in_set(PerceptionSystems::Bearings)
+                    .run_if(in_state(AppState::Dive)),
+            )
+            .init_resource::<BearingWaterfall>()
+            .add_systems(OnExit(AppState::Dive), waterfall::clear_waterfall)
+            .add_systems(
+                FixedUpdate,
+                waterfall::derive_waterfall
                     .in_set(PerceptionSystems::Bearings)
                     .run_if(in_state(AppState::Dive)),
             )

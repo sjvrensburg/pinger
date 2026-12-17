@@ -487,6 +487,8 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
+it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;
 it shows only in `screenshot` frames). `haptics.enabled` (P5-07, bool, default on) and `haptics.intensity`
 (number 0–1, default 1) switch and scale a human's gamepad rumble; they change nothing an agent observes.

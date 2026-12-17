@@ -98,6 +98,7 @@ pub mod trench;
 pub mod tuning;
 pub mod vessel;
 pub mod viewer;
+pub mod waterfall;
 pub mod wave;
 
 /// The AI debug overlay (P3-08): dev tooling, compiled with `dev` (and in tests).

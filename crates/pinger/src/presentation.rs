@@ -10,6 +10,7 @@ impl Plugin for PingerPresentationPlugin {
         app.add_plugins((
             crate::crt::CrtPlugin,
             crate::fathometer::FathometerRenderPlugin,
+            crate::waterfall::WaterfallRenderPlugin,
             crate::hud::HudPlugin,
             crate::hud::LoadingScreenPlugin,
             crate::hud::MenuScreenPlugin,

@@ -1,0 +1,24 @@
+// The passive sonar's bearing-time record (pinger::perception::WaterfallTuning, Q254):
+// every sound the hydrophone hears from outside the sub, at its bearing, time running
+// down. Bearing only, never range. Low-band sounds (the Listener) are amber, the rest
+// green. Hot-reloads under `cargo dev`.
+(
+    // Seconds of history on the record, and seconds one row covers (at most 256 rows).
+    history_s: 60.0,
+    row_s: 0.25,
+    // A cue received at level_dim_db writes at min_intensity, rising to full at level_full_db.
+    level_dim_db: 55.0,
+    level_full_db: 100.0,
+    min_intensity: 0.3,
+    // The instrument's size, fractions of the screen height. It sits in the scope tube's
+    // right margin, between the life-support and systems readouts, and is narrowed to fit.
+    width: 0.26,
+    height: 0.46,
+    // A full-intensity trace, phosphor persistence units (shown as 1 - exp(-gain x)).
+    brightness: 1.6,
+    // How much of its brightness the oldest row keeps.
+    oldest_share: 0.35,
+    // The receiver's background hiss, and the grid and frame, persistence units.
+    noise: 0.03,
+    grid_brightness: 0.05,
+)

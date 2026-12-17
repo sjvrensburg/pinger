@@ -151,6 +151,17 @@ Notes:
   hydrophone hears (never the sub's own sounds, nothing masked by its noise),
   so it gives no more than listening does. Tunables in
   `assets/tuning/bearing_ring.ron`. Saved with the other settings.
+* **Passive sonar** (Q254): the bearing-time record beside the scope, right
+  of it between the life-support and systems readouts. Every sound the
+  hydrophone hears from outside the sub writes a trace at its bearing
+  (south, west, north in the middle, east, south); time runs down, now at
+  the top, a minute ago at the bottom, a line every 10 s. Low sounds (the
+  Listener's body and calls) are amber, everything else green; louder is
+  brighter. The triangle above it is the sub's own heading. It gives a
+  bearing and never a range: a steady trace that brightens is closing, a
+  trace that drifts across is passing or circling, and your own noise hides
+  quiet sounds from it as it does from your ears. Tunables in
+  `assets/tuning/waterfall.ron`.
 * **Rumble** (P5-07): a gamepad rumbles on hull impacts (a ram low and
   heavy, a scrape light and high), on a ballast blow, and with a slow low
   pulse while the Listener's presence is heard, stronger and quicker the
