@@ -53,7 +53,7 @@ struct PhosphorSlot {
     reflection: f32,    // offset  0
     lifetime: f32,      // offset  4
     inv_lifetime: f32,  // offset  8
-    _pad0: u32,         // offset 12
+    body: u32,          // offset 12, 1: a creature's body, opaque to the scope
 }                       // size 16 (uniform array stride 16)
 
 // keep in sync with pinger_acoustics::phosphor::PhosphorPing
@@ -190,15 +190,15 @@ fn is_solid(cell: u32) -> bool {
 }
 
 // keep in sync with pinger_acoustics::phosphor::edge_slot
-// Strongest solid reflector among [W, E, S, N]; ties go to the first. NO_EDGE if none.
+// Strongest opaque (solid or body) reflector among [W, E, S, N]; ties go to the first. NO_EDGE if none.
 fn edge_slot(nb: vec4<u32>) -> u32 {
     var faces = array<u32, 4>(material[nb.x], material[nb.y], material[nb.z], material[nb.w]);
     var edge = NO_EDGE;
     var best_r = -1.0;
     for (var j = 0u; j < 4u; j = j + 1u) {
         let c = faces[j];
-        if is_solid(c) {
-            let s = palette_slot(c);
+        let s = palette_slot(c);
+        if is_solid(c) || params.slots[s].body != 0u {
             let r = params.slots[s].reflection;
             if r > best_r {
                 edge = s;
@@ -302,6 +302,15 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
     var out = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u);
     if is_solid(cell) {
         return out;
+    }
+    if params.slots[palette_slot(cell)].body != 0u {
+        // A creature's body: dark, and locked for the newest ping that reached it.
+        var body_ping = prev.ping;
+        let body_id = arming_ping(world);
+        if body_id != 0u {
+            body_ping = body_id;
+        }
+        return PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, body_ping, 0.0, 1u);
     }
     let edge = edge_slot(nb);
     var gain: f32;

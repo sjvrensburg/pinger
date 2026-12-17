@@ -1,7 +1,7 @@
 // The Listener's body effects (P3-06a, crates/pinger/src/ai/listener_body.rs):
-// how the one big creature shows in what the sub perceives. It is never drawn:
-// a void in pings when it is in the sub's slice, an amber outline and a
-// fathometer blip when it is 20-40 m above or below. Hot-reloads under `cargo dev`.
+// how the one big creature shows in what the sub perceives. In the sub's slice a
+// ping outlines it and vanishes into it (Q253); 20-40 m above or below it is an
+// amber outline and a fathometer blip. Hot-reloads under `cargo dev`.
 (
     // Footprint ellipse, metres: long axis along its heading, then across.
     length_m: 30.0,
@@ -23,4 +23,21 @@
     contact_cooldown_s: 8.0,
     // A contact feels (jolt, rumble) and sounds (the thud) like a ram at this speed.
     contact_feel_speed_mps: 4.0,
+    // How the small creatures show on the scope (Q253): body cells in the wave
+    // window, outlined where a ping's front passes (never between pings).
+    echoes: (
+        // In the picture while within this many metres of the sub's slice.
+        band_m: 5.0,
+        // Radius of a Latcher's mark, metres (its real body is 0.6 m: one cell
+        // would be a 3-pixel speck).
+        latcher_radius_m: 1.2,
+        // A full shoal is a cloud of single fish this many metres in radius;
+        // it shrinks as the Listener eats it.
+        shoal_radius_m: 8.0,
+        // Share of the cloud's cells holding a fish at its centre (thinner
+        // towards the rim).
+        shoal_fill: 0.35,
+        // Seconds between rearrangements of the fish (the shimmer).
+        shoal_shimmer_s: 0.5,
+    ),
 )

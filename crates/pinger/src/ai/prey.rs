@@ -35,9 +35,11 @@
 //!    (`fauna/prey/brain`), respawn.
 //!
 //! # Fairness (ADR 0008)
-//! The pilot perceives swarms only as hydrophone cues (`chatterer.click`,
-//! `listener.kill`); they leave no mark on the scope. The oracle and the
-//! replay viewer's spectator map show them.
+//! The pilot perceives swarms as hydrophone cues (`chatterer.click`,
+//! `listener.kill`) and, since Q253, as a cloud of specks on the scope where
+//! a ping's front passes a shoal in the sub's slice
+//! (`listener_body::shoal_cells`); nothing shows between pings. The oracle
+//! and the replay viewer's spectator map show them always.
 //!
 //! # Determinism
 //! Every swarm is hashed in `DeterminismSystems::Contribute` ("prey"),

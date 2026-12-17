@@ -280,7 +280,7 @@ fn phosphor_structs_match_rust_twins() {
             ("reflection", offset_of!(PhosphorSlot, reflection)),
             ("lifetime", offset_of!(PhosphorSlot, lifetime)),
             ("inv_lifetime", offset_of!(PhosphorSlot, inv_lifetime)),
-            ("_pad0", offset_of!(PhosphorSlot, _pad)),
+            ("body", offset_of!(PhosphorSlot, body)),
         ],
     );
     assert_struct(

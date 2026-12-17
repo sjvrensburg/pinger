@@ -856,6 +856,7 @@ fn perf_listener_overlay() {
                 refill: i == 0,
                 bodies: &[b],
                 tuning: &tuning,
+                marks: &[],
             },
             &mut m,
         );

@@ -117,7 +117,7 @@ pub mod perception;
 pub mod prey;
 
 pub use listener_body::{
-    BodyPresence, Footprint, ListenerBody, ListenerBodyPlugin, ListenerBodySystems,
+    BodyPresence, EchoTuning, Footprint, ListenerBody, ListenerBodyPlugin, ListenerBodySystems,
     ListenerBodyTuning, ListenerContact, ListenerOverlay, OverlayInput, OverlayStats,
 };
 

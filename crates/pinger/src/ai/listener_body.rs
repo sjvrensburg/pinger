@@ -1,12 +1,14 @@
 //! The Listener's body effects (P3-06a): how the one large creature shows up
 //! in what the sub perceives, kept apart from its brain.
 //!
-//! The Listener is never drawn. It is perceived **only** through what it does
-//! to sound (ADR 0008: fair observations never carry its position):
+//! The Listener is never drawn as a marker. It is perceived **only** through
+//! what it does to sound (ADR 0008: fair observations never carry its
+//! position). Since Q253 a ping also outlines it, and the small creatures
+//! show the same way (see "Echoes" below):
 //!
 //! | Where the body is, relative to the active slice | Effect |
 //! |---|---|
-//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its footprint is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark |
+//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its footprint is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark; the ping's front lights its outline (Q253) |
 //! | [`ghost_min_m`](ListenerBodyTuning::ghost_min_m)–[`ghost_max_m`](ListenerBodyTuning::ghost_max_m) (20–40 m) above or below | **ghost presence**: its projected footprint is written into the ghost slice on its side, so a ping's front draws its outline in amber dashes (P2-10); and an own ping whose sounder beam catches it gets a fathometer echo blip (P2-11) |
 //! | anywhere else | nothing |
 //!
@@ -60,8 +62,28 @@
 //! (rock 0.92: energy −14 to −10 dB, against −0.7 dB), and a rock wall
 //! behind it returns 0.004–0.02 of the incident amplitude through it (open
 //! water: 0.92), i.e. −34 to −48 dB. In the scope the weak edge return
-//! never beats the first arrival that armed the water cells in front, so it
-//! draws nothing, and the walls behind stay dark (open question Q45).
+//! never beats the first arrival that armed the water cells in front, so the
+//! echo itself draws nothing, and the walls behind stay dark (open question
+//! Q45).
+//!
+//! # Echoes (Q253)
+//!
+//! The absorber is a *body material* (`MaterialId::is_body`): the phosphor
+//! treats a body cell like a wall although the solver does not. The cell is
+//! dark, and the water cells around it light on a ping's first arrival with
+//! the material's reflection and hold (`pinger_acoustics::phosphor`). So a
+//! ping paints the Listener as a lit outline around a dark body, where it
+//! was when the front passed; between pings nothing shows.
+//!
+//! The small creatures are painted the same way, through
+//! [`OverlayInput::marks`] ([`EchoTuning`]): a Latcher within `band_m` of the
+//! slice is a small disc of flesh ([`latcher_cells`]; not while it holds the
+//! hull), and a Chatterer shoal is a cloud of single
+//! [`MaterialId::Shoal`] cells ([`shoal_cells`]) that rearranges every
+//! `shoal_shimmer_s` and shrinks as the shoal is eaten. Marks never replace
+//! rock or a Listener's cells. They change nothing but the wave window: no
+//! rule reads them, and the passive sweep (which reads the trench's own
+//! slice) never shows them. They are hashed with the overlay.
 //!
 //! # Ghost presence
 //!
@@ -121,7 +143,8 @@ use pinger_vessel::{MotionTuning, NoiseTuning};
 use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
-use crate::ai::creature::Creature;
+use crate::ai::creature::{Creature, Species};
+use crate::ai::prey::Prey;
 use crate::ai::{brain_tuning, sector_index};
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
@@ -177,6 +200,147 @@ pub struct ListenerBodyTuning {
     /// A contact is felt (jolt, rumble, `ImpactObservation`) and heard (the
     /// impact thud) like a ram at this speed, m/s.
     pub contact_feel_speed_mps: f32,
+    /// How the small creatures show on the scope (Q253).
+    pub echoes: EchoTuning,
+}
+
+/// How the Latcher and the Chatterer shoals show on the scope (Q253): body
+/// cells written into the wave window, which a ping's front outlines.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EchoTuning {
+    /// A creature is in the picture while its depth is within this many
+    /// metres of the active slice.
+    pub band_m: f32,
+    /// Radius of a Latcher's mark, metres (0: Latchers never show).
+    pub latcher_radius_m: f32,
+    /// Radius of a full shoal's cloud of fish, metres (0: shoals never show).
+    pub shoal_radius_m: f32,
+    /// Share of the cloud's cells that hold a fish, for a full shoal
+    /// (`0..=1`); it thins out towards the rim and with the members eaten.
+    pub shoal_fill: f32,
+    /// Seconds between rearrangements of the fish inside the cloud (> 0).
+    pub shoal_shimmer_s: f32,
+}
+
+impl Default for EchoTuning {
+    fn default() -> Self {
+        Self {
+            band_m: 5.0,
+            latcher_radius_m: 1.2,
+            shoal_radius_m: 8.0,
+            shoal_fill: 0.35,
+            shoal_shimmer_s: 0.5,
+        }
+    }
+}
+
+impl EchoTuning {
+    fn validate(&self) -> Result<(), String> {
+        let non_negative = [
+            ("echoes.band_m", self.band_m),
+            ("echoes.latcher_radius_m", self.latcher_radius_m),
+            ("echoes.shoal_radius_m", self.shoal_radius_m),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && (0.0..=64.0).contains(&v)) {
+                return Err(format!("{name} {v} outside 0..=64"));
+            }
+        }
+        if !(0.0..=1.0).contains(&self.shoal_fill) {
+            return Err(format!(
+                "echoes.shoal_fill {} outside 0..=1",
+                self.shoal_fill
+            ));
+        }
+        if !(self.shoal_shimmer_s.is_finite() && self.shoal_shimmer_s > 0.0) {
+            return Err(format!(
+                "echoes.shoal_shimmer_s {} must be > 0",
+                self.shoal_shimmer_s
+            ));
+        }
+        Ok(())
+    }
+
+    /// The shoals' arrangement number at `tick`: it changes every
+    /// `shoal_shimmer_s`.
+    pub fn shimmer_phase(&self, tick: u64) -> u64 {
+        let period = (f64::from(self.shoal_shimmer_s) * FIXED_TICK_HZ)
+            .round()
+            .max(1.0) as u64;
+        tick / period
+    }
+}
+
+/// A body cell of a Latcher: flesh, like the Listener's.
+pub const LATCHER_CELL: Cell = ABSORBER_CELL;
+
+/// A body cell of a shoal: one fish.
+pub const SHOAL_CELL: Cell = Cell {
+    material: MaterialId::Shoal as u8,
+    density: 0,
+};
+
+/// The cells of a Latcher's mark at `pos`: those whose centre lies within
+/// `radius_m`, and always the cell it is in (row-major).
+pub fn latcher_cells(pos: TrenchPos, radius_m: f32) -> Vec<CellCoord> {
+    if radius_m <= 0.0 {
+        return Vec::new();
+    }
+    let centre = Vec2::new(pos.x, pos.y);
+    let home = CellCoord::from_world(centre);
+    let r = (radius_m / CELL_SIZE_M).ceil() as i32;
+    let mut out = Vec::new();
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let c = CellCoord::new(home.0.x + dx, home.0.y + dy);
+            if c == home || c.center().distance(centre) <= radius_m {
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// The fish of shoal `id` at `pos` (row-major): a cloud of single cells
+/// within `radius_m * sqrt(share)` of the shoal's cell, `share` being the
+/// members left (`0..=1`). A cell holds a fish with probability
+/// `fill * (1 - (d / radius)^2)`, decided by a hash of the shoal, the cell's
+/// offset and `phase` (no RNG state: the same inputs give the same cloud).
+pub fn shoal_cells(
+    id: u32,
+    pos: TrenchPos,
+    share: f32,
+    phase: u64,
+    tuning: &EchoTuning,
+) -> Vec<CellCoord> {
+    let radius = tuning.shoal_radius_m * share.clamp(0.0, 1.0).sqrt();
+    if !(radius > 0.0 && tuning.shoal_fill > 0.0) {
+        return Vec::new();
+    }
+    let home = CellCoord::from_world(Vec2::new(pos.x, pos.y));
+    let r = (radius / CELL_SIZE_M).ceil() as i32;
+    let mut out = Vec::new();
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let d2 = (dx * dx + dy * dy) as f32 * (CELL_SIZE_M * CELL_SIZE_M);
+            let rim = 1.0 - d2 / (radius * radius);
+            if rim <= 0.0 {
+                continue;
+            }
+            let mut h = StableHasher::new();
+            h.write_u64(u64::from(id))
+                .write_u64(phase)
+                .write_u64(dx as i64 as u64)
+                .write_u64(dy as i64 as u64);
+            // 24 bits of the hash as a number in 0..1.
+            let roll = (h.finish() >> 40) as f32 / (1u64 << 24) as f32;
+            if roll < tuning.shoal_fill * rim {
+                out.push(CellCoord::new(home.0.x + dx, home.0.y + dy));
+            }
+        }
+    }
+    out
 }
 
 impl Default for ListenerBodyTuning {
@@ -192,6 +356,7 @@ impl Default for ListenerBodyTuning {
             contact_damage_pct: 33.0,
             contact_cooldown_s: 8.0,
             contact_feel_speed_mps: 4.0,
+            echoes: EchoTuning::default(),
         }
     }
 }
@@ -245,7 +410,7 @@ impl ListenerBodyTuning {
                 self.contact_damage_pct
             ));
         }
-        Ok(())
+        self.echoes.validate()
     }
 
     /// The cooldown as whole fixed ticks.
@@ -526,7 +691,10 @@ pub struct ListenerOverlay {
     key: Option<StreamKey>,
     /// Absorber cells in the active window (row-major, deduplicated).
     absence: Vec<CellCoord>,
-    /// The active window with them written, while there are any.
+    /// The small creatures' body cells in the active window (row-major, one
+    /// entry per cell, never a cell of `absence`; Q253).
+    marks: Vec<(CellCoord, Cell)>,
+    /// The active window with both written, while there are any.
     window: Option<Arc<Vec<Cell>>>,
     /// Footprint ghost cells per layer (above, below).
     ghost: [Vec<CellCoord>; 2],
@@ -548,6 +716,10 @@ pub struct OverlayInput<'a> {
     pub bodies: &'a [ListenerBody],
     /// The tunables in force.
     pub tuning: &'a ListenerBodyTuning,
+    /// Body cells of the small creatures in the slice (a Latcher's flesh, a
+    /// shoal's fish; Q253), in any order. Cells outside the window, on rock
+    /// or under a Listener are dropped; the first entry for a cell wins.
+    pub marks: &'a [(CellCoord, Cell)],
 }
 
 /// Index of a ghost layer in the two-element arrays.
@@ -598,9 +770,15 @@ impl ListenerOverlay {
         &self.ghost[layer_index(layer)]
     }
 
-    /// Nothing is overlaid (no absorber or ghost cells).
+    /// The small creatures' body cells written into the active window this
+    /// tick.
+    pub fn mark_cells(&self) -> &[(CellCoord, Cell)] {
+        &self.marks
+    }
+
+    /// Nothing is overlaid (no body or ghost cells).
     pub fn is_idle(&self) -> bool {
-        self.absence.is_empty() && self.ghost.iter().all(Vec::is_empty)
+        self.absence.is_empty() && self.marks.is_empty() && self.ghost.iter().all(Vec::is_empty)
     }
 
     /// Forget everything (a dive ended).
@@ -621,6 +799,7 @@ impl ListenerOverlay {
             refill,
             bodies,
             tuning,
+            marks: wanted,
         } = *input;
         let Some(active) = stream.active() else {
             return;
@@ -646,33 +825,54 @@ impl ListenerOverlay {
             }
         }
         normalise(&mut absence);
-        if !(absence.is_empty() && self.absence.is_empty()) {
+        let key_of = |c: &CellCoord| (c.0.y, c.0.x);
+        let mut marks: Vec<(CellCoord, Cell)> = wanted
+            .iter()
+            .copied()
+            .filter(|(c, _)| {
+                window_rect.contains(*c)
+                    && !is_solid(active[c.toroidal_index(n)], solid_min)
+                    && absence.binary_search_by_key(&key_of(c), key_of).is_err()
+            })
+            .collect();
+        // Stable, so the first entry for a cell stays first.
+        marks.sort_by_key(|(c, _)| key_of(c));
+        marks.dedup_by_key(|(c, _)| *c);
+        let none = absence.is_empty() && marks.is_empty();
+        if !(none && self.absence.is_empty() && self.marks.is_empty()) {
             self.stats.active_ticks += 1;
-            let changed = absence != self.absence;
+            let changed = absence != self.absence || marks != self.marks;
             if fresh || changed {
-                self.window = (!absence.is_empty()).then(|| {
+                self.window = (!none).then(|| {
                     let mut w = Vec::clone(active);
                     for c in &absence {
                         w[c.toroidal_index(n)] = ABSORBER_CELL;
                     }
+                    for (c, cell) in &marks {
+                        w[c.toroidal_index(n)] = *cell;
+                    }
                     self.stats.rebuilds += 1;
-                    self.stats.cells_written += absence.len() as u64;
+                    self.stats.cells_written += (absence.len() + marks.len()) as u64;
                     Arc::new(w)
                 });
             }
-            if changed
-                && !whole
-                && let Some(r) =
-                    bbox(&self.absence, &absence).and_then(|r| intersect(r, window_rect))
-            {
-                self.stats.patches += 1;
-                self.stats.patch_cells += r.area() as u64;
-                material.patched.push(r);
+            if changed && !whole {
+                let coords = |m: &[(CellCoord, Cell)]| -> Vec<CellCoord> {
+                    m.iter().map(|(c, _)| *c).collect()
+                };
+                let old = [self.absence.as_slice(), &coords(&self.marks)].concat();
+                let new = [absence.as_slice(), &coords(&marks)].concat();
+                if let Some(r) = bbox(&old, &new).and_then(|r| intersect(r, window_rect)) {
+                    self.stats.patches += 1;
+                    self.stats.patch_cells += r.area() as u64;
+                    material.patched.push(r);
+                }
             }
             if let Some(w) = &self.window {
                 material.window = w.clone();
             }
             self.absence = absence;
+            self.marks = marks;
         }
 
         // Ghost presence in the ghost slices.
@@ -739,6 +939,15 @@ impl ListenerOverlay {
             None => h.write_bool(false),
         };
         h.write_u64(digest(&words(&self.absence)));
+        // Only when there are any, so dives without them keep their checksums.
+        if !self.marks.is_empty() {
+            let marks: Vec<u32> = self
+                .marks
+                .iter()
+                .flat_map(|(c, cell)| [c.0.x as u32, c.0.y as u32, u32::from(cell.material)])
+                .collect();
+            h.write_u64(digest(&marks));
+        }
         for g in &self.ghost {
             h.write_u64(digest(&words(g)));
         }
@@ -844,13 +1053,25 @@ fn apply_overlay(
     window: Res<WaveWindow>,
     stream: Res<SliceStream>,
     tuning: Res<Tuned<ListenerBodyTuning>>,
+    fauna: Option<Res<Tuned<crate::ai::CreatureTuning>>>,
+    tick: Res<SimTick>,
     bodies: Query<&ListenerBody>,
+    creatures: Query<&Creature>,
+    prey: Query<&Prey>,
     mut material: ResMut<StreamedMaterial>,
     mut overlay: ResMut<ListenerOverlay>,
 ) {
     let n = settings.grid_size;
     let whole = UVec2::splat(n);
     let bodies = sorted(&bodies);
+    let marks = small_creature_marks(
+        stream.depth(),
+        tick.0,
+        &tuning.echoes,
+        fauna.as_deref().map(|f| f.chatterer.members),
+        &creatures,
+        &prey,
+    );
     overlay.apply(
         &OverlayInput {
             stream: &stream,
@@ -858,9 +1079,50 @@ fn apply_overlay(
             refill: window.entered.iter().any(|r| r.size == whole),
             bodies: &bodies,
             tuning: &tuning,
+            marks: &marks,
         },
         &mut material,
     );
+}
+
+/// The body cells of the Latchers and shoals within the echo band of the
+/// slice at `depth` (Q253), in id order: Latchers first, then shoals. A
+/// Latcher holding the hull is left out (it is on the sub, where the pings
+/// start).
+fn small_creature_marks(
+    depth: f32,
+    tick: u64,
+    tuning: &EchoTuning,
+    full_shoal: Option<u32>,
+    creatures: &Query<&Creature>,
+    prey: &Query<&Prey>,
+) -> Vec<(CellCoord, Cell)> {
+    let in_band = |z: f32| (z - depth).abs() <= tuning.band_m;
+    let mut latchers: Vec<&Creature> = creatures
+        .iter()
+        .filter(|c| c.species == Species::Latcher && c.attached.is_none() && in_band(c.body.pos.z))
+        .collect();
+    latchers.sort_by_key(|c| c.id);
+    let mut out: Vec<(CellCoord, Cell)> = latchers
+        .iter()
+        .flat_map(|c| latcher_cells(c.body.pos, tuning.latcher_radius_m))
+        .map(|c| (c, LATCHER_CELL))
+        .collect();
+    let mut shoals: Vec<&Prey> = prey
+        .iter()
+        .filter(|p| p.alive() && in_band(p.body.pos.z))
+        .collect();
+    shoals.sort_by_key(|p| p.id);
+    let phase = tuning.shimmer_phase(tick);
+    for p in shoals {
+        let share = full_shoal.map_or(1.0, |full| p.members as f32 / full.max(1) as f32);
+        out.extend(
+            shoal_cells(p.id.0, p.body.pos, share, phase, tuning)
+                .into_iter()
+                .map(|c| (c, SHOAL_CELL)),
+        );
+    }
+    out
 }
 
 /// `OnExit(Dive)`: the overlay starts over with the next dive.

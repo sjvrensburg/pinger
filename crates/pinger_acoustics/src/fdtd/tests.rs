@@ -482,9 +482,6 @@ fn absorber_slab_returns(lambda: f32, thick: i32) -> (f32, f32) {
 /// the slab the wall returns 0.82-0.92.
 #[test]
 fn absorber_swallows_pings_and_hides_the_wall_behind() {
-    let pal = MaterialPalette::default();
-    let abs = pal.get(MaterialId::Absorber);
-    assert_eq!(abs.phosphor_hold, 0.0, "never glows");
     assert!(!is_solid(
         Cell {
             material: MaterialId::Absorber as u8,

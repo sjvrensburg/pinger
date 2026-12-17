@@ -85,11 +85,16 @@
 //! the texel from the last frame. Floats are `f32`, `ping` and `locked` `u32`,
 //! distances `i32`:
 //! ```text
+//! opaque(c) = solid(c) || slots[slot(c)].body != 0     (a wall, or a creature's body, Q253)
 //! solid cell:  out = DARK (every field 0)
+//! body cell (not solid, slots[slot(i)].body != 0):
+//!   ping = prev.ping
+//!   (arm as in step 2 below: ping = the newest ping that reaches the cell)
+//!   out = (0, 0, 0, 0, 0, ping, 0, 1)                    (dark, and locked for that ping)
 //! water cell:
 //!   edge = NONE; best_r = -1.0
 //!   for j in [W, E, S, N]:
-//!       if solid(j) { s = slot(j); if slots[s].reflection > best_r { edge = s; best_r = slots[s].reflection } }
+//!       if opaque(j) { s = slot(j); if slots[s].reflection > best_r { edge = s; best_r = slots[s].reflection } }
 //!   if edge != NONE { gain = edge_gain * slots[edge].reflection; d = edge }
 //!   else            { gain = water_gain;                         d = slot(i) }
 //!   ret = env * gain
@@ -171,6 +176,17 @@
 //! * **Solid cells show nothing** and their texel is held at zero. The lit
 //!   outline is the row of water cells along the wall (one cell, 1 m, thick).
 //!   A cell that turns solid loses its glow at once.
+//! * **Bodies** (Q253). A creature's body is written into the material
+//!   window as a *body material* (`MaterialId::is_body`: flesh, a shoal's
+//!   fish) over water. The solver never treats it as a wall (it is not
+//!   solid), but here it counts as one: the body cell is dark, and the water
+//!   cells around it are edge cells that light on a ping's first arrival
+//!   with the body material's reflection and hold. So a ping paints a
+//!   creature's outline where it was when the front passed, and nothing
+//!   shows between pings. Unlike a solid cell, a body cell keeps its arming:
+//!   it is locked for the newest ping that reached it, so the water a moving
+//!   body uncovers stays dark until the next ping (reverberation cannot
+//!   light it).
 //! * **Amber** (ghost contours, P2-10) shares the green glow's arming: a
 //!   contour cell lights only on a rising strike of a ping's first arrival
 //!   (the same `ret > arm_peak` test, before the cell locks) whose envelope
@@ -213,7 +229,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec2, UVec2, Vec2};
 use pinger_core::units::CELL_SIZE_M;
-use pinger_core::{Cell, CellCoord, MaterialPalette};
+use pinger_core::{Cell, CellCoord, MaterialId, MaterialPalette};
 use serde::{Deserialize, Serialize};
 
 use crate::fdtd::WaveGrid;
@@ -316,7 +332,7 @@ impl PhosphorTuning {
 ///     reflection: f32,    // offset  0
 ///     lifetime: f32,      // offset  4
 ///     inv_lifetime: f32,  // offset  8
-///     _pad0: u32,         // offset 12
+///     body: u32,          // offset 12
 /// }                       // size 16 (uniform array stride 16)
 /// ```
 #[repr(C)]
@@ -329,8 +345,9 @@ pub struct PhosphorSlot {
     pub lifetime: f32,
     /// `1 / lifetime` (0 when `lifetime` is 0).
     pub inv_lifetime: f32,
-    /// Padding to 16 bytes (the uniform array stride).
-    pub _pad: u32,
+    /// 1 for a body material (`MaterialId::is_body`): opaque to the scope
+    /// although the solver does not treat it as a wall. Else 0.
+    pub body: u32,
 }
 
 /// One recent ping as the phosphor sees it this frame (WGSL twin
@@ -464,7 +481,7 @@ pub struct PhosphorFrame<'a> {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
 pub struct PhosphorParams {
-    /// Slot `i` holds `MaterialId` `i`; slots 5..8 are zero (dark at once).
+    /// Slot `i` holds `MaterialId` `i`; the padding slots are zero (dark at once).
     pub slots: [PhosphorSlot; PALETTE_SLOTS],
     /// The newest pings, newest first; `ping_count` of them are valid.
     pub pings: [PhosphorPing; PHOSPHOR_PINGS],
@@ -525,7 +542,11 @@ impl PhosphorParams {
         frame: &PhosphorFrame<'_>,
     ) -> Self {
         let mut slots = [PhosphorSlot::default(); PALETTE_SLOTS];
-        for (slot, m) in slots.iter_mut().zip(palette.entries.iter()) {
+        for ((slot, m), id) in slots
+            .iter_mut()
+            .zip(palette.entries.iter())
+            .zip(MaterialId::ALL)
+        {
             let lifetime = if m.phosphor_hold.is_finite() && m.phosphor_hold > 0.0 {
                 tuning.glow_lifetime_s * m.phosphor_hold
             } else {
@@ -535,7 +556,7 @@ impl PhosphorParams {
                 reflection: m.reflection,
                 lifetime,
                 inv_lifetime: if lifetime > 0.0 { 1.0 / lifetime } else { 0.0 },
-                _pad: 0,
+                body: u32::from(id.is_body()),
             };
         }
         let mut pings = [PhosphorPing::default(); PHOSPHOR_PINGS];
@@ -643,8 +664,8 @@ pub fn edge_slot(params: &PhosphorParams, neighbours: [Cell; 4]) -> Option<usize
     let mut edge = None;
     let mut best_r = -1.0f32;
     for c in neighbours {
-        if u32::from(c.density) >= params.solid_density_min {
-            let s = palette_slot(c.material);
+        let s = palette_slot(c.material);
+        if u32::from(c.density) >= params.solid_density_min || params.slots[s].body != 0 {
             let r = params.slots[s].reflection;
             if r > best_r {
                 edge = Some(s);
@@ -700,6 +721,21 @@ pub fn phosphor_cell(
 ) -> PhosphorTexel {
     if u32::from(cell.density) >= params.solid_density_min {
         return PhosphorTexel::DARK;
+    }
+    if params.slots[palette_slot(cell.material)].body != 0 {
+        // A creature's body: dark, and locked for the newest ping that
+        // reached it, so the water it uncovers waits for the next ping.
+        let mut ping = prev.ping;
+        if let Some(id) = arming_ping(params, at)
+            && id != 0
+        {
+            ping = id;
+        }
+        return PhosphorTexel {
+            ping,
+            locked: 1,
+            ..PhosphorTexel::DARK
+        };
     }
     let edge = edge_slot(params, neighbours);
     let (gain, d) = match edge {

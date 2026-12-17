@@ -114,7 +114,7 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorSlot, reflection), 0);
     assert_eq!(offset_of!(PhosphorSlot, lifetime), 4);
     assert_eq!(offset_of!(PhosphorSlot, inv_lifetime), 8);
-    assert_eq!(offset_of!(PhosphorSlot, _pad), 12);
+    assert_eq!(offset_of!(PhosphorSlot, body), 12);
 
     assert_eq!(size_of::<PhosphorPing>(), 16);
     assert_eq!(offset_of!(PhosphorPing, cell), 0);
@@ -260,14 +260,14 @@ fn build_fills_slots_and_pings() {
         let m = pal.get(id);
         assert_eq!(s.reflection, m.reflection);
         assert_eq!(s.lifetime, t.glow_lifetime_s * m.phosphor_hold);
-        // A hold of 0 (the Listener's absorber) never glows: no inverse.
+        // A hold of 0 never glows: no inverse.
         let inv = if s.lifetime > 0.0 {
             1.0 / s.lifetime
         } else {
             0.0
         };
         assert_eq!(s.inv_lifetime, inv);
-        assert_eq!(s._pad, 0);
+        assert_eq!(s.body, u32::from(id.is_body()));
     }
     for slot in MaterialId::COUNT..PALETTE_SLOTS {
         assert_eq!(p.slots[slot], PhosphorSlot::default());
@@ -579,12 +579,12 @@ fn near_wall_uses_the_strongest_reflector() {
     assert_eq!(edge_slot(&p, [silt, rock, rock, Cell::WATER]), Some(1));
     assert_eq!(edge_slot(&p, [Cell::WATER; 4]), None);
     let junk = Cell {
-        material: 6,
+        material: 7,
         density: 255,
     };
     assert_eq!(
         edge_slot(&p, [junk, Cell::WATER, Cell::WATER, Cell::WATER]),
-        Some(6)
+        Some(7)
     );
     assert_eq!(
         edge_slot(&p, [junk, silt, Cell::WATER, Cell::WATER]),
@@ -603,6 +603,74 @@ fn a_cell_that_turns_solid_goes_dark() {
     mat[CellCoord::new(4, 4).toroidal_index(8)] = Cell::solid(MaterialId::Rock);
     frame(&mut g, &mat, 0.0, &p);
     assert_eq!(texel(&g, 4, 4), PhosphorTexel::DARK);
+}
+
+/// A creature's body (Q253) is not solid, but the scope outlines it: the body
+/// cell is dark, the water around it lights with the body material's
+/// reflection and hold, and the water a moving body uncovers stays dark until
+/// the next ping.
+#[test]
+fn a_ping_outlines_a_body_and_its_wake_stays_dark() {
+    let body = |m: MaterialId| Cell {
+        material: m as u8,
+        density: 0,
+    };
+    let mut g = PhosphorGrid::new(16, CellCoord::new(0, 0));
+    let dt = 0.1;
+    let p = params_for(&g, &tuning(), &WaveTiming::default(), dt, Vec2::ZERO);
+    let at = |x: i32, y: i32| CellCoord::new(x, y).toroidal_index(16);
+    let mut mat = vec![Cell::WATER; 256];
+    mat[at(4, 4)] = body(MaterialId::Absorber);
+    mat[at(10, 10)] = body(MaterialId::Shoal);
+    let env = 0.5;
+    frame(&mut g, &mat, env, &p);
+    let pal = MaterialPalette::default();
+    let flesh = pal.get(MaterialId::Absorber).reflection;
+    let fish = pal.get(MaterialId::Shoal).reflection;
+    // The bodies are dark and locked for the ping; their four neighbours
+    // show an edge return, brighter than the open water's.
+    for (x, y, r) in [(4, 4, flesh), (10, 10, fish)] {
+        let t = texel(&g, x, y);
+        assert_eq!((t.green, t.peak, t.ping, t.locked), (0.0, 0.0, 1, 1));
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            assert_eq!(texel(&g, x + dx, y + dy).peak, env * (3.0 * r));
+        }
+    }
+    assert_eq!(texel(&g, 7, 7).peak, env * 0.35);
+    assert!(3.0 * fish > 0.35 * 2.0, "a fish stands out from the water");
+    // The edge fades like the body's material: a fish's speck is brief.
+    let hold = |m: MaterialId| p.slots[m as usize].lifetime;
+    assert!(hold(MaterialId::Shoal) < hold(MaterialId::Absorber));
+
+    // The flesh moves one cell east. Loud reverberation follows, but the
+    // cell it uncovered is locked for ping 1 and stays dark; its new edge
+    // cells were locked or keep their glow, never a brighter one.
+    let before = texel(&g, 6, 4).peak;
+    mat[at(4, 4)] = Cell::WATER;
+    mat[at(5, 4)] = body(MaterialId::Absorber);
+    frame(&mut g, &mat, 0.0, &p);
+    for _ in 0..40 {
+        frame(&mut g, &mat, 0.0, &p);
+    }
+    frame(&mut g, &mat, 2.0, &p);
+    assert_eq!(g.green_at(CellCoord::new(4, 4)), 0.0);
+    assert_eq!(g.green_at(CellCoord::new(5, 4)), 0.0);
+    assert!(texel(&g, 6, 4).peak <= before);
+
+    // The next ping outlines the body where it is now, and lights the
+    // uncovered cell as its west edge.
+    let p2 = params_with(
+        &g,
+        &tuning(),
+        &WaveTiming::default(),
+        dt,
+        Vec2::ZERO,
+        &[everywhere(2), everywhere(1)],
+    );
+    frame(&mut g, &mat, env, &p2);
+    assert_eq!(texel(&g, 4, 4).peak, env * (3.0 * flesh));
+    assert_eq!(texel(&g, 6, 4).peak, env * (3.0 * flesh));
+    assert_eq!(texel(&g, 5, 4).green, 0.0);
 }
 
 /// Ghost slices of `size` ghost cells at ghost `origin`, solid where

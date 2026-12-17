@@ -19,11 +19,15 @@
         (reflection: 0.98, absorption: 0.005, ambient_noise: 0.0, phosphor_hold: 1.8),
         // 4 Vent: noisy, partly reflective
         (reflection: 0.6, absorption: 0.15, ambient_noise: 0.8, phosphor_hold: 0.8),
-        // 5 Absorber: the Listener's acoustic absence (P3-06a). Never in a trench
-        // volume: written over water in the wave window while the Listener is in the
-        // slice. Never solid, so reflection is unused; phosphor_hold 0 = never glows.
-        // 0.2 (at Courant 0.8) sends back 16-23 % of a ping's amplitude from its
-        // edge and lets ~0.5 % through 12 m (open question Q45).
-        (reflection: 0.0, absorption: 0.2, ambient_noise: 0.0, phosphor_hold: 0.0),
+        // 5 Absorber: a large creature's flesh (the Listener, P3-06a; the Latcher).
+        // Never in a trench volume: written over water in the wave window while the
+        // creature is in the slice. Never solid for the wave: absorption 0.2 (at
+        // Courant 0.8) sends back 16-23 % of a ping's amplitude from its edge and lets
+        // ~0.5 % through 12 m (open question Q45). A body material (Q253): the scope
+        // outlines it where a ping's front passes, with this reflection and hold.
+        (reflection: 0.8, absorption: 0.2, ambient_noise: 0.0, phosphor_hold: 1.0),
+        // 6 Shoal: one fish of a Chatterer shoal (Q253). A body material like flesh,
+        // but a weak, brief speck that barely damps the sound passing through.
+        (reflection: 0.6, absorption: 0.02, ambient_noise: 0.0, phosphor_hold: 0.6),
     ),
 )
