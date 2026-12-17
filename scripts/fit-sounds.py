@@ -7,7 +7,9 @@ SEED1_DIR holds the seed-1 takes, one per sound, named after it
 (`ping_tick.wav`, ...), generated with exactly the prompts and lengths of the
 table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
 the re-prompted takes `<name>-s<seed>.wav` (ping_pulse, vent_hiss,
-clatter_click, condensation_drip, manipulator_whine). OUT_DIR defaults to assets/audio. The raw
+clatter_click, condensation_drip, manipulator_whine) and the creature
+takes re-prompted to sound alive, `<name>-alive-s<seed>.wav` (chatterer_click,
+latcher_scrape). OUT_DIR defaults to assets/audio. The raw
 takes are not in the repository: regenerate them from the prompt and seed in
 assets/LICENSES.md ("Generated audio").
 
@@ -56,6 +58,7 @@ SOUNDS = {
     "impact_thud": ("seed1:impact_thud.wav", dict(keep_s=0.8, fade_s=0.2)),
     "clatter_click": ("redo:clatter_click-s4.wav", dict(keep_s=0.12, fade_s=0.03)),
     "condensation_drip": ("redo:condensation_drip-s4.wav", dict(drip=True, keep_s=0.3, fade_s=0.12)),
+    "chatterer_click": ("redo:chatterer_click-alive-s1.wav", dict(keep_s=0.28, fade_s=0.03)),
     # --- loops ---------------------------------------------------------
     "scrubber_hum": ("seed1:scrubber_hum.wav", dict(loop=True, length_s=8.0, start_s=(0.5,), nudge_s=0.02, xfade_s=0.1)),
     "heater_tick": ("seed1:heater_tick.wav", dict(loop=True, length_s=8.0, start_s=(0.45,), nudge_s=0.005, xfade_s=0.05)),
@@ -67,7 +70,7 @@ SOUNDS = {
     # 13 or 14 knock cycles of 0.8 s. Sparse: the seam goes where it is
     # quiet, just before a strong event, so the loop starts on one (the
     # sheet: "starting on a knock"; the bearing test hears it at once).
-    "latcher_scrape": ("seed1:latcher_scrape.wav", dict(loop=True, length_s=(11.2, 10.4), start_s=np.arange(0.0, 2.4, 0.005), nudge_s=0.0, xfade_s=0.1, seam="event")),
+    "latcher_scrape": ("redo:latcher_scrape-alive-s3.wav", dict(loop=True, length_s=(11.2, 10.4), start_s=np.arange(0.0, 2.4, 0.005), nudge_s=0.0, xfade_s=0.1, seam="event")),
     # Three 4 s swells.
     "listener_presence": ("seed1:listener_presence.wav", dict(loop=True, length_s=12.0, start_s=np.arange(0.5, 3.6, 0.05), nudge_s=0.02, xfade_s=0.25)),
 }
