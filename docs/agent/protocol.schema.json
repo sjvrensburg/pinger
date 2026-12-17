@@ -875,6 +875,82 @@
         "tick"
       ]
     },
+    "GuidanceFrame": {
+      "description": "Moss's guidance (Q255), in a dive: the support ship tracks the sub and\ncalls the next leg of the way to the nearest recorder still on the floor,\nthen to the buoy. The cockpit shows it as Moss's line of text, a fix\nreadout and one marker on the scope. Fair: it is what a human pilot is\ntold, no more. A bearing, a distance and a depth, never coordinates and\nnever the way beyond the next point.",
+      "type": "object",
+      "properties": {
+        "bearing_deg": {
+          "description": "Compass bearing from the sub to the leg's end now, whole degrees\n`0..=359` (0 north, clockwise).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "call": {
+          "description": "Moss's last call, as the cockpit prints it.",
+          "type": "string",
+          "default": ""
+        },
+        "call_tick": {
+          "description": "The tick of that call.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "depth_m": {
+          "description": "Its depth, whole metres.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "distance_m": {
+          "description": "Horizontal distance to it now, whole metres.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "goal": {
+          "description": "What the leg ends at.",
+          "$ref": "#/$defs/GuidanceGoal",
+          "default": "waypoint"
+        },
+        "leg": {
+          "description": "Legs called so far this dive, from 1. A new number means Moss called\na new leg (`call`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "link": {
+          "description": "The acoustic link is up. While it is down (after a thermocline\ncrossing) the fix is the last one received and no leg is called.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "GuidanceGoal": {
+      "description": "What the current leg of Moss's guidance ends at (Q255).",
+      "oneOf": [
+        {
+          "description": "A point on the way: the mouth of a passage, the middle of a chamber.",
+          "type": "string",
+          "const": "waypoint"
+        },
+        {
+          "description": "A flight recorder: bring the arm to it.",
+          "type": "string",
+          "const": "recorder"
+        },
+        {
+          "description": "The extraction buoy: dock there.",
+          "type": "string",
+          "const": "buoy"
+        }
+      ]
+    },
     "HeardCue": {
       "description": "One sound the sub's hydrophone hears (P3-10, ADR 0008 R3): what a human\nin the sub would hear, at a human's precision. Never the true origin,\nthe range, or which creature made it beyond its signature.",
       "type": "object",
@@ -1562,6 +1638,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/FathometerFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guidance": {
+          "description": "Moss's guidance (Q255): the next leg toward the contract's next\nstop. In a dive whose sector has a recorder left or a buoy.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuidanceFrame"
             },
             {
               "type": "null"

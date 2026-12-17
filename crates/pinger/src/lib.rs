@@ -79,6 +79,7 @@ pub mod determinism;
 pub mod emission;
 pub mod fathometer;
 pub mod flow;
+pub mod guidance;
 pub mod haptics;
 pub mod hud;
 pub mod input;

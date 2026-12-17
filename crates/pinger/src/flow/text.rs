@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 const BRIEFING_RON: &str = include_str!("../../../../assets/text/briefing.ron");
 /// The shipped debrief text, built in as the fallback.
 const DEBRIEF_RON: &str = include_str!("../../../../assets/text/debrief.ron");
+/// The shipped comms lines, built in as the fallback.
+const COMMS_RON: &str = include_str!("../../../../assets/text/comms.ron");
 /// The shipped credits, built in as the fallback.
 const CREDITS_RON: &str = include_str!("../../../../assets/text/credits.ron");
 
@@ -159,6 +161,38 @@ pub struct CreditsText {
     pub lines: Vec<String>,
 }
 
+/// `assets/text/comms.ron`: what Moss says over the acoustic link (Q255;
+/// P6-03 adds the story lines).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommsText {
+    /// Who is speaking, printed above a call.
+    pub speaker: String,
+    /// The call for a leg that ends at a point on the way. `{bearing}` is
+    /// three digits of compass bearing, `{distance}` whole metres and
+    /// `{depth}` the point's depth in whole metres, in every call.
+    pub leg_waypoint: String,
+    /// The call for a leg that ends at a recorder.
+    pub leg_recorder: String,
+    /// The call for a leg that ends at the buoy.
+    pub leg_buoy: String,
+    /// The label of the live fix under the call: `{bearing}`, `{distance}`,
+    /// `{depth}` as above.
+    pub fix: String,
+    /// Shown in place of the fix while the link is down.
+    pub link_down: String,
+}
+
+impl CommsText {
+    /// `template` with a leg's numbers filled in.
+    pub fn fill(template: &str, bearing_deg: u16, distance_m: u32, depth_m: i32) -> String {
+        template
+            .replace("{bearing}", &format!("{bearing_deg:03}"))
+            .replace("{distance}", &distance_m.to_string())
+            .replace("{depth}", &depth_m.to_string())
+    }
+}
+
 /// All screen text in force. See the [module docs](self).
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub struct GameText {
@@ -168,6 +202,8 @@ pub struct GameText {
     pub debrief: DebriefText,
     /// `credits.ron`.
     pub credits: CreditsText,
+    /// `comms.ron`.
+    pub comms: CommsText,
 }
 
 impl Default for GameText {
@@ -177,6 +213,7 @@ impl Default for GameText {
             briefing: parse_or_builtin("briefing", None, BRIEFING_RON),
             debrief: parse_or_builtin("debrief", None, DEBRIEF_RON),
             credits: parse_or_builtin("credits", None, CREDITS_RON),
+            comms: parse_or_builtin("comms", None, COMMS_RON),
         }
     }
 }
@@ -195,6 +232,7 @@ impl GameText {
             briefing: parse_or_builtin("briefing", read("briefing").as_deref(), BRIEFING_RON),
             debrief: parse_or_builtin("debrief", read("debrief").as_deref(), DEBRIEF_RON),
             credits: parse_or_builtin("credits", read("credits").as_deref(), CREDITS_RON),
+            comms: parse_or_builtin("comms", read("comms").as_deref(), COMMS_RON),
         }
     }
 }
@@ -225,6 +263,17 @@ mod tests {
     fn the_shipped_text_parses_and_fills_in() {
         let briefing: BriefingText = ron::from_str(BRIEFING_RON).expect("briefing.ron");
         let debrief: DebriefText = ron::from_str(DEBRIEF_RON).expect("debrief.ron");
+        let comms: CommsText = ron::from_str(COMMS_RON).expect("comms.ron");
+        assert_eq!(GameText::default().comms, comms);
+        for line in [&comms.leg_waypoint, &comms.leg_recorder, &comms.leg_buoy] {
+            let said = CommsText::fill(line, 5, 30, 3040);
+            assert!(
+                said.contains("005") && said.contains("30") && said.contains("3040"),
+                "{said}"
+            );
+            assert!(!said.contains('{'), "{said}");
+        }
+        assert!(!comms.speaker.is_empty() && !comms.link_down.is_empty());
         assert_eq!(GameText::default().briefing, briefing);
         let test = briefing.body(None, 3);
         assert!(

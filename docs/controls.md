@@ -151,6 +151,17 @@ Notes:
   hydrophone hears (never the sub's own sounds, nothing masked by its noise),
   so it gives no more than listening does. Tunables in
   `assets/tuning/bearing_ring.ron`. Saved with the other settings.
+* **Moss's directions** (Q255): the surface calls the dive one leg at a
+  time. The hollow square on the scope is the end of the current leg, with
+  its range under it and `UP` / `DN` when it is well above or below the
+  sub; when the end is beyond the scope's range the square sits on the rim
+  at its bearing. The call itself ("NEXT LEG. BEARING 059, 222 METRES.
+  DEPTH 3070.") is in the left margin above the trim readout, with the live
+  fix under it: bearing, range, depth. Legs lead to the nearest recorder
+  still on the floor, then to the buoy. Crossing a thermocline drops the
+  link for a couple of seconds: the fix reads `-- NO LINK --` and the square
+  is gone until Moss calls again. Tunables in `assets/tuning/guidance.ron`,
+  the lines in `assets/text/comms.ron`.
 * **Passive sonar** (Q254): the bearing-time record beside the scope, right
   of it between the life-support and systems readouts. Every sound the
   hydrophone hears from outside the sub writes a trace at its bearing

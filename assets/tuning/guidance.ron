@@ -1,0 +1,26 @@
+// Moss's directions (pinger::perception::GuidanceTuning, Q255): the surface calls
+// the dive one leg at a time, and the scope shows one marker, the end of that leg.
+// Hot-reloads under `cargo dev`.
+(
+    // The sub has reached a point of the way within this, metres.
+    arrive_m: 8.0,
+    // A leg runs straight to the furthest point of the way with no rock on the
+    // line, nor within this to either side of it, metres ...
+    clearance_m: 2.5,
+    // ... nor within this above and below it, metres ...
+    clearance_vertical_m: 1.5,
+    // ... checked this finely, metres.
+    sight_step_m: 1.5,
+    // Least seconds between two calls.
+    min_call_s: 4.0,
+    // The marker reads UP / DN when the leg's end is more than this above or
+    // below the sub, metres.
+    level_band_m: 5.0,
+    // The marker's side, as a share of the screen height.
+    marker_size: 0.022,
+    // A marker beyond the scope's range sits this share of the scope's radius
+    // inside its rim.
+    rim_inset: 0.05,
+    // Seconds a new call's text stays bright.
+    call_bright_s: 6.0,
+)

@@ -295,6 +295,14 @@ impl Tunable for ClatterTuning {
     }
 }
 
+impl Tunable for crate::perception::GuidanceTuning {
+    const NAME: &'static str = "guidance";
+
+    fn validate(&self) -> Result<(), String> {
+        crate::perception::GuidanceTuning::validate(self)
+    }
+}
+
 impl Tunable for crate::perception::WaterfallTuning {
     const NAME: &'static str = "waterfall";
 
@@ -642,6 +650,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<ClatterTuning>::default(),
             TunablesPlugin::<BearingRingTuning>::default(),
             TunablesPlugin::<crate::perception::WaterfallTuning>::default(),
+            TunablesPlugin::<crate::perception::GuidanceTuning>::default(),
             TunablesPlugin::<crate::audio::CueAudioTuning>::default(),
         ))
         .add_plugins((

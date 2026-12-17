@@ -23,6 +23,7 @@
 
 pub mod bearing;
 pub mod fathometer;
+pub mod guidance;
 pub mod hearing;
 pub mod hud;
 pub mod impact;
@@ -41,6 +42,7 @@ pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
 };
+pub use guidance::{Guidance, GuidanceFix, GuidanceTuning, Leg};
 pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
@@ -101,6 +103,11 @@ pub enum PerceptionSystems {
     /// and [`CommsDropout`], in a dive, after [`VesselSystems::Step`] (the
     /// sub's depth of this tick).
     Thermocline,
+    /// [`guidance::derive_guidance`]: Moss's [`Guidance`], in a dive, after
+    /// [`VesselSystems::Step`], the recorders' step and
+    /// [`PerceptionSystems::Thermocline`] (this tick's position, recoveries
+    /// and comms dropout).
+    Guidance,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -117,7 +124,8 @@ pub enum PerceptionSystems {
 /// (its dots, beam and the own impulses still sounding), and the
 /// [`HearingState`] (active and recent cues, the ear, own impulses). The
 /// [`BearingRing`], [`SweepSmear`] and [`BearingWaterfall`] are presentation
-/// derived from the cues and the sweep, and are not hashed. The [`ThermoclineObservation`] and
+/// derived from the cues and the sweep, and are not hashed; nor is Moss's
+/// [`Guidance`], which follows from the sub's track, the recorders and the dropout. The [`ThermoclineObservation`] and
 /// [`CommsDropout`] carry history (which side of each layer the sub is on),
 /// so they are hashed.
 pub struct PerceptionPlugin;
@@ -269,6 +277,21 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedLast,
                 thermocline::hash_thermocline.in_set(DeterminismSystems::Contribute),
+            )
+            .init_resource::<Guidance>()
+            .configure_sets(
+                FixedUpdate,
+                PerceptionSystems::Guidance
+                    .after(VesselSystems::Step)
+                    .after(crate::recorders::RecorderSystems::Step)
+                    .after(PerceptionSystems::Thermocline),
+            )
+            .add_systems(OnExit(AppState::Dive), guidance::clear_guidance)
+            .add_systems(
+                FixedUpdate,
+                guidance::derive_guidance
+                    .in_set(PerceptionSystems::Guidance)
+                    .run_if(in_state(AppState::Dive)),
             );
     }
 }

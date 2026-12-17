@@ -66,7 +66,7 @@ use pinger_core::units::FIXED_TICK_HZ;
 use serde::{Deserialize, Serialize};
 
 pub use menu::{Menu, MenuOverlay, MenuPlugin, clock_held};
-pub use text::{BriefingText, CauseText, CreditsText, DebriefText, GameText};
+pub use text::{BriefingText, CauseText, CommsText, CreditsText, DebriefText, GameText};
 
 use crate::campaign::{CONTINUE_CAMPAIGN_ID, Campaign, NEW_CAMPAIGN_ID};
 use crate::command::CurrentCommands;

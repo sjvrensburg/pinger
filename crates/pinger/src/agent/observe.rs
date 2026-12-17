@@ -29,6 +29,10 @@
 //!   dive ended through the debrief.
 //! * `debrief`: the [`DiveReport`](crate::flow::DiveReport) on the
 //!   extraction and debrief screens.
+//! * `guidance`: Moss's directions ([`crate::perception::guidance`], Q255):
+//!   the current leg's compass bearing, range and depth, and the last call.
+//!   In a dive only. Fair: it is what the comms readout and the scope's
+//!   marker show.
 //! * `campaign`: where the campaign stands ([`crate::campaign`], Q248), as
 //!   the briefing and debrief print it; never its seed.
 //!
@@ -394,6 +398,10 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         ui: Some(ui),
         debrief,
         campaign: crate::perception::screen::campaign_status(world),
+        guidance: world
+            .get_resource::<crate::perception::Guidance>()
+            .and_then(|g| g.fix.as_ref())
+            .map(crate::perception::GuidanceFix::frame),
         events,
         macro_result: None,
         scope,

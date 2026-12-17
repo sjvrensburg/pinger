@@ -272,6 +272,49 @@ pub enum ArmLamp {
     NothingInReach,
 }
 
+/// What the current leg of Moss's guidance ends at (Q255).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GuidanceGoal {
+    /// A point on the way: the mouth of a passage, the middle of a chamber.
+    #[default]
+    Waypoint,
+    /// A flight recorder: bring the arm to it.
+    Recorder,
+    /// The extraction buoy: dock there.
+    Buoy,
+}
+
+/// Moss's guidance (Q255), in a dive: the support ship tracks the sub and
+/// calls the next leg of the way to the nearest recorder still on the floor,
+/// then to the buoy. The cockpit shows it as Moss's line of text, a fix
+/// readout and one marker on the scope. Fair: it is what a human pilot is
+/// told, no more. A bearing, a distance and a depth, never coordinates and
+/// never the way beyond the next point.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct GuidanceFrame {
+    /// Legs called so far this dive, from 1. A new number means Moss called
+    /// a new leg (`call`).
+    pub leg: u32,
+    /// What the leg ends at.
+    pub goal: GuidanceGoal,
+    /// Compass bearing from the sub to the leg's end now, whole degrees
+    /// `0..=359` (0 north, clockwise).
+    pub bearing_deg: u16,
+    /// Horizontal distance to it now, whole metres.
+    pub distance_m: u32,
+    /// Its depth, whole metres.
+    pub depth_m: i32,
+    /// The acoustic link is up. While it is down (after a thermocline
+    /// crossing) the fix is the last one received and no leg is called.
+    pub link: bool,
+    /// Moss's last call, as the cockpit prints it.
+    pub call: String,
+    /// The tick of that call.
+    pub call_tick: u64,
+}
+
 /// The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only
 /// what the cockpit shows: never where a recorder or the buoy is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

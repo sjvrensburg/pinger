@@ -487,6 +487,13 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+Moss's directions (Q255): in a dive `guidance` carries the leg the surface has called, `{leg, goal, bearing_deg,
+distance_m, depth_m, link, call, call_tick}`: the compass bearing and ground range from the sub to the leg's end,
+the end's depth, what is there (`waypoint`, `recorder` or `buoy`), the text of the last call and its tick. `leg`
+counts the calls from 1. The fix follows the sub every tick. While `link` is false (a thermocline crossing's comms
+dropout) the values are the last ones before it dropped. Legs lead to the nearest waiting recorder by the sector's
+passages, then to the buoy, each one a straight line the sub can fly. It is fair: the same numbers are on the
+screen (the scope's marker and the comms readout). It never gives a position.
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;

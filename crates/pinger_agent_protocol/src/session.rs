@@ -25,9 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame, HearingReadout,
-    HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar,
-    OracleVessel, PassiveReadout, Severity, SonarReadout,
+    CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame, GuidanceFrame,
+    HearingReadout, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
+    OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
 };
 use crate::oracle::{
     OracleCreature, OracleDecoy, OracleNav, OraclePoint, OraclePrey, OracleRecorder,
@@ -510,6 +510,10 @@ pub struct Observation {
     /// while a campaign exists, on every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub campaign: Option<CampaignStatus>,
+    /// Moss's guidance (Q255): the next leg toward the contract's next
+    /// stop. In a dive whose sector has a recorder left or a buoy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guidance: Option<GuidanceFrame>,
     /// Recent events, oldest first: those of the last
     /// `ObsConfig.recent_events_s` game seconds (at most `max_events`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
