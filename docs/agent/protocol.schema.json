@@ -68,6 +68,122 @@
         }
       ]
     },
+    "CampaignRun": {
+      "description": "A campaign in progress (Q248): a run of generated sectors, each dived\nuntil its contract is fulfilled. What a save file holds and what\n`UiCommand::LoadCampaign` restores. The `seed` decides the sectors, so\nthis type is never part of a fair observation ([`CampaignStatus`] is).",
+      "type": "object",
+      "properties": {
+        "dives": {
+          "description": "Dives started.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "lost": {
+          "description": "Subs lost.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recorders": {
+          "description": "Recorders brought up, over all dives.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "sector": {
+          "description": "The sector the next dive is in: the number of sectors cleared.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "seed": {
+          "description": "The campaign seed: sector `i` is generated from it and `i`.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
+    "CampaignSave": {
+      "description": "What a campaign save holds (Q248).",
+      "type": "object",
+      "properties": {
+        "begun": {
+          "description": "Campaigns begun so far: numbers the next new campaign's seed, so it\ndiffers from the ones before.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "run": {
+          "description": "The campaign in progress (or the finished one), if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CampaignRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "CampaignStatus": {
+      "description": "Where the campaign stands, as the briefing and the debrief show it\n(Q248). Present in an observation while a campaign exists. Fair: it\nholds only what those screens print.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "description": "The current briefing, dive or debrief belongs to the campaign\n(`false`: a single dive, or the title with a campaign to continue).",
+          "type": "boolean",
+          "default": false
+        },
+        "complete": {
+          "description": "Every sector is cleared.",
+          "type": "boolean",
+          "default": false
+        },
+        "dives": {
+          "description": "Dives started.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "lost": {
+          "description": "Subs lost.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recorders": {
+          "description": "Recorders brought up, over all dives.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "sector": {
+          "description": "The sector the next dive is in, counted from 0: the number of\nsectors cleared.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "sectors": {
+          "description": "Sectors in the campaign.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
     "CargoFrame": {
       "description": "The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only\nwhat the cockpit shows: never where a recorder or the buoy is.",
       "type": "object",
@@ -1396,6 +1512,17 @@
       "description": "One observation as a session sends it ([`Response::Observation`],\n`AgentSession::observe_msg`): the fair [`Observation`] and, only on the oracle\nchannel, the [`OracleObservation`]. On the wire it is one JSON object: the\nfair fields with an `oracle` key beside them.\n\nThe split is the fairness guard (ADR 0008 R4, P3-11). A fair-channel bot\nis handed `&Observation`, which has no oracle data, so code that reads\nthe truth does not compile; only a harness holding the whole message can.\nThe message derefs to its fair part (`msg.tick`, `msg.hud`).",
       "type": "object",
       "properties": {
+        "campaign": {
+          "description": "Where the campaign stands (Q248): sector, dives, subs lost. Present\nwhile a campaign exists, on every screen.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CampaignStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "channel": {
           "description": "Channel this observation was made for.",
           "$ref": "#/$defs/Channel",
@@ -3812,6 +3939,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Restore a campaign (Q248): what the windowed game queues at start-up\nfrom its save file, so a recording of the session holds the save. An\nagent may send it to start from any point of a campaign. Honoured on\nthe `boot` and `title` screens only; `continue_campaign` on the title\nthen goes on with it.",
+          "type": "object",
+          "properties": {
+            "save": {
+              "description": "What to restore.",
+              "$ref": "#/$defs/CampaignSave"
+            },
+            "type": {
+              "type": "string",
+              "const": "load_campaign"
+            }
+          },
+          "required": [
+            "type",
+            "save"
           ]
         },
         {

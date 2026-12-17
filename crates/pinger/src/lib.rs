@@ -71,6 +71,7 @@ pub mod acoustics;
 pub mod agent;
 pub mod ai;
 pub mod audio;
+pub mod campaign;
 pub mod cli;
 pub mod command;
 pub mod crt;

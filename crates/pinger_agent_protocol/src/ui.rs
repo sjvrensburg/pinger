@@ -151,6 +151,61 @@ pub struct DebriefReport {
     pub success: bool,
 }
 
+/// A campaign in progress (Q248): a run of generated sectors, each dived
+/// until its contract is fulfilled. What a save file holds and what
+/// `UiCommand::LoadCampaign` restores. The `seed` decides the sectors, so
+/// this type is never part of a fair observation ([`CampaignStatus`] is).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct CampaignRun {
+    /// The campaign seed: sector `i` is generated from it and `i`.
+    pub seed: u64,
+    /// The sector the next dive is in: the number of sectors cleared.
+    pub sector: u32,
+    /// Dives started.
+    pub dives: u32,
+    /// Subs lost.
+    pub lost: u32,
+    /// Recorders brought up, over all dives.
+    pub recorders: u32,
+}
+
+/// What a campaign save holds (Q248).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct CampaignSave {
+    /// Campaigns begun so far: numbers the next new campaign's seed, so it
+    /// differs from the ones before.
+    pub begun: u32,
+    /// The campaign in progress (or the finished one), if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<CampaignRun>,
+}
+
+/// Where the campaign stands, as the briefing and the debrief show it
+/// (Q248). Present in an observation while a campaign exists. Fair: it
+/// holds only what those screens print.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct CampaignStatus {
+    /// The current briefing, dive or debrief belongs to the campaign
+    /// (`false`: a single dive, or the title with a campaign to continue).
+    pub active: bool,
+    /// The sector the next dive is in, counted from 0: the number of
+    /// sectors cleared.
+    pub sector: u32,
+    /// Sectors in the campaign.
+    pub sectors: u32,
+    /// Dives started.
+    pub dives: u32,
+    /// Subs lost.
+    pub lost: u32,
+    /// Recorders brought up, over all dives.
+    pub recorders: u32,
+    /// Every sector is cleared.
+    pub complete: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,5 +265,34 @@ mod tests {
             serde_json::from_str::<DebriefReport>(&text).expect("decode"),
             r
         );
+    }
+
+    #[test]
+    fn campaign_saves_round_trip_and_take_defaults() {
+        let save = CampaignSave {
+            begun: 2,
+            run: Some(CampaignRun {
+                seed: u64::MAX,
+                sector: 1,
+                dives: 4,
+                lost: 2,
+                recorders: 5,
+            }),
+        };
+        let text = serde_json::to_string(&save).expect("encode");
+        assert!(text.contains("18446744073709551615"), "{text}");
+        assert_eq!(
+            serde_json::from_str::<CampaignSave>(&text).expect("decode"),
+            save
+        );
+        let none: CampaignSave = serde_json::from_str(r#"{"begun":1}"#).expect("sparse");
+        assert_eq!((none.begun, none.run), (1, None));
+        assert_eq!(
+            serde_json::to_string(&none).expect("encode"),
+            r#"{"begun":1}"#
+        );
+        let status: CampaignStatus =
+            serde_json::from_str(r#"{"sector":1,"sectors":3,"later":0}"#).expect("status");
+        assert!(!status.complete && status.sector == 1 && status.sectors == 3);
     }
 }

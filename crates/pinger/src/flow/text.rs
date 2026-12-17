@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
-use pinger_agent_protocol::DiveEndCause;
+use pinger_agent_protocol::{CampaignStatus, DiveEndCause};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,22 @@ pub struct BriefingText {
     pub test_sector: Vec<String>,
     /// Body lines for a generated sector.
     pub generated_sector: Vec<String>,
+    /// Body lines for a campaign's sector (Q248).
+    pub campaign_sector: Vec<String>,
+}
+
+/// `line` with the campaign's numbers filled in: `{number}` (the sector,
+/// counted from 1, at most `{sectors}`), `{sectors}`, `{dives}`, `{lost}`,
+/// `{hauled}` (recorders brought up over all dives).
+pub fn fill_campaign(line: &str, c: &CampaignStatus) -> String {
+    line.replace(
+        "{number}",
+        &(c.sector.min(c.sectors.saturating_sub(1)) + 1).to_string(),
+    )
+    .replace("{sectors}", &c.sectors.to_string())
+    .replace("{dives}", &c.dives.to_string())
+    .replace("{lost}", &c.lost.to_string())
+    .replace("{hauled}", &c.recorders.to_string())
 }
 
 impl BriefingText {
@@ -51,6 +67,15 @@ impl BriefingText {
                     None => l,
                 }
             })
+            .collect()
+    }
+
+    /// The body for the campaign's current sector, with `{recorders}` and
+    /// the campaign's numbers ([`fill_campaign`]) filled in.
+    pub fn campaign_body(&self, campaign: &CampaignStatus, recorders: u32) -> Vec<String> {
+        self.campaign_sector
+            .iter()
+            .map(|l| fill_campaign(&l.replace("{recorders}", &recorders.to_string()), campaign))
             .collect()
     }
 }
@@ -89,6 +114,15 @@ pub struct DebriefText {
     pub abandoned_title: String,
     /// The debrief's line after the pilot abandoned the dive.
     pub abandoned_line: String,
+    /// A campaign debrief's last line when the dive cleared its sector and
+    /// more are left (Q248; [`fill_campaign`], `{number}` is the next one).
+    pub campaign_cleared_line: String,
+    /// ... when the contract still stands (`{number}` is the same sector).
+    pub campaign_stands_line: String,
+    /// The debrief's headline when the last sector is cleared.
+    pub campaign_complete_title: String,
+    /// ... and its last line.
+    pub campaign_complete_line: String,
     /// [`DiveEndCause::HullBreached`].
     pub hull_breached: CauseText,
     /// [`DiveEndCause::Listener`].
@@ -215,6 +249,42 @@ mod tests {
         assert!(!debrief.lost_title.is_empty() && !debrief.extracted_title.is_empty());
         assert!(!debrief.partial_title.is_empty() && !debrief.partial_line.is_empty());
         assert!(!debrief.abandoned_title.is_empty() && !debrief.abandoned_line.is_empty());
+        let status = CampaignStatus {
+            active: true,
+            sector: 1,
+            sectors: 3,
+            dives: 4,
+            lost: 2,
+            recorders: 5,
+            complete: false,
+        };
+        let campaign = briefing.campaign_body(&status, 3);
+        assert!(
+            campaign.iter().any(|l| l.contains("SECTOR 2 OF 3"))
+                && campaign
+                    .iter()
+                    .any(|l| l.contains("RECOVER THE 3 RECORDERS"))
+                && campaign
+                    .iter()
+                    .any(|l| l.contains("DIVES 4") && l.contains("LOST 2")),
+            "{campaign:?}"
+        );
+        for line in [
+            &debrief.campaign_cleared_line,
+            &debrief.campaign_stands_line,
+            &debrief.campaign_complete_title,
+            &debrief.campaign_complete_line,
+        ] {
+            let filled = fill_campaign(line, &status);
+            assert!(!filled.is_empty() && !filled.contains('{'), "{filled:?}");
+        }
+        // A complete campaign's sector number stays within the campaign.
+        let done = CampaignStatus {
+            sector: 3,
+            complete: true,
+            ..status
+        };
+        assert_eq!(fill_campaign("{number}/{sectors}", &done), "3/3");
         let credits: CreditsText = ron::from_str(CREDITS_RON).expect("credits.ron");
         assert_eq!(GameText::default().credits, credits);
         let all = credits.lines.join("\n");

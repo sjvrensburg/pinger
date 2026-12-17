@@ -96,8 +96,8 @@ fn menu_keys_select_the_highlighted_item() {
     go(&mut app, AppState::Title);
     keys(&mut app).press(KeyCode::Enter);
     app.update();
-    // The title's first item: the briefing.
-    assert_eq!(queued_ui(&app), [select("new_dive")]);
+    // The title's first item: a new campaign's briefing (Q248).
+    assert_eq!(queued_ui(&app), [select("new_campaign")]);
     // Held: no repeat.
     app.update();
     assert_eq!(queued_ui(&app).len(), 1);
@@ -105,10 +105,14 @@ fn menu_keys_select_the_highlighted_item() {
     app.update();
     *app.world_mut().resource_mut::<PendingCommands>() = PendingCommands::default();
 
-    // Down to the quick dive (the item `--dive` selects), then confirm.
+    // Down to the single dive, then the quick dive (the item `--dive`
+    // selects); confirm each.
+    assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("new_dive")]);
     assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
     assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select(DIVE_SELECT_ID)]);
     // Up past the top wraps to the last item (the sandbox).
+    tap_ui(&mut app, KeyCode::ArrowUp);
     tap_ui(&mut app, KeyCode::ArrowUp);
     tap_ui(&mut app, KeyCode::ArrowUp);
     assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("sandbox")]);

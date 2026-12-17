@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn the_instructions_are_the_player_guide() {
-        assert!(INSTRUCTIONS.contains("choose NEW DIVE"));
+        assert!(INSTRUCTIONS.contains("choose SINGLE DIVE"));
         assert!(!INSTRUCTIONS.to_lowercase().contains("oracle"));
     }
 

@@ -187,6 +187,8 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     // The player's settings file (P6-04): only the windowed game and
     // `--settings` read one.
     crate::settings::store::install(&mut app, opts);
+    // The campaign save (Q248): queued as a command for the first tick.
+    crate::campaign::store::install(&mut app, opts);
     // Performance and soak log (P6-07): measures only, never feeds back.
     // Pacing first, so the perf log's frame starts after the sleep.
     if let Some(hz) = opts.pace_hz.filter(|_| mode.is_headless()) {

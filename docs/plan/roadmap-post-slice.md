@@ -11,6 +11,9 @@ headlessly the day it lands. The agent playtest matrix (P6-10) runs nightly once
 in its proxies block merges, like failing tests.
 
 ## Phase 7: Campaign meta & the Ostrander
+- **Started early (Q248-Q251, 2026-12-17):** a minimal campaign exists (`pinger::campaign`): a run of 3 generated
+  sectors, the sector index advancing on each fulfilled contract, progress saved between sessions. It has no hub,
+  pay, fees or wrecks; the points below still stand.
 - The **Ostrander hub**: the only lit, safe space. Use a different visual register (warm, readable UI) from the CRT.
 - Contracts per dive: depth target, recorder quota, pay. Halvorsen paperwork as UI flavour.
 - **Save/load** between dives (RON in the platform data dir, versioned with migrations).

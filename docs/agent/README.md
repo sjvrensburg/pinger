@@ -375,11 +375,12 @@ Screen changes raise `screen_changed` events.
 
 | Screen | Items | Next |
 |---|---|---|
-| `title` | `new_dive`, `dive` (quick dive: no briefing, what older agents and the bots send), `settings`, `credits`, `sandbox` | `briefing`, `dive`, the menus, `sandbox` |
+| `title` | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive: no briefing, what older agents and the bots send), `settings`, `credits`, `sandbox` | `briefing`, `dive`, the menus, `sandbox` |
 | `briefing` | `start_dive`, `back` | `dive`, `title` |
 | `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
 | `debrief` | `title`, `new_dive` | `title`, `briefing` |
+| `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR` or `DIVE AGAIN`), `title`; only `title` once the campaign is complete | `briefing`, `title` |
 | `paused` (menu) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | `dive`, `settings`, `debrief`, `title` |
 | `settings` (menu) | `back`, `controls`, `credits`, `reset_settings` | where it was opened, `controls`, `credits` |
 | `controls` (menu) | `back`, `reset_controls` | `settings` |
@@ -406,8 +407,28 @@ settings.
 `reset` still starts a fresh game on `boot`, then `title`, as before (Q107):
 `[{"type":"select","id":"new_dive"}]`, a `step`, `[{"type":"select","id":"start_dive"}]`
 and a `step` reach the dive through the briefing; `[{"type":"select","id":"dive"}]`
-goes straight there. There are no saves: after the debrief, `new_dive` starts a
+goes straight there. A dive is never saved: after the debrief, `new_dive` starts a
 fresh dive (or `reset`).
+
+**The campaign** (Q248). `new_campaign` on the title opens the briefing of sector 1
+of a run of generated sectors (`flow.ron` `campaign_sectors`, 3). A campaign dive is
+always in `generate(campaign seed, sectors cleared, procgen.ron)`, whatever `dive.ron`
+`sector` says. Only a fulfilled contract (`debrief.success`: extracted with every
+recorder) clears a sector, and the next dive is one sector on, where the map's threat
+dial and the Listener's tiers are harder. A lost sub, an abandoned dive or a partial
+haul leaves the contract standing: the next dive is the same sector, the same map.
+`title` from the debrief keeps the campaign, and `continue_campaign` goes on with it.
+`advance` takes the first item as everywhere: on the title that is now
+`continue_campaign` or `new_campaign` (send `select` `new_dive` for a single dive in
+the test sector), and on a campaign debrief it is the next briefing.
+Every observation carries `campaign` while one exists:
+`{"active","sector","sectors","dives","lost","recorders","complete"}` (`sector` counts
+from 0 and is the number of sectors cleared; `active` says the screen belongs to the
+campaign). The campaign seed is hidden.
+`{"type":"load_campaign","save":{"begun":1,"run":{"seed":5,"sector":1,"dives":4,"lost":2,"recorders":5}}}`
+as a `ui` command on the title restores a campaign at any point (the windowed game
+queues its save file this way on the first tick, so recordings hold it; `--campaign-save
+FILE` does the same for a headless run). It is refused off the title.
 
 **The dive ends** (`dive_end.cause`, Q108, Q109) when a resource's failure
 alarm fires (`resources.ron`): `hull_breached` (hull 0 %: rock, depth, a

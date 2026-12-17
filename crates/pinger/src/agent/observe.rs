@@ -29,6 +29,8 @@
 //!   dive ended through the debrief.
 //! * `debrief`: the [`DiveReport`](crate::flow::DiveReport) on the
 //!   extraction and debrief screens.
+//! * `campaign`: where the campaign stands ([`crate::campaign`], Q248), as
+//!   the briefing and debrief print it; never its seed.
 //!
 //! # Oracle
 //! Only with [`Channel::Oracle`], beside the fair [`Observation`] in an
@@ -391,6 +393,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         screen: ui.id.clone(),
         ui: Some(ui),
         debrief,
+        campaign: crate::perception::screen::campaign_status(world),
         events,
         macro_result: None,
         scope,

@@ -9,7 +9,9 @@
 //!
 //! | Screen ([`AppState`]) | Command | Goes to |
 //! |---|---|---|
-//! | `title` | `Select("new_dive")`, `Advance` | `briefing` |
+//! | `title` | `Select("new_campaign")`; `Advance` with no campaign in progress | `briefing` of a new campaign's first sector ([`crate::campaign`], Q248) |
+//! | `title` | `Select("continue_campaign")`, `Advance` (a campaign is in progress) | `briefing` of its current sector |
+//! | `title` | `Select("new_dive")` | `briefing` of a single dive |
 //! | `title` | `Select("dive")` (quick dive, `--dive`) | `dive`, no briefing ([`crate::vessel::dive`]) |
 //! | `title` | `Select("sandbox")` (`--sandbox`) | `sandbox` ([`crate::sandbox`]) |
 //! | `briefing` | `Select("start_dive")`, `Advance` | `dive` (a generated sector loads first in the windowed game) |
@@ -19,6 +21,7 @@
 //! | `extraction` | `Select("continue")`, `Advance`, or `extraction_s` pass | `debrief` |
 //! | `debrief` | `Select("title")`, `Advance`, `Back` | `title` |
 //! | `debrief` | `Select("new_dive")` | `briefing` |
+//! | `debrief` (campaign, sectors left) | `Select("new_dive")`, `Advance` | `briefing` of the next sector, or of the same one if the contract stands |
 //! | `dive` | `Select("abandon_dive")` (the pause menu, P6-04) | `debrief`, outcome `abandoned`, no death sequence |
 //! | `dive` | `Select("quit_to_title")` (the pause menu) | `title`, no debrief |
 //!
@@ -26,8 +29,9 @@
 //! and hold the clock while open ([`menu`], P6-04): `Select("pause")` in a
 //! dive, `Select("settings")` / `Select("credits")` on the title.
 //!
-//! Unknown ids do nothing. There are no saves (review B5): every dive starts
-//! fresh from the briefing or the title.
+//! Unknown ids do nothing. A dive is never saved (review B5): every dive
+//! starts fresh from the briefing or the title. Only the campaign's progress
+//! between dives is kept ([`crate::campaign::store`]).
 //!
 //! # The death sequence
 //! On the tick the dive ends ([`DiveEnded`], [`crate::vessel::dive_end`]) a
@@ -64,6 +68,7 @@ use serde::{Deserialize, Serialize};
 pub use menu::{Menu, MenuOverlay, MenuPlugin, clock_held};
 pub use text::{BriefingText, CauseText, CreditsText, DebriefText, GameText};
 
+use crate::campaign::{CONTINUE_CAMPAIGN_ID, Campaign, NEW_CAMPAIGN_ID};
 use crate::command::CurrentCommands;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::sim::SimTick;
@@ -86,6 +91,9 @@ pub const TITLE_ID: &str = "title";
 /// Most seconds a timed screen may be set to.
 const MAX_SCREEN_S: f32 = 60.0;
 
+/// Most sectors a campaign may be set to.
+const MAX_CAMPAIGN_SECTORS: u32 = 99;
+
 /// Timings of the flow and the look of the death sequence
 /// (`assets/tuning/flow.ron`). Recorded and hashed like every tunable.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -103,6 +111,9 @@ pub struct FlowTuning {
     /// Recorders the contract asks for (the briefing's `{recorders}`, the
     /// debrief's total). P6-02 places them.
     pub recorders_contract: u32,
+    /// Sectors in a campaign ([`crate::campaign`], Q248): clearing this many
+    /// completes it.
+    pub campaign_sectors: u32,
     /// The CRT side of the death sequence.
     pub death_look: DeathLook,
 }
@@ -114,6 +125,7 @@ impl Default for FlowTuning {
             extraction_s: 3.0,
             listener_blame_s: 3.0,
             recorders_contract: 3,
+            campaign_sectors: 3,
             death_look: DeathLook::default(),
         }
     }
@@ -156,6 +168,12 @@ impl FlowTuning {
             if !(v.is_finite() && (0.0..=MAX_SCREEN_S).contains(&v)) {
                 return Err(format!("{name} {v} outside [0, {MAX_SCREEN_S}] s"));
             }
+        }
+        if !(1..=MAX_CAMPAIGN_SECTORS).contains(&self.campaign_sectors) {
+            return Err(format!(
+                "campaign_sectors {} outside [1, {MAX_CAMPAIGN_SECTORS}]",
+                self.campaign_sectors
+            ));
         }
         let l = &self.death_look;
         for (name, v) in [
@@ -439,9 +457,27 @@ fn start_extraction_clock(mut commands: Commands, tick: Res<SimTick>) {
     });
 }
 
-/// `FixedUpdate` (title): `new_dive` / `Advance` opens the briefing.
-fn title_rules(cmds: Res<CurrentCommands>, mut next: ResMut<NextState<AppState>>) {
-    if chose(ui(&cmds), NEW_DIVE_ID, true) {
+/// `FixedUpdate` (title): open the briefing, of the campaign in progress
+/// (`continue_campaign`), of a new one (`new_campaign`), or of a single
+/// dive (`new_dive`). `Advance` is the title's first item: the campaign in
+/// progress if there is one, else a new one.
+fn title_rules(
+    cmds: Res<CurrentCommands>,
+    flow: Res<Tuned<FlowTuning>>,
+    seed: Option<Res<crate::runtime::RunSeed>>,
+    mut campaign: ResMut<Campaign>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    let cmds = ui(&cmds);
+    let continuable = campaign.continuable(flow.campaign_sectors);
+    if continuable && chose(cmds, CONTINUE_CAMPAIGN_ID, true) {
+        campaign.active = true;
+        next.set(AppState::Briefing);
+    } else if chose(cmds, NEW_CAMPAIGN_ID, !continuable) {
+        campaign.begin(crate::campaign::run_seed(seed.as_deref()));
+        info!("campaign: begun {:?}", campaign.run);
+        next.set(AppState::Briefing);
+    } else if chose(cmds, NEW_DIVE_ID, false) {
         next.set(AppState::Briefing);
     }
 }
@@ -564,10 +600,19 @@ fn extraction_rules(
 }
 
 /// `FixedUpdate` (debrief): `title` / `Advance` / `Back` to the title,
-/// `new_dive` to a new briefing.
-fn debrief_rules(cmds: Res<CurrentCommands>, mut next: ResMut<NextState<AppState>>) {
+/// `new_dive` to a new briefing. In a campaign with sectors left `new_dive`
+/// is the first item (the next sector, or the same one again) and `Advance`
+/// takes it; a complete campaign has only the title to go to.
+fn debrief_rules(
+    cmds: Res<CurrentCommands>,
+    flow: Res<Tuned<FlowTuning>>,
+    campaign: Res<Campaign>,
+    mut next: ResMut<NextState<AppState>>,
+) {
     let cmds = ui(&cmds);
-    if chose(cmds, NEW_DIVE_ID, false) {
+    let in_campaign = campaign.diving().is_some();
+    let goes_on = in_campaign && campaign.continuable(flow.campaign_sectors);
+    if (goes_on || !in_campaign) && chose(cmds, NEW_DIVE_ID, goes_on) {
         next.set(AppState::Briefing);
     } else if chose(cmds, TITLE_ID, true) || went_back(cmds, TITLE_ID) {
         next.set(AppState::Title);
@@ -602,6 +647,10 @@ mod tests {
             },
             FlowTuning {
                 listener_blame_s: 1e9,
+                ..t
+            },
+            FlowTuning {
+                campaign_sectors: 0,
                 ..t
             },
             FlowTuning {

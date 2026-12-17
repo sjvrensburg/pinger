@@ -89,7 +89,14 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
     );
     assert_eq!(
         ids(&title),
-        ["new_dive", "dive", "settings", "credits", "sandbox"]
+        [
+            "new_campaign",
+            "new_dive",
+            "dive",
+            "settings",
+            "credits",
+            "sandbox"
+        ]
     );
     assert!(!model.back);
     let ring = &model.settings[0];
@@ -135,9 +142,10 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
         SettingValue::Bool(true)
     );
 
-    // Back, by command and by item; Advance takes the first item.
+    // Back, by command and by item. (Advance on the title takes its first
+    // item, a campaign: `campaign.rs`.)
     assert_eq!(ui(&mut s, UiCommand::Back).screen, "title");
-    assert_eq!(ui(&mut s, UiCommand::Advance).screen, "briefing");
+    assert_eq!(select(&mut s, "new_dive").screen, "briefing");
     assert_eq!(select(&mut s, "back").screen, "title");
     assert_eq!(select(&mut s, "new_dive").screen, "briefing");
     // The title's quick dive is not an item here.

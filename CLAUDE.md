@@ -36,6 +36,9 @@ Integration tests in `crates/pinger/tests` also start the built binary through `
   - Read the values as `Res<Tuned<T>>` every frame.
   - The initial load is synchronous (deterministic); hot reload happens only in windowed mode.
   - `TunablesInForce` (the RON text) goes into `.pingrec` headers and into checksums.
+- **Campaign** (`campaign/`, Q248): `Campaign` is hashed gameplay state changed only by commands.
+  - A campaign dive's sector is `generate(campaign seed, sectors cleared)`; `trench::sector::current_request` decides it.
+  - A save reaches the game as `UiCommand::LoadCampaign` on the first tick (`campaign::store`), never as a resource read by a rule.
 - **Agent protocol types** live in the pure crate `pinger_agent_protocol`: commands, the RLE `CommandLog`, sessions, the codec and `.pingrec`.
   - Wire format: snake_case names, missing fields take defaults, unknown fields are ignored.
   - Changing a type means regenerating the schema. A test fails while the schema is stale.

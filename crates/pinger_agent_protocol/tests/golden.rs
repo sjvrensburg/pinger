@@ -353,6 +353,22 @@ fn arb_ui() -> impl Strategy<Value = UiCommand> {
         "[a-z_]{1,12}".prop_map(|id| UiCommand::Select { id }),
         Just(UiCommand::Back),
         Just(UiCommand::Advance),
+        (
+            any::<u32>(),
+            proptest::option::of((any::<u64>(), any::<u32>(), any::<u32>()))
+        )
+            .prop_map(|(begun, run)| UiCommand::LoadCampaign {
+                save: pinger_agent_protocol::CampaignSave {
+                    begun,
+                    run: run.map(|(seed, sector, dives)| pinger_agent_protocol::CampaignRun {
+                        seed,
+                        sector,
+                        dives,
+                        lost: dives / 2,
+                        recorders: sector,
+                    }),
+                },
+            }),
         ("[a-z.]{1,12}", any::<bool>()).prop_map(|(key, b)| UiCommand::SetSetting {
             key,
             value: SettingValue::Bool(b)

@@ -59,6 +59,17 @@ on the menus they apply at once. The windowed game saves them in
 `%APPDATA%\pinger\`); `--settings FILE` uses another file. Headless runs and
 agents always start from the defaults.
 
+### Campaign
+
+NEW CAMPAIGN on the title starts a run of 3 generated sectors. A sector is
+cleared by extracting with all its recorders; until then every dive is the
+same sector again. CONTINUE CAMPAIGN goes on where you stopped. The windowed
+game keeps the progress between sessions in `campaign.ron` in the platform
+data directory (Linux `~/.local/share/pinger/`, macOS
+`~/Library/Application Support/pinger/`, Windows `%APPDATA%\pinger\`);
+`--campaign-save FILE` uses another file. A dive in progress is never saved.
+SINGLE DIVE is one dive outside the campaign (the test sector by default).
+
 | Key | Values | Default | What |
 |---|---|---|---|
 | `access.bearing_ring` | on / off | off | the accessibility bearing ring (also `H` in a dive) |

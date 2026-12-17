@@ -183,6 +183,15 @@ pub enum UiCommand {
     },
     /// Continue (dismiss a text screen, skip a briefing page).
     Advance,
+    /// Restore a campaign (Q248): what the windowed game queues at start-up
+    /// from its save file, so a recording of the session holds the save. An
+    /// agent may send it to start from any point of a campaign. Honoured on
+    /// the `boot` and `title` screens only; `continue_campaign` on the title
+    /// then goes on with it.
+    LoadCampaign {
+        /// What to restore.
+        save: crate::ui::CampaignSave,
+    },
     /// A wave/phosphor sandbox control (phase 1, `AppState::Sandbox`).
     /// Ignored outside the sandbox.
     Sandbox {

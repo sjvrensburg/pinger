@@ -65,6 +65,10 @@ usage: pinger [options]
   --settings FILE         player settings (volumes, video, accessibility, keys) from FILE
                           instead of the user's config dir (windowed: also saved there;
                           headless: read only; headless runs never read the user's file)
+  --campaign-save FILE    the campaign save from FILE instead of the user's data dir
+                          (windowed: also saved there; headless: read only, as a
+                          load_campaign command on the first tick; headless runs never read
+                          the user's file)
   --screen-size WxH       screen size in pixels: the headless-gpu render target and its
                           screenshots (default 960x540), or the window at scale factor 1
   --perf-log FILE         append a performance/soak row to FILE every 60 frames: frame, fixed-tick
@@ -192,6 +196,12 @@ pub struct LaunchOptions {
     /// no `--settings` is given (windowed game only). Set by the `pinger`
     /// binary, never by tests, so a test never reads or writes it.
     pub user_settings: bool,
+    /// `--campaign-save FILE`: the campaign save (Q248,
+    /// [`crate::campaign::store`]): read at startup, and rewritten on every
+    /// change in the windowed game. The user's own file is used under the
+    /// same condition as the user's settings
+    /// ([`user_settings`](Self::user_settings)).
+    pub campaign_save: Option<PathBuf>,
     /// `--perf-log FILE`: the performance and soak log ([`crate::perf`], P6-07).
     pub perf_log: Option<PathBuf>,
     /// `--pace-hz HZ`: headless updates per wall-clock second at most
@@ -348,6 +358,9 @@ impl LaunchOptions {
                 }
                 "--no-audio" => opts.no_audio = true,
                 "--settings" => opts.settings = Some(value("--settings")?.into()),
+                "--campaign-save" => {
+                    opts.campaign_save = Some(value("--campaign-save")?.into());
+                }
                 "--audio-test" => opts.audio_test = true,
                 "--audio-bearing-test" => opts.audio_bearing_test = true,
                 "--wave-backend" => {
@@ -470,6 +483,12 @@ impl LaunchOptions {
                     "--summary must not overwrite the --replay file",
                 ));
             }
+        }
+        if self.campaign_save.is_some() && (self.agent.is_some() || self.replay.is_some()) {
+            return Err(CliError::Conflict(
+                "--campaign-save is not for --agent (send load_campaign) or --replay (the \
+                 recording holds its own)",
+            ));
         }
         if self.record_dir.is_some() && self.no_record {
             return Err(CliError::Conflict(
@@ -667,6 +686,23 @@ mod tests {
             parse("--headless cpu --replay r.pingrec --sector generated"),
             Err(CliError::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn the_campaign_save_is_a_file_of_the_game_itself() {
+        let o = parse("--campaign-save saves/c.ron").expect("valid");
+        assert_eq!(o.campaign_save, Some(PathBuf::from("saves/c.ron")));
+        assert_eq!(parse("").expect("valid").campaign_save, None);
+        assert_eq!(
+            parse("--campaign-save"),
+            Err(CliError::MissingValue("--campaign-save"))
+        );
+        for bad in [
+            "--headless cpu --agent stdio --campaign-save c.ron",
+            "--headless cpu --replay r.pingrec --campaign-save c.ron",
+        ] {
+            assert!(matches!(parse(bad), Err(CliError::Conflict(_))), "{bad}");
+        }
     }
 
     #[test]

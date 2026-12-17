@@ -68,7 +68,10 @@ pub use session::{
     MacroStop, Observation, ObservationMsg, OracleObservation, Request, Response, SalientEvent,
     WaitEvent,
 };
-pub use ui::{DebriefReport, DiveOutcome, SettingRange, UiItem, UiScreen, UiSetting};
+pub use ui::{
+    CampaignRun, CampaignSave, CampaignStatus, DebriefReport, DiveOutcome, SettingRange, UiItem,
+    UiScreen, UiSetting,
+};
 
 /// The whole protocol in one type, for JSON Schema generation.
 #[derive(schemars::JsonSchema)]

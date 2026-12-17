@@ -166,7 +166,10 @@ fn agent_mcp_session_end_to_end() {
     let result = &init["result"];
     assert_eq!(result["serverInfo"]["name"], "pinger-mcp", "{init}");
     let instructions = result["instructions"].as_str().unwrap_or_default();
-    assert!(instructions.contains("choose NEW DIVE"), "the player guide");
+    assert!(
+        instructions.contains("choose SINGLE DIVE"),
+        "the player guide"
+    );
     m.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
 
     let list = m.request("tools/list", json!({}));

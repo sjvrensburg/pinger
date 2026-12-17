@@ -12,6 +12,10 @@
 //! Both the choice and `procgen.ron` ([`GenConfig`], a tunable too) are in
 //! the `.pingrec` header and the checksum, so a generated dive replays.
 //!
+//! A **campaign** dive ([`crate::campaign`], Q248) is always generated:
+//! sector `index` = the sectors cleared, of the campaign's own seed, whatever
+//! `dive.ron` says ([`current_request`]).
+//!
 //! # Rejection
 //! A rejected seed (a [`GenError`] other than a bad config) is retried with
 //! `campaign.derive("retry/<n>")`, `n = 1..=retries` (default 8), same
@@ -591,11 +595,23 @@ pub(super) fn build(app: &mut App) {
         );
 }
 
-/// The request a dive started now would make.
+/// The request a dive started now would make: `dive.ron` `sector`, or in a
+/// campaign ([`crate::campaign`], Q248) the campaign's current sector (with
+/// the `retries` of `dive.ron` if it names any).
 pub fn current_request(world: &World) -> SectorRequest {
-    let choice = world
+    let mut choice = world
         .get_resource::<Tuned<DiveTuning>>()
         .map_or_else(SectorChoice::default, |d| d.sector);
+    if let Some((campaign, index)) = crate::campaign::dive_sector(world) {
+        choice = SectorChoice::Generated {
+            campaign: Some(campaign.0),
+            index,
+            retries: match choice {
+                SectorChoice::Generated { retries, .. } => retries,
+                SectorChoice::Test => DEFAULT_RETRIES,
+            },
+        };
+    }
     let run = world.get_resource::<RunSeed>().map_or(Seed(0), |s| s.0);
     match world.get_resource::<Tuned<GenConfig>>() {
         Some(cfg) => SectorRequest::new(choice, run, cfg),

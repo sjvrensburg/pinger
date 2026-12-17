@@ -14,6 +14,12 @@
     // The pilot abandoned the dive from the pause menu (P6-04).
     abandoned_title: "DIVE ABANDONED",
     abandoned_line: "THE PILOT CALLED THE DIVE OFF. THE WINCH HAULS THE SUB UP.",
+    // In a campaign (Q248), the debrief's last line. Substitutions: {number}: the
+    // sector of the next dive, counted from 1; {sectors}; {dives}; {lost}; {hauled}.
+    campaign_cleared_line: "SECTOR CLEARED. NEXT: SECTOR {number} OF {sectors}.",
+    campaign_stands_line: "THE CONTRACT FOR SECTOR {number} OF {sectors} STANDS.",
+    campaign_complete_title: "CAMPAIGN COMPLETE",
+    campaign_complete_line: "ALL {sectors} SECTORS CLEARED. DIVES {dives}   SUBS LOST {lost}",
     hull_breached: (
         headline: "HULL BREACH",
         line: "THE HULL GAVE WAY. THE TRENCH CAME IN.",

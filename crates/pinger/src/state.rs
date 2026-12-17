@@ -10,8 +10,9 @@ pub enum AppState {
     /// Load tuning assets and shaders (P0-05).
     #[default]
     Boot,
-    /// The title screen: `new_dive` (the briefing), `dive` (a quick dive,
-    /// no briefing), `sandbox`.
+    /// The title screen: `new_campaign` / `continue_campaign`
+    /// ([`crate::campaign`]), `new_dive` (a single dive's briefing), `dive`
+    /// (a quick dive, no briefing), `sandbox`.
     Title,
     /// The pre-dive contract (P6-01). `start_dive` begins the descent.
     Briefing,
@@ -53,7 +54,11 @@ impl Plugin for PingerCorePlugin {
             crate::ai::ListenerBodyPlugin,
             crate::ai::AiPlugin,
         ))
-        .add_plugins((crate::flow::FlowPlugin, crate::recorders::RecorderPlugin))
+        .add_plugins((
+            crate::flow::FlowPlugin,
+            crate::campaign::CampaignPlugin,
+            crate::recorders::RecorderPlugin,
+        ))
         .init_state::<AppState>()
         .add_systems(
             FixedFirst,

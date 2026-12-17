@@ -2,7 +2,7 @@
 // Placeholder text, neutral on purpose: the story is still open (open questions Q1-Q5).
 // One string per line as shown; "" is a blank line. Substitutions:
 // {recorders}: recorders the contract asks for (flow.ron `recorders_contract`);
-// {sector}: the generated sector's index, two digits.
+// {sector}: the generated sector's index, two digits (not in `campaign_sector`).
 // Read at start-up from assets/text/; a copy is built into the game as the fallback.
 (
     title: "BRIEFING",
@@ -22,6 +22,18 @@
         "",
         "RECOVER THE {recorders} RECORDERS.",
         "EXTRACT AT THE BUOY.",
+        "",
+        "EVERY PING YOU SEND CAN BE HEARD.",
+        "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
+    ],
+    // A campaign's sector (Q248). More substitutions: {number}: the sector, counted
+    // from 1; {sectors}: sectors in the campaign (flow.ron `campaign_sectors`);
+    // {dives}: dives started; {lost}: subs lost; {hauled}: recorders brought up so far.
+    campaign_sector: [
+        "CONTRACT: SECTOR {number} OF {sectors}",
+        "DIVES {dives}   SUBS LOST {lost}",
+        "",
+        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",

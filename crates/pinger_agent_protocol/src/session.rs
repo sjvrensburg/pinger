@@ -34,7 +34,7 @@ use crate::oracle::{
 };
 use crate::scope::ScopeFrame;
 use crate::screenshot::ScreenshotFrame;
-use crate::ui::{DebriefReport, UiScreen};
+use crate::ui::{CampaignStatus, DebriefReport, UiScreen};
 
 /// Which wave backend a session runs on (ADR 0008 decision 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
@@ -506,6 +506,10 @@ pub struct Observation {
     /// On the `extraction` and `debrief` screens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debrief: Option<DebriefReport>,
+    /// Where the campaign stands (Q248): sector, dives, subs lost. Present
+    /// while a campaign exists, on every screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<CampaignStatus>,
     /// Recent events, oldest first: those of the last
     /// `ObsConfig.recent_events_s` game seconds (at most `max_events`).
     #[serde(skip_serializing_if = "Vec::is_empty")]

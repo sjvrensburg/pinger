@@ -263,7 +263,7 @@ fn handle(world: &mut World, cmd: UiCommand) {
             set(world, key, value, cmd.clone());
             None
         }
-        UiCommand::Sandbox { .. } => None,
+        UiCommand::Sandbox { .. } | UiCommand::LoadCampaign { .. } => None,
     };
     let Some(id) = selected else {
         return;

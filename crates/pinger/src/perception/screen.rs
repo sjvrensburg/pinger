@@ -6,11 +6,12 @@
 //!
 //! | Screen | Title | Body | Items | `Back` |
 //! |---|---|---|---|---|
-//! | `title` | `PINGER` | none | `new_dive`, `dive` (quick dive), `settings`, `credits`, `sandbox` | no |
-//! | `briefing` | `briefing.ron` `title` | the contract for the sector | `start_dive`, `back` | to the title |
+//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox` | no |
+//! | `briefing` | `briefing.ron` `title` | the contract for the sector (a campaign's: its sector of how many, dives, subs lost) | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
 //! | `debrief` | lost / extracted / partial / abandoned title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
+//! | `debrief` (campaign, Q248) | the same; `campaign_complete_title` after the last sector | ... then where the campaign stands | `new_dive` (`NEXT SECTOR` / `DIVE AGAIN`), `title`; only `title` when complete | to the title |
 //!
 //! A menu open over the game ([`crate::flow::menu`], P6-04) is the screen
 //! instead:
@@ -28,13 +29,15 @@
 //! The model holds only what the screen shows: no hidden state.
 
 use bevy::prelude::*;
-use pinger_agent_protocol::{DiveOutcome, UiItem, UiScreen};
+use pinger_agent_protocol::{CampaignStatus, DiveOutcome, UiItem, UiScreen};
 
 use crate::agent::observe::screen_id;
+use crate::campaign::{CONTINUE_CAMPAIGN_ID, Campaign, NEW_CAMPAIGN_ID};
 use crate::flow::menu::{
     ABANDON_ID, CONTROLS_ID, CREDITS_ID, MENU_BACK_ID, Menu, MenuOverlay, QUIT_ID,
     RESET_CONTROLS_ID, RESET_SETTINGS_ID, RESUME_ID, RebindCapture, SETTINGS_ID,
 };
+use crate::flow::text::fill_campaign;
 use crate::flow::{
     BACK_ID, CONTINUE_ID, DiveReport, FlowTuning, GameText, NEW_DIVE_ID, START_DIVE_ID, TITLE_ID,
 };
@@ -49,6 +52,8 @@ use crate::vessel::{DIVE_SELECT_ID, DiveEnded, DiveTuning};
 pub const TITLE_TEXT: &str = "PINGER";
 /// The title's item that starts a dive without the briefing.
 pub const QUICK_DIVE_LABEL: &str = "QUICK DIVE (NO BRIEFING)";
+/// The title's item for one dive outside a campaign (`dive.ron` `sector`).
+pub const SINGLE_DIVE_LABEL: &str = "SINGLE DIVE";
 
 /// The current screen model, refreshed every frame (`Update`) for the
 /// renderer. Observations build theirs on demand with [`screen_model`].
@@ -130,6 +135,8 @@ pub fn screen_model(world: &World) -> UiScreen {
     {
         return menu_screen(world, menu, text);
     }
+    let campaign = campaign_status(world);
+    let in_campaign = campaign.filter(|c| c.active);
     let mut screen = UiScreen {
         id: screen_id(state).into(),
         settings: world
@@ -145,13 +152,20 @@ pub fn screen_model(world: &World) -> UiScreen {
         }
         AppState::Title => {
             screen.title = TITLE_TEXT.into();
-            screen.items = vec![
-                UiItem::new(NEW_DIVE_ID, "NEW DIVE"),
+            if let Some(c) = campaign.filter(|c| !c.complete) {
+                screen.items.push(UiItem::new(
+                    CONTINUE_CAMPAIGN_ID,
+                    fill_campaign("CONTINUE CAMPAIGN (SECTOR {number} OF {sectors})", &c),
+                ));
+            }
+            screen.items.extend([
+                UiItem::new(NEW_CAMPAIGN_ID, "NEW CAMPAIGN"),
+                UiItem::new(NEW_DIVE_ID, SINGLE_DIVE_LABEL),
                 UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
                 UiItem::new(CREDITS_ID, "CREDITS"),
                 UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
-            ];
+            ]);
         }
         AppState::Briefing => {
             let sector = world
@@ -161,7 +175,10 @@ pub fn screen_model(world: &World) -> UiScreen {
                     SectorChoice::Generated { index, .. } => Some(index),
                 });
             screen.title.clone_from(&text.briefing.title);
-            screen.body = text.briefing.body(sector, flow.recorders_contract);
+            screen.body = match in_campaign {
+                Some(c) => text.briefing.campaign_body(&c, flow.recorders_contract),
+                None => text.briefing.body(sector, flow.recorders_contract),
+            };
             screen.items = vec![
                 UiItem::new(START_DIVE_ID, "BEGIN DESCENT"),
                 UiItem::new(BACK_ID, "BACK"),
@@ -223,12 +240,51 @@ pub fn screen_model(world: &World) -> UiScreen {
                 UiItem::new(TITLE_ID, "RETURN TO TITLE"),
                 UiItem::new(NEW_DIVE_ID, "NEW DIVE"),
             ];
+            // A campaign's debrief (Q248): where it stands, and the way on
+            // first.
+            if let Some(c) = in_campaign {
+                let cleared = report.is_some_and(|r| r.success);
+                let line = if c.complete {
+                    screen
+                        .title
+                        .clone_from(&text.debrief.campaign_complete_title);
+                    &text.debrief.campaign_complete_line
+                } else if cleared {
+                    &text.debrief.campaign_cleared_line
+                } else {
+                    &text.debrief.campaign_stands_line
+                };
+                screen.body.extend([String::new(), fill_campaign(line, &c)]);
+                screen.items = if c.complete {
+                    vec![UiItem::new(TITLE_ID, "RETURN TO TITLE")]
+                } else {
+                    vec![
+                        UiItem::new(
+                            NEW_DIVE_ID,
+                            if cleared { "NEXT SECTOR" } else { "DIVE AGAIN" },
+                        ),
+                        UiItem::new(TITLE_ID, "RETURN TO TITLE"),
+                    ]
+                };
+            }
             screen.back = true;
         }
         AppState::Sandbox => screen.title = "SANDBOX".into(),
         AppState::Surface => screen.title = "SURFACE".into(),
     }
     screen
+}
+
+/// Where the campaign stands (Q248), if there is one: what the title, the
+/// briefing and the debrief print, and `Observation.campaign`.
+pub fn campaign_status(world: &World) -> Option<CampaignStatus> {
+    let sectors = world.get_resource::<Tuned<FlowTuning>>().map_or_else(
+        || FlowTuning::default().campaign_sectors,
+        |t| t.campaign_sectors,
+    );
+    world
+        .get_resource::<Campaign>()
+        .and_then(|c| c.status(sectors))
 }
 
 /// The screen of a menu over the game (P6-04; see the [module docs](self)).

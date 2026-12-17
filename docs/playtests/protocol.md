@@ -115,7 +115,7 @@ For the 60 m/s dives, add `--tunables out/playtests/vs-01/tuning-60`.
 * `--settings` with a new file per tester means every tester starts from the default settings, and nobody
   inherits the last tester's volume or CRT settings. Settings changed in the session are saved there.
 * **Do not use `--dive`.** The tester starts from the title screen and reads the in-game briefing
-  (NEW DIVE, then the briefing, then START DIVE).
+  (SINGLE DIVE, then the briefing, then START DIVE).
 * If the game crashes, write down the stopwatch time and relaunch with the same command. The new
   recording goes into the same folder.
 
@@ -202,7 +202,7 @@ shows the controls. Keep it next to you and look at it whenever you like."
 
 *Hand over the controls card (appendix A). Do not read it out or demonstrate anything.*
 
-"When you're ready, choose NEW DIVE on the title screen. I'll be here taking notes. Remember to keep talking."
+"When you're ready, choose SINGLE DIVE on the title screen. I'll be here taking notes. Remember to keep talking."
 
 *Start the stopwatch when the dive begins (after START DIVE). From now on: no coaching.*
 

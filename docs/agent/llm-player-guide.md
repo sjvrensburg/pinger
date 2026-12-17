@@ -16,7 +16,7 @@ Think aloud with the `note` tool: each note is stored in the replay at the momen
 "You're a contract salvage pilot. Your job on this dive is on the briefing screen in the game. This
 card shows the controls. Keep it next to you and look at it whenever you like."
 
-"When you're ready, choose NEW DIVE on the title screen."
+"When you're ready, choose SINGLE DIVE on the title screen."
 
 ## Controls card
 
