@@ -47,6 +47,9 @@ usage: pinger [options]
   --paused                replay viewer: start paused
   --export-frames DIR     with --headless gpu --replay: write the viewer's frames (scope +
                           map + notes) as DIR/frame_000000.png, ... (default 1280x720)
+  --export-audio OUT.wav  with --export-frames: also write the game's sound over the exported
+                          ticks (48 kHz stereo WAV, the shipped mix, rendered offline with no
+                          audio device). Real time only: --export-speed is then 1
   --export-fps N          frames per second of video (default 30)
   --export-speed X        game seconds per video second (default 4; not max)
   --export-from-s S       first exported game second (default 0)
@@ -125,6 +128,9 @@ pub struct ExportOptions {
     pub from_tick: u64,
     /// Last exported tick (`None`: the end of the replay).
     pub to_tick: Option<u64>,
+    /// `--export-audio FILE`: also write the game's sound over the same
+    /// ticks as a WAV (Q252). Real time only (`speed` is then 1).
+    pub audio: Option<PathBuf>,
 }
 
 /// Default `--export-fps`.
@@ -252,6 +258,7 @@ impl LaunchOptions {
         let mut export_speed = None;
         let mut export_from = None;
         let mut export_to = None;
+        let mut export_audio: Option<PathBuf> = None;
         let mut args = args.into_iter().map(Into::into);
         while let Some(arg) = args.next() {
             let mut value = |flag: &'static str| args.next().ok_or(CliError::MissingValue(flag));
@@ -306,6 +313,7 @@ impl LaunchOptions {
                 }
                 "--paused" => opts.viewer.paused = true,
                 "--export-frames" => export_dir = Some(value("--export-frames")?.into()),
+                "--export-audio" => export_audio = Some(value("--export-audio")?.into()),
                 "--export-fps" => {
                     let v = value("--export-fps")?;
                     export_fps = Some(
@@ -387,7 +395,13 @@ impl LaunchOptions {
                 _ => return Err(CliError::Unknown(arg)),
             }
         }
+        if export_audio.is_some() && export_speed.is_some_and(|s| s != Speed::X1) {
+            return Err(CliError::Conflict(
+                "--export-audio is real time: leave --export-speed out, or give 1",
+            ));
+        }
         let export_flags = export_fps.is_some()
+            || export_audio.is_some()
             || export_speed.is_some()
             || export_from.is_some()
             || export_to.is_some();
@@ -396,14 +410,20 @@ impl LaunchOptions {
                 opts.export = Some(ExportOptions {
                     dir,
                     fps: export_fps.unwrap_or(DEFAULT_EXPORT_FPS),
-                    speed: export_speed.unwrap_or(DEFAULT_EXPORT_SPEED),
+                    speed: export_speed.unwrap_or(if export_audio.is_some() {
+                        Speed::X1
+                    } else {
+                        DEFAULT_EXPORT_SPEED
+                    }),
                     from_tick: export_from.unwrap_or(0),
                     to_tick: export_to,
+                    audio: export_audio,
                 });
             }
             None if export_flags => {
                 return Err(CliError::Conflict(
-                    "--export-fps, --export-speed, --export-from-s and --export-to-s need --export-frames",
+                    "--export-fps, --export-speed, --export-audio, --export-from-s and --export-to-s \
+                     need --export-frames",
                 ));
             }
             None => {}
@@ -812,6 +832,7 @@ mod tests {
                 speed: DEFAULT_EXPORT_SPEED,
                 from_tick: 0,
                 to_tick: None,
+                audio: None,
             })
         );
         let o = parse(
@@ -824,7 +845,16 @@ mod tests {
             (e.fps, e.speed, e.from_tick, e.to_tick),
             (24, Speed::X8, 600, Some(1230))
         );
+        let o = parse("--headless gpu --replay r --export-frames f --export-audio a.wav")
+            .expect("valid");
+        let e = o.export.expect("export");
+        assert_eq!(
+            (e.audio, e.speed),
+            (Some(PathBuf::from("a.wav")), Speed::X1)
+        );
         for conflict in [
+            "--headless gpu --replay r --export-frames f --export-audio a.wav --export-speed 4",
+            "--headless gpu --replay r --export-audio a.wav",
             "--headless cpu --replay r --export-frames f",
             "--headless gpu --ticks 5 --export-frames f",
             "--replay r --export-frames f",

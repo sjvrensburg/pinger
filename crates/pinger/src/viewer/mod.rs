@@ -322,6 +322,15 @@ pub fn build_viewer_app(
         opts.screen_size = Some(export::DEFAULT_EXPORT_SIZE);
     }
     let mut app = build_app(&opts);
+    // `--export-audio` (Q252): the game's own audio graph with no device;
+    // the exporter renders it tick by tick ([`export`]).
+    if opts.export.as_ref().is_some_and(|e| e.audio.is_some()) {
+        app.add_plugins(crate::audio::PingerAudioPlugin {
+            backend: crate::audio::AudioBackend::Offline,
+            ..Default::default()
+        })
+        .insert_resource(bevy_seedling::node::DiffRate(Duration::ZERO));
+    }
     install_replay(&mut app, rec)?;
     // Many ticks per update (speed, seeking, export): no virtual-time clamp.
     app.world_mut()

@@ -9,6 +9,16 @@
 //! back the composite (scope, map, overlay text) from the offscreen target.
 //! Readbacks arrive a couple of updates later; they are tagged with their
 //! frame number and written in order by encoder threads.
+//!
+//! `--export-audio FILE` (Q252) also writes the sound of the same ticks: the
+//! app carries the game's audio graph on the offline backend
+//! ([`OfflineAudio`], no device), and after each frame's update the
+//! exporter renders the samples of the ticks that update ran (800 per tick
+//! at 48 kHz) into a 16-bit stereo WAV. Sample 0 is tick `from`, as video
+//! frame 0 is, so the two line up when muxed at `--export-fps`. A sound
+//! starts on the frame its tick is shown in (within one video frame, 33 ms
+//! at 30 fps). Only at speed 1. Ticks fast-forwarded over before `from` are
+//! rendered and thrown away, so sounds already playing there carry on.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -25,6 +35,7 @@ use pinger_agent_protocol::PingRec;
 
 use super::pacing::{export_frame_count, export_frame_tick};
 use super::{ChecksumCheck, ViewedReplay, build_viewer_app};
+use crate::audio::OfflineAudio;
 use crate::cli::{ExportOptions, LaunchOptions};
 use crate::perception::screenshot::unpad_rows;
 use crate::runtime::{OffscreenTarget, prepare_manual, update_once};
@@ -118,6 +129,18 @@ pub struct ExportReport {
     pub ticks: (u64, u64),
     /// Checkpoints that matched / compared, and the first divergence.
     pub checksums: (usize, usize, Option<u64>),
+    /// Stereo sample frames written to `--export-audio` (0 without it).
+    pub audio_frames: u64,
+}
+
+/// Render the audio of `ticks` fixed ticks (interleaved stereo), or nothing
+/// when the app has no offline audio.
+fn render_ticks(app: &App, ticks: u64) -> Vec<f32> {
+    let Some(offline) = app.world().get_resource::<OfflineAudio>() else {
+        return Vec::new();
+    };
+    let per_tick = f64::from(offline.sample_rate()) / pinger_core::units::FIXED_TICK_HZ;
+    offline.render((ticks as f64 * per_tick).round() as usize)
 }
 
 /// Export `rec` as described by `opts.export` (see the [module docs](self)).
@@ -160,7 +183,34 @@ pub fn export_frames(
         let n = (from - tick(&app)).min(u64::from(FAST_FORWARD_TICKS)) as u32;
         set_ticks(&mut app, n);
         update_once(&mut app);
+        // Keep the audio clock with the sim; nothing is kept before `from`.
+        render_ticks(&app, u64::from(n));
     }
+    let mut wav = match &export.audio {
+        Some(path) => {
+            let rate = app
+                .world()
+                .get_resource::<OfflineAudio>()
+                .map(OfflineAudio::sample_rate)
+                .ok_or_else(|| "the offline audio graph did not start".to_string())?;
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+            }
+            let spec = hound::WavSpec {
+                channels: crate::audio::backend::OFFLINE_CHANNELS as u16,
+                sample_rate: rate,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            Some(
+                hound::WavWriter::create(path, spec)
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?,
+            )
+        }
+        None => None,
+    };
+    let mut audio_frames = 0u64;
 
     // Encoder threads.
     let (tx, rx) = mpsc::channel::<(u64, UVec2, Vec<u8>)>();
@@ -206,6 +256,14 @@ pub fn export_frames(
         set_ticks(&mut app, n);
         app.world_mut().resource_mut::<CaptureNext>().0 = Some(i);
         update_once(&mut app);
+        if let Some(w) = wav.as_mut() {
+            let block = render_ticks(&app, u64::from(n));
+            audio_frames += (block.len() / crate::audio::backend::OFFLINE_CHANNELS) as u64;
+            for s in block {
+                w.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
+                    .map_err(|e| format!("audio: {e}"))?;
+            }
+        }
         if tick(&app) != target {
             warn!(
                 "export: frame {i} shows tick {} instead of {target}",
@@ -238,6 +296,9 @@ pub fn export_frames(
             "only {sent} of {count} frames came back from the GPU"
         ));
     }
+    if let Some(w) = wav {
+        w.finalize().map_err(|e| format!("audio: {e}"))?;
+    }
     let check = app.world().resource::<ChecksumCheck>();
     info!(
         "export: {count} frames in {:.1} s",
@@ -247,6 +308,7 @@ pub fn export_frames(
         frames: count,
         ticks: (from, to),
         checksums: (check.matched, check.compared, check.first_divergence),
+        audio_frames,
     })
 }
 
@@ -269,12 +331,13 @@ pub fn run_export(opts: &LaunchOptions) -> AppExit {
     match export_frames(opts, &rec, Some(path)) {
         Ok(r) => {
             println!(
-                "export frames={} ticks={}..{} checksums={}/{}{}",
+                "export frames={} ticks={}..{} checksums={}/{} audio_frames={}{}",
                 r.frames,
                 r.ticks.0,
                 r.ticks.1,
                 r.checksums.0,
                 r.checksums.1,
+                r.audio_frames,
                 r.checksums
                     .2
                     .map_or_else(String::new, |t| format!(" diverged tick={t}"))

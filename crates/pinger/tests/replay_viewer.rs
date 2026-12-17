@@ -428,3 +428,65 @@ fn gpu_export_writes_png_frames() {
     }
     assert!(!pinger::viewer::export::frame_path(&frames, want).exists());
 }
+
+/// `--export-audio` (Q252, needs a GPU): the same clip at real time also
+/// gives a WAV of the game's sound over the exported ticks, 800 stereo
+/// frames per tick at 48 kHz, and it is not silent (the sub's own hull
+/// sounds at the least).
+#[test]
+#[ignore = "needs a GPU: PINGER_GPU_TESTS=1 scripts/check.sh"]
+fn gpu_export_writes_the_sound_of_the_exported_ticks() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("replay-export-audio");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let rec_path = dir.join("scripted.pingrec");
+    scripted().rec.save(&rec_path).expect("save");
+    let frames = dir.join("frames");
+    let wav = dir.join("sound").join("clip.wav");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pinger"))
+        .args([
+            "--headless",
+            "gpu",
+            "--replay",
+            &rec_path.display().to_string(),
+            "--export-frames",
+            &frames.display().to_string(),
+            "--export-audio",
+            &wav.display().to_string(),
+            "--screen-size",
+            "480x270",
+            "--export-from-s",
+            "1",
+            "--export-to-s",
+            "2.5",
+        ])
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run the export");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // 1.5 s at real time and 30 fps: 90 ticks, a frame every 2.
+    let want = pinger::viewer::pacing::export_frame_count(60, 150, 30, Speed::X1);
+    assert_eq!(want, 46);
+    assert!(
+        stdout.contains(&format!("export frames={want} ticks=60..150")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("audio_frames=72000"), "{stdout}");
+    assert!(!stdout.contains("diverged"), "{stdout}");
+    let mut reader = hound::WavReader::open(&wav).expect("the wav");
+    let spec = reader.spec();
+    assert_eq!((spec.channels, spec.sample_rate), (2, 48_000));
+    let samples: Vec<i16> = reader
+        .samples::<i16>()
+        .map(|s| s.expect("sample"))
+        .collect();
+    assert_eq!(samples.len(), 2 * 72_000);
+    let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+    assert!(peak > 30, "silent: peak {peak}");
+}

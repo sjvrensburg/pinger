@@ -217,6 +217,9 @@ an observation, and the replay's channel stays what the agent played on.
 **A video** (for a phone): `scripts/replay-video.sh FILE OUT.mp4 [SPEED]`
 exports the viewer offscreen (`pinger --headless gpu --replay FILE
 --export-frames DIR`, a GPU is needed) and encodes it with the system ffmpeg.
+`SPEED` `sound` gives a real-time video with the game's sound (Q252:
+`--export-audio OUT.wav` renders the game's audio graph offline over the same
+ticks, the shipped mix, no audio device needed).
 `scripts/watch-bot.sh [SEED] [--video OUT.mp4]` flies `waypoint_pilot` around
 the test sector and opens (or renders) its replay.
 
