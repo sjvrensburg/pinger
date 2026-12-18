@@ -6,7 +6,7 @@
 SEED1_DIR holds the seed-1 takes, one per sound, named after it
 (`ping_tick.wav`, ...), generated with exactly the prompts and lengths of the
 table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
-the re-prompted takes `<name>-s<seed>.wav` (ping_pulse, vent_hiss,
+the re-prompted takes `<name>-s<seed>.wav` (vent_hiss,
 clatter_click, condensation_drip, manipulator_whine) and the creature
 takes re-prompted to sound alive, `<name>-alive-s<seed>.wav` (chatterer_click,
 latcher_scrape, listener_presence, listener_warning, listener_kill). OUT_DIR defaults to assets/audio. The raw
@@ -55,7 +55,6 @@ SOUNDS = {
     # --- one-shots -----------------------------------------------------
     "ping_tick": ("seed1:ping_tick.wav", dict(keep_s=0.15, fade_s=0.03)),
     "ping_sweep": ("seed1:ping_sweep.wav", dict(keep_s=0.62, fade_s=0.03)),
-    "ping_pulse": ("redo:ping_pulse-s2.wav", dict(keep_s=1.6, fade_s=0.1)),
     "clatter_launch": ("seed1:clatter_launch.wav", dict(keep_s=0.45, fade_s=0.1)),
     "vent_hiss": ("redo:vent_hiss-s2.wav", dict(keep_s=2.0, fade_s=0.02, thin_from_s=0.3)),
     "flood_rush": ("seed1:flood_rush.wav", dict(keep_s=2.0, fade_s=0.5)),

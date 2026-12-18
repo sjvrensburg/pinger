@@ -28,7 +28,7 @@ fn sector() -> (u64, GeneratedSector, GenConfig) {
 }
 
 /// A dive from the entry chamber's centre to the far end of its first
-/// passage, a Pulse at the start, a Sweep at the end.
+/// passage, a Tick at the start, a Sweep at the end.
 fn summary(seed: u64, s: &GeneratedSector, cfg: &GenConfig) -> TelemetrySummary {
     let g = &s.graph;
     let chambers: Vec<ChamberRegion> = g
@@ -77,7 +77,7 @@ fn summary(seed: u64, s: &GeneratedSector, cfg: &GenConfig) -> TelemetrySummary 
     let pings = vec![
         PingRecord {
             tick: 1,
-            kind: PingKind::Pulse,
+            kind: PingKind::Tick,
             pos: samples[0].pos,
             depth: samples[0].depth,
             chamber: samples[0].chamber,

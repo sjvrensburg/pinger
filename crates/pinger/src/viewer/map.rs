@@ -41,8 +41,6 @@ pub const WALL_FACE: [u8; 4] = [120, 170, 128, 255];
 pub const TICK_COLOUR: [u8; 4] = [90, 220, 255, 255];
 /// Sweep ping marker.
 pub const SWEEP_COLOUR: [u8; 4] = [255, 230, 80, 255];
-/// Pulse ping marker.
-pub const PULSE_COLOUR: [u8; 4] = [255, 90, 230, 255];
 /// Hull impact marker.
 pub const IMPACT_COLOUR: [u8; 4] = [255, 40, 30, 255];
 /// Refused ping (dry click) marker.
@@ -366,10 +364,6 @@ pub fn draw_log(base: &[u8], frame: &MapFrame, log: &SpectatorLog, scale: (f32, 
                     canvas.line(at, at + px_dir(heading) * 9.0, 1, SWEEP_COLOUR);
                     canvas.dot(at, 1, SWEEP_COLOUR);
                 }
-                PingKind::Pulse => {
-                    canvas.ring(at, 6.0, PULSE_COLOUR);
-                    canvas.ring(at, 3.0, PULSE_COLOUR);
-                }
             },
             MarkerKind::Impact { .. } => canvas.cross(at, 4.0, IMPACT_COLOUR),
             MarkerKind::DryClick { .. } => canvas.ring(at, 4.0, DRY_COLOUR),
@@ -569,7 +563,7 @@ mod tests {
                     pos: Vec2::new(10.0, 50.0),
                     depth: 0.0,
                     kind: MarkerKind::Ping {
-                        kind: PingKind::Pulse,
+                        kind: PingKind::Tick,
                         heading: Vec2::Y,
                     },
                 },
@@ -622,7 +616,6 @@ mod tests {
         // Track along y = 10 m: pixel row 54.
         assert_eq!(pixel(&px, &f, 30, 54), depth_colour(0.0, 0.0, 10.0));
         assert_eq!(pixel(&px, &f, 30, 24), IMPACT_COLOUR, "the X's centre");
-        assert_eq!(pixel(&px, &f, 16, 14), PULSE_COLOUR, "the outer ring");
         assert_eq!(pixel(&px, &f, 50, 32), SUB_COLOUR);
         // The creature's diamond: its north corner 4 px above (20, 20) m.
         assert_eq!(pixel(&px, &f, 20, 40), CREATURE_COLOUR);

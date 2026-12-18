@@ -7,7 +7,9 @@
 //!   3.0 m west of the chimney's axis (the chimney, radius 10 m, opens in
 //!   B's floor and shows as an amber ghost ring 15 m below).
 //!
-//! (Recorded with a scripted session; the oracle positions written here are
+//! (Recorded with a scripted session before Q258 dropped the Pulse, the
+//! long omni ping the sub then had; kept as recorded scope data.
+//! Recorded with a scripted session; the oracle positions written here are
 //! for the assertions only.)
 
 use pinger_agent_protocol::ObservationMsg;

@@ -63,8 +63,6 @@ pub enum Sound {
     PingTick,
     /// Own sonar `Sweep`: a chirp falling 2.4 → 1.0 kHz.
     PingSweep,
-    /// Own sonar `Pulse`: a long, deep 420 Hz ring.
-    PingPulse,
     /// CO₂ scrubber hum (loop): mains-like hum plus fan rumble.
     ScrubberHum,
     /// Cabin heater (loop): sparse dry ticks of the element and its relay.
@@ -122,11 +120,10 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 23] = [
+    pub const ALL: [Sound; 22] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
-        Sound::PingPulse,
         Sound::ScrubberHum,
         Sound::HeaterTick,
         Sound::ThrusterHum,
@@ -164,7 +161,6 @@ impl Sound {
             Sound::TestTone => "test_tone",
             Sound::PingTick => "ping_tick",
             Sound::PingSweep => "ping_sweep",
-            Sound::PingPulse => "ping_pulse",
             Sound::ScrubberHum => "scrubber_hum",
             Sound::HeaterTick => "heater_tick",
             Sound::ThrusterHum => "thruster_hum",
@@ -226,7 +222,6 @@ impl Sound {
             Sound::TestTone => (400.0, 480.0),
             Sound::PingTick => (2600.0, 4500.0),
             Sound::PingSweep => (1000.0, 2400.0),
-            Sound::PingPulse => (250.0, 500.0),
             Sound::ScrubberHum => (50.0, 400.0),
             Sound::HeaterTick => (2600.0, 8000.0),
             Sound::ThrusterHum => (50.0, 400.0),
@@ -257,7 +252,6 @@ impl Sound {
         Some(match signature_id {
             "ping.tick" => Sound::PingTick,
             "ping.sweep" => Sound::PingSweep,
-            "ping.pulse" => Sound::PingPulse,
             "scrubber" => Sound::ScrubberHum,
             "heater" => Sound::HeaterTick,
             "thrusters" => Sound::ThrusterHum,
@@ -288,7 +282,6 @@ impl Sound {
             Sound::TestTone => test_tone(sr),
             Sound::PingTick => ping_tick(sr),
             Sound::PingSweep => ping_sweep(sr),
-            Sound::PingPulse => ping_pulse(sr),
             Sound::ScrubberHum => scrubber_hum(sr, &mut rng),
             Sound::HeaterTick => heater_tick(sr, &mut rng),
             Sound::ThrusterHum => thruster_hum(sr, &mut rng),
@@ -352,22 +345,6 @@ fn ping_sweep(sr: f32) -> Vec<f32> {
             let f = f0 + (f1 - f0) * (t / dur);
             phase = (phase + TAU * f / sr) % TAU;
             phase.sin() * attack(t, 0.01) * (1.0 - t / dur).powf(0.7)
-        })
-        .collect()
-}
-
-fn ping_pulse(sr: f32) -> Vec<f32> {
-    // Sheet: Low, a long deep ring; slightly inharmonic partials ring like a
-    // transducer.
-    let n = frames(sr, 1.6);
-    (0..n)
-        .map(|i| {
-            let t = i as f32 / sr;
-            let env = attack(t, 0.015) * (-t / 0.45).exp();
-            ((TAU * 420.0 * t).sin()
-                + 0.3 * (TAU * 853.0 * t).sin() * (-t / 0.2).exp()
-                + 0.4 * (TAU * 211.0 * t).sin())
-                * env
         })
         .collect()
 }

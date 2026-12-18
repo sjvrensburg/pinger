@@ -187,7 +187,7 @@ fn the_subs_own_sounds_leave_no_trace() {
     s.act(PilotCommand {
         throttle: 1.0,
         actions: vec![PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         }],
         ..Default::default()

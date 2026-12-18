@@ -11,14 +11,14 @@
 //!
 //! * **West chamber** around [`TestCavern::WEST_CHAMBER`], with the sub start
 //!   ([`TestCavern::START`]) and a solid **metal wreck** ([`TestCavern::WRECK`]).
-//! * **Passage**, 24 cells wide (4 Tick wavelengths, 2 Pulse wavelengths),
+//! * **Passage**, 24 cells wide (4 Tick wavelengths, 2 survey ping wavelengths),
 //!   joining it to the **east chamber** ([`TestCavern::EAST_CHAMBER`]). The
 //!   passage is the only water connection between the chambers.
 //! * The east chamber holds a **rock pillar** in front of the passage mouth,
 //!   a **vent** chimney ([`TestCavern::VENT`], solid `MaterialId::Vent`) and a
 //!   **silt** bank on its south wall ([`TestCavern::SILT_PATCH`]).
 //! * A **fissure** ([`TestCavern::FISSURE_PATH`]), about
-//!   [`TestCavern::FISSURE_WIDTH_CELLS`] wide (2 Tick wavelengths, 1 Pulse
+//!   [`TestCavern::FISSURE_WIDTH_CELLS`] wide (2 Tick wavelengths, 1 survey ping
 //!   wavelength), zig-zags north from the west chamber to a small pocket
 //!   ([`TestCavern::FISSURE_POCKET`]). It is Tick territory.
 //!

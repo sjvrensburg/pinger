@@ -18,13 +18,14 @@
 //! * **Pings**: a Sweep, aimed where it wants to go, whenever what lies ahead
 //!   is uncertain (unknown in the map, or the last look is old, far behind,
 //!   or at another depth) and the Sweep ready lamp is lit. It never pings on
-//!   an unlit lamp. A Pulse to find a shaft's rim, Ticks to stay centred in it.
+//!   an unlit lamp. A Tick to find a shaft's rim, and Ticks to stay centred in
+//!   it (the rim look was a Pulse until Q258 dropped it).
 //! * **Depth**: the target depth (the briefing's, interpolated along
 //!   passages) is clamped to stay [`PilotConfig::depth_margin_m`] off the
 //!   fathometer's ceiling and floor, then held with the trim lever on the
 //!   depth predicted from the vertical speed; flood or blow for big changes,
 //!   retrim when neutral drifts.
-//! * **Shafts**: at the charted shaft position it stops, pulses, and fits a
+//! * **Shafts**: at the charted shaft position it stops, pings (a Tick), and fits a
 //!   circle to the amber rim contour below (the hole's ghost outline); the
 //!   offset of that circle from where the plot puts the shaft is a **fix**
 //!   that corrects the plot. It confirms the hole with the fathometer (the
@@ -57,7 +58,7 @@ pub struct PilotConfig {
     /// cavitates).
     pub max_throttle: f32,
     /// The ping it looks ahead with: a Sweep aimed where it wants to go
-    /// (`waypoint_pilot`), a Pulse (`reckless`) or a Tick (`cautious`).
+    /// (`waypoint_pilot`, `reckless`) or a Tick (`cautious`).
     pub look_ping: PingKind,
     /// A transit leg is done within this distance of its end, metres.
     pub arrive_m: f32,
@@ -127,7 +128,7 @@ enum Mode {
     Cruise,
     /// At a shaft's charted position: look for its rim.
     Locate {
-        /// When the look-around Pulse went out.
+        /// When the look-around Tick went out.
         pinged_s: Option<f64>,
         /// Amber rim points seen since.
         points: Vec<Xy>,
@@ -240,7 +241,6 @@ pub(crate) struct Gauges {
     pub(crate) ceiling_warning: bool,
     pub(crate) ready_tick: bool,
     pub(crate) ready_sweep: bool,
-    pub(crate) ready_pulse: bool,
 }
 
 /// The waypoint pilot. See the [module docs](self).
@@ -490,7 +490,6 @@ impl WaypointPilot {
             ceiling_warning: fath.is_some_and(|f| f.ceiling_warning),
             ready_tick: ready.tick,
             ready_sweep: ready.sweep,
-            ready_pulse: ready.pulse,
         }
     }
 
@@ -670,7 +669,6 @@ impl WaypointPilot {
         let ready = match self.cfg.look_ping {
             PingKind::Tick => g.ready_tick,
             PingKind::Sweep => g.ready_sweep,
-            PingKind::Pulse => g.ready_pulse,
         };
         if uncertain && gap_ok && ready {
             self.last_sweep = Some((g.t, g.pos, band));
@@ -838,8 +836,8 @@ impl WaypointPilot {
                 match pinged_s {
                     None => {
                         let settled = g.pos.distance(spot) < 3.0 && g.speed.abs() < 0.25;
-                        if settled && g.ready_pulse {
-                            plan.ping = Some((PingKind::Pulse, None));
+                        if settled && g.ready_tick {
+                            plan.ping = Some((PingKind::Tick, None));
                             (
                                 Mode::Locate {
                                     pinged_s: Some(g.t),

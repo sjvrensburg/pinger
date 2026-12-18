@@ -21,7 +21,7 @@ fn heard(kind: EmissionKind, snr_db: f32, at: TrenchPos, sigma_m: f32, t: f64) -
     }
 }
 
-const PING: EmissionKind = EmissionKind::Ping(PingKind::Pulse);
+const PING: EmissionKind = EmissionKind::Ping(PingKind::Sweep);
 const P: TrenchPos = TrenchPos::new(100.0, 50.0, 3050.0);
 
 fn memory() -> Memory {

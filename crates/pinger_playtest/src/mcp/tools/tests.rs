@@ -177,7 +177,7 @@ fn a_session_from_start_to_end() {
     );
 
     let ping = srv.ping_and_listen(
-        serde_json::from_str(r#"{"kind":"pulse","seconds":1,"image":true}"#).expect("ping"),
+        serde_json::from_str(r#"{"kind":"sweep","seconds":1,"image":true}"#).expect("ping"),
     );
     assert!(
         ping.text.contains("(no image in this observation)"),

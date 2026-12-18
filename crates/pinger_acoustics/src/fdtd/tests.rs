@@ -316,7 +316,7 @@ fn lossless_closed_box_conserves_discrete_energy() {
 }
 
 /// Arrival times (sub-step peak of |p|) at receivers for a λ = 12 Ricker point
-/// pulse (the Pulse wavelength) from the centre of a 384^2 open-water window.
+/// pulse (the survey ping wavelength) from the centre of a 384^2 open-water window.
 ///
 /// Measurement method: arrival = time of the |p| peak minus the source's own
 /// peak time. With wavelengths of 6-8 cells grid dispersion delays the peak
@@ -389,7 +389,7 @@ fn isotropy_axis_vs_diagonal_at_r100() {
 
 /// Reflection: a plane wavefront hitting a straight wall returns an amplitude
 /// ratio within ±10 % of the material's R, for rock, silt and metal, at the
-/// wall reference wavelength (10) and the Pulse wavelength (12).
+/// wall reference wavelength (10) and the survey ping wavelength (12).
 #[test]
 fn wall_reflection_matches_material_r() {
     let pal = MaterialPalette::default();
@@ -507,7 +507,7 @@ fn absorber_swallows_pings_and_hides_the_wall_behind() {
 }
 
 /// Sponge: at least 95 % of a pulse's energy is gone once it has left the
-/// window, for the Tick, Sweep and Pulse wavelengths, and nothing visible
+/// window, for the Tick, Sweep and survey ping wavelengths, and nothing visible
 /// wraps around into the interior.
 #[test]
 fn sponge_absorbs_outgoing_pulse() {
@@ -1496,7 +1496,7 @@ fn measured_reflection_45(wall: MaterialId, lambda: f32) -> f32 {
 }
 
 /// A 45° staircase wall reflects rock and metal within ±10 % of R at the
-/// reference and Pulse wavelengths, like a straight wall. Silt comes out
+/// reference and survey ping wavelengths, like a straight wall. Silt comes out
 /// dimmer than R (0.15–0.18 for R 0.25), which keeps it clearly the dullest.
 #[test]
 fn wall_reflection_at_45_degrees() {

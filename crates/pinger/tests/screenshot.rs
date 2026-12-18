@@ -27,7 +27,7 @@ fn pulse(app: &mut App) {
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         });
 }
@@ -103,7 +103,7 @@ fn lit(shot: &ScreenshotObservation) -> usize {
         .count()
 }
 
-/// The lag, measured: capture every tick while a Pulse is on the scope, then
+/// The lag, measured: capture every tick while a ping is on the scope, then
 /// replace the world with solid rock (which clears the phosphor in the tick it
 /// applies, as in `gpu_readback_lag_is_the_documented_constant`). After
 /// `step` returns at tick `N`, the newest screenshot is of tick
@@ -194,7 +194,7 @@ fn gpu_screenshots_are_deterministic() {
     let sizes: Vec<_> = a.iter().map(|(t, p)| (*t, p.len())).collect();
     eprintln!("screenshot PNG sizes (tick, bytes): {sizes:?}");
     assert_eq!(a.len(), 3);
-    // Consecutive frames differ (the Pulse moves, the noise changes) ...
+    // Consecutive frames differ (the ping moves, the noise changes) ...
     assert_ne!(a[0].1, a[1].1);
     // ... but each is reproduced exactly.
     assert_eq!(a, b);
@@ -328,6 +328,6 @@ fn gpu_screenshot_matches_an_explicitly_targeted_crt_view() {
         "explicit view vs screenshot at tick {}: {lit_px} lit, {differ} pixels differ",
         shot.tick
     );
-    assert!(lit_px > 1000, "the Pulse is on screen ({lit_px})");
+    assert!(lit_px > 1000, "the ping is on screen ({lit_px})");
     assert!(shot.rgba == mirror_rgba, "{differ} pixels differ");
 }

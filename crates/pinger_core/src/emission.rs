@@ -36,7 +36,8 @@ use serde::{Deserialize, Serialize};
 use crate::coords::TrenchPos;
 use crate::hash::StableHasher;
 
-/// The three ping types (GDD section 4), shared by the acoustics crate (which
+/// The two ping types (GDD section 4 had a third, the long-range omni Pulse;
+/// dropped by Q258), shared by the acoustics crate (which
 /// re-exports it as `pinger_acoustics::waveform::PingKind`), the vessel noise
 /// model and the game crate. The agent protocol has a wire twin with the same
 /// variants; the game crate maps one onto the other.
@@ -46,13 +47,11 @@ pub enum PingKind {
     Tick,
     /// Forward cone (end-fire array along the heading).
     Sweep,
-    /// Long-range, loud, omnidirectional.
-    Pulse,
 }
 
 impl PingKind {
     /// Every kind, in declaration order.
-    pub const ALL: [PingKind; 3] = [PingKind::Tick, PingKind::Sweep, PingKind::Pulse];
+    pub const ALL: [PingKind; 2] = [PingKind::Tick, PingKind::Sweep];
 }
 
 /// Coarse frequency band of a sound.
@@ -61,7 +60,7 @@ impl PingKind {
 /// engine picks a bus/filter from it. Rough meaning: `Low` hums, thuds and
 /// groans; `Mid` whines and rushing water; `High` clicks, hisses and
 /// crackle. The pings follow their wavelengths: Tick (shortest) `High`,
-/// Sweep `Mid`, Pulse (longest) `Low`.
+/// Sweep `Mid`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Band {
     /// Hums, thuds, groans; carries furthest.
@@ -228,7 +227,7 @@ impl EmissionKind {
             Self::Impact => 9,
             Self::Ping(PingKind::Tick) => 10,
             Self::Ping(PingKind::Sweep) => 11,
-            Self::Ping(PingKind::Pulse) => 12,
+            // 12 was the Pulse (dropped by Q258); the ids after it keep theirs.
             Self::LatcherScrape => 13,
             Self::ListenerPresence => 14,
             Self::ClatterClick => 15,
@@ -460,7 +459,7 @@ mod tests {
         };
         let variants = [
             Emission {
-                kind: EmissionKind::Ping(PingKind::Pulse),
+                kind: EmissionKind::Ping(PingKind::Tick),
                 ..base
             },
             Emission {

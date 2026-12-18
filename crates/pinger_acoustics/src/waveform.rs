@@ -49,7 +49,12 @@
 //! `PingKind` with the same variants for commands; this crate must not depend
 //! on the protocol crate, so the game crate maps one onto the other.
 //!
-//! * **Tick** and **Pulse** are single omnidirectional sources.
+//! * **Tick** is a single omnidirectional source.
+//!
+//! The GDD's third ping, the long-range omni Pulse, was dropped by Q258. Its
+//! wavelet lives on as [`PingSpec::SURVEY`]: the sector generator's
+//! readability check and the phosphor acceptance tests fire it as an omni
+//! ping through [`PingTuning::with_omni`]. The sub cannot.
 //! * **Sweep** is an *end-fire array* of [`PingTuning::sweep_elements`] point
 //!   sources spaced [`PingTuning::sweep_spacing_wavelengths`] (λ/4) along the
 //!   heading, centred on the firing position. The rearmost element fires first
@@ -97,8 +102,9 @@
 //! [`PingTuning::range_threshold`], the envelope level counted as visible, and by
 //! water absorption ([`pinger_core::MaterialPalette`]). The defaults put the
 //! open-water reach along a grid axis at 30 / 99 / 131 m for Tick / Sweep /
-//! Pulse, and along a diagonal at 30 / 92 / 130 m. (The plan aimed at ~60 /
-//! 150 / 250 m, and the M1 playtest, P1-11, cut the Pulse to ~205 m at Courant
+//! the survey wavelet, and along a diagonal at 30 / 92 / 130 m. (The plan
+//! aimed at ~60 / 150 / 250 m, and the M1 playtest, P1-11, cut the then Pulse
+//! to ~205 m at Courant
 //! 0.5. P1-17: the project lead chose the shorter, dimmer look of the same
 //! numbers run at 90 m/s and Courant 0.8, where a ping radiates (0.5 / 0.8)^2
 //! of the field and water absorbs 5/8 as much per metre. Don't let realism get
@@ -113,7 +119,7 @@
 //! substep ([`crate::timing::damping_per_substep`]) and every emitter sample by
 //! [`source_scale`], so the field a ping radiates does not depend on the
 //! Courant number: 20 m out, the envelope at Courant 0.5 is within 11 % (Tick),
-//! 2 % (Sweep) and 1 % (Pulse) of the one at 0.8. Grid dispersion is larger at
+//! 2 % (Sweep) and 1 % (survey) of the one at 0.8. Grid dispersion is larger at
 //! 0.5 and still spreads the short wavelets as they travel, so the reach there
 //! is 24 / 81 / 118 m (20 / 18 / 10 % short of the default's).
 
@@ -209,6 +215,19 @@ impl PingSpec {
     }
 }
 
+impl PingSpec {
+    /// The long-range omni wavelet (~130 m in open water at Courant 0.8): the
+    /// GDD's Pulse, which the sub lost with Q258. Kept for the generator's
+    /// readability check (so generated sectors did not change) and the
+    /// phosphor acceptance tests; see [`PingTuning::with_omni`].
+    pub const SURVEY: PingSpec = PingSpec {
+        wavelength_cells: 12.0,
+        amplitude: 0.75,
+        source_radius_m: 1.5,
+        source_level_db: 100.0,
+    };
+}
+
 /// Ping tunables (`assets/tuning/pings.ron`). Ranges are in cells / metres and
 /// loudness in dB, never in seconds or substeps (ADR 0004).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,8 +237,6 @@ pub struct PingTuning {
     pub tick: PingSpec,
     /// Forward cone.
     pub sweep: PingSpec,
-    /// Long-range omni ping.
-    pub pulse: PingSpec,
     /// Number of point sources in the Sweep's end-fire array (`2 ..= 8`).
     pub sweep_elements: u32,
     /// Element spacing along the heading, in wavelengths (plan: 0.25).
@@ -252,12 +269,6 @@ impl Default for PingTuning {
                 source_radius_m: 1.5,
                 source_level_db: 85.0,
             },
-            pulse: PingSpec {
-                wavelength_cells: 12.0,
-                amplitude: 0.75,
-                source_radius_m: 1.5,
-                source_level_db: 100.0,
-            },
             sweep_elements: 8,
             sweep_spacing_wavelengths: 0.25,
             sweep_half_angle_deg: 35.0,
@@ -272,7 +283,16 @@ impl PingTuning {
         match kind {
             PingKind::Tick => &self.tick,
             PingKind::Sweep => &self.sweep,
-            PingKind::Pulse => &self.pulse,
+        }
+    }
+
+    /// This tuning with `spec` as its omni ping: a [`PingKind::Tick`] fired
+    /// with it radiates `spec`. For checks that need an omni wavelet the sub
+    /// does not have ([`PingSpec::SURVEY`]).
+    pub fn with_omni(&self, spec: PingSpec) -> Self {
+        Self {
+            tick: spec,
+            ..self.clone()
         }
     }
 
@@ -280,7 +300,6 @@ impl PingTuning {
     pub fn validate(&self) -> Result<(), String> {
         self.tick.validate("tick")?;
         self.sweep.validate("sweep")?;
-        self.pulse.validate("pulse")?;
         if !(2..=MAX_SWEEP_ELEMENTS).contains(&self.sweep_elements) {
             return Err(format!(
                 "sweep_elements {} outside 2..={MAX_SWEEP_ELEMENTS}",
@@ -506,7 +525,7 @@ impl PingSchedule {
                     tuning.sweep_half_angle_deg,
                 ),
             ),
-            PingKind::Tick | PingKind::Pulse => (1, 0.0, 1.0),
+            PingKind::Tick => (1, 0.0, 1.0),
         };
         Self {
             kind,

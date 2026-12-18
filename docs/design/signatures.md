@@ -55,7 +55,6 @@ replaces the synthesised placeholder of that name (Q119; see the prompts below).
 |---|---|---|---|
 | **Tick** `ping.tick` (file `ping_tick`) | `High`, centroid 2.6–4.5 kHz: a 3 kHz blip with a faint octave | One blip, 0.12 s, decaying in ~25 ms | A dry "tik" |
 | **Sweep** `ping.sweep` (file `ping_sweep`) | `Mid`, centroid 1.0–2.4 kHz: a chirp falling 2.4 → 1.0 kHz | One chirp, 0.6 s | A falling "peeew" |
-| **Pulse** `ping.pulse` (file `ping_pulse`) | `Low`, centroid 250–500 Hz: a 420 Hz ring with partials at 211 and 853 Hz | One ring, 1.6 s, decaying over ~0.45 s | A deep "bwongg" that hangs |
 | **Charge launch** `clatter.launch` (file `clatter_launch`) | `Low`, centroid 40–300 Hz: a thunk falling 125 → 55 Hz | One thunk, 0.4 s | A muffled "thoomp" in the hull |
 
 An empty sonar's refusal (the "dry click", P2-17) has no sound yet.
@@ -132,7 +131,6 @@ reverb tail beyond what is written, no ambience bed.
 | `test_tone` | hull | 0.8 s | no | n/a | *Keep synthesised.* (calibration tone, 440 Hz sine) |
 | `ping_tick` | hull | 0.5 s (trim to ~0.15 s) | no | 1 | "A single short bright electronic sonar blip at about 3 kHz, very short and dry, like a tiny metal tick through a submarine hull, quick decay, no echo." |
 | `ping_sweep` | hull | 1 s (trim to ~0.6 s) | no | 1 | "A single sonar chirp sweeping quickly downward in pitch from high to mid, a clean electronic 'peeew' about half a second long, heard from inside a small metal submarine, dry." |
-| `ping_pulse` | hull | 2 s | no | 2 | "One long deep electronic sonar ping, a pure low tone around 420 Hz with a sharp start that rings out and decays over a second and a half, the classic submarine sonar ping but lower and heavier, a clean electronic tone like a bigger version of a short sonar blip, heard from inside a small submarine, dry, no echo." Negative: `music, melody, speech, voices, singing, reverb, ambience, gong, bell, drum, thud`. (Re-prompted after the user rejected the seed-1 take of the first prompt, "One deep powerful sonar ping, a low resonant metallic 'bwong' that rings …"; the negatives steer away from gongs and thuds.) |
 | `clatter_launch` | hull | 1 s (trim to ~0.4 s) | no | 1 | "A muffled heavy thunk of a small canister being launched from a tube on a submarine hull, low and dull, short, felt through steel, no explosion." |
 | `scrubber_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | 1 | "Steady low electrical hum of a CO2 scrubber fan inside a cramped submarine, 60 Hz mains hum with a soft fan rumble, constant, no changes, close and dry." |
 | `heater_tick` | hull | 10 s | yes: crossfade 50 ms between ticks | 1 | "Small electric heater element ticking and clicking as it warms up in a tiny metal cabin, sparse dry ticks about three per second, unevenly spaced, faint sizzle, quiet, close." |
@@ -170,7 +168,6 @@ the `audio::synth` tests). Departures are marked; the simulation bands (gameplay
 |---|---|---|---|---|---|
 | `ping_tick` | seed 1 | 0.008 s on, 30 ms fade | 0.15 s | 1.5 kHz (2.6–4.5) **lower** | a 1.5 kHz beep, not a 3 kHz blip; foley level −20 dB (was −14) so the Tick stays the smallest ping |
 | `ping_sweep` | seed 1 | from the start, its own decay | 0.62 s | 1.3 kHz (1.0–2.4) | |
-| `ping_pulse` | seed 2 (redo) | from the start, its own decay | 1.6 s | 484 Hz (250–500) | |
 | `clatter_launch` | seed 1 | 0.006 s on, 100 ms fade | 0.45 s | 224 Hz (40–300) | |
 | `vent_hiss` | seed 2 (redo) | 0.244 s on | 2.0 s | 10.3 kHz (2.6–9) **higher** | the take holds steady; shaped to the sheet's "thins out": full for 0.3 s, then (1 − u)^1.5 to silence |
 | `flood_rush` | seed 1 | 0.011 s on, 0.5 s fade ("easing off") | 2.0 s | 5.6 kHz (0.5–2) **higher** | brighter than the sheet's rush |

@@ -26,7 +26,7 @@ fn app_observing() -> App {
 
 fn ping() -> PilotAction {
     PilotAction::Ping {
-        kind: PingKind::Pulse,
+        kind: PingKind::Sweep,
         aim_deg: None,
     }
 }

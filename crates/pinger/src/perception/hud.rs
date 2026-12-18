@@ -185,8 +185,6 @@ pub struct SonarReady {
     pub tick: bool,
     /// Enough charge for a Sweep, certainly.
     pub sweep: bool,
-    /// Enough charge for a Pulse, certainly.
-    pub pulse: bool,
 }
 
 /// The sonar capacitor's approximate gauge (P2-17): lit segments (a lagging,
@@ -280,7 +278,6 @@ impl SonarGauge {
             ready: SonarReady {
                 tick: c.ready(PingKind::Tick, tuning),
                 sweep: c.ready(PingKind::Sweep, tuning),
-                pulse: c.ready(PingKind::Pulse, tuning),
             },
         }
     }
@@ -493,8 +490,7 @@ mod tests {
                 lit: 5,
                 ready: SonarReady {
                     tick: true,
-                    sweep: true,
-                    pulse: true
+                    sweep: true
                 }
             })
         );
@@ -640,8 +636,7 @@ mod tests {
                 lit: 2,
                 ready: SonarReady {
                     tick: true,
-                    sweep: true,
-                    pulse: false
+                    sweep: true
                 }
             })
         );
@@ -686,7 +681,6 @@ mod tests {
             "sonar.ready",
             "sonar.ready.tick",
             "sonar.ready.sweep",
-            "sonar.ready.pulse",
             "decoys",
             "scope_range_m",
         ]

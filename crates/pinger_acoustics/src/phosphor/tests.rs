@@ -2,7 +2,7 @@ use super::*;
 use crate::fdtd::FdtdParams;
 use crate::fixtures::{self, TestCavern};
 use crate::gpu::GpuEmitter;
-use crate::waveform::{PingKind, PingSchedule, PingTuning};
+use crate::waveform::{PingKind, PingSchedule, PingSpec, PingTuning};
 use approx::assert_relative_eq;
 use pinger_core::MaterialId;
 use std::mem::{offset_of, size_of};
@@ -347,8 +347,8 @@ fn ping_reach_is_integer_and_speed_independent() {
 
     // The front depends on substeps and the Courant number, not the speed.
     let ping = PingSchedule::new(
-        &PingTuning::default(),
-        PingKind::Pulse,
+        &PingTuning::default().with_omni(PingSpec::SURVEY),
+        PingKind::Tick,
         Vec2::new(5.0, 5.0),
         Vec2::X,
         100,
@@ -1004,19 +1004,19 @@ fn frames_without_substeps_never_lock() {
 }
 
 // ---------------------------------------------------------------------------
-// The test cavern: one Pulse (acceptance)
+// The test cavern: one survey ping (acceptance)
 // ---------------------------------------------------------------------------
 
-/// Cells ever lit (green above [`LIT`]) by one Pulse from `TestCavern::START`
+/// Cells ever lit (green above [`LIT`]) by one survey ping from `TestCavern::START`
 /// in the pre-P1-16 model (exponential decay, every return relit the glow),
 /// measured once at 60 / 90 / 120 m/s and at 30 / 60 / 144 fps (the same at
 /// each). Its last glow went out after 13.37 / 8.93 / 6.73 s at 60 / 90 /
-/// 120 m/s. Measured in the P1-16 field: Courant 0.5, Pulse amplitude 0.75
+/// 120 m/s. Measured in the P1-16 field: Courant 0.5, survey ping amplitude 0.75
 /// per substep (see [`p1_16_field`]).
 const OLD_MODEL_LIT_CELLS: usize = 28_965;
 /// Of those, water cells next to a wall.
 const OLD_MODEL_LIT_EDGE_CELLS: usize = 1_450;
-/// Cells lit by the same Pulse in the current model at the P1-17 defaults
+/// Cells lit by the same survey ping in the current model at the P1-17 defaults
 /// (the same numbers read at Courant 0.8: (0.5 / 0.8)^2 of the field, the
 /// shorter look the project lead chose), the same at 60 / 90 / 120 m/s.
 const P1_17_LIT_CELLS: usize = 24_738;
@@ -1025,7 +1025,7 @@ const P1_17_LIT_EDGE_CELLS: usize = 1_254;
 
 /// The field the old model was measured in (P1-16): Courant 0.5 with the
 /// pre-P1-17 numbers (the same values as today's defaults) applied per substep
-/// there. Specified at the reference Courant number, that is the Pulse
+/// there. Specified at the reference Courant number, that is the survey ping
 /// amplitude divided by `source_scale` and the absorption and sponge divided
 /// by `damping_per_substep`'s factor 0.625.
 fn p1_16_field(speed: f32) -> Field {
@@ -1034,8 +1034,8 @@ fn p1_16_field(speed: f32) -> Field {
         courant: 0.5,
     };
     let scale = 0.5 / crate::timing::REFERENCE_COURANT;
-    let mut pings = PingTuning::default();
-    pings.pulse.amplitude = (0.75 / crate::waveform::source_scale(&timing)) as f32;
+    let mut pings = PingTuning::default().with_omni(PingSpec::SURVEY);
+    pings.tick.amplitude = (0.75 / crate::waveform::source_scale(&timing)) as f32;
     let mut palette = MaterialPalette::default();
     for (m, old) in palette
         .entries
@@ -1059,7 +1059,7 @@ fn p1_16_field(speed: f32) -> Field {
 /// "Lit": visible glow, as in the P1-11 measurements.
 const LIT: f32 = 0.02;
 
-/// What one Pulse in the cavern did to the phosphor.
+/// What one survey ping in the cavern did to the phosphor.
 #[derive(Debug)]
 struct PulseRun {
     /// Cells whose green ever exceeded [`LIT`].
@@ -1079,7 +1079,7 @@ struct PulseRun {
     last_visible: f32,
 }
 
-/// One Pulse from `TestCavern::START` in the 512² cavern window at `speed`
+/// One survey ping from `TestCavern::START` in the 512² cavern window at `speed`
 /// m/s (default Courant number and pings), displayed at `fps` for `seconds`.
 /// Checks on every frame that no texel glows `lifetime` or more after its last strike.
 fn cavern_pulse(speed: f32, fps: f32, seconds: f32) -> PulseRun {
@@ -1089,14 +1089,14 @@ fn cavern_pulse(speed: f32, fps: f32, seconds: f32) -> PulseRun {
     };
     let field = Field {
         timing,
-        pings: PingTuning::default(),
+        pings: PingTuning::default().with_omni(PingSpec::SURVEY),
         palette: MaterialPalette::default(),
         fdtd: FdtdParams::default(),
     };
     cavern_pulse_in(&field, fps, seconds)
 }
 
-/// Everything that sets the wave field a Pulse makes.
+/// Everything that sets the wave field a survey ping makes.
 struct Field {
     timing: WaveTiming,
     pings: PingTuning,
@@ -1115,7 +1115,8 @@ fn cavern_pulse_in(field: &Field, fps: f32, seconds: f32) -> PulseRun {
         WaveGrid::with_world(512, TestCavern::WINDOW_ORIGIN, &palette, field.fdtd, &world);
     let mut phos = PhosphorGrid::for_wave(&wave);
     let start = TestCavern::START.center();
-    let ping = PingSchedule::new(pings, PingKind::Pulse, start, Vec2::X, 0);
+    // The survey wavelet, fired as the tuning's omni ping.
+    let ping = PingSchedule::new(pings, PingKind::Tick, start, Vec2::X, 0);
     let len = 512 * 512;
     let mut max_green = vec![0.0f32; len];
     let mut struck_at = vec![f32::NEG_INFINITY; len];
@@ -1224,7 +1225,7 @@ fn lifetime_of(params: &PhosphorParams, wave: &WaveGrid, i: usize) -> f32 {
     params.slots[slot].lifetime
 }
 
-/// The P1-16 acceptance: after one Pulse, the glow outlives the last first
+/// The P1-16 acceptance: after one survey ping, the glow outlives the last first
 /// arrival by the same time at 60, 90 and 120 m/s (within 10 %), no texel
 /// glows longer than its lifetime after its last strike, and the same cells
 /// light up as in the old model (at least 99 %, in the field it was measured

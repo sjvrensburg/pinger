@@ -63,7 +63,6 @@ fn dive_obs() -> Observation {
                 ready: SonarReady {
                     tick: true,
                     sweep: true,
-                    pulse: false,
                 },
             }),
             decoys: Some(3),

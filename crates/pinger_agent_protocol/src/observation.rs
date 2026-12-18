@@ -181,8 +181,6 @@ pub struct SonarReady {
     pub tick: bool,
     /// Enough charge for a Sweep.
     pub sweep: bool,
-    /// Enough charge for a Pulse.
-    pub pulse: bool,
 }
 
 /// The sonar capacitor's approximate gauge (P2-17): lit segments and ready
@@ -639,7 +637,7 @@ pub struct HeardCue {
     pub id: u64,
     /// What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,
     /// `pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,
-    /// `ping.tick`, `ping.sweep`, `ping.pulse`, `manipulator.whine` (the arm
+    /// `ping.tick`, `ping.sweep`, `manipulator.whine` (the arm
     /// at work), the creatures' `latcher.scrape` and `listener.presence`, and
     /// the contract's locator beacons `recorder.beacon` and `buoy.beacon`
     /// (P6-02; the signature sheet of P5-05 adds more; skip unknown ones).

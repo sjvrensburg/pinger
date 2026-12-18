@@ -24,13 +24,8 @@
         source_radius_m: 1.5,
         source_level_db: 85.0,
     ),
-    // Long-range omni ping: ~130 m in open water at 90 m/s, Courant 0.8 (P1-17).
-    pulse: (
-        wavelength_cells: 12.0,
-        amplitude: 0.75,
-        source_radius_m: 1.5,
-        source_level_db: 100.0,
-    ),
+    // (The long-range omni Pulse, ~130 m, was dropped by Q258. The sector generator still
+    // checks chambers with its wavelet: `PingSpec::SURVEY` in pinger_acoustics.)
     // Point sources in the Sweep array (2..=8). The plan's 4 gives ~50-60 deg.
     sweep_elements: 8,
     // Element spacing in wavelengths (end-fire: 0.25).
@@ -39,6 +34,6 @@
     // wider: 35 gives ~40 deg on every heading at Courant 0.8 (~45 at 0.5; P1-15,
     // P1-17). 40 gives ~45 deg at 0.8.
     sweep_half_angle_deg: 35.0,
-    // Envelope level counted as visible when measuring reach (~30 / 100 / 130 m).
+    // Envelope level counted as visible when measuring reach (~30 / 100 m).
     range_threshold: 0.05,
 )

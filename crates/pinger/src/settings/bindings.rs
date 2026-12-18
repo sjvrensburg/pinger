@@ -55,7 +55,6 @@ actions! {
     "yaw_starboard", "TURN STARBOARD", [KeyD, ArrowRight];
     "ping_tick", "PING TICK", [Digit1];
     "ping_sweep", "PING SWEEP", [Digit2];
-    "ping_pulse", "PING PULSE", [Digit3];
     "trim_up", "TRIM UP", [KeyR];
     "trim_down", "TRIM DOWN", [KeyF];
     "retrim", "RETRIM", [KeyT];

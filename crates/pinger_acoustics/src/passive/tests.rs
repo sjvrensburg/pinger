@@ -150,7 +150,7 @@ fn an_own_ping_briefly_shrinks_the_range() {
     let noise = |now: f64| {
         let mut v = quiet(now);
         if (now - (ping_tick - 1) as f64 * f64::from(DT)).abs() < 1e-9 {
-            v.push(sound(EmissionKind::Ping(PingKind::Pulse), 190.0, now, 0.15));
+            v.push(sound(EmissionKind::Ping(PingKind::Sweep), 190.0, now, 0.15));
         }
         v
     };

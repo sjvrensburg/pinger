@@ -9,7 +9,7 @@
 //! The route legs (transit, passage) are flown by an inner
 //! [`WaypointPilot`] with quiet settings ([`CautiousConfig::default`]): in
 //! a passage it looks ahead with a **Tick** (the occasional **Sweep**, at
-//! most one per [`CautiousConfig::sweep_every_s`]), never a Pulse; across a
+//! most one per [`CautiousConfig::sweep_every_s`]); across a
 //! chamber (a transit leg: open water on the chart) it does not ping at
 //! all. It runs **silent** (the crawl cap, so it never cavitates). It never
 //! moves the trim lever (the pumps are loud): trim stays neutral, flood and
@@ -621,13 +621,7 @@ impl Cautious {
                     self.last_sweep_s = g.t;
                     actions.push(a);
                 }
-                PilotAction::Ping {
-                    kind: PingKind::Pulse,
-                    ..
-                }
-                | PilotAction::Flood
-                | PilotAction::Blow
-                | PilotAction::Retrim => {}
+                PilotAction::Flood | PilotAction::Blow | PilotAction::Retrim => {}
                 other => actions.push(other),
             }
         }

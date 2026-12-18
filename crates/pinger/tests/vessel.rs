@@ -366,7 +366,7 @@ fn only_in_slice_ping_emissions_reach_the_wave() {
     step_fixed(&mut app, 2);
     let at = |z: f32| {
         SoundEmitted(Emission {
-            kind: EmissionKind::Ping(pinger_core::PingKind::Pulse),
+            kind: EmissionKind::Ping(pinger_core::PingKind::Sweep),
             pos: TrenchPos::new(10.0, 20.0, z),
             t: 0.0,
             source_level_db: 190.0,
@@ -416,8 +416,8 @@ fn vessel_state_is_in_the_checksum() {
 }
 
 /// A short scripted dive: turn, throttle, flood, retrim, pings, switches.
-/// The Sweep fires; 2 s later the Tick fires and the Pulse is refused (the
-/// capacitor is not full again yet).
+/// The Sweep fires; 2 s later the Tick and a second Sweep fire and a third
+/// Sweep is refused (the capacitor is not full again yet).
 fn scripted_dive(app: &mut App) {
     enter(app);
     let script: [(PilotCommand, u64); 4] = [
@@ -453,7 +453,11 @@ fn scripted_dive(app: &mut App) {
                         aim_deg: None,
                     },
                     PilotAction::Ping {
-                        kind: PingKind::Pulse,
+                        kind: PingKind::Sweep,
+                        aim_deg: None,
+                    },
+                    PilotAction::Ping {
+                        kind: PingKind::Sweep,
                         aim_deg: None,
                     },
                 ],
@@ -480,7 +484,7 @@ fn scripted_dive(app: &mut App) {
 fn a_recorded_dive_replays_from_a_pingrec() {
     let mut original = launch(true);
     scripted_dive(&mut original);
-    assert_eq!(fired(&original), 2);
+    assert_eq!(fired(&original), 3);
     assert_eq!(
         original
             .world()

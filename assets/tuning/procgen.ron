@@ -215,7 +215,7 @@
         // chamber's centre and the middle of the patrol's next passage.
         prey_swarms: 3,
     ),
-    // Headless readability check (P4-07, Q97-Q99): the game's Pulse and four
+    // Headless readability check (P4-07, Q97-Q99): an omni survey ping (the Pulse's wavelet, Q258) and four
     // Sweeps (N, E, S, W) fired from each chamber's centre on the CPU wave
     // solver, 1 m cells, in the slice at the centre's depth.
     readability: (
@@ -230,7 +230,7 @@
         sweep_headings: 4,
         // Run each ping until its front is listen_m past the farthest cell.
         listen_m: 40.0,
-        // Clutter (Pulse): late energy (late_window_m after each cell's
+        // Clutter (survey ping): late energy (late_window_m after each cell's
         // direct arrival) over direct energy (the wavelet +- direct_slack_m).
         direct_slack_m: 4.0,
         late_window_m: 100.0,

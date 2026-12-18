@@ -740,7 +740,7 @@ fn gpu_menus_draw() {
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(pinger_agent_protocol::PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         });
     for _ in 0..90 {

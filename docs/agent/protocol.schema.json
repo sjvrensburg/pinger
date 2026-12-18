@@ -1123,7 +1123,7 @@
           "minimum": 0
         },
         "signature_id": {
-          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `ping.pulse`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
+          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
           "type": "string",
           "default": ""
         },
@@ -3041,7 +3041,7 @@
       }
     },
     "PingKind": {
-      "description": "The three ping types (GDD section 4).",
+      "description": "The two ping types (GDD section 4 had a third, the long-range omni\n`pulse`; Q258 dropped it, and a command log that names it no longer parses).",
       "oneOf": [
         {
           "description": "Short range, quiet.",
@@ -3052,11 +3052,6 @@
           "description": "Forward cone.",
           "type": "string",
           "const": "sweep"
-        },
-        {
-          "description": "Long range, loud.",
-          "type": "string",
-          "const": "pulse"
         }
       ]
     },
@@ -3936,7 +3931,6 @@
           "description": "Ready lamps.",
           "$ref": "#/$defs/SonarReady",
           "default": {
-            "pulse": false,
             "sweep": false,
             "tick": false
           }
@@ -3979,11 +3973,6 @@
       "description": "The ready lamps of the sonar capacitor gauge, one per ping kind.",
       "type": "object",
       "properties": {
-        "pulse": {
-          "description": "Enough charge for a Pulse.",
-          "type": "boolean",
-          "default": false
-        },
         "sweep": {
           "description": "Enough charge for a Sweep.",
           "type": "boolean",

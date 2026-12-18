@@ -65,8 +65,8 @@ pub struct BotOutcome {
     pub game_s: f64,
     /// Requests sent.
     pub requests: u64,
-    /// Pings requested: tick, sweep, pulse.
-    pub pings_requested: [u32; 3],
+    /// Pings requested: tick, sweep.
+    pub pings_requested: [u32; 2],
     /// Pings refused (no charge).
     pub pings_refused: u32,
     /// Hull impacts felt.
@@ -222,11 +222,7 @@ fn bot_outcome(report: &RunReport, goal_met: bool, stats: serde_json::Value) -> 
         goal_met,
         game_s: report.game_s,
         requests: report.requests,
-        pings_requested: [
-            report.pings_requested.tick,
-            report.pings_requested.sweep,
-            report.pings_requested.pulse,
-        ],
+        pings_requested: [report.pings_requested.tick, report.pings_requested.sweep],
         pings_refused: report.pings_refused,
         impacts: report.impacts,
         hull_pct: report.hull_pct,
@@ -468,7 +464,7 @@ pub fn execute(spec: &RunSpec, ctx: &RunContext) -> (RunRecord, f64) {
             goal_met: false,
             game_s: 0.0,
             requests: 0,
-            pings_requested: [0; 3],
+            pings_requested: [0; 2],
             pings_refused: 0,
             impacts: 0,
             hull_pct: 100.0,
@@ -580,7 +576,7 @@ pub fn summarize_recording(path: &Path, ctx: &RunContext) -> Vec<RunRecord> {
             goal_met: false,
             game_s: 0.0,
             requests: 0,
-            pings_requested: [0; 3],
+            pings_requested: [0; 2],
             pings_refused: 0,
             impacts: 0,
             hull_pct: 100.0,

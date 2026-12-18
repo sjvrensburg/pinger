@@ -104,8 +104,6 @@ pub struct PingUse {
     pub tick: u32,
     /// Sweeps.
     pub sweep: u32,
-    /// Pulses.
-    pub pulse: u32,
     /// Refused for lack of charge.
     pub dry_clicks: u32,
 }
@@ -113,7 +111,7 @@ pub struct PingUse {
 impl PingUse {
     /// Every kind.
     pub fn total(&self) -> u32 {
-        self.tick + self.sweep + self.pulse
+        self.tick + self.sweep
     }
 }
 
@@ -422,7 +420,6 @@ pub fn dive_metrics(dive: &DiveTelemetry, log: &CommandLog, rules: &MetricRules)
     let pings = PingUse {
         tick: dive.pings_of(PingKind::Tick) as u32,
         sweep: dive.pings_of(PingKind::Sweep) as u32,
-        pulse: dive.pings_of(PingKind::Pulse) as u32,
         dry_clicks: dive.dry_clicks.len() as u32,
     };
 
@@ -884,7 +881,7 @@ pub(crate) mod tests {
             PingKind::Tick,
             PingKind::Tick,
             PingKind::Sweep,
-            PingKind::Pulse,
+            PingKind::Sweep,
         ]
         .into_iter()
         .map(|kind| PingRecord {
@@ -896,10 +893,7 @@ pub(crate) mod tests {
         })
         .collect();
         let m = dive_metrics(&d, &log(&[]), &MetricRules::default());
-        assert_eq!(
-            (m.pings.tick, m.pings.sweep, m.pings.pulse, m.pings.total()),
-            (2, 1, 1, 4)
-        );
+        assert_eq!((m.pings.tick, m.pings.sweep, m.pings.total()), (2, 2, 4));
         assert_eq!(m.dive_s, 60.0);
         assert!((m.pings_per_min() - 4.0).abs() < 1e-9);
         assert_eq!(m.recorders_total, 0);

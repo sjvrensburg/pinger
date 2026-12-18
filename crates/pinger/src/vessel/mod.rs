@@ -304,7 +304,6 @@ pub fn ping_kind(kind: pinger_agent_protocol::PingKind) -> PingKind {
     match kind {
         pinger_agent_protocol::PingKind::Tick => PingKind::Tick,
         pinger_agent_protocol::PingKind::Sweep => PingKind::Sweep,
-        pinger_agent_protocol::PingKind::Pulse => PingKind::Pulse,
     }
 }
 
@@ -322,7 +321,6 @@ pub fn wire_ping_kind(kind: PingKind) -> pinger_agent_protocol::PingKind {
     match kind {
         PingKind::Tick => pinger_agent_protocol::PingKind::Tick,
         PingKind::Sweep => pinger_agent_protocol::PingKind::Sweep,
-        PingKind::Pulse => pinger_agent_protocol::PingKind::Pulse,
     }
 }
 

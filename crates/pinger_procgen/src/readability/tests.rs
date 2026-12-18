@@ -65,7 +65,7 @@ fn a_sealed_round_rock_room_is_fully_lit_but_rings() {
     assert!((220..=340).contains(&r.wall_cells), "{r:?}");
     assert!(r.water_cells > 4000, "{r:?}");
     assert_eq!(r.coverage, 1.0, "{r:?}");
-    assert_eq!(r.pulse_coverage, 1.0, "{r:?}");
+    assert_eq!(r.survey_coverage, 1.0, "{r:?}");
     assert!(r.sweep_coverage > 0.9, "{r:?}");
     assert_eq!((r.dead_zones, r.longest_dead_arc_m), (0, 0.0), "{r:?}");
     assert_eq!(r.depth_m, DEPTH);
@@ -278,17 +278,17 @@ fn check_reports_the_first_failure() {
 }
 
 #[test]
-fn shots_are_a_pulse_then_sweeps_clockwise_from_north() {
+fn shots_are_a_survey_ping_then_sweeps_clockwise_from_north() {
     let s = shots(&ReadabilityConfig::default());
-    let kinds: Vec<PingKind> = s.iter().map(|s| s.kind).collect();
+    let kinds: Vec<ShotKind> = s.iter().map(|s| s.kind).collect();
     assert_eq!(
         kinds,
         [
-            PingKind::Pulse,
-            PingKind::Sweep,
-            PingKind::Sweep,
-            PingKind::Sweep,
-            PingKind::Sweep
+            ShotKind::Survey,
+            ShotKind::Sweep,
+            ShotKind::Sweep,
+            ShotKind::Sweep,
+            ShotKind::Sweep
         ]
     );
     let headings: Vec<Vec2> = s[1..].iter().map(|s| s.heading).collect();

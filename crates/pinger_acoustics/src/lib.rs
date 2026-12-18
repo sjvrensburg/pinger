@@ -13,7 +13,7 @@
 //!   headless readability check (P4-07). Feature `rayon` (default) adds
 //!   `WaveGrid::step_par`.
 //! * [`fixtures`]: hand-built worlds for solver tests and benchmarks.
-//! * [`waveform`]: band-limited ping sources (Ricker wavelets, Tick/Sweep/Pulse,
+//! * [`waveform`]: band-limited ping sources (Ricker wavelets, Tick/Sweep,
 //!   the end-fire Sweep array) and `PingSchedule`, which turns a ping into
 //!   per-substep `GpuEmitter` samples.
 //! * [`phosphor`]: envelope → phosphor persistence (green, amber) for the CRT

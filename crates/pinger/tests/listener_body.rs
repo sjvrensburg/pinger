@@ -354,7 +354,7 @@ fn amber_near(app: &App, b: &ListenerBody, r: f32) -> (usize, usize) {
     (near, far)
 }
 
-/// A Pulse from chamber B with a body `dz` m below, 20 m south: the amber
+/// A ping from chamber B with a body `dz` m below, 20 m south: the amber
 /// along its projected outline (most lit over 1.5 s) and the fathometer's
 /// floor blips.
 fn ghost_run(dz: f32) -> (usize, Vec<f32>, Vec<f32>) {
@@ -366,7 +366,7 @@ fn ghost_run(dz: f32) -> (usize, Vec<f32>, Vec<f32>) {
     step_fixed(&mut app, 2);
     let (before, _) = amber_near(&app, &b, 3.0);
     assert_eq!(before, 0, "nothing amber before the ping");
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Tick);
     let mut near = 0;
     let mut floors = Vec::new();
     for _ in 0..90 {
@@ -540,7 +540,7 @@ fn drive(app: &mut App) -> Vec<pinger_agent_protocol::Checkpoint> {
             if block % 2 == 0 {
                 PingKind::Sweep
             } else {
-                PingKind::Pulse
+                PingKind::Tick
             },
         );
         step_fixed(app, 50);
@@ -603,7 +603,7 @@ fn fair_observation_never_carries_the_body() {
         b.pos.z = at.z + dz;
         set_body(&mut app, b);
         step_fixed(&mut app, 2);
-        ping(&mut app, PingKind::Pulse);
+        ping(&mut app, PingKind::Sweep);
         step_fixed(&mut app, 60);
         let cfg = ObsConfig {
             scope: true,
@@ -687,7 +687,7 @@ fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 2]>
 
 /// CPU and GPU agree with a body present: the body moves through the slice
 /// (patches every few ticks) while the window scrolls and resamples and a
-/// Sweep and a Pulse run, then sinks into
+/// Sweep and a ping run, then sinks into
 /// the ghost band (amber); the GPU display texture matches the CPU reference
 /// run on the same tick inputs, within the P1-09 tolerance.
 #[test]
@@ -749,15 +749,15 @@ fn gpu_listener_body_matches_the_cpu_reference() {
         place_sub(&mut app, sub);
         set_body(&mut app, b);
         if i == 45 {
-            ping(&mut app, PingKind::Pulse);
+            ping(&mut app, PingKind::Sweep);
         }
         step(&mut app);
     }
-    // Into the ghost band below, and a Pulse for the amber.
+    // Into the ghost band below, and a ping for the amber.
     b.pos.z += 30.0;
     set_body(&mut app, b);
     step(&mut app);
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Sweep);
     for _ in 0..40 {
         step(&mut app);
     }

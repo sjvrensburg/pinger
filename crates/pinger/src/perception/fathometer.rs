@@ -136,8 +136,6 @@ pub struct FathometerTuning {
     pub ahead_tick_m: f32,
     /// ... a Sweep (the forward cone: the farthest).
     pub ahead_sweep_m: f32,
-    /// ... a Pulse.
-    pub ahead_pulse_m: f32,
     /// Metres between the look-ahead's samples.
     pub ahead_step_m: f32,
     /// Seconds a look-ahead stays on the strip after its ping.
@@ -168,7 +166,6 @@ impl Default for FathometerTuning {
             layer_marker_range_m: 200.0,
             ahead_tick_m: 30.0,
             ahead_sweep_m: 90.0,
-            ahead_pulse_m: 60.0,
             ahead_step_m: 2.0,
             ahead_lifetime_s: 12.0,
             label_step_m: 10.0,
@@ -203,7 +200,6 @@ impl FathometerTuning {
             ("layer_marker_range_m", self.layer_marker_range_m),
             ("ahead_tick_m", self.ahead_tick_m),
             ("ahead_sweep_m", self.ahead_sweep_m),
-            ("ahead_pulse_m", self.ahead_pulse_m),
             ("label_step_m", self.label_step_m),
         ];
         let shares = (self.strip_trace_share, self.strip_ahead_share);
@@ -243,16 +239,13 @@ impl FathometerTuning {
         match kind {
             PingKind::Tick => self.ahead_tick_m,
             PingKind::Sweep => self.ahead_sweep_m,
-            PingKind::Pulse => self.ahead_pulse_m,
         }
     }
 
     /// The longest look-ahead of any ping, metres: the scale the strip
     /// draws every look-ahead on.
     pub fn ahead_scale_m(&self) -> f32 {
-        self.ahead_tick_m
-            .max(self.ahead_sweep_m)
-            .max(self.ahead_pulse_m)
+        self.ahead_tick_m.max(self.ahead_sweep_m)
     }
 
     /// Trace samples the history holds when full.
@@ -890,7 +883,7 @@ mod tests {
 
     fn ping_at(pos: TrenchPos, tick: u64) -> Emission {
         Emission {
-            kind: EmissionKind::Ping(PingKind::Pulse),
+            kind: EmissionKind::Ping(PingKind::Tick),
             pos,
             t: (tick - 1) as f64 / FIXED_TICK_HZ,
             source_level_db: 190.0,
@@ -1054,10 +1047,10 @@ mod tests {
         assert_eq!(a.samples.len(), 3);
         // The sub's own heading is the bearing of an omni ping.
         run.heading = std::f32::consts::PI;
-        kind_ping(&mut run, PingKind::Pulse, None);
+        kind_ping(&mut run, PingKind::Tick, None);
         run.ticks(60);
         let a = run.f.state().ahead.clone().expect("a look-ahead");
-        assert_eq!((a.bearing_deg, a.reach_m), (180.0, 60.0));
+        assert_eq!((a.bearing_deg, a.reach_m), (180.0, 30.0));
         assert_eq!(a.blocked_m, Some(6.0), "the tunnel's south end");
         // A ping that paints none leaves none.
         run.tuning.ahead_tick_m = 0.0;

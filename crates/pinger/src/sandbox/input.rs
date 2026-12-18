@@ -47,7 +47,6 @@ pub(super) fn sandbox_keys(
     for (key, kind) in [
         (KeyCode::Digit1, PingKind::Tick),
         (KeyCode::Digit2, PingKind::Sweep),
-        (KeyCode::Digit3, PingKind::Pulse),
     ] {
         if keys.just_pressed(key) {
             pending.push_action(PilotAction::Ping {
@@ -97,7 +96,7 @@ pub(super) fn sandbox_keys(
     }
 }
 
-/// Left click inside the PPI: a Pulse at the world point under the cursor,
+/// Left click inside the PPI: a Tick at the world point under the cursor,
 /// mapped through the CRT's [`CrtLayout`] (curvature included). Without a
 /// CRT view there is nothing to click on.
 pub(super) fn sandbox_mouse(
@@ -123,7 +122,7 @@ pub(super) fn sandbox_mouse(
     if let Some(w) = layout.with_viewport(win.size()).screen_to_world(cursor) {
         pending.push_ui(UiCommand::Sandbox {
             action: SandboxAction::PingAt {
-                kind: PingKind::Pulse,
+                kind: PingKind::Tick,
                 x_m: w.x,
                 y_m: w.y,
             },

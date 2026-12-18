@@ -205,7 +205,7 @@ fn line_nav() -> NavGraph {
 
 fn ping_from(at: TrenchPos, snr_db: f32, t: f64) -> Heard {
     Heard {
-        emission_kind: EmissionKind::Ping(PingKind::Pulse),
+        emission_kind: EmissionKind::Ping(PingKind::Sweep),
         band: Band::Low,
         origin_estimate: at,
         sigma_m: 2.0,
@@ -960,6 +960,6 @@ fn without_a_prey_list_the_brain_is_unchanged() {
     };
     assert_eq!(
         run(EmissionKind::ChattererClick),
-        run(EmissionKind::Ping(PingKind::Pulse))
+        run(EmissionKind::Ping(PingKind::Sweep))
     );
 }

@@ -22,7 +22,7 @@
 //!
 //! The dive (`test_sector`, the P3-07 decoy encounter plus a Latcher): the
 //! sub idles in chamber B with a Listener resting 46 m away and a Latcher
-//! just below; it pings a Pulse and throws a clatter charge, then pings a
+//! just below; it pings a ping and throws a clatter charge, then pings a
 //! Tick and a Sweep. The Latcher attaches (scrape), the Listener comes
 //! (presence), the charge clicks.
 
@@ -329,9 +329,9 @@ fn dive_at(seed: u64, audio: bool, secs: u64, cabin_c: Option<f32>) -> App {
             aim_deg: None,
         })
     };
-    // The capacitor holds one Pulse (8 s to refill): Pulse, Tick, then Sweep.
+    // A Sweep, a Tick, then a Sweep again.
     let script: [(u64, Option<PilotAction>); 4] = [
-        (HZ, ping(PingKind::Pulse)),
+        (HZ, ping(PingKind::Sweep)),
         (HZ, Some(PilotAction::Decoy)),
         (3 * HZ, ping(PingKind::Tick)),
         (12 * HZ, ping(PingKind::Sweep)),
@@ -387,7 +387,6 @@ fn every_voice_is_a_heard_cue_and_every_cue_is_heard() {
         voices.len()
     );
     for (sig, want_self) in [
-        ("ping.pulse", true),
         ("ping.sweep", true),
         ("ping.tick", true),
         ("clatter.launch", true),

@@ -40,7 +40,7 @@ pub struct TrackPoint {
 pub enum MarkerKind {
     /// A ping that reached the water, fired along `heading` (the Sweep's axis).
     Ping {
-        /// Tick, Sweep or Pulse.
+        /// Tick or Sweep.
         kind: PingKind,
         /// Firing direction, unit vector (`y` north).
         heading: Vec2,

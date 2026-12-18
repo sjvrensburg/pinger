@@ -877,7 +877,7 @@ pub struct ReadabilityConfig {
     /// Reject a chamber whose lit share of the wall cells is below this.
     pub min_coverage: f32,
     /// Reject a chamber whose late (reverberant) energy exceeds this many
-    /// times its direct energy (the Pulse, over the chamber's water).
+    /// times its direct energy (the survey ping, over the chamber's water).
     pub max_clutter: f32,
     /// Reject a chamber with more dead zones than this.
     pub max_dead_zones: u32,

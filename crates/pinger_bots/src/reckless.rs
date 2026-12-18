@@ -2,9 +2,9 @@
 //! loud (P3-12, the gate's control bot).
 //!
 //! An inner [`WaypointPilot`] with loud settings: it looks ahead with a
-//! **Pulse** every few seconds (whenever the lamp is lit and the way ahead
+//! **Sweep** every few seconds (whenever the lamp is lit and the way ahead
 //! is not fresh), runs at **full throttle** (it cavitates), and crosses
-//! shafts the pilot's way (pulse for the rim, thrusters, trim pumps,
+//! shafts the pilot's way (a Tick for the rim, thrusters, trim pumps,
 //! flood). It ignores what it hears. It stops when the route is done or the
 //! dive ends.
 
@@ -16,13 +16,14 @@ use crate::policy::{Policy, PolicyStatus};
 use crate::runner::RunConfig;
 use crate::waypoint_pilot::{PilotConfig, WaypointPilot};
 
-/// The reckless pilot's settings: full throttle, Pulses.
+/// The reckless pilot's settings: full throttle, a Sweep every few seconds
+/// (a Pulse until Q258 dropped it).
 pub fn reckless_config() -> PilotConfig {
     PilotConfig {
         cruise_throttle: 1.0,
         cautious_throttle: 1.0,
         max_throttle: 1.0,
-        look_ping: PingKind::Pulse,
+        look_ping: PingKind::Sweep,
         sweep_every_s: 4.0,
         sweep_every_m: 8.0,
         sweep_min_gap_s: 3.0,

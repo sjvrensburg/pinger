@@ -10,7 +10,8 @@
 //! * One capacitor, charge `0..=1` ([`SonarState::charge`], `f64`). The sub
 //!   starts a dive with it full.
 //! * A ping of kind `k` needs and spends [`SonarTuning::cost`]`(k)`: Tick
-//!   `0.15`, Sweep `0.4`, Pulse `1.0` by default. A ping is accepted when
+//!   `0.15`, Sweep `0.4` by default (the Pulse, a whole charge, went with
+//!   Q258). A ping is accepted when
 //!   `charge >= cost` and refused otherwise (no emission; the bridge makes a
 //!   soft "dry click"). Several pings in one step are tried in issue order,
 //!   each against what the earlier ones left.
@@ -24,7 +25,7 @@
 //!   new `cycle_factor` uniformly in `[1 − rate_jitter, 1 + rate_jitter)`
 //!   from the sub-stream [`SONAR_STREAM`] of the run seed (ChaCha8). The
 //!   factor scales the cycle's *duration*: empty to full takes
-//!   `full_charge_s · cycle_factor`, so a held Pulse refires between
+//!   `full_charge_s · cycle_factor`, so a held whole-charge ping refires between
 //!   `0.8×` and `1.2×` `full_charge_s` after the last one (default ±20 %).
 //!   The stream position is plain data in the state ([`SonarState::draws`]),
 //!   so the state serialises, hashes and replays exactly.
@@ -43,13 +44,13 @@
 //! * A **ready lamp** per kind lights when `lit / segments >= cost`. Since
 //!   `charge >= lit / segments`, a lit lamp means the ping will be accepted:
 //!   lamps are never early. They are late by up to one segment plus the lag
-//!   (Tick by ≈ 0.05 of a charge, Sweep and Pulse only by the lag).
+//!   (Tick by ≈ 0.05 of a charge, Sweep only by the lag).
 //! * The exact charge and the cycle factor are never on the gauge
 //!   ([`SonarOracle`] has them for oracle channels and tests).
 //!
 //! # Defaults
-//! Full charge 8 s, ±20 %, 6 Wh per full charge (a Pulse costs what the
-//! P2-06 per-ping cost did; Tick 0.9 Wh, Sweep 2.4 Wh), 5 segments, 0.25 s
+//! Full charge 8 s, ±20 %, 6 Wh per full charge (Tick 0.9 Wh,
+//! Sweep 2.4 Wh), 5 segments, 0.25 s
 //! lag. Recharging draws ≈ 2.7 kW while it runs; that draw is deliberately
 //! **not** on the ammeter (it would show exactly when the charge is full).
 
@@ -83,8 +84,6 @@ pub struct SonarTuning {
     pub tick_cost: f64,
     /// Charge a Sweep needs and spends, `(0, 1]`.
     pub sweep_cost: f64,
-    /// Charge a Pulse needs and spends, `(0, 1]`.
-    pub pulse_cost: f64,
     /// Segments on the cockpit gauge, `1..=20`.
     pub gauge_segments: u8,
     /// A rising gauge lights at most one more segment per this many
@@ -102,7 +101,6 @@ impl Default for SonarTuning {
             rate_jitter: 0.2,
             tick_cost: 0.15,
             sweep_cost: 0.4,
-            pulse_cost: 1.0,
             gauge_segments: 5,
             gauge_lag_s: 0.25,
             pause_when_silent: false,
@@ -116,7 +114,6 @@ impl SonarTuning {
         match kind {
             PingKind::Tick => self.tick_cost,
             PingKind::Sweep => self.sweep_cost,
-            PingKind::Pulse => self.pulse_cost,
         }
     }
 
@@ -140,7 +137,6 @@ impl SonarTuning {
         for (name, c) in [
             ("tick_cost", self.tick_cost),
             ("sweep_cost", self.sweep_cost),
-            ("pulse_cost", self.pulse_cost),
         ] {
             if !(c > 0.0 && c <= 1.0) {
                 return Err(format!("{name} {c} outside (0, 1]"));
@@ -401,19 +397,27 @@ mod tests {
         vec![PingFired::ahead(kind)]
     }
 
-    /// Steps from a Pulse until a held Pulse fires again.
-    fn pulse_refire_steps(seed: u64) -> u32 {
-        let tuning = t();
+    /// A tuning whose Sweep takes the whole charge.
+    fn whole() -> SonarTuning {
+        SonarTuning {
+            sweep_cost: 1.0,
+            ..t()
+        }
+    }
+
+    /// Steps from a whole-charge ping until a held one fires again.
+    fn refire_steps(seed: u64) -> u32 {
+        let tuning = whole();
         let mut s = SonarState::new(Seed(seed), &tuning);
         let mut b = battery();
-        let out = step(&mut s, &mut b, &ping(PingKind::Pulse), false, &tuning, DT);
+        let out = step(&mut s, &mut b, &ping(PingKind::Sweep), false, &tuning, DT);
         assert_eq!(out.fired.len(), 1);
         for n in 1..10_000 {
-            let out = step(&mut s, &mut b, &ping(PingKind::Pulse), false, &tuning, DT);
+            let out = step(&mut s, &mut b, &ping(PingKind::Sweep), false, &tuning, DT);
             if !out.fired.is_empty() {
                 return n;
             }
-            assert_eq!(out.refused, vec![PingKind::Pulse]);
+            assert_eq!(out.refused, vec![PingKind::Sweep]);
         }
         panic!("never refired");
     }
@@ -439,7 +443,7 @@ mod tests {
                 ..t()
             },
             SonarTuning {
-                pulse_cost: 1.5,
+                sweep_cost: 1.5,
                 ..t()
             },
             SonarTuning {
@@ -467,12 +471,13 @@ mod tests {
         assert_eq!(s.charge, 1.0);
         assert_eq!(s.lit, 5);
         assert!(PingKind::ALL.iter().all(|k| s.ready(*k, &tuning)));
-        // Tick + Sweep from full leaves 0.45; a Pulse is then refused.
+        // Tick + two Sweeps from full leaves 0.05; a Tick is then refused.
         assert!(s.try_fire(PingKind::Tick, &tuning));
         assert!(s.try_fire(PingKind::Sweep, &tuning));
         assert_abs_diff_eq!(s.charge, 0.45, epsilon = 1e-12);
+        assert!(s.try_fire(PingKind::Sweep, &tuning));
         let before = s;
-        assert!(!s.try_fire(PingKind::Pulse, &tuning));
+        assert!(!s.try_fire(PingKind::Tick, &tuning));
         assert_eq!(s, before, "a refusal changes nothing");
         // Exactly enough is enough.
         s.charge = 0.4;
@@ -485,17 +490,17 @@ mod tests {
         let pings = [
             PingFired::ahead(PingKind::Sweep),
             PingFired {
-                kind: PingKind::Pulse,
-                aim_deg: 0.0,
-            },
-            PingFired {
                 kind: PingKind::Sweep,
                 aim_deg: 30.0,
             },
+            PingFired {
+                kind: PingKind::Sweep,
+                aim_deg: 60.0,
+            },
         ];
         let out = step(&mut s, &mut b, &pings, false, &tuning, DT);
-        assert_eq!(out.fired, vec![pings[0], pings[2]]);
-        assert_eq!(out.refused, vec![PingKind::Pulse]);
+        assert_eq!(out.fired, vec![pings[0], pings[1]]);
+        assert_eq!(out.refused, vec![PingKind::Sweep]);
         assert_abs_diff_eq!(s.charge, 0.2, epsilon = 1e-12);
         // The gauge drops on the same step (1 − 0.4 − 0.4 is a hair under
         // 0.2 in f64: no segment; it quantises down).
@@ -506,11 +511,11 @@ mod tests {
 
     #[test]
     fn recharge_costs_battery_and_stops_when_flat() {
-        let tuning = t();
+        let tuning = whole();
         let mut s = SonarState::new(Seed(2), &tuning);
         let mut b = battery();
         let start = b.battery_wh;
-        assert!(s.try_fire(PingKind::Pulse, &tuning));
+        assert!(s.try_fire(PingKind::Sweep, &tuning));
         let mut drawn = 0.0;
         for _ in 0..(12.0 * FIXED_TICK_HZ) as u32 {
             drawn += step(&mut s, &mut b, &[], false, &tuning, DT).drawn_wh;
@@ -523,7 +528,7 @@ mod tests {
         assert_eq!(step(&mut s, &mut b, &[], false, &tuning, DT).drawn_wh, 0.0);
 
         // A flat battery stops charging.
-        assert!(s.try_fire(PingKind::Pulse, &tuning));
+        assert!(s.try_fire(PingKind::Sweep, &tuning));
         b.battery_wh = 0.0;
         for _ in 0..(12.0 * FIXED_TICK_HZ) as u32 {
             assert_eq!(step(&mut s, &mut b, &[], false, &tuning, DT).drawn_wh, 0.0);
@@ -572,19 +577,19 @@ mod tests {
     }
 
     #[test]
-    fn held_pulse_refires_within_the_jitter_band() {
-        let tuning = t();
+    fn a_held_whole_charge_ping_refires_within_the_jitter_band() {
+        let tuning = whole();
         let lo = (0.8 * f64::from(tuning.full_charge_s) * FIXED_TICK_HZ).floor() as u32;
         let hi = (1.2 * f64::from(tuning.full_charge_s) * FIXED_TICK_HZ).ceil() as u32;
-        let times: Vec<u32> = (0..32).map(pulse_refire_steps).collect();
+        let times: Vec<u32> = (0..32).map(refire_steps).collect();
         for &n in &times {
             assert!((lo..=hi).contains(&n), "{n} steps outside {lo}..={hi}");
         }
         // Differs across seeds, identical for the same seed.
         let distinct: std::collections::BTreeSet<_> = times.iter().collect();
         assert!(distinct.len() > 10, "{times:?}");
-        assert_eq!(pulse_refire_steps(7), pulse_refire_steps(7));
-        eprintln!("pulse refire (s) by seed 0..32: {:?}", {
+        assert_eq!(refire_steps(7), refire_steps(7));
+        eprintln!("refire (s) by seed 0..32: {:?}", {
             times
                 .iter()
                 .map(|n| f64::from(*n) / FIXED_TICK_HZ)
@@ -687,15 +692,13 @@ mod tests {
         let mut s = SonarState::new(Seed(6), &tuning);
         let lamps = |s: &SonarState| PingKind::ALL.map(|k| s.ready(k, &tuning));
         s.lit = 0;
-        assert_eq!(lamps(&s), [false, false, false]);
+        assert_eq!(lamps(&s), [false, false]);
         s.lit = 1;
-        assert_eq!(lamps(&s), [true, false, false]);
+        assert_eq!(lamps(&s), [true, false]);
         s.lit = 2;
-        assert_eq!(lamps(&s), [true, true, false], "0.4 is exactly two of five");
-        s.lit = 4;
-        assert_eq!(lamps(&s), [true, true, false]);
+        assert_eq!(lamps(&s), [true, true], "0.4 is exactly two of five");
         s.lit = 5;
-        assert_eq!(lamps(&s), [true, true, true]);
+        assert_eq!(lamps(&s), [true, true]);
     }
 
     #[test]
@@ -727,7 +730,7 @@ mod tests {
     /// A random sequence of steps: a ping kind (or none) per step, silent
     /// running, sometimes a drained battery.
     fn script() -> impl Strategy<Value = Vec<(Option<u8>, bool)>> {
-        prop::collection::vec((prop::option::of(0u8..3), any::<bool>()), 1..1500)
+        prop::collection::vec((prop::option::of(0u8..2), any::<bool>()), 1..1500)
     }
 
     proptest! {

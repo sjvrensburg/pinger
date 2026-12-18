@@ -5,10 +5,17 @@
 //! game samples its active window ([`pinger_trench::sample_window`]), cropped
 //! to a square around the chamber, and the game's own CPU wave solver
 //! ([`WaveGrid::step`], the canonical serial one) runs the game's own pings
-//! from the centre: one Pulse and [`ReadabilityConfig::sweep_headings`]
-//! Sweeps (north, east, south, west by default), each on a fresh field, with
+//! from the centre: one omni survey ping and
+//! [`ReadabilityConfig::sweep_headings`] Sweeps (north, east, south, west by
+//! default), each on a fresh field, with
 //! the game's ping, material, solver, timing and phosphor tunables
 //! ([`ReadabilityAcoustics`], the defaults of `assets/tuning/*.ron`).
+//!
+//! **The survey ping** is the long-range omni wavelet
+//! [`PingSpec::SURVEY`]: the sub's Pulse until Q258 dropped it. The check
+//! still fires it, so the sectors a seed generates did not change with
+//! Q258; what it measures is no longer something the pilot can do with one
+//! ping (open question Q258).
 //!
 //! **Scale factor: 1.** The check runs on the game's 1 m cells at the game's
 //! Courant number; the plan allowed 2 m cells for speed, but a band takes
@@ -35,7 +42,7 @@
 //!   summed length of the links between its cells (1 m along an axis,
 //!   √2 m on a diagonal; a diagonal link is skipped where an axis path
 //!   joins the same two cells) plus one cell.
-//! * **Clutter** (Pulse only): over the chamber's water, the energy (`Σ p²`)
+//! * **Clutter** (survey ping only): over the chamber's water, the energy (`Σ p²`)
 //!   that arrives within [`ReadabilityConfig::late_window_m`] of travel after
 //!   each cell's direct arrival, over the energy of the direct arrival
 //!   itself (the wavelet's support plus [`ReadabilityConfig::direct_slack_m`]
@@ -58,7 +65,7 @@ use pinger_acoustics::gpu::{is_solid, solid_density_min};
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_acoustics::waveform::{
-    PingKind, PingSchedule, PingTuning, RICKER_HALF_WIDTH_SIGMAS, ricker_sigma,
+    PingKind, PingSchedule, PingSpec, PingTuning, RICKER_HALF_WIDTH_SIGMAS, ricker_sigma,
 };
 use pinger_core::units::CELL_SIZE_M;
 use pinger_core::{Cell, CellCoord, MaterialPalette, StableHasher};
@@ -75,7 +82,7 @@ use crate::output::GenError;
 /// `phosphor.ron` (the game crate's tests pin each to its default).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ReadabilityAcoustics {
-    /// Ping sources (Sweep array, Pulse).
+    /// Ping sources (the Sweep array; the survey ping takes the omni slot).
     pub pings: PingTuning,
     /// Wall reflections, water absorption.
     pub palette: MaterialPalette,
@@ -109,11 +116,12 @@ pub struct ChamberReadability {
     pub wall_cells: u32,
     /// Share of wall cells lit by any ping.
     pub coverage: f32,
-    /// Share lit by the Pulse alone.
-    pub pulse_coverage: f32,
+    /// Share lit by the survey ping alone.
+    #[serde(alias = "pulse_coverage")]
+    pub survey_coverage: f32,
     /// Share lit by the Sweeps alone.
     pub sweep_coverage: f32,
-    /// Late over direct energy of the Pulse.
+    /// Late over direct energy of the survey ping.
     pub clutter: f32,
     /// Never-lit wall runs at least `dead_zone_arc_m` long.
     pub dead_zones: u32,
@@ -170,7 +178,7 @@ impl ChamberReadability {
         for v in [
             self.depth_m,
             self.coverage,
-            self.pulse_coverage,
+            self.survey_coverage,
             self.sweep_coverage,
             self.clutter,
             self.longest_dead_arc_m,
@@ -326,21 +334,30 @@ pub fn chamber_view(
 /// One ping of the check.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Shot {
-    kind: PingKind,
+    kind: ShotKind,
     heading: Vec2,
 }
 
-/// The Pulse, then the Sweeps clockwise from north.
+/// What a shot fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShotKind {
+    /// The omni survey wavelet ([`PingSpec::SURVEY`]).
+    Survey,
+    /// The sub's Sweep.
+    Sweep,
+}
+
+/// The survey ping, then the Sweeps clockwise from north.
 fn shots(cfg: &ReadabilityConfig) -> Vec<Shot> {
     let mut v = vec![Shot {
-        kind: PingKind::Pulse,
+        kind: ShotKind::Survey,
         heading: Vec2::Y,
     }];
     let k = cfg.sweep_headings;
     v.extend((0..k).map(|i| {
         let a = std::f32::consts::TAU * i as f32 / k as f32;
         Shot {
-            kind: PingKind::Sweep,
+            kind: ShotKind::Sweep,
             // Exact axes where a heading falls on one (the default four).
             heading: match (4 * i) % k {
                 0 => [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X][(4 * i / k) as usize % 4],
@@ -353,10 +370,10 @@ fn shots(cfg: &ReadabilityConfig) -> Vec<Shot> {
 
 /// Output of one ping run.
 struct PingRun {
-    kind: PingKind,
+    kind: ShotKind,
     /// Envelope over the whole run, storage order.
     envelope: Vec<f32>,
-    /// Pulse only: direct and late energy over the chamber's water.
+    /// Survey ping only: direct and late energy over the chamber's water.
     direct: f64,
     late: f64,
 }
@@ -526,13 +543,24 @@ impl ChamberWindow {
         let mut grid = WaveGrid::with_world(n, self.origin, &ac.palette, ac.fdtd, &|c| {
             self.cells[c.toroidal_index(n)]
         });
-        let ping = PingSchedule::new(&ac.pings, shot.kind, self.source, shot.heading, 0);
+        let ping = match shot.kind {
+            ShotKind::Survey => PingSchedule::new(
+                &ac.pings.with_omni(PingSpec::SURVEY),
+                PingKind::Tick,
+                self.source,
+                shot.heading,
+                0,
+            ),
+            ShotKind::Sweep => {
+                PingSchedule::new(&ac.pings, PingKind::Sweep, self.source, shot.heading, 0)
+            }
+        };
         let samples = ping.samples(&timing);
         // Metres the front travels per substep.
         let per_step = f64::from(timing.courant * CELL_SIZE_M);
         let centre = ping.centre_substep(&timing);
         let far = f64::from(self.distance_m.iter().fold(0.0f32, |a, &d| a.max(d)));
-        let clutter = shot.kind == PingKind::Pulse;
+        let clutter = shot.kind == ShotKind::Survey;
         let half_direct = RICKER_HALF_WIDTH_SIGMAS
             * ricker_sigma(f64::from(ping.spec().f_peak(&timing)))
             + f64::from(cfg.direct_slack_m) / per_step;
@@ -590,7 +618,7 @@ impl ChamberWindow {
         ac: &ReadabilityAcoustics,
     ) -> Evaluation {
         let gain = ac.phosphor.edge_gain;
-        let lit_by = |kinds: &[PingKind]| -> Vec<bool> {
+        let lit_by = |kinds: &[ShotKind]| -> Vec<bool> {
             self.walls
                 .iter()
                 .zip(&self.wall_reflection)
@@ -604,7 +632,7 @@ impl ChamberWindow {
                 })
                 .collect()
         };
-        let lit = lit_by(&[PingKind::Pulse, PingKind::Sweep]);
+        let lit = lit_by(&[ShotKind::Survey, ShotKind::Sweep]);
         let share = |v: &[bool]| {
             if v.is_empty() {
                 0.0
@@ -612,8 +640,8 @@ impl ChamberWindow {
                 v.iter().filter(|&&b| b).count() as f32 / v.len() as f32
             }
         };
-        let pulse = runs.iter().find(|r| r.kind == PingKind::Pulse);
-        let clutter = pulse.map_or(0.0, |p| {
+        let survey = runs.iter().find(|r| r.kind == ShotKind::Survey);
+        let clutter = survey.map_or(0.0, |p| {
             if p.direct > 0.0 {
                 (p.late / p.direct) as f32
             } else {
@@ -629,8 +657,8 @@ impl ChamberWindow {
                 water_cells: self.region.len() as u32,
                 wall_cells: self.walls.len() as u32,
                 coverage: share(&lit),
-                pulse_coverage: share(&lit_by(&[PingKind::Pulse])),
-                sweep_coverage: share(&lit_by(&[PingKind::Sweep])),
+                survey_coverage: share(&lit_by(&[ShotKind::Survey])),
+                sweep_coverage: share(&lit_by(&[ShotKind::Sweep])),
                 clutter,
                 dead_zones,
                 longest_dead_arc_m: longest,

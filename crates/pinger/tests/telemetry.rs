@@ -41,8 +41,8 @@ struct Scripted {
     end_tick: u64,
 }
 
-/// A quick dive in the test sector with O2 for 30 s: a Pulse and an
-/// immediate Tick (refused: a dry click), a wait, a Tick and a Sweep, full
+/// A quick dive in the test sector with O2 for 30 s: two Sweeps and
+/// two Ticks at once (the second Tick refused: a dry click), a wait, a Tick and a Sweep, full
 /// ahead into chamber A's wall, then drift until the O2 runs out; through
 /// the death sequence to the debrief, a new briefing and a second dive cut
 /// short by the end of the recording.
@@ -57,8 +57,11 @@ fn scripted() -> &'static Scripted {
         s.act(UiCommand::Select { id: "dive".into() });
         s.step(5);
         assert_eq!(s.observe().screen, "dive");
-        s.ping_and_listen(PingKind::Pulse, None, 0.0)
-            .expect("pulse");
+        for _ in 0..2 {
+            s.ping_and_listen(PingKind::Sweep, None, 0.0)
+                .expect("sweep");
+        }
+        s.ping_and_listen(PingKind::Tick, None, 0.0).expect("tick");
         s.ping_and_listen(PingKind::Tick, None, 0.0).expect("tick");
         s.step(9 * 60);
         s.ping_and_listen(PingKind::Tick, None, 1.0).expect("tick");
@@ -146,19 +149,18 @@ fn summary_of_a_scripted_dive() {
     assert_eq!(d.chambers[0].shape, ChamberShape::Cylinder);
 
     // Pings by kind and position: from the sub, in chamber A.
-    assert_eq!(d.pings_of(PingKind::Pulse), 1);
-    assert_eq!(d.pings_of(PingKind::Tick), 1, "one Tick refused");
-    assert_eq!(d.pings_of(PingKind::Sweep), 1);
+    assert_eq!(d.pings_of(PingKind::Sweep), 3);
+    assert_eq!(d.pings_of(PingKind::Tick), 2, "one Tick refused");
     assert_eq!(d.dry_clicks.len(), 1);
     assert_eq!(d.dry_clicks[0].kind, PingKind::Tick);
     let spawn = shared_test_sector().spawn;
-    let pulse = d
+    let first = d
         .pings
         .iter()
-        .find(|p| p.kind == PingKind::Pulse)
-        .expect("pulse");
-    assert!((pulse.pos[0] - spawn.x).abs() < 0.5 && (pulse.pos[1] - spawn.y).abs() < 0.5);
-    assert!((pulse.depth - spawn.z).abs() < 0.5);
+        .find(|p| p.kind == PingKind::Sweep)
+        .expect("a sweep");
+    assert!((first.pos[0] - spawn.x).abs() < 0.5 && (first.pos[1] - spawn.y).abs() < 0.5);
+    assert!((first.depth - spawn.z).abs() < 0.5);
     assert!(d.pings.iter().all(|p| p.chamber == Some(0)));
     assert_eq!(d.impacts.len(), sc.impacts);
     assert!(!d.impacts.is_empty());

@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn a_latcher_does_not_hear_pings_far_sources_or_its_own_scrape() {
         let mut c = latcher(TrenchPos::new(0.0, 0.0, Z));
-        let ping = EmissionKind::Ping(pinger_core::PingKind::Pulse);
+        let ping = EmissionKind::Ping(pinger_core::PingKind::Sweep);
         assert!(
             listen(
                 &mut c,

@@ -676,9 +676,9 @@ pub fn render(records: &[RunRecord], meta: &ReportMeta) -> String {
     );
     let _ = writeln!(
         o,
-        "| agent | variant | tick | sweep | pulse | refused (dry clicks) | per minute |"
+        "| agent | variant | tick | sweep | refused (dry clicks) | per minute |"
     );
-    let _ = writeln!(o, "|---|---|---|---|---|---|---|");
+    let _ = writeln!(o, "|---|---|---|---|---|---|");
     for g in &groups {
         let per = |what: &str, f: fn(&crate::metrics::PingUse) -> u32| {
             est_cell(
@@ -691,12 +691,11 @@ pub fn render(records: &[RunRecord], meta: &ReportMeta) -> String {
         };
         let _ = writeln!(
             o,
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} |",
             g.agent,
             g.variant,
             per("tick", |p| p.tick),
             per("sweep", |p| p.sweep),
-            per("pulse", |p| p.pulse),
             per("dry", |p| p.dry_clicks),
             est_cell(g.est("pings_per_min", Stat::Mean, pings_per_min), 2, "")
         );
@@ -956,7 +955,7 @@ mod tests {
                 goal_met: goal,
                 game_s: 400.0,
                 requests: 100,
-                pings_requested: [10, 2, 0],
+                pings_requested: [10, 2],
                 pings_refused: 0,
                 impacts: 1,
                 hull_pct: if death.is_some() { 0.0 } else { 90.0 },
@@ -982,7 +981,6 @@ mod tests {
                 pings: PingUse {
                     tick: 10,
                     sweep: 2,
-                    pulse: 0,
                     dry_clicks: 0,
                 },
                 impacts: 1,

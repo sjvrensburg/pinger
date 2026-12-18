@@ -50,8 +50,8 @@
 //! ([`Ledger::reach_m`]: spreading and absorption only, cylindrical if the
 //! environment has SOFAR channels) down to `floor_db`, capped at
 //! `max_range_m` ([`InFlightTuning`], `assets/tuning/in_flight.ron`). It is
-//! dropped once `ceil((t + reach / c) · 60)` is before this tick. A Pulse
-//! (190 dB) reaches the 2.5 km cap: about 28 s in flight at 90 m/s; the
+//! dropped once `ceil((t + reach / c) · 60)` is before this tick. A 190 dB
+//! sound reaches the 2.5 km cap: about 28 s in flight at 90 m/s; the
 //! sub's continuous sources (one emission per tick each) reach 80–700 m, so
 //! a sub at full throttle keeps about 860 sounds in flight, idle about 250.
 //! Listeners whose threshold is below `floor_db` may
@@ -97,8 +97,8 @@ pub const MAX_RANGE_LIMIT_M: f32 = 20_000.0;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InFlightTuning {
-    /// No sound is kept beyond this range, metres (`(0, 20000]`). The
-    /// Pulse is heard about 2.2 km away (open question Q31).
+    /// No sound is kept beyond this range, metres (`(0, 20000]`). A
+    /// 150 dB ping would be heard about 2.2 km away (open question Q31).
     pub max_range_m: f32,
     /// A sound is kept while it could still be at least this loud, dB. At
     /// or below every listener's threshold.

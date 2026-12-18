@@ -202,7 +202,7 @@ impl Default for LedgerTuning {
         // required level 68 dB for the default listener):
         //   scrubber 95 dB @ 100 m      -> 52.5 dB (15.5 below)
         //   full thrust 125 dB @ 100 m  -> 82.5 dB (14.5 above)
-        //   Pulse 190 dB @ 2 km         -> 74.0 dB (6.0 above); one 0.95 thermocline -> 61.0 (7.0 below)
+        //   190 dB low @ 2 km           -> 74.0 dB (6.0 above); one 0.95 thermocline -> 61.0 (7.0 below)
         Self {
             absorption_db_per_m: PerBand {
                 low: 0.025,

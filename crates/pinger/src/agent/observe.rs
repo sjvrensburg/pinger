@@ -186,7 +186,6 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
             ready: SonarReady {
                 tick: g.ready.tick,
                 sweep: g.ready.sweep,
-                pulse: g.ready.pulse,
             },
         }),
         decoys: h.decoys,

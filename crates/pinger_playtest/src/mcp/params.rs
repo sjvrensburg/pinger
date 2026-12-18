@@ -85,7 +85,7 @@ pub struct Levers {
     #[serde(default)]
     pub silent_running: Option<bool>,
     /// One-shot actions, fired on the next tick: `{"type":"ping","kind":
-    /// "tick"|"sweep"|"pulse","aim_deg":A}` (aim: sweep only, degrees
+    /// "tick"|"sweep","aim_deg":A}` (aim: sweep only, degrees
     /// clockwise from the heading), `{"type":"blow"}`, `{"type":"flood"}`,
     /// `{"type":"retrim"}`, `{"type":"manipulator"}`, `{"type":"decoy"}`.
     #[serde(default)]
@@ -380,7 +380,7 @@ pub struct PingAndListenArgs {
     /// Session id (absent: the only open session).
     #[serde(default)]
     pub session: Option<String>,
-    /// `tick`, `sweep` or `pulse`.
+    /// `tick` or `sweep`.
     pub kind: PingKind,
     /// Sweep aim, degrees clockwise from the heading (default straight
     /// ahead).

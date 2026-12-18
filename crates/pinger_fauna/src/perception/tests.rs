@@ -101,7 +101,7 @@ fn continuous_sources_carry_their_integration_time() {
 #[test]
 fn heard_copies_the_reception() {
     let e = emission(
-        EmissionKind::Ping(PingKind::Pulse),
+        EmissionKind::Ping(PingKind::Sweep),
         190.0,
         TrenchPos::new(300.0, 40.0, 3060.0),
     );
@@ -114,7 +114,7 @@ fn heard_copies_the_reception() {
     assert_eq!(h.snr_db, r.snr_db);
     assert_eq!(h.t_arrival_s, r.arrival_time_s);
     assert_eq!(h.duration_s, e.duration_s);
-    assert_eq!(h.sigma_m, 2.0, "a Pulse at 300 m is pinpointed");
+    assert_eq!(h.sigma_m, 2.0, "a loud ping at 300 m is pinpointed");
     assert!(distance(h.origin_estimate, e.pos) < 20.0);
     assert_ne!(h.origin_estimate, e.pos, "but never exactly");
 }
@@ -183,7 +183,7 @@ fn species_filters_kind_and_range() {
         TrenchPos::new(70.0, 0.0, 3050.0),
     );
     let ping = emission(
-        EmissionKind::Ping(PingKind::Pulse),
+        EmissionKind::Ping(PingKind::Sweep),
         190.0,
         TrenchPos::new(50.0, 0.0, 3050.0),
     );

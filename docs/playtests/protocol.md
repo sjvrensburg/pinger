@@ -274,7 +274,7 @@ NEW DIVE after a death).
 
 | # | Moment | Time | What they said (verbatim) | What they did in the next 15 s | Moderator observations |
 |---|---|---|---|---|---|
-| M1 | **First ping** (which: Tick, Sweep or Pulse) | | | | |
+| M1 | **First ping** (which: Tick or Sweep) | | | | |
 | M2 | **First creature cue** (a scrape or a deep presence on the split headphones; or "unsure") | | | thrusters, throttle, scrubber, pings? | |
 | M3 | **First thermocline crossing** (static on the scope, muffled sound; down or up; on purpose?) | | | | |
 | M4 | **First recorder** (first time they go for one; recovered?) | | | | |
@@ -491,7 +491,6 @@ Move
 Sonar
   1             Tick ping   (short range, sharp)
   2             Sweep ping  (forward cone, medium range)
-  3             Pulse ping  (all around, long range)
 
 Depth
   R / F         trim up / trim down (rise / sink slowly)

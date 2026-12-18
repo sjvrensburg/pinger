@@ -554,7 +554,7 @@ fn signatures_are_stable_and_distinct() {
     kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
     let mut sigs: Vec<&str> = kinds.iter().map(|&k| signature_id(k)).collect();
     assert_eq!(sigs[0], "scrubber");
-    assert_eq!(sigs[12], "ping.pulse");
+    assert_eq!(sigs[11], "ping.sweep");
     sigs.sort_unstable();
     sigs.dedup();
     assert_eq!(sigs.len(), kinds.len());

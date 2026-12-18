@@ -29,7 +29,6 @@
     // the Tick from being the smallest of the three pings.
     ping_tick_db: -20.0,
     ping_sweep_db: -12.0,
-    ping_pulse_db: -9.0,
     clatter_launch_db: -10.0,
     // By leak severity 0..1. A hook: there is no leak model yet.
     leak: (level_db: -22.0, full_db: -8.0, speed: 0.9, full_speed: 1.2),

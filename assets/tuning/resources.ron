@@ -28,8 +28,6 @@
     ping_tick_wh: 0.0,
     // One Sweep ping, Wh (0: the capacitor pays; pre-P2-17 2.0).
     ping_sweep_wh: 0.0,
-    // One Pulse ping, Wh (0: the capacitor pays; pre-P2-17 6.0).
-    ping_pulse_wh: 0.0,
     // O2 used, percent of the supply per minute.
     o2_use_pct_per_min: 1.25,
     // Normal cabin CO2 (start value and the scrubber's floor), percent.

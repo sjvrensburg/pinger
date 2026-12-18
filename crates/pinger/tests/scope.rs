@@ -35,7 +35,7 @@ fn pulse(app: &mut App) {
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         });
 }
@@ -88,7 +88,7 @@ fn capture_is_on_request_and_matches_the_on_demand_build() {
         once.geometry.centre,
         TestCavern::START.center().round().as_ivec2()
     );
-    assert!(lit_pixels(&once) > 0, "the Pulse is on the scope");
+    assert!(lit_pixels(&once) > 0, "the ping is on the scope");
     assert_eq!(Some(once.clone()), on_demand(&mut app));
     assert_eq!(*app.world().resource::<ScopeCapture>(), ScopeCapture::Off);
     step_fixed(&mut app, 2);
@@ -128,7 +128,7 @@ fn same_run_same_observation_bytes() {
     assert_eq!(a, b);
 }
 
-/// Fair-channel hygiene: two worlds that differ only in geometry the Pulse
+/// Fair-channel hygiene: two worlds that differ only in geometry the ping
 /// has not reached give identical observations; once the wave gets there,
 /// they differ (so the difference is real geometry in the window).
 #[test]
@@ -181,12 +181,9 @@ fn unlit_geometry_does_not_reach_the_observation() {
         assert_eq!(a, b, "tick {t}: unlit geometry leaked into the observation");
     }
     let lit = lit_pixels(&latest(&plain).expect("captured"));
-    assert!(
-        lit > 100,
-        "the Pulse lights the west chamber ({lit} pixels)"
-    );
+    assert!(lit > 100, "the ping lights the west chamber ({lit} pixels)");
 
-    // Through the passage the Pulse reaches the block, and the observations part.
+    // Through the passage the ping reaches the block, and the observations part.
     let mut parted = None;
     for t in 101..=360u64 {
         step_fixed(&mut plain, 1);
@@ -391,10 +388,7 @@ fn gpu_cpu_raster_matches_the_crt_composite() {
         "raster vs composite: {compared} pixels, {lit} lit, {bad} off by > 3, mean {mean:.3}, worst {worst}"
     );
     assert!(compared > 400_000, "{compared}");
-    assert!(
-        lit > 5_000,
-        "the Pulse must be on screen ({lit} lit pixels)"
-    );
+    assert!(lit > 5_000, "the ping must be on screen ({lit} lit pixels)");
     // Pixels a hair from a cell border can land on the neighbour cell on
     // one side only (f32 on two devices).
     assert!(

@@ -69,8 +69,8 @@
 //!   | `Thrusters` | `thrusters` | `Impact` | `impact` |
 //!   | `Cavitation` | `cavitation` | `Ping(Tick)` | `ping.tick` |
 //!   | `Pump` | `pump` | `Ping(Sweep)` | `ping.sweep` |
-//!   | `VentHiss` | `vent_hiss` | `Ping(Pulse)` | `ping.pulse` |
-//!   | `Flood` | `flood` | `LatcherScrape` | `latcher.scrape` |
+//!   | `VentHiss` | `vent_hiss` | `LatcherScrape` | `latcher.scrape` |
+//!   | `Flood` | `flood` | | |
 //!   | `ClatterClick` | `clatter.click` | `ListenerPresence` | `listener.presence` |
 //!   | `ClatterLaunch` | `clatter.launch` | `ManipulatorWhine` | `manipulator.whine` |
 //!   | `RecorderBeacon` | `recorder.beacon` | `BuoyBeacon` | `buoy.beacon` |
@@ -345,7 +345,6 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
         EmissionKind::Impact => "impact",
         EmissionKind::Ping(PingKind::Tick) => "ping.tick",
         EmissionKind::Ping(PingKind::Sweep) => "ping.sweep",
-        EmissionKind::Ping(PingKind::Pulse) => "ping.pulse",
         EmissionKind::LatcherScrape => "latcher.scrape",
         EmissionKind::ListenerPresence => "listener.presence",
         EmissionKind::ClatterClick => "clatter.click",
@@ -360,7 +359,7 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
 }
 
 /// Every kind of sound, in [`signature_id`]'s table order.
-pub const SIGNATURE_KINDS: [EmissionKind; 23] = [
+pub const SIGNATURE_KINDS: [EmissionKind; 22] = [
     EmissionKind::Scrubber,
     EmissionKind::HeaterTick,
     EmissionKind::Thrusters,
@@ -373,7 +372,6 @@ pub const SIGNATURE_KINDS: [EmissionKind; 23] = [
     EmissionKind::Impact,
     EmissionKind::Ping(PingKind::Tick),
     EmissionKind::Ping(PingKind::Sweep),
-    EmissionKind::Ping(PingKind::Pulse),
     EmissionKind::LatcherScrape,
     EmissionKind::ListenerPresence,
     EmissionKind::ClatterClick,

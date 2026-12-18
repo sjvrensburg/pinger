@@ -72,7 +72,7 @@
     // Seconds between creaks at `creak_full_over_depth` (> 0).
     creak_interval_full_s: 1.5,
     // Ping levels as creatures hear them (the ledger); the scope's wave amplitude is `pings.ron`.
-    // 110/130/150 dB: Q220, user decision 2026-12-14 (was 150/170/190, heard sector-wide).
+    // 110/130 dB (and 150 for the Pulse, dropped by Q258): Q220, user decision 2026-12-14 (was 150/170/190, heard sector-wide).
     // Tick ping.
     ping_tick: (
         level_db: 110.0,
@@ -84,12 +84,6 @@
         level_db: 130.0,
         band: Mid,
         duration_s: 0.08,
-    ),
-    // Pulse ping.
-    ping_pulse: (
-        level_db: 150.0,
-        band: Low,
-        duration_s: 0.15,
     ),
     // Half-angle of the Sweep's `Cone`, degrees, `(0, 180]`. Keep it near the beam the wave
     // simulation measures for the Sweep (`PingTuning`, ~40–45° at the default Courant number).

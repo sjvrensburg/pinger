@@ -123,8 +123,6 @@ pub struct PingCounts {
     pub tick: u32,
     /// Sweeps.
     pub sweep: u32,
-    /// Pulses.
-    pub pulse: u32,
 }
 
 impl PingCounts {
@@ -132,13 +130,12 @@ impl PingCounts {
         match kind {
             PingKind::Tick => self.tick += 1,
             PingKind::Sweep => self.sweep += 1,
-            PingKind::Pulse => self.pulse += 1,
         }
     }
 
     /// All kinds.
     pub fn total(&self) -> u32 {
-        self.tick + self.sweep + self.pulse
+        self.tick + self.sweep
     }
 }
 
@@ -217,7 +214,7 @@ impl fmt::Display for RunReport {
         write!(
             f,
             "{} [{}]: {:?} after {:.1} game s in {:.1} wall s ({:.1}x real time), {} requests, \
-             pings {}T/{}S/{}P ({} refused), {} impacts, hull {:.0} %, progress {:.2}",
+             pings {}T/{}S ({} refused), {} impacts, hull {:.0} %, progress {:.2}",
             self.policy,
             match self.channel {
                 Channel::Fair => "fair",
@@ -230,7 +227,6 @@ impl fmt::Display for RunReport {
             self.requests,
             self.pings_requested.tick,
             self.pings_requested.sweep,
-            self.pings_requested.pulse,
             self.pings_refused,
             self.impacts,
             self.hull_pct,

@@ -373,7 +373,7 @@ fn batch(a: &Args, cfg: &GenConfig, k: u64) {
         print_dist(name, v);
     };
     field("coverage", &|c| c.coverage);
-    field("pulse coverage", &|c| c.pulse_coverage);
+    field("survey coverage", &|c| c.survey_coverage);
     field("sweep coverage", &|c| c.sweep_coverage);
     field("clutter", &|c| c.clutter);
     field("dead zones", &|c| c.dead_zones as f32);

@@ -147,7 +147,7 @@ fn hearing_reach_is_the_ledgers_open_water_edge() {
     let scrub = emission(EmissionKind::Scrubber, 95.0, Band::Low, at);
     let thrust = emission(EmissionKind::Thrusters, 112.0, Band::Low, at);
     let ping = emission(
-        EmissionKind::Ping(pinger_core::PingKind::Pulse),
+        EmissionKind::Ping(pinger_core::PingKind::Sweep),
         190.0,
         Band::Low,
         at,
@@ -387,7 +387,7 @@ fn gpu_ai_overlay_draws_on_the_scope() {
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         });
     let on = shot(&mut app, 40);

@@ -94,7 +94,7 @@ fn the_scope_observation_covers_the_range_in_force() {
     press(
         &mut s,
         vec![PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             aim_deg: None,
         }],
     );
@@ -197,7 +197,7 @@ fn a_replay_of_both_ranges_on_request() {
     let start = "(start: Some((at: (x: 300.0, y: 340.0, z: 3087.0), heading_deg: 60.0)))";
     let mut s = session(6, &[("dive", start)]);
     let pulse = PilotAction::Ping {
-        kind: PingKind::Pulse,
+        kind: PingKind::Sweep,
         aim_deg: None,
     };
     s.step(HZ);

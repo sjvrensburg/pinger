@@ -24,7 +24,6 @@
 //! | `Impact` | the hull hit rock | 110 + 6·v | Low (thud) | 0.3 s |
 //! | `Ping(Tick)` | a Tick fired | 110 | High | 0.05 s |
 //! | `Ping(Sweep)` | a Sweep fired | 130 | Mid | 0.08 s, cone ±45° |
-//! | `Ping(Pulse)` | a Pulse fired | 150 | Low | 0.15 s |
 //!
 //! * **Continuous sources** (the first five, and the arm's whine) are aggregated per tick: one
 //!   emission per running source per tick, starting at `t` with
@@ -55,7 +54,7 @@
 //!   ping refused for lack of charge (P2-17) is simply not passed.
 //!
 //! Bands follow [`Band`]'s rough meaning; the pings follow their
-//! wavelengths (Tick 6 cells High, Sweep 8 Mid, Pulse 12 Low).
+//! wavelengths (Tick 6 cells High, Sweep 8 Mid).
 //!
 //! "Running dark" (scrubber, heater and thrusters off), with the pumps idle
 //! and no events, emits **nothing**.
@@ -143,8 +142,6 @@ pub struct NoiseTuning {
     pub ping_tick: ImpulseSpec,
     /// Sweep ping (directional).
     pub ping_sweep: ImpulseSpec,
-    /// Pulse ping.
-    pub ping_pulse: ImpulseSpec,
     /// Half-angle of the Sweep's [`Cone`], degrees, `(0, 180]`. Keep it near
     /// the beam the wave simulation measures for the Sweep (`PingTuning`,
     /// ~40–45° at the default Courant number).
@@ -182,7 +179,6 @@ impl Default for NoiseTuning {
             // Q220 (user, 2026-12-14): creatures no longer hear pings sector-wide.
             ping_tick: imp(110.0, Band::High, 0.05),
             ping_sweep: imp(130.0, Band::Mid, 0.08),
-            ping_pulse: imp(150.0, Band::Low, 0.15),
             sweep_half_angle_deg: 45.0,
         }
     }
@@ -194,7 +190,6 @@ impl NoiseTuning {
         match kind {
             PingKind::Tick => &self.ping_tick,
             PingKind::Sweep => &self.ping_sweep,
-            PingKind::Pulse => &self.ping_pulse,
         }
     }
 
@@ -271,7 +266,6 @@ impl NoiseTuning {
             ("creak", self.creak),
             ("ping_tick", self.ping_tick),
             ("ping_sweep", self.ping_sweep),
-            ("ping_pulse", self.ping_pulse),
         ];
         for (name, s) in impulses {
             if !s.level_db.is_finite() {
@@ -768,11 +762,6 @@ mod tests {
                 expect: vec![(K::Ping(PingKind::Sweep), 130.0, Mid)],
                 ..case("ping Sweep")
             },
-            Case {
-                pings: vec![PingFired::ahead(PingKind::Pulse)],
-                expect: vec![(K::Ping(PingKind::Pulse), 150.0, Low)],
-                ..case("ping Pulse")
-            },
         ]
     }
 
@@ -944,7 +933,7 @@ mod tests {
             ..impact(2.0)
         };
         let pings = [
-            PingFired::ahead(PingKind::Pulse),
+            PingFired::ahead(PingKind::Sweep),
             PingFired::ahead(PingKind::Tick),
             PingFired::ahead(PingKind::Sweep),
         ];
@@ -981,7 +970,7 @@ mod tests {
                 K::HullCreak,
                 K::Impact,
                 K::ManipulatorWhine,
-                K::Ping(PingKind::Pulse),
+                K::Ping(PingKind::Sweep),
                 K::Ping(PingKind::Tick),
                 K::Ping(PingKind::Sweep),
             ]
@@ -1113,7 +1102,6 @@ mod tests {
         assert_eq!(t.creak_level_db(1.0), 130.0);
         assert_eq!(t.ping(PingKind::Tick).level_db, 110.0);
         assert_eq!(t.ping(PingKind::Sweep).level_db, 130.0);
-        assert_eq!(t.ping(PingKind::Pulse).level_db, 150.0);
     }
 
     #[test]

@@ -240,7 +240,7 @@ fn scripted(observe: bool) -> (Vec<pinger_agent_protocol::Checkpoint>, Vec<Obser
             });
         }
         if i == 60 {
-            s.ping_and_listen(PingKind::Pulse, None, 0.0).expect("ping");
+            s.ping_and_listen(PingKind::Sweep, None, 0.0).expect("ping");
         }
         look(&s);
         s.step(1);
@@ -265,7 +265,7 @@ fn observe_never_mutates_state() {
             .scope
             .as_ref()
             .is_some_and(|f| f.green.iter().any(|&g| g > 0))),
-        "the Pulse lit the scope"
+        "the ping lit the scope"
     );
     assert!(last.oracle.as_ref().is_some_and(|o| o.vessel.is_some()));
 }
@@ -300,7 +300,7 @@ fn eventful(channel: Channel) -> AgentSession {
     let mut s = AgentSession::new(cfg).expect("session");
     enter_dive(&mut s);
     s.set_salient(Vec::new());
-    s.ping_and_listen(PingKind::Pulse, None, 1.0).expect("ping");
+    s.ping_and_listen(PingKind::Sweep, None, 1.0).expect("ping");
     // Full ahead at the chamber's north wall until the first hit.
     let out = s
         .hold(
@@ -686,26 +686,27 @@ fn refused_pings_and_the_capacitor_in_observations() {
     for channel in [Channel::Fair, Channel::Oracle] {
         let mut s = session(SessionMode::HeadlessCpu, channel);
         enter_dive(&mut s);
-        let pulse = |s: &mut AgentSession| {
+        let sweep = |s: &mut AgentSession| {
             s.act(PilotCommand {
                 actions: vec![pinger_agent_protocol::PilotAction::Ping {
-                    kind: PingKind::Pulse,
+                    kind: PingKind::Sweep,
                     aim_deg: None,
                 }],
                 ..Default::default()
             });
             s.step(1);
         };
-        pulse(&mut s); // a full capacitor: fires and empties it
-        pulse(&mut s); // nothing left: refused
+        sweep(&mut s); // a full capacitor: fires
+        sweep(&mut s); // and again: 0.2 of a charge left
+        sweep(&mut s); // not enough: refused
         let obs = s.observe_msg();
         let sonar = obs.sonar.expect("sonar readout in a dive");
         assert_eq!(sonar.refused_count, 1);
         let refused = sonar.last_refused.expect("one refusal");
-        assert_eq!(refused.kind, PingKind::Pulse);
+        assert_eq!(refused.kind, PingKind::Sweep);
         assert_eq!(refused.tick, s.tick());
         let gauge = obs.hud.as_ref().and_then(|h| h.sonar).expect("gauge");
-        assert!(!gauge.ready.pulse && gauge.lit < gauge.segments);
+        assert!(!gauge.ready.sweep && gauge.lit < gauge.segments);
 
         let keys = observed_keys(&obs);
         let hidden = ["charge", "cycle_factor"];
@@ -718,7 +719,7 @@ fn refused_pings_and_the_capacitor_in_observations() {
             }
             Channel::Oracle => {
                 let o = obs.oracle.and_then(|o| o.sonar).expect("oracle sonar");
-                assert!((0.0..0.1).contains(&o.charge), "charge {}", o.charge);
+                assert!((0.15..0.25).contains(&o.charge), "charge {}", o.charge);
                 assert!((0.8..=1.2).contains(&o.cycle_factor));
             }
         }

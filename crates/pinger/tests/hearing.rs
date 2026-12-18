@@ -354,7 +354,7 @@ fn scripted(app: &mut App) {
         app,
         PilotCommand {
             actions: vec![PilotAction::Ping {
-                kind: PingKind::Pulse,
+                kind: PingKind::Sweep,
                 aim_deg: None,
             }],
             ..Default::default()

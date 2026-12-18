@@ -81,7 +81,8 @@ fn acceptance_table() {
     let noise = NoiseTuning::default();
     let scrubber = noise.scrubber;
     let thrust = noise.thruster_level_db(1.0);
-    let pulse = noise.ping(PingKind::Pulse);
+    // A loud low source: the level and band the Pulse had (dropped by Q258).
+    let (loud_db, loud_band) = (150.0, Band::Low);
     assert_eq!(scrubber.band, Band::Low);
     let th = TEST_SECTOR_THERMOCLINE_M;
     let cases = [
@@ -105,13 +106,13 @@ fn acceptance_table() {
             thermoclines: &[],
             audible: true,
         },
-        // Q220 (2026-12-14): creatures hear the Pulse at 150 dB, no longer
+        // Q220 (2026-12-14): the loud source is 150 dB, no longer
         // 190, so the thermocline cases run at 700 m instead of 2 km (the
         // same ~+7 dB margin on the near side).
         Case {
-            name: "pulse @ 700 m, same side",
-            level_db: pulse.level_db,
-            band: pulse.band,
+            name: "150 dB low @ 700 m, same side",
+            level_db: loud_db,
+            band: loud_band,
             from_z: th - 10.0,
             dx: 700.0,
             to_z: th - 5.0,
@@ -119,9 +120,9 @@ fn acceptance_table() {
             audible: true,
         },
         Case {
-            name: "pulse @ 700 m, across a 0.95 thermocline",
-            level_db: pulse.level_db,
-            band: pulse.band,
+            name: "150 dB low @ 700 m, across a 0.95 thermocline",
+            level_db: loud_db,
+            band: loud_band,
             from_z: th - 10.0,
             dx: 700.0,
             to_z: th + 10.0,
@@ -129,9 +130,9 @@ fn acceptance_table() {
             audible: false,
         },
         Case {
-            name: "pulse @ 700 m, across a 0.98 thermocline (from below)",
-            level_db: pulse.level_db,
-            band: pulse.band,
+            name: "150 dB low @ 700 m, across a 0.98 thermocline (from below)",
+            level_db: loud_db,
+            band: loud_band,
             from_z: th + 10.0,
             dx: 700.0,
             to_z: th - 10.0,
@@ -603,7 +604,7 @@ fn hear_all_matches_hear_bit_for_bit() {
         emission(EmissionKind::Cavitation, 145.0, Band::High, sub),
         emission(EmissionKind::Impact, 129.0, Band::Low, elsewhere),
         sweep,
-        emission(EmissionKind::Ping(PingKind::Pulse), 190.0, Band::Low, sub),
+        emission(EmissionKind::Ping(PingKind::Tick), 190.0, Band::Low, sub),
     ];
     let listeners: Vec<Listener> = sector
         .chambers
@@ -911,7 +912,7 @@ fn perf_ledger() {
     let full = Ledger::new(&no_cap);
     let a = sector.spawn;
     let b = TrenchPos::new(a.x + 160.0, a.y + 120.0, a.z);
-    let pulse = emission(EmissionKind::Ping(PingKind::Pulse), 190.0, Band::Low, a);
+    let pulse = emission(EmissionKind::Ping(PingKind::Sweep), 190.0, Band::Low, a);
     let per_march = best(2000, &|| {
         black_box(full.transmission(black_box(&pulse), black_box(b), &env));
     });

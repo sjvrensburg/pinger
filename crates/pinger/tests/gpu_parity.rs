@@ -5,7 +5,7 @@
 //! device, the shader sources loaded from `assets/shaders/` at test time, the
 //! bindings documented in `assets/shaders/README.md`.
 //!
-//! * `gpu_fdtd_matches_cpu`: a Pulse ping at `TestCavern::START` in a 512²
+//! * `gpu_fdtd_matches_cpu`: a ping ping at `TestCavern::START` in a 512²
 //!   window over `test_cavern()`, 300 substeps of `WaveGrid::step` (serial,
 //!   canonical) against 300 `wave_step` dispatches; then a scroll
 //!   (`WaveGrid::scroll_to` against `clear_rect` plus a material upload of the
@@ -62,7 +62,7 @@ const FDTD_TOLERANCE: f32 = 1e-3;
 const PHOSPHOR_FRAMES: u32 = 150;
 const SUBSTEPS_PER_FRAME: u32 = 3;
 const PHOSPHOR_SCROLL_FRAME: u32 = 75;
-/// Frame on which the second Pulse of the phosphor run fires.
+/// Frame on which the second ping of the phosphor run fires.
 const SECOND_PING_FRAME: u32 = 60;
 /// Frames whose state buffer is read back and compared.
 const PHOSPHOR_CHECKPOINTS: [u32; 4] = [20, 74, 75, PHOSPHOR_FRAMES - 1];
@@ -556,7 +556,7 @@ fn compare_fdtd(gpu: &Gpu, fdtd: &GpuFdtd, cpu: &WaveGrid, label: &str) -> (f32,
     (rp, re)
 }
 
-/// A Pulse at the sub start in the 512² cavern window: 300 substeps on the CPU
+/// A ping at the sub start in the 512² cavern window: 300 substeps on the CPU
 /// (`WaveGrid::step`) and on the GPU (`wave_step`), compared at checkpoints;
 /// then a scroll by `SCROLL` (CPU `scroll_to`, GPU `clear_rect` + strip upload)
 /// and `FDTD_AFTER_SCROLL` more substeps.
@@ -577,7 +577,7 @@ fn gpu_fdtd_matches_cpu() {
     );
     let ping = PingSchedule::new(
         &PingTuning::default(),
-        PingKind::Pulse,
+        PingKind::Sweep,
         TestCavern::START.center(),
         Vec2::X,
         0,
@@ -596,7 +596,7 @@ fn gpu_fdtd_matches_cpu() {
         }
     }
     println!(
-        "Pulse: {} emitter(s), substeps {}..{}",
+        "ping: {} emitter(s), substeps {}..{}",
         rows,
         ping.start_substep(),
         ping.end_substep(&timing)
@@ -1017,7 +1017,7 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
             1,
             PingSchedule::new(
                 &PingTuning::default(),
-                PingKind::Pulse,
+                PingKind::Sweep,
                 listener,
                 Vec2::X,
                 0,
@@ -1027,7 +1027,7 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
             2,
             PingSchedule::new(
                 &PingTuning::default(),
-                PingKind::Pulse,
+                PingKind::Sweep,
                 listener,
                 Vec2::X,
                 u64::from(SECOND_PING_FRAME * SUBSTEPS_PER_FRAME),
@@ -1138,7 +1138,7 @@ fn phosphor_run(gpu: &Gpu, reveal: bool) -> PhosphorDiff {
 }
 
 /// `phosphor_update` / `clear_rect` (phosphor) against `PhosphorGrid` over
-/// `PHOSPHOR_FRAMES` frames of a Pulse in the cavern, with a scroll, with
+/// `PHOSPHOR_FRAMES` frames of a ping in the cavern, with a scroll, with
 /// `echo_delayed_reveal` off (bit-exact) and on (within tolerance).
 #[test]
 #[ignore = "needs a GPU: PINGER_GPU_TESTS=1 scripts/check.sh"]

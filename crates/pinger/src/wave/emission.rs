@@ -181,7 +181,6 @@ pub fn acoustic_kind(kind: PingKind) -> waveform::PingKind {
     match kind {
         PingKind::Tick => waveform::PingKind::Tick,
         PingKind::Sweep => waveform::PingKind::Sweep,
-        PingKind::Pulse => waveform::PingKind::Pulse,
     }
 }
 
@@ -329,7 +328,6 @@ mod tests {
     fn kinds_map_one_to_one() {
         assert_eq!(acoustic_kind(PingKind::Tick), waveform::PingKind::Tick);
         assert_eq!(acoustic_kind(PingKind::Sweep), waveform::PingKind::Sweep);
-        assert_eq!(acoustic_kind(PingKind::Pulse), waveform::PingKind::Pulse);
     }
 
     #[test]
@@ -393,8 +391,7 @@ mod tests {
         let tuning = PingTuning::default();
         let timing = WaveTiming::default();
         let mut q = PendingEmissions::default();
-        let ping =
-            |s| PingSchedule::new(&tuning, waveform::PingKind::Pulse, Vec2::ZERO, Vec2::X, s);
+        let ping = |s| PingSchedule::new(&tuning, waveform::PingKind::Tick, Vec2::ZERO, Vec2::X, s);
         for k in 0..(PHOSPHOR_PINGS as u64 + 3) {
             assert!(q.push(ping(k * 1000)));
             q.retire(k * 1000 + 999, &timing);
@@ -437,7 +434,7 @@ mod tests {
         let tuning = PingTuning::default();
         let timing = WaveTiming::default();
         let mut q = PendingEmissions::default();
-        let ping = PingSchedule::new(&tuning, waveform::PingKind::Pulse, Vec2::ZERO, Vec2::X, 0);
+        let ping = PingSchedule::new(&tuning, waveform::PingKind::Tick, Vec2::ZERO, Vec2::X, 0);
         q.push(ping);
         let end = ping.end_substep(&timing);
         q.retire(end - 1, &timing);

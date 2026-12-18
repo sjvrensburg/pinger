@@ -36,7 +36,7 @@
 //!   ([`StepEvents::pumped`]);
 //! * one-shot costs: a blow `blow_wh`, a flood `flood_wh`, and a ping by
 //!   [`PingKind`] ([`ResourceTuning::ping_cost_wh`]: `ping_tick_wh`,
-//!   `ping_sweep_wh`, `ping_pulse_wh`; count a tick's pings in
+//!   `ping_sweep_wh`; count a tick's pings in
 //!   [`PingCounts`], e.g. `kinds.into_iter().collect()`). These default to
 //!   **0**: the sonar capacitor ([`crate::sonar`], P2-17) pays for pings by
 //!   recharging through [`ResourceState::draw_wh`] (6 Wh per full charge),
@@ -98,8 +98,8 @@
 //! * Battery 1500 Wh. Hotel 150 W, scrubber 100 W, heater 400 W, thrusters
 //!   30 W idle + 2400 W · throttle², manipulator 300 W, pumps 2 Wh per fill
 //!   (≈ 576 W at the full pump rate), blow 15 Wh, flood 1 Wh, pings 0 here
-//!   (the P2-17 capacitor: 6 Wh per full charge, so Tick 0.9 / Sweep 2.4 /
-//!   Pulse 6 Wh; before P2-17 they were 0.5 / 2 / 6 Wh). Everything on,
+//!   (the P2-17 capacitor: 6 Wh per full charge, so Tick 0.9 / Sweep 2.4 Wh;
+//!   before P2-17 they were 0.5 / 2 Wh). Everything on,
 //!   holding still: ≈ 2.2 h; flat out: ≈ 29 min; the scripted 20-minute mix
 //!   (pings through the capacitor) ends at ≈ 52 % (≈ 56 % before P2-17).
 //! * O2: 1.25 %/min, so the supply lasts 80 min (75 % after 20 min).
@@ -335,8 +335,6 @@ pub struct ResourceTuning {
     pub ping_tick_wh: f32,
     /// One Sweep ping, Wh.
     pub ping_sweep_wh: f32,
-    /// One Pulse ping, Wh.
-    pub ping_pulse_wh: f32,
 
     // --- air -------------------------------------------------------------
     /// O2 used, percent of the supply per minute.
@@ -400,7 +398,6 @@ impl Default for ResourceTuning {
             // Pings are paid through the sonar capacitor (P2-17).
             ping_tick_wh: 0.0,
             ping_sweep_wh: 0.0,
-            ping_pulse_wh: 0.0,
 
             o2_use_pct_per_min: 1.25,
             co2_baseline_pct: 0.5,
@@ -497,7 +494,6 @@ impl ResourceTuning {
         match kind {
             PingKind::Tick => self.ping_tick_wh,
             PingKind::Sweep => self.ping_sweep_wh,
-            PingKind::Pulse => self.ping_pulse_wh,
         }
     }
 
@@ -558,7 +554,6 @@ impl ResourceTuning {
             ("flood_wh", self.flood_wh),
             ("ping_tick_wh", self.ping_tick_wh),
             ("ping_sweep_wh", self.ping_sweep_wh),
-            ("ping_pulse_wh", self.ping_pulse_wh),
             ("o2_use_pct_per_min", self.o2_use_pct_per_min),
             (
                 "co2_production_pct_per_min",
@@ -613,8 +608,6 @@ pub struct PingCounts {
     pub tick: u32,
     /// Sweep pings.
     pub sweep: u32,
-    /// Pulse pings.
-    pub pulse: u32,
 }
 
 impl PingCounts {
@@ -623,7 +616,6 @@ impl PingCounts {
         match kind {
             PingKind::Tick => self.tick,
             PingKind::Sweep => self.sweep,
-            PingKind::Pulse => self.pulse,
         }
     }
 
@@ -632,7 +624,6 @@ impl PingCounts {
         let n = match kind {
             PingKind::Tick => &mut self.tick,
             PingKind::Sweep => &mut self.sweep,
-            PingKind::Pulse => &mut self.pulse,
         };
         *n = n.saturating_add(1);
     }
@@ -1233,7 +1224,6 @@ mod tests {
         let tuning = ResourceTuning {
             ping_tick_wh: 0.5,
             ping_sweep_wh: 2.0,
-            ping_pulse_wh: 6.0,
             ..t()
         };
         let one = |input: ResourceInput| {
@@ -1251,16 +1241,15 @@ mod tests {
             switches: off(),
             ..Default::default()
         };
-        let ping = |tick, sweep, pulse| {
+        let ping = |tick, sweep| {
             one(ResourceInput {
-                pings: PingCounts { tick, sweep, pulse },
+                pings: PingCounts { tick, sweep },
                 ..base
             })
         };
-        assert_abs_diff_eq!(ping(1, 0, 0), 0.5, epsilon = 1e-3);
-        assert_abs_diff_eq!(ping(0, 1, 0), 2.0, epsilon = 1e-3);
-        assert_abs_diff_eq!(ping(0, 0, 1), 6.0, epsilon = 1e-3);
-        assert_abs_diff_eq!(ping(2, 1, 1), 9.0, epsilon = 1e-3);
+        assert_abs_diff_eq!(ping(1, 0), 0.5, epsilon = 1e-3);
+        assert_abs_diff_eq!(ping(0, 1), 2.0, epsilon = 1e-3);
+        assert_abs_diff_eq!(ping(2, 1), 3.0, epsilon = 1e-3);
         let blow = one(ResourceInput { blow: true, ..base });
         let flood = one(ResourceInput {
             flood: true,
@@ -1278,20 +1267,12 @@ mod tests {
         // By `PingKind`.
         assert_eq!(tuning.ping_cost_wh(PingKind::Tick), 0.5);
         assert_eq!(tuning.ping_cost_wh(PingKind::Sweep), 2.0);
-        assert_eq!(tuning.ping_cost_wh(PingKind::Pulse), 6.0);
-        let fired: PingCounts = [PingKind::Pulse, PingKind::Tick, PingKind::Pulse]
+        let fired: PingCounts = [PingKind::Sweep, PingKind::Tick, PingKind::Sweep]
             .into_iter()
             .collect();
-        assert_eq!(
-            fired,
-            PingCounts {
-                tick: 1,
-                sweep: 0,
-                pulse: 2
-            }
-        );
-        assert_eq!(fired.count(PingKind::Pulse), 2);
-        assert_abs_diff_eq!(tuning.ping_wh(&fired), 12.5);
+        assert_eq!(fired, PingCounts { tick: 1, sweep: 2 });
+        assert_eq!(fired.count(PingKind::Sweep), 2);
+        assert_abs_diff_eq!(tuning.ping_wh(&fired), 4.5);
     }
 
     #[test]
@@ -1852,9 +1833,8 @@ mod tests {
             depth.0 = depth.0.min(v.pos.z);
             depth.1 = depth.1.max(v.pos.z);
             let mut ri = ResourceInput::from_motion(&v, &ev, switches);
-            // Pings: a Tick every 10 s, a Sweep every 30 s, a Pulse every 2 min
-            // (at least 3 s after the Tick before it and 7 s before the next
-            // Tick + Sweep, so the capacitor is ready for each).
+            // Pings: a Tick every 10 s, a Sweep every 30 s (the capacitor is
+            // ready for each).
             let mut want = Vec::new();
             if on_second {
                 if sec % 10 == 5 {
@@ -1863,9 +1843,6 @@ mod tests {
                 if sec % 30 == 15 {
                     want.push(PingFired::ahead(PingKind::Sweep));
                 }
-                if sec % 120 == 98 {
-                    want.push(PingFired::ahead(PingKind::Pulse));
-                }
             }
             let out = sonar::step(&mut cap, &mut r, &want, silent, &sonar_tuning, DT);
             assert!(out.refused.is_empty(), "refused at {sec} s: {out:?}");
@@ -1873,7 +1850,6 @@ mod tests {
             ri.pings = out.fired.iter().map(|p| p.kind).collect();
             pings.tick += ri.pings.tick;
             pings.sweep += ri.pings.sweep;
-            pings.pulse += ri.pings.pulse;
             // Thirty seconds of manipulator work.
             ri.manipulator = (900..930).contains(&sec);
             events.extend(step(&mut r, &ri, &tuning, DT));
@@ -1882,8 +1858,7 @@ mod tests {
             pings,
             PingCounts {
                 tick: 120,
-                sweep: 40,
-                pulse: 10
+                sweep: 40
             }
         );
         assert!(events.is_empty(), "{events:?}");
@@ -1899,10 +1874,10 @@ mod tests {
             };
             assert!(above, "{kind:?} {value} not comfortable");
         }
-        // The capacitor paid for every ping: 120 · 0.15 + 40 · 0.4 + 10 · 1.0
-        // = 44 charges · 6 Wh = 264 Wh (the last Tick's refill may still be
+        // The capacitor paid for every ping: 120 · 0.15 + 40 · 0.4
+        // = 34 charges · 6 Wh = 204 Wh (the last Tick's refill may still be
         // running at the end).
-        let charges = 120.0 * 0.15 + 40.0 * 0.4 + 10.0;
+        let charges = 120.0 * 0.15 + 40.0 * 0.4;
         let wh = charges * f64::from(sonar_tuning.battery_wh_per_charge);
         assert!(
             (wh - 0.15 * 6.0 - 1e-6..=wh + 1e-6).contains(&sonar_wh),
@@ -1932,7 +1907,7 @@ mod tests {
             prop_oneof![-2.0f32..2.0, Just(f32::NAN)],
             prop_oneof![-0.2f32..0.2, Just(f32::NAN)],
             (any::<bool>(), any::<bool>(), any::<bool>()),
-            (0u32..3, 0u32..3, 0u32..2),
+            (0u32..3, 0u32..3),
             prop::option::of(prop_oneof![0.0f32..6.0, Just(f32::NAN)]),
             prop_oneof![2900.0f32..3600.0, Just(f32::NAN)],
             prop::option::of(prop_oneof![-2.0f32..20.0, Just(f32::NAN)]),
@@ -1943,7 +1918,7 @@ mod tests {
                     throttle,
                     pumped_fill,
                     (blow, flood, manipulator),
-                    (tick, sweep, pulse),
+                    (tick, sweep),
                     impact_speed,
                     depth_m,
                     water_temp_c,
@@ -1957,7 +1932,7 @@ mod tests {
                     pumped_fill,
                     blow,
                     flood,
-                    pings: PingCounts { tick, sweep, pulse },
+                    pings: PingCounts { tick, sweep },
                     manipulator,
                     impact_speed,
                     depth_m,
@@ -2049,11 +2024,7 @@ mod tests {
         assert_eq!(back, out);
 
         let input = ResourceInput {
-            pings: PingCounts {
-                tick: 1,
-                sweep: 0,
-                pulse: 2,
-            },
+            pings: PingCounts { tick: 1, sweep: 2 },
             water_temp_c: Some(1.5),
             ..Default::default()
         };

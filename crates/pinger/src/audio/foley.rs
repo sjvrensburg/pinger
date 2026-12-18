@@ -23,7 +23,7 @@
 //! | `manipulator` | [`Sound::ManipulatorWhine`] | one-shot per use | fixed level |
 //! | `hull_creak` | [`Sound::HullCreak`] | one-shot per creak | pitch and level rise with depth stress |
 //! | `impact` | [`Sound::ImpactThud`] | one-shot per impact | fixed level |
-//! | `ping.tick` / `ping.sweep` / `ping.pulse` | [`Sound::PingTick`] … | one-shot per accepted ping | fixed level |
+//! | `ping.tick` / `ping.sweep` | [`Sound::PingTick`] … | one-shot per accepted ping | fixed level |
 //! | `clatter.launch` | [`Sound::ClatterLaunch`] | one-shot per launch | fixed level |
 //! | (none yet: leaks) | [`Sound::LeakHiss`] | loop while [`HullFeel::leak`] is `Some` | pitch and level rise with the leak |
 //! | (none: hull feel) | [`Sound::CondensationDrip`] | one-shot drops at irregular gaps | faster as the cabin cools, and with a leak |
@@ -286,12 +286,10 @@ pub struct FoleyTuning {
     pub creak: Ramp,
     /// Hull impact thud.
     pub impact_db: f32,
-    /// Own pings: Tick, Sweep, Pulse.
+    /// Own pings: Tick, Sweep.
     pub ping_tick_db: f32,
     /// Own Sweep.
     pub ping_sweep_db: f32,
-    /// Own Pulse.
-    pub ping_pulse_db: f32,
     /// Clatter charge launch.
     pub clatter_launch_db: f32,
     /// Leak hiss, from a trickle (severity 0) to a burst seam (1). A hook:
@@ -326,7 +324,6 @@ impl Default for FoleyTuning {
             impact_db: -4.0,
             ping_tick_db: -20.0,
             ping_sweep_db: -12.0,
-            ping_pulse_db: -9.0,
             clatter_launch_db: -10.0,
             leak: Ramp {
                 level_db: -22.0,
@@ -382,7 +379,6 @@ impl FoleyTuning {
             ("impact_db", self.impact_db),
             ("ping_tick_db", self.ping_tick_db),
             ("ping_sweep_db", self.ping_sweep_db),
-            ("ping_pulse_db", self.ping_pulse_db),
             ("clatter_launch_db", self.clatter_launch_db),
         ] {
             if !v.is_finite() {
@@ -492,7 +488,6 @@ pub fn voice_params(
         Sound::ImpactThud => VoiceParams::fixed(t.impact_db),
         Sound::PingTick => VoiceParams::fixed(t.ping_tick_db),
         Sound::PingSweep => VoiceParams::fixed(t.ping_sweep_db),
-        Sound::PingPulse => VoiceParams::fixed(t.ping_pulse_db),
         Sound::ClatterLaunch => VoiceParams::fixed(t.clatter_launch_db),
         Sound::LeakHiss => t.leak.at(feel.leak.unwrap_or(0.0)),
         // Each drop also varies around this ([`DripClock`]).

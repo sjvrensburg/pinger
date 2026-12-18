@@ -37,8 +37,8 @@
 //!
 //! | Input | Command |
 //! |---|---|
-//! | `1` / `2` / `3` | `PilotAction::Ping` Tick / Sweep / Pulse from the focus |
-//! | left mouse | `ping_at` Pulse at the cursor (inside the PPI) |
+//! | `1` / `2` | `PilotAction::Ping` Tick / Sweep from the focus |
+//! | left mouse | `ping_at` Tick at the cursor (inside the PPI) |
 //! | arrows (`Shift`: ×4) | `pan` by [`PAN_SPEED_MPS`] × frame time |
 //! | `Space` | `set_paused` (toggle) |
 //! | `.` | `step { substeps: 1 }` |

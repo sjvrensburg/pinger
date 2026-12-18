@@ -32,7 +32,6 @@ with the tools. `act` sets levers and fires actions; time passes only with `step
 | **Sonar** | | |
 | Tick ping (short range, sharp) | 1 | action `{"type":"ping","kind":"tick"}`, or `ping_and_listen {"kind":"tick","seconds":S}` |
 | Sweep ping (forward cone, medium range) | 2 | action `{"type":"ping","kind":"sweep"}` (optional `"aim_deg"`, clockwise from the heading), or `ping_and_listen {"kind":"sweep",...}` |
-| Pulse ping (all around, long range) | 3 | action `{"type":"ping","kind":"pulse"}`, or `ping_and_listen {"kind":"pulse",...}` |
 | **Depth** | | |
 | trim up / trim down (rise / sink slowly) | R / F | `act {"pilot":{"trim":"positive"}}` / `"negative"`; `"neutral"` holds depth |
 | re-trim: hold this depth | T | action `{"type":"retrim"}` |
@@ -87,7 +86,7 @@ the hull and the hydrophone through headphones. Every answer shows the same as t
 | `SONAR charge L/N, ready: ...` | the sonar gauge: lit segments and the ready lamps of the three pings; `decoys` left |
 | `RECORD a/b` | the recorder panel and its prompt |
 | `WARNINGS` | the alarm panel |
-| `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the tint of the strip at your depth marker (warm, or cold and hatched; the strip changes tint at an amber band), an amber marker on the strip's top or bottom edge with a distance when a band lies beyond the strip, the echoes of your pings from above and below, its warnings, the metres of water above and below your hull, and `ahead`: what your last ping saw along its bearing at your depth (how far the way is open or where rock closes it, the lowest ceiling and highest floor still ahead, with ranges from where you are now; a tick sees 30 m, a pulse 60 m, a sweep 90 m along its aim; it is as old as the ping and goes after 12 s) |
+| `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the tint of the strip at your depth marker (warm, or cold and hatched; the strip changes tint at an amber band), an amber marker on the strip's top or bottom edge with a distance when a band lies beyond the strip, the echoes of your pings from above and below, its warnings, the metres of water above and below your hull, and `ahead`: what your last ping saw along its bearing at your depth (how far the way is open or where rock closes it, the lowest ceiling and highest floor still ahead, with ranges from where you are now; a tick sees 30 m, a sweep 90 m along its aim; it is as old as the ping and goes after 12 s) |
 | `HEARD` | the hydrophone: each sound with its number (`#id`, kept while it lasts), compass bearing, above / level / below, level in dB, how far it stands above the background (snr), its pitch band, how muffled it sounds, whether its streak on the scope is dashed and in one of the depth strip's two tints instead of green, and how long it has lasted. `own:` your sub's own sounds; `ended:` sounds that stopped recently |
 | `SCOPE` | the round display, centred on you, north up: in each of eight compass sectors, the distance in metres to the nearest bright green and the nearest amber on it (`-`: none) |
 | `PASSIVE` | the faint line that turns around the display and the faint dots it leaves |

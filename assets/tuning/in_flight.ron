@@ -7,8 +7,8 @@
 // on the sound speed (ADR 0004). Hot-reloads under `cargo dev`.
 // Defaults: open question Q39.
 (
-    // No sound is kept beyond this range, metres (0..=20000). A Pulse is heard
-    // about 2.2 km away (open question Q31): ~28 s in flight at 90 m/s.
+    // No sound is kept beyond this range, metres (0..=20000). A 150 dB ping
+    // would be heard about 2.2 km away (open question Q31): ~28 s in flight at 90 m/s.
     max_range_m: 2500.0,
     // A sound is kept while it could still be at least this loud, dB. Keep it
     // at or below every listener's threshold (hearing.ron 55, creatures 60).

@@ -47,7 +47,6 @@
 //! | [`Yaw`] (axis) | `D` / `A`, `→` / `←` | left stick X | `yaw` lever, while held (positive = starboard) |
 //! | [`PingTick`] | `1` | West (X) | `PilotAction::Ping { kind: tick }` |
 //! | [`PingSweep`] | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` |
-//! | [`PingPulse`] | `3` | East (B) | `PilotAction::Ping { kind: pulse }` |
 //! | [`TrimUp`] | `R` | D-pad up | `trim` lever one step toward positive (rise) |
 //! | [`TrimDown`] | `F` | D-pad down | `trim` lever one step toward negative (sink) |
 //! | [`Retrim`] | `T` | right stick click | `PilotAction::Retrim` |
@@ -173,11 +172,6 @@ pub struct PingTick;
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct PingSweep;
-
-/// Dive: fire a Pulse.
-#[derive(InputAction)]
-#[action_output(bool)]
-pub struct PingPulse;
 
 /// Dive: trim lever one step toward positive (rise).
 #[derive(InputAction)]
@@ -325,7 +319,6 @@ impl Plugin for HumanInputPlugin {
         }
         on_press::<PingTick>(app, |p| push(p, ping(PingKind::Tick)));
         on_press::<PingSweep>(app, |p| push(p, ping(PingKind::Sweep)));
-        on_press::<PingPulse>(app, |p| push(p, ping(PingKind::Pulse)));
         on_press::<Retrim>(app, |p| push(p, PilotAction::Retrim));
         on_press::<Blow>(app, |p| push(p, PilotAction::Blow));
         on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
@@ -790,7 +783,6 @@ fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, a
     let k = |id: &str| b.keys(id);
     button::<DiveControls, PingTick>(c, ctx, k("ping_tick"), &[G::West], None);
     button::<DiveControls, PingSweep>(c, ctx, k("ping_sweep"), &[G::North], None);
-    button::<DiveControls, PingPulse>(c, ctx, k("ping_pulse"), &[G::East], None);
     button::<DiveControls, TrimUp>(c, ctx, k("trim_up"), &[G::DPadUp], None);
     button::<DiveControls, TrimDown>(c, ctx, k("trim_down"), &[G::DPadDown], None);
     button::<DiveControls, Retrim>(c, ctx, k("retrim"), &[G::RightThumb], None);

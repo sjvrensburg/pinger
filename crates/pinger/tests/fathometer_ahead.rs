@@ -168,7 +168,7 @@ fn the_sweep_looks_farthest_and_where_it_is_aimed() {
 #[test]
 fn the_sub_advances_along_its_look_ahead() {
     let mut s = session(3, 40.0);
-    ping(&mut s, PingKind::Pulse, None);
+    ping(&mut s, PingKind::Sweep, None);
     s.act(PilotCommand {
         throttle: 1.0,
         ..Default::default()
@@ -215,7 +215,7 @@ fn a_replay_of_the_look_ahead_on_request() {
         ..Default::default()
     };
     s.step(HZ);
-    for kind in [PingKind::Sweep, PingKind::Pulse, PingKind::Tick] {
+    for kind in [PingKind::Sweep, PingKind::Sweep, PingKind::Tick] {
         s.act(PilotCommand {
             actions: vec![PilotAction::Ping {
                 kind,

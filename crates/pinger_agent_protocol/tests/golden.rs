@@ -301,11 +301,7 @@ fn arb_f32() -> impl Strategy<Value = f32> {
 }
 
 fn arb_ping() -> impl Strategy<Value = PingKind> {
-    prop_oneof![
-        Just(PingKind::Tick),
-        Just(PingKind::Sweep),
-        Just(PingKind::Pulse)
-    ]
+    prop_oneof![Just(PingKind::Tick), Just(PingKind::Sweep)]
 }
 
 fn arb_action() -> impl Strategy<Value = PilotAction> {

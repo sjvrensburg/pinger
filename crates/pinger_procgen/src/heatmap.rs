@@ -8,7 +8,7 @@
 //!   8 m square, yellow to red, log scale), the chambers (rings: red if the
 //!   lost-rooms metric flags it, grey otherwise), the true track coloured by
 //!   depth (cyan shallow to violet deep), pings (Tick white dot, Sweep
-//!   yellow, Pulse orange ring), hull impacts (red), recorders (white ring,
+//!   yellow), hull impacts (red), recorders (white ring,
 //!   filled when recovered), the start (green) and the end (red if lost,
 //!   yellow otherwise).
 //! * `diveNN_slice_SS.png`: every slice the track passes through, with the
@@ -127,7 +127,6 @@ fn ping_colour(kind: PingKind) -> [u8; 3] {
     match kind {
         PingKind::Tick => [255, 255, 255],
         PingKind::Sweep => [255, 230, 60],
-        PingKind::Pulse => [255, 140, 30],
     }
 }
 
@@ -305,7 +304,6 @@ fn marks(r: &mut Raster, dive: &DiveTelemetry, show: impl Fn(f32) -> bool) {
         match ping.kind {
             PingKind::Tick => r.disc(p, 1.5, c),
             PingKind::Sweep => r.disc(p, 2.5, c),
-            PingKind::Pulse => r.ring(p, 5.0, 2.0, c),
         }
     }
     if let Some(first) = dive.samples.first()
@@ -334,7 +332,7 @@ mod tests {
     };
 
     /// A dive in the test sector: from chamber A's centre 30 m east, then
-    /// down 10 m, with a Pulse at the start.
+    /// down 10 m, with a Sweep at the start.
     fn dive() -> DiveTelemetry {
         let s = shared_test_sector();
         let a = s.chambers[0].centre;
@@ -366,7 +364,7 @@ mod tests {
             samples,
             pings: vec![PingRecord {
                 tick: 1,
-                kind: PingKind::Pulse,
+                kind: PingKind::Sweep,
                 pos: [a.x, a.y],
                 depth: a.z,
                 chamber: Some(0),

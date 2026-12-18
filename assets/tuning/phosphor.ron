@@ -20,7 +20,7 @@
     // An armed cell locks (ignores reverb) once its return stays below this
     // share of its first-arrival peak ...
     lock_fraction: 0.5,
-    // ... for this many metres of wave travel (half a Pulse wavelength).
+    // ... for this many metres of wave travel (6 m: half the wavelength of the old Pulse).
     lock_after_m: 6.0,
     // Only a visible first arrival locks; a dimmer one keeps waiting for a
     // reflection (walls lit only by reflections still light up).

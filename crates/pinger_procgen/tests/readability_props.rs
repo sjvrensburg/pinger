@@ -51,10 +51,10 @@ fn every_chamber_is_measured_and_failures_reject() {
                 c.wall_cells > 50 && c.water_cells > c.wall_cells,
                 "seed {seed}: {c:?}"
             );
-            for v in [c.coverage, c.pulse_coverage, c.sweep_coverage] {
+            for v in [c.coverage, c.survey_coverage, c.sweep_coverage] {
                 assert!((0.0..=1.0).contains(&v), "seed {seed}: {c:?}");
             }
-            assert!(c.coverage >= c.pulse_coverage.max(c.sweep_coverage));
+            assert!(c.coverage >= c.survey_coverage.max(c.sweep_coverage));
             assert!(
                 c.clutter.is_finite() && c.clutter > 0.0,
                 "seed {seed}: {c:?}"

@@ -95,7 +95,7 @@ one or more key names (Bevy `KeyCode` names: `KeyA`…`KeyZ`, `Digit0`…`Digit9
 `ArrowUp`, `Space`, `Enter`, `Tab`, `ShiftLeft`, `F1`…`F12`, `Numpad0`…,
 punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 `throttle_astern`, `yaw_port`, `yaw_starboard`, `ping_tick`, `ping_sweep`,
-`ping_pulse`, `trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
+`trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
 `silent_running`, `scrubber`, `heater`, `thrusters`, `manipulator`, `decoy`,
 `scope_range`, `bearing_ring`. Bindings never change what a command does: agents fly with
 `PilotCommand`s whatever the keys are.
@@ -108,7 +108,6 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Turn to starboard / port | `D` / `A` (or `→` / `←`) | left stick right / left | `yaw` lever (positive = clockwise) |
 | Tick ping | `1` | West (X) | `PilotAction::Ping { kind: tick }` |
 | Sweep ping (forward cone) | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` (`aim_deg` only from agents for now) |
-| Pulse ping | `3` | East (B) | `PilotAction::Ping { kind: pulse }` |
 | Trim up (toward positive: rise) | `R` | D-pad up | `trim` lever, one notch |
 | Trim down (toward negative: sink) | `F` | D-pad down | `trim` lever, one notch |
 | Re-trim at this depth | `T` | right stick click | `PilotAction::Retrim` |
@@ -173,7 +172,7 @@ Notes:
   scale; gone while the link is down). Right, the look-ahead: every own
   ping also draws the ceiling and floor ahead, along the bow (a sweep:
   along its aim) at the sub's depth, filling in outward as the returns
-  come back. A tick sees 30 m, a pulse 60 m, a sweep 90 m; the area is
+  come back. A tick sees 30 m, a sweep 90 m; the area is
   90 m wide. `AHEAD 045` is the bearing it looked along, a bright
   vertical line with `WALL 24 M` is rock closing the way at that depth.
   The picture slides left as the sub advances, dims with age and goes
@@ -244,7 +243,7 @@ Notes:
 * Command-line equivalents: `--start-s S`, `--speed X`, `--map off|overview|follow`,
   `--paused`.
 * The spectator map shows the **true** track (coloured by depth: cyan shallow
-  to red deep), pings (`o` Tick, `-` Sweep along its aim, `@` Pulse), hull
+  to red deep), pings (`o` Tick, `-` Sweep along its aim), hull
   impacts (`x`), refused pings (grey `o`) and the sub (white arrow); a gauge on
   its right edge shows the sub's depth and the thermocline (amber). It is
   for humans watching a finished run: agents never see it.

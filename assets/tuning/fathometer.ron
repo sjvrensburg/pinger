@@ -27,7 +27,6 @@
     // The Sweep is the forward cone, so it sees farthest.
     ahead_tick_m: 30.0,
     ahead_sweep_m: 90.0,
-    ahead_pulse_m: 60.0,
     // Metres between its samples (the longest reach / this: at most 48 samples).
     ahead_step_m: 2.0,
     // Seconds it stays on the strip after its ping; the next ping replaces it.

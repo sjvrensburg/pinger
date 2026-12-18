@@ -10,7 +10,7 @@
 (
     // Absorption per band, dB per metre. Clicks and hisses (High) die fastest.
     // With the default listener (68 dB needed in Low): scrubber @ 100 m 52.5 dB
-    // (not heard), full thrust @ 100 m 82.5 dB (heard), Pulse @ 2 km 74.0 dB
+    // (not heard), full thrust @ 100 m 82.5 dB (heard), a 190 dB source @ 2 km 74.0 dB
     // (heard), the same across a 0.95 thermocline 61.0 dB (not heard).
     absorption_db_per_m: (
         low: 0.025,

@@ -244,7 +244,7 @@ impl PingerMcp {
     }
 
     #[tool(
-        description = "Ping (tick, sweep or pulse; aim_deg for a sweep), then listen for seconds with the levers \
+        description = "Ping (tick or sweep; aim_deg for a sweep), then listen for seconds with the levers \
         as they are, then look. Stops early when something happens."
     )]
     async fn ping_and_listen(

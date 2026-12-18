@@ -3,7 +3,7 @@
 //!
 //! The sub enters the dive through the command log (`--dive`), is placed
 //! under the overhang shelf of `test_sector` (`under_shelf`, 12 m below it;
-//! the shelf lies in the upper ghost slice, 15 m up) and fires a Pulse. The
+//! the shelf lies in the upper ghost slice, 15 m up) and fires a ping. The
 //! shelf's outline must appear as dashed amber in the fair scope observation,
 //! nothing amber before the ping, and the green glow of the active slice must
 //! appear too.
@@ -29,7 +29,7 @@ use pinger_agent_protocol::{PilotAction, PingKind};
 use pinger_core::{CellCoord, TrenchPos};
 use pinger_trench::shared_test_sector;
 
-/// Ticks after the Pulse at which the scope is checked (0.5 s).
+/// Ticks after the ping at which the scope is checked (0.5 s).
 const AFTER_PULSE: u64 = 30;
 
 mod common;
@@ -63,7 +63,7 @@ fn pulse(app: &mut App) {
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Tick,
             aim_deg: None,
         });
 }
@@ -112,7 +112,7 @@ fn contour_at(app: &App, at: CellCoord) -> u32 {
 
 /// The acceptance scenario on the CPU backend (the fair channel).
 #[test]
-fn a_pulse_under_the_shelf_reveals_it_as_dashed_amber() {
+fn a_tick_under_the_shelf_reveals_it_as_dashed_amber() {
     let sector = shared_test_sector();
     let mut app = launch(RuntimeMode::HeadlessCpu);
     dive_to(&mut app, sector.under_shelf);
@@ -131,11 +131,13 @@ fn a_pulse_under_the_shelf_reveals_it_as_dashed_amber() {
     let obs = scope(&app);
     let (green, amber) = (count(&obs.green), count(&obs.amber));
     eprintln!(
-        "after the Pulse: {green} green px ({green_seen} at most), {amber} amber px of {}",
+        "after the Tick: {green} green px ({green_seen} at most), {amber} amber px of {}",
         obs.size * obs.size
     );
     assert!(green > 50, "the active slice glows green: {green} px");
-    assert!(amber > 20, "ghost contours lit: {amber} px");
+    // A Tick reaches 30 m: 17 px of the shelf's contour (the Pulse, dropped
+    // by Q258, lit far more).
+    assert!(amber > 10, "ghost contours lit: {amber} px");
 
     // Every amber texel is on a ghost contour; the shelf's south edge (ghost
     // row 194, world rows 388, 389, 10 m north of the sub) is lit in long
@@ -295,7 +297,7 @@ fn amber_lit(p: &image::Rgb<u8>) -> bool {
 
 /// The acceptance scenario in `headless-gpu`: the GPU phosphor (green and
 /// the amber ghost channel) matches the CPU reference run on the same tick
-/// inputs while paused after the Pulse, and the screenshot observation shows
+/// inputs while paused after the ping, and the screenshot observation shows
 /// green and amber about 1 s after it.
 #[test]
 #[ignore = "needs a GPU"]
@@ -347,7 +349,7 @@ fn gpu_ghost_contours_match_the_cpu_reference() {
     for _ in 0..59 {
         step(&mut app);
     }
-    // The screenshot of the next tick (1 s after the Pulse).
+    // The screenshot of the next tick (1 s after the ping).
     app.world_mut().insert_resource(ScreenshotCapture::Once);
     step(&mut app);
     for _ in 0..SCREENSHOT_LAG_TICKS {
@@ -365,7 +367,7 @@ fn gpu_ghost_contours_match_the_cpu_reference() {
         .into_rgb8();
     let green_px = img.pixels().filter(|p| green_lit(p)).count();
     let amber_px = img.pixels().filter(|p| amber_lit(p)).count();
-    eprintln!("{name}: screenshot 1 s after the Pulse: {green_px} green px, {amber_px} amber px");
+    eprintln!("{name}: screenshot 1 s after the ping: {green_px} green px, {amber_px} amber px");
     // At 1 s the walls struck first have faded to a third (1.5 s lifetime);
     // chamber B's walls are 40-55 m away, so ~300 texels are still above
     // the 0.09 that reads as clearly green on screen (the CPU reference agrees).

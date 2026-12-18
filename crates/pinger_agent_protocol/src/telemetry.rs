@@ -1199,7 +1199,7 @@ mod tests {
             }],
             pings: vec![PingRecord {
                 tick: 20,
-                kind: PingKind::Pulse,
+                kind: PingKind::Sweep,
                 pos: [0.0, 0.0],
                 depth: 100.0,
                 chamber: Some(0),

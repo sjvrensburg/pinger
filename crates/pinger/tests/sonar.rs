@@ -68,6 +68,15 @@ fn dive(seed: u64) -> App {
     app
 }
 
+/// [`dive`] with a Sweep that takes the whole charge (the Pulse did, until
+/// Q258 dropped it): one ping empties the capacitor.
+fn whole_charge_dive(seed: u64) -> App {
+    let mut app = dive(seed);
+    pinger::tuning::apply_tunable_text(app.world_mut(), "sonar", "(sweep_cost: 1.0)")
+        .expect("sonar override");
+    app
+}
+
 fn ping(app: &mut App, kind: PingKind) {
     app.world_mut()
         .resource_mut::<PendingCommands>()
@@ -103,19 +112,18 @@ const FULL: SonarGauge = SonarGauge {
     ready: SonarReady {
         tick: true,
         sweep: true,
-        pulse: true,
     },
 };
 
 #[test]
 fn a_ping_without_charge_is_refused_with_a_dry_click() {
-    let mut app = dive(1);
+    let mut app = whole_charge_dive(1);
     assert_eq!(gauge(&app), FULL, "a dive starts with a full capacitor");
 
-    // A Pulse empties it.
-    ping(&mut app, PingKind::Pulse);
+    // A whole-charge Sweep empties it.
+    ping(&mut app, PingKind::Sweep);
     step_fixed(&mut app, 1);
-    assert_eq!(latest(&app).pings, vec![pinger_core::PingKind::Pulse]);
+    assert_eq!(latest(&app).pings, vec![pinger_core::PingKind::Sweep]);
     assert!(latest(&app).clicks.is_empty());
     assert_eq!(fired(&app), 1);
     let empty = gauge(&app);
@@ -149,41 +157,41 @@ fn a_ping_without_charge_is_refused_with_a_dry_click() {
     assert!(sub(&mut app).sonar.charge < 0.15);
 }
 
-/// Ticks from a Pulse until a held Pulse (one command per tick) fires again,
-/// under run seed `seed`.
-fn pulse_refire_ticks(seed: u64) -> u64 {
-    let mut app = dive(seed);
-    ping(&mut app, PingKind::Pulse);
+/// Ticks from a whole-charge Sweep until a held one (one command per tick)
+/// fires again, under run seed `seed`.
+fn refire_ticks(seed: u64) -> u64 {
+    let mut app = whole_charge_dive(seed);
+    ping(&mut app, PingKind::Sweep);
     step_fixed(&mut app, 1);
     assert_eq!(fired(&app), 1);
     let start = sim_tick(&app);
     let mut lamp_seen_at = None;
     for _ in 0..(20.0 * FIXED_TICK_HZ) as u32 {
-        ping(&mut app, PingKind::Pulse);
+        ping(&mut app, PingKind::Sweep);
         step_fixed(&mut app, 1);
         if fired(&app) == 2 {
             // The lamp lights at the earliest with the ping (never before).
             assert!(
                 lamp_seen_at.is_none(),
-                "lamp lit before the Pulse could fire"
+                "lamp lit before the Sweep could fire"
             );
             return sim_tick(&app) - start;
         }
-        assert_eq!(latest(&app).clicks.len(), 1, "a held Pulse clicks dry");
-        if gauge(&app).ready.pulse {
+        assert_eq!(latest(&app).clicks.len(), 1, "a held Sweep clicks dry");
+        if gauge(&app).ready.sweep {
             lamp_seen_at = Some(sim_tick(&app));
         }
     }
-    panic!("the Pulse never came back (seed {seed})");
+    panic!("the Sweep never came back (seed {seed})");
 }
 
 #[test]
-fn a_held_pulse_refires_after_a_jittered_wait_per_seed() {
+fn a_held_whole_charge_ping_refires_after_a_jittered_wait_per_seed() {
     let full_s = f64::from(SonarTuning::default().full_charge_s);
     let seeds = [1u64, 2, 3, 42, 1234];
-    let ticks: Vec<u64> = seeds.iter().map(|s| pulse_refire_ticks(*s)).collect();
+    let ticks: Vec<u64> = seeds.iter().map(|s| refire_ticks(*s)).collect();
     let secs: Vec<f64> = ticks.iter().map(|t| *t as f64 / FIXED_TICK_HZ).collect();
-    eprintln!("pulse refire by seed {seeds:?}: {secs:?} s");
+    eprintln!("refire by seed {seeds:?}: {secs:?} s");
     for s in &secs {
         assert!(
             (0.8 * full_s..=1.2 * full_s).contains(s),
@@ -196,7 +204,7 @@ fn a_held_pulse_refires_after_a_jittered_wait_per_seed() {
         "jitter differs across seeds: {ticks:?}"
     );
     // Same seed, same commands: same wait.
-    assert_eq!(pulse_refire_ticks(42), ticks[3]);
+    assert_eq!(refire_ticks(42), ticks[3]);
 }
 
 #[test]
@@ -231,7 +239,7 @@ fn a_tick_is_back_after_about_its_share_of_a_full_charge() {
 
 #[test]
 fn a_flat_battery_stops_charging() {
-    let mut app = dive(3);
+    let mut app = whole_charge_dive(3);
     // Since P6-01 a dead battery ends the dive; switch that failure off so
     // the sub stays in the dive with a flat battery.
     pinger::tuning::apply_tunable_text(
@@ -240,7 +248,7 @@ fn a_flat_battery_stops_charging() {
         "(battery_alarms: (warning: 25.0, critical: 10.0, failure: None, hysteresis: 2.0))",
     )
     .expect("resources override");
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Sweep);
     step_fixed(&mut app, 1);
     {
         let mut q = app.world_mut().query::<&mut Vessel>();
@@ -276,7 +284,7 @@ fn the_capacitor_is_in_the_checksum() {
     assert_eq!(a.first(), b.first());
 }
 
-/// A held Pulse and some Ticks, recorded under seed 77, replays bit for bit
+/// A held Sweep and some Ticks, recorded under seed 77, replays bit for bit
 /// (fire ticks, refusals, checksums) from a `.pingrec`.
 #[test]
 fn a_recorded_capacitor_run_replays() {
@@ -290,7 +298,7 @@ fn a_recorded_capacitor_run_replays() {
             if i % 7 == 0 {
                 PingKind::Tick
             } else {
-                PingKind::Pulse
+                PingKind::Sweep
             },
         );
         step_fixed(&mut original, 1);
@@ -344,7 +352,7 @@ fn random_script() -> impl Strategy<Value = (u64, Vec<Option<u8>>)> {
         prop::collection::vec(
             prop_oneof![
                 3 => Just(None),
-                1 => (0u8..3).prop_map(Some),
+                1 => (0u8..2).prop_map(Some),
             ],
             200..600,
         ),
@@ -360,13 +368,12 @@ proptest! {
         for (i, kind) in script.into_iter().enumerate() {
             let lamps = gauge(&app).ready;
             if let Some(k) = kind {
-                let kind = [PingKind::Tick, PingKind::Sweep, PingKind::Pulse][usize::from(k)];
+                let kind = [PingKind::Tick, PingKind::Sweep][usize::from(k)];
                 ping(&mut app, kind);
                 step_fixed(&mut app, 1);
                 let lit = match kind {
                     PingKind::Tick => lamps.tick,
                     PingKind::Sweep => lamps.sweep,
-                    PingKind::Pulse => lamps.pulse,
                 };
                 if lit {
                     prop_assert!(latest(&app).clicks.is_empty(), "lamp lit, refused at step {}", i);

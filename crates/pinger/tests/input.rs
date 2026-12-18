@@ -135,7 +135,10 @@ fn keys_map_to_pilot_commands() {
     };
     assert_eq!(tap(&mut app, KeyCode::Digit1), [ping(PingKind::Tick)]);
     assert_eq!(tap(&mut app, KeyCode::Digit2), [sweep()]);
-    assert_eq!(tap(&mut app, KeyCode::Digit3), [ping(PingKind::Pulse)]);
+    assert!(
+        tap(&mut app, KeyCode::Digit3).is_empty(),
+        "no third ping (Q258)"
+    );
     assert_eq!(tap(&mut app, KeyCode::KeyT), [PilotAction::Retrim]);
     assert_eq!(tap(&mut app, KeyCode::KeyB), [PilotAction::Blow]);
     assert_eq!(tap(&mut app, KeyCode::KeyV), [PilotAction::Flood]);

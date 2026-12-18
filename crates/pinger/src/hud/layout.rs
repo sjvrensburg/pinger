@@ -282,12 +282,7 @@ fn sonar_line(g: SonarGauge) -> HudLine {
         ".".repeat(usize::from(g.segments) - lit)
     );
     let lamp = |on: bool, c: char| if on { c } else { '.' };
-    let lamps = format!(
-        "{} {} {}",
-        lamp(g.ready.tick, 'T'),
-        lamp(g.ready.sweep, 'S'),
-        lamp(g.ready.pulse, 'P')
-    );
+    let lamps = format!("{} {}", lamp(g.ready.tick, 'T'), lamp(g.ready.sweep, 'S'));
     let tone = if g.ready.tick {
         Tone::Normal
     } else {
@@ -565,7 +560,6 @@ mod tests {
                 ready: SonarReady {
                     tick: true,
                     sweep: true,
-                    pulse: false,
                 },
             }),
             dive_over: Some(DiveEndCause::HullBreached),
@@ -614,7 +608,7 @@ mod tests {
         assert!(alerts.iter().all(|l| l.tone == Tone::Danger));
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
-        assert_eq!(sys[3].value, "||... T S .");
+        assert_eq!(sys[3].value, "||... T S");
         assert_eq!(
             (sys[4].label.trim(), sys[4].value.as_str()),
             ("DECOYS", "3")

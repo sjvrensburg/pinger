@@ -462,8 +462,8 @@ impl Outcome {
     }
 }
 
-/// The scripted encounter: a dark sub pings (Pulse, then a Tick 2 s
-/// later); with `decoy`, it throws a charge with the Pulse.
+/// The scripted encounter: a dark sub pings (ping, then a Tick 2 s
+/// later); with `decoy`, it throws a charge with the ping.
 fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
     let st = setup(seed);
     let mut s = dive(
@@ -476,7 +476,7 @@ fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
         dark(),
     );
     s.step(HZ);
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     if decoy {
         s.act(PilotAction::Decoy);
     }
@@ -585,7 +585,7 @@ fn short_decoy_run(secs: u64) -> Scenario {
         dark(),
     );
     s.step(HZ);
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     s.act(PilotAction::Decoy);
     s.step(2 * HZ);
     s.act(ping(PingKind::Tick));

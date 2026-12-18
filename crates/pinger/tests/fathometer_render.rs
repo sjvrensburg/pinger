@@ -210,7 +210,7 @@ fn gpu_strip_draws_in_a_dive() {
             actions: vec![
                 PilotAction::Blow,
                 PilotAction::Ping {
-                    kind: PingKind::Pulse,
+                    kind: PingKind::Sweep,
                     aim_deg: None,
                 },
             ],

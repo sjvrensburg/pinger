@@ -293,7 +293,7 @@ flying a briefing through an inner `WaypointPilot`, both ending on `dive_end`:
 
 - `Cautious` (`pinger_bots::cautious`, `CautiousConfig`): silent running and
   neutral trim all the way; no pings on a transit leg, Ticks with an
-  occasional Sweep in passages, never a Pulse. `ThreatEars` follow the
+  occasional Sweep in passages. `ThreatEars` follow the
   loudest non-self `HeardCue` (any of them is a threat). On one it runs dark
   (everything off, throttle 0) and listens; if the cue **closes in** (rose
   ≥ 3 dB in 6 s, ≥ 82 dB, or a steady bearing for 4 s) and a thermocline
@@ -303,7 +303,7 @@ flying a briefing through an inner `WaypointPilot`, both ending on `dive_end`:
   cue), fly on without a retrim. Every decision is a replay `note`
   (`cautious: ...`). `stats()` counts alerts, drops and closings.
 - `Reckless` (`reckless_config()`): the same pilot at full throttle with a
-  Pulse look-ahead every ~4 s; cues ignored.
+  Sweep look-ahead every ~4 s; cues ignored.
 
 Both report `RunConfig`s with `threat_limits()` (600 game s; `cautious` also
 asks for `heard` events as salient). The Listener is audible while it moves
@@ -487,10 +487,13 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+Two pings (Q258): `tick` (all round, about 30 m) and `sweep` (a forward cone, about 100 m, `aim_deg` clockwise from the
+heading). The third ping of earlier versions, `pulse`, is gone: a command or a recording that names it is refused as
+unknown, and `hud.sonar.ready` has no `pulse` lamp.
 The fathometer's clearances and look-ahead (Q257): `fathometer.clearance_up_m` / `clearance_down_m` are the metres
 of water between the hull and the ceiling / floor of the newest sounding (absent with no rock in the sounder's range).
 `fathometer.ahead` is what the last own ping saw ahead (absent before the first ping and 12 s after the last):
-`bearing_deg` (the bow's, or a sweep's aim), `reach_m` (tick 30, pulse 60, sweep 90), `samples` nearest first, each
+`bearing_deg` (the bow's, or a sweep's aim), `reach_m` (tick 30, sweep 90), `samples` nearest first, each
 `{range_m, ceiling_m, floor_m}` for the column at that range from where the ping was sent, at the ping's depth
 (`ceiling_m` / `floor_m` absent: open within the sounder's range), `blocked_m` when rock closes the way at that depth,
 and `advanced_m`, how far the sub has come along the bearing since. Samples appear in order of range as their returns
@@ -542,11 +545,11 @@ lasting change, sounds across the layer arriving duller and quieter, is already 
 → {"id":4,"type":"act","ui":[{"type":"select","id":"dive"}]}
 ← {"id":4,"type":"ok","tick":0}
 → {"id":5,"type":"step","ticks":3}
-← {"id":5,"type":"observation","tick":3,"time_s":0.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"hud":{"depth_m":3040.0,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.0,"throttle_pct":0,"cavitating":false,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":100.0,"power_w":680,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":5,"ready":{"tick":true,"sweep":true,"pulse":true}}},"fathometer":{"now_s":0.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.0,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0},"passive":{"bearing_deg":1,"range_m":30.0},"heard":{"active":[{"id":1,"signature_id":"scrubber","band":"low","level_db":55,"snr_db":-9,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true},{"id":2,"signature_id":"heater","band":"high","level_db":50,"snr_db":0,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true},{"id":3,"signature_id":"thrusters","band":"low","level_db":60,"snr_db":-3,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true}]}}
+← {"id":5,"type":"observation","tick":3,"time_s":0.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"hud":{"depth_m":3040.0,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.0,"throttle_pct":0,"cavitating":false,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":100.0,"power_w":680,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":5,"ready":{"tick":true,"sweep":true}}},"fathometer":{"now_s":0.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.0,"v_z_mps":0.0,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0},"passive":{"bearing_deg":1,"range_m":30.0},"heard":{"active":[{"id":1,"signature_id":"scrubber","band":"low","level_db":55,"snr_db":-9,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true},{"id":2,"signature_id":"heater","band":"high","level_db":50,"snr_db":0,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true},{"id":3,"signature_id":"thrusters","band":"low","level_db":60,"snr_db":-3,"elevation":"level","onset_tick":2,"duration_ticks":2,"is_self":true}]}}
 → {"id":6,"type":"act","pilot":{"throttle":0.5,"trim":"negative"}}
 ← {"id":6,"type":"ok","tick":3}
 → {"id":7,"type":"macro","action":{"kind":"ping_and_listen","ping":"sweep","aim_deg":30.0,"seconds":2.0}}
-← {"id":7,"type":"observation","tick":123,"time_s":2.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"macro_result":{"ticks":120,"stop":"elapsed"},"hud":{"depth_m":3040.4001,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.90000004,"throttle_pct":50,"cavitating":false,"silent_running":false,"trim":"negative","pumps":"idle","battery_pct":100.0,"power_w":1280,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":3,"ready":{"tick":true,"sweep":true,"pulse":false}}},"fathometer":{"now_s":2.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.3784,"v_z_mps":0.48016527,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"ceiling","depth_m":3020.542,"ping_t_s":0.05,"heard_t_s":0.48240013123334696},{"surface":"floor","depth_m":3059.458,"ping_t_s":0.05,"heard_t_s":0.48240013123334696}],"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0},"passive":{"bearing_deg":73,"range_m":20.0},"heard":{"active":[{"id":1,"signature_id":"scrubber","band":"low","level_db":55,"snr_db":-18,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true},{"id":2,"signature_id":"heater","band":"high","level_db":50,"snr_db":0,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true},{"id":3,"signature_id":"thrusters","band":"low","level_db":73,"snr_db":10,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true}],"recent":[{"id":5,"signature_id":"ping.sweep","band":"mid","level_db":130,"snr_db":74,"elevation":"level","onset_tick":4,"duration_ticks":5,"is_self":true},{"id":4,"signature_id":"pump","band":"low","level_db":80,"snr_db":7,"elevation":"level","onset_tick":4,"duration_ticks":75,"is_self":true}]}}
+← {"id":7,"type":"observation","tick":123,"time_s":2.05,"channel":"fair","screen":"dive","events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":2,"type":"screen_changed","screen":"dive"}],"macro_result":{"ticks":120,"stop":"elapsed"},"hud":{"depth_m":3040.4001,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":0.90000004,"throttle_pct":50,"cavitating":false,"silent_running":false,"trim":"negative","pumps":"idle","battery_pct":100.0,"power_w":1280,"o2_pct":100.0,"co2_pct":0.5,"cabin_temp_c":14.0,"hull_pct":100.0,"systems":{"scrubber":"on","heater":"on","thrusters":"on"},"sonar":{"segments":5,"lit":3,"ready":{"tick":true,"sweep":true}}},"fathometer":{"now_s":2.05,"sample_period_s":0.1,"history_s":60.0,"depth_m":3040.3784,"v_z_mps":0.48016527,"range_top_m":2990.0,"range_bottom_m":3090.0,"crush_depth_m":3150.0,"blips":[{"surface":"ceiling","depth_m":3020.542,"ping_t_s":0.05,"heard_t_s":0.48240013123334696},{"surface":"floor","depth_m":3059.458,"ping_t_s":0.05,"heard_t_s":0.48240013123334696}],"ceiling_warning":false,"floor_warning":false},"impact":{"count":0},"sonar":{"refused_count":0},"passive":{"bearing_deg":73,"range_m":20.0},"heard":{"active":[{"id":1,"signature_id":"scrubber","band":"low","level_db":55,"snr_db":-18,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true},{"id":2,"signature_id":"heater","band":"high","level_db":50,"snr_db":0,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true},{"id":3,"signature_id":"thrusters","band":"low","level_db":73,"snr_db":10,"elevation":"level","onset_tick":2,"duration_ticks":122,"is_self":true}],"recent":[{"id":5,"signature_id":"ping.sweep","band":"mid","level_db":130,"snr_db":74,"elevation":"level","onset_tick":4,"duration_ticks":5,"is_self":true},{"id":4,"signature_id":"pump","band":"low","level_db":80,"snr_db":7,"elevation":"level","onset_tick":4,"duration_ticks":75,"is_self":true}]}}
 → {"id":8,"type":"note","text":"Wall to the north-east."}
 ← {"id":8,"type":"ok","tick":123}
 → {"id":9,"type":"teleport"}
@@ -575,11 +578,11 @@ Shown without ids; on the wire each may carry one.
 {"type":"macro","action":{"kind":"hold","pilot":{"throttle":1.0},"seconds":5.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_depth","depth_m":120.0,"tolerance_m":2.0},"max_seconds":30.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"heard_new_cue"},"max_seconds":10.0}}
-{"type":"macro","action":{"kind":"ping_and_listen","ping":"pulse","seconds":4.0}}
+{"type":"macro","action":{"kind":"ping_and_listen","ping":"sweep","seconds":4.0}}
 {"type":"note","text":"Something big passed to the east. Going dark."}
 {"type":"save_replay","path":"playtest_logs/run-42.pingrec"}
 {"type":"close"}
-{"type":"act","ui":[{"type":"select","id":"sandbox"},{"type":"sandbox","action":{"type":"pan","dx_m":32.0,"dy_m":-8.0}},{"type":"sandbox","action":{"type":"set_paused","paused":true}},{"type":"sandbox","action":{"type":"step","substeps":4}},{"type":"sandbox","action":{"type":"ping_at","kind":"pulse","x_m":300.5,"y_m":220.5}}]}
+{"type":"act","ui":[{"type":"select","id":"sandbox"},{"type":"sandbox","action":{"type":"pan","dx_m":32.0,"dy_m":-8.0}},{"type":"sandbox","action":{"type":"set_paused","paused":true}},{"type":"sandbox","action":{"type":"step","substeps":4}},{"type":"sandbox","action":{"type":"ping_at","kind":"sweep","x_m":300.5,"y_m":220.5}}]}
 {"type":"act","pilot":{"throttle":0.3,"silent_running":true,"actions":[{"type":"retrim"}]},"ui":[{"type":"select","id":"dive"}]}
 {"type":"reset","seed":9,"channel":"fair","obs":{"scope_png":true,"fathometer_trace":false,"recent_events_s":30.0},"salient":["impact","warning"]}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_heading","heading_deg":90.0,"tolerance_deg":2.0},"max_seconds":20.0}}

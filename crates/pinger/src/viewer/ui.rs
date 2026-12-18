@@ -817,10 +817,9 @@ fn draw_map(
         format!("\no  {}", log.prey_lines())
     };
     let key_text = format!(
-        "pings  o tick {}   - sweep {}   @ pulse {}     x impacts {}     o dry clicks {}\n{walls}{creatures}{prey}",
+        "pings  o tick {}   - sweep {}     x impacts {}     o dry clicks {}\n{walls}{creatures}{prey}",
         log.pings(pinger_core::PingKind::Tick),
         log.pings(pinger_core::PingKind::Sweep),
-        log.pings(pinger_core::PingKind::Pulse),
         log.impacts(),
         log.dry_clicks(),
     );

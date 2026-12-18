@@ -285,7 +285,7 @@ fn a_ping_survives_depth_changes() {
         let mut app = cpu_app();
         let f = dive(&mut app, CHIMNEY, TOP_M);
         step_fixed(&mut app, 1);
-        ping(&mut app, PingKind::Pulse);
+        ping(&mut app, PingKind::Sweep);
         step_fixed(&mut app, 20);
         let before = field_stats(&app);
         for _ in 0..4 {
@@ -319,7 +319,7 @@ fn dive_checksums(sink: f32) -> Vec<pinger_agent_protocol::Checkpoint> {
     let f = dive(&mut app, CHIMNEY, TOP_M);
     for tick in 0..80 {
         if tick == 5 {
-            ping(&mut app, PingKind::Pulse);
+            ping(&mut app, PingKind::Sweep);
         }
         let mut sub = focus(&mut app, f);
         sub.depth += sink;
@@ -510,7 +510,7 @@ fn read_display(app: &mut App) -> Vec<[f32; 2]> {
     panic!("display texture readback never completed");
 }
 
-/// The real kernels in `headless-gpu` during a dive: a Pulse in chamber B,
+/// The real kernels in `headless-gpu` during a dive: a ping in chamber B,
 /// then sinking into the chimney (in-place resamples: material upload and
 /// `zero_solid`) while drifting (streamed strips), then paused. The GPU
 /// phosphor matches the CPU reference run on the same tick inputs.
@@ -555,7 +555,7 @@ fn gpu_dive_matches_the_cpu_reference() {
     step(&mut app, 3);
     let f = dive(&mut app, CHIMNEY + Vec2::new(-20.0, 15.0), 3085.0);
     step(&mut app, 3);
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Sweep);
     step(&mut app, 15);
     let mut resamples = 0;
     for _ in 0..60 {

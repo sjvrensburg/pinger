@@ -292,7 +292,7 @@ fn scripted(app: &mut App) {
         actions: vec![
             PilotAction::Flood,
             PilotAction::Ping {
-                kind: PingKind::Pulse,
+                kind: PingKind::Sweep,
                 aim_deg: None,
             },
         ],

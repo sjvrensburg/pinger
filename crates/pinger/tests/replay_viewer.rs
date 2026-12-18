@@ -33,8 +33,8 @@ struct Scripted {
     impacts: usize,
 }
 
-/// A short scripted dive, recorded: a Pulse and an immediate Tick (refused:
-/// a dry click), a wait, a Tick and a Sweep, notes, then full ahead into the
+/// A short scripted dive, recorded: two Sweeps and two Ticks at once (the second
+/// Tick refused: a dry click), a wait, a Tick and a Sweep, notes, then full ahead into the
 /// chamber wall.
 fn scripted() -> &'static Scripted {
     static REC: OnceLock<Scripted> = OnceLock::new();
@@ -44,9 +44,12 @@ fn scripted() -> &'static Scripted {
         s.act(UiCommand::Select { id: "dive".into() });
         s.step(5);
         assert_eq!(s.observe().screen, "dive");
-        s.note("pulse, then a tick too soon");
-        s.ping_and_listen(PingKind::Pulse, None, 0.0)
-            .expect("pulse");
+        s.note("two sweeps, then two ticks too soon");
+        for _ in 0..2 {
+            s.ping_and_listen(PingKind::Sweep, None, 0.0)
+                .expect("sweep");
+        }
+        s.ping_and_listen(PingKind::Tick, None, 0.0).expect("tick");
         s.ping_and_listen(PingKind::Tick, None, 0.0).expect("tick");
         s.step(1);
         s.step(9 * 60);
@@ -282,26 +285,26 @@ fn spectator_log_of_a_scripted_dive() {
         "it moved: {first:?} -> {last:?}"
     );
     assert!(log.track.windows(2).all(|w| w[0].tick < w[1].tick));
-    assert_eq!(log.pings(pinger_core::PingKind::Pulse), 1);
+    assert_eq!(log.pings(pinger_core::PingKind::Sweep), 3);
     assert_eq!(
         log.pings(pinger_core::PingKind::Tick),
-        1,
+        2,
         "one Tick refused"
     );
-    assert_eq!(log.pings(pinger_core::PingKind::Sweep), 1);
     assert_eq!(log.dry_clicks(), 1);
     assert_eq!(log.impacts(), s.impacts);
-    // The Sweep fired 30 degrees to starboard of north.
+    // The last Sweep fired 30 degrees to starboard of north.
     let sweep = log
         .markers
         .iter()
-        .find_map(|m| match m.kind {
+        .filter_map(|m| match m.kind {
             MarkerKind::Ping {
                 kind: pinger_core::PingKind::Sweep,
                 heading,
             } => Some(heading),
             _ => None,
         })
+        .next_back()
         .expect("sweep");
     assert!(
         (sweep.x - 0.5).abs() < 1e-3 && (sweep.y - 0.866).abs() < 1e-3,

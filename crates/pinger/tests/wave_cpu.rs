@@ -27,7 +27,7 @@ use pinger_agent_protocol::{Checkpoint, PilotAction, PingKind, PingRec};
 use pinger_core::{CellCoord, MaterialPalette};
 
 mod common;
-use common::{CpuReference, bits};
+use common::{CpuReference, bits, survey_omni};
 
 fn app_with(settings: CpuWaveSettings) -> App {
     let mut app = headless_app_with(&LaunchOptions {
@@ -183,15 +183,16 @@ fn is_edge(world: &impl Fn(CellCoord) -> pinger_core::Cell, at: CellCoord) -> bo
             .any(|&(dx, dy)| solid(CellCoord::new(at.0.x + dx, at.0.y + dy)))
 }
 
-/// A Pulse fired through `PendingCommands` at the start lights the west
-/// chamber's walls and the wreck in the CPU phosphor, and leaves solid rock
+/// A survey-strength omni ping fired through `PendingCommands` at the start
+/// lights the west chamber's walls and the wreck in the CPU phosphor, and leaves solid rock
 /// and the far east chamber dark.
 #[test]
 fn pulse_lights_the_west_chamber_walls() {
     let mut app = app();
+    survey_omni(&mut app);
     focus_at_start(&mut app);
     step_fixed(&mut app, 2);
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Tick, None);
     // 90 m/s: 1.5 m per tick; the west chamber's walls are within ~110 m.
     step_fixed(&mut app, 95);
     let world = test_cavern();
@@ -261,7 +262,7 @@ fn pulse_lights_the_west_chamber_walls() {
 }
 
 /// The CPU backend reproduces the step-by-step CPU reference bit for bit on
-/// the same tick inputs (Pulse and Sweep, a live sound-speed change, a
+/// the same tick inputs (ping and Sweep, a live sound-speed change, a
 /// drifting focus that scrolls the window, a pause), with every thread
 /// setting, and its listener samples arrive in the same tick.
 #[test]
@@ -293,7 +294,7 @@ fn cpu_backend_matches_the_reference_bit_for_bit() {
         };
         set_speed(&mut app, 30.0);
         step(&mut app, 3);
-        ping(&mut app, PingKind::Pulse, None);
+        ping(&mut app, PingKind::Sweep, None);
         step(&mut app, 15);
         set_speed(&mut app, 240.0);
         step(&mut app, 10);
@@ -368,7 +369,7 @@ fn emulated_gpu_lag_delays_listener_samples() {
 // Phosphor lifetime (P1-16)
 // ---------------------------------------------------------------------------
 
-/// After one Pulse fired through `PendingCommands`, the last glow goes dark a
+/// After one survey-strength omni ping fired through `PendingCommands`, the last glow goes dark a
 /// fixed time after the last first arrival, at 60 and 120 m/s alike (within
 /// a frame), and then the whole scope is dark.
 #[test]
@@ -378,9 +379,10 @@ fn pulse_glow_runs_out_a_fixed_time_after_the_last_first_arrival() {
     for speed in [60.0f32, 120.0] {
         let mut app = app();
         focus_at_start(&mut app);
+        survey_omni(&mut app);
         set_speed(&mut app, speed);
         step_fixed(&mut app, 2);
-        ping(&mut app, PingKind::Pulse, None);
+        ping(&mut app, PingKind::Tick, None);
         let (mut last_strike, mut last_glow) = (0u32, 0u32);
         let ticks = (9.0 * 60.0 * 60.0 / speed) as u32;
         for tick in 1..=ticks {
@@ -425,7 +427,7 @@ fn pulse_glow_runs_out_a_fixed_time_after_the_last_first_arrival() {
 }
 
 /// Darkness between pings: the walls near the start go dark a few seconds
-/// after a Pulse while the cavern still rings, and the next Pulse lights them
+/// after a ping while the cavern still rings, and the next ping lights them
 /// again as its front passes (it re-arms them; the record holds both pings).
 #[test]
 fn the_next_ping_lights_the_walls_again() {
@@ -445,7 +447,7 @@ fn the_next_ping_lights_the_walls_again() {
             .count()
     };
     let mut most = 0;
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Sweep, None);
     for _ in 0..120 {
         step_fixed(&mut app, 1);
         most = most.max(lit(&app));
@@ -474,7 +476,7 @@ fn the_next_ping_lights_the_walls_again() {
             .is_some_and(|g| !g.is_quiet()),
         "the reverb is still there"
     );
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Sweep, None);
     let mut again = 0;
     for _ in 0..120 {
         step_fixed(&mut app, 1);
@@ -565,7 +567,7 @@ fn run_with_pings(app: &mut App) -> Vec<Checkpoint> {
     focus_at_start(app);
     for tick in 0..240u64 {
         match tick {
-            5 => ping(app, PingKind::Pulse, None),
+            5 => ping(app, PingKind::Sweep, None),
             70 => ping(app, PingKind::Sweep, Some(-60.0)),
             150 => ping(app, PingKind::Tick, None),
             _ => {}
@@ -614,7 +616,7 @@ fn process_replay_of_a_run_with_pings_verifies() {
     app.insert_resource(ChecksumSettings { every: 30 });
     for tick in 0..150u64 {
         if tick == 3 {
-            ping(&mut app, PingKind::Pulse, None);
+            ping(&mut app, PingKind::Sweep, None);
         }
         if tick == 60 {
             ping(&mut app, PingKind::Sweep, Some(45.0));
@@ -692,9 +694,9 @@ fn perf_cpu_backend_real_time_factor() {
 
         let mut in_flight = Vec::new();
         for (kind, speed) in [
-            (PingKind::Pulse, 90.0),
             (PingKind::Sweep, 90.0),
-            (PingKind::Pulse, 240.0),
+            (PingKind::Sweep, 90.0),
+            (PingKind::Sweep, 240.0),
         ] {
             set_speed(&mut app, speed);
             ping(&mut app, kind, None);
@@ -797,7 +799,7 @@ fn gpu_headless_gpu_runs_exactly_one_backend() {
         app.init_resource::<GpuTicksQueued>()
             .add_systems(FixedLast, count_gpu_ticks);
         focus_at_start(&mut app);
-        ping(&mut app, PingKind::Pulse, None);
+        ping(&mut app, PingKind::Sweep, None);
         step_fixed(&mut app, 60);
         let queued = app.world().resource::<GpuTicksQueued>().0;
         let cpu_ticks = app.world().resource::<CpuWave>().stats().ticks;
@@ -844,7 +846,7 @@ fn gpu_readback_lag_is_the_documented_constant() {
         return;
     };
     focus_at_start(&mut app);
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Sweep, None);
     step_fixed(&mut app, 40);
     let image = app
         .world()

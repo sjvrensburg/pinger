@@ -267,7 +267,7 @@ fn read_target(app: &mut App, image: Handle<Image>, size: UVec2) -> Vec<[u8; 4]>
 }
 
 /// A `headless-gpu` frame: the right 12 % is black, the scope shows a
-/// phosphor-green PPI that lights up after a Pulse.
+/// phosphor-green PPI that lights up after a ping.
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_crt_scope_lights_after_a_ping() {
@@ -324,10 +324,16 @@ fn gpu_crt_scope_lights_after_a_ping() {
     let size = WINDOW_SIZE;
     let before = read_target(&mut app, target.clone(), size);
 
+    // The long omni survey wavelet as the Tick (the Pulse until Q258):
+    // scenario setup only, to light the whole scope.
+    app.world_mut()
+        .resource_mut::<pinger::tuning::Tuned<pinger_acoustics::waveform::PingTuning>>()
+        .0
+        .tick = pinger_acoustics::waveform::PingSpec::SURVEY;
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .push_action(PilotAction::Ping {
-            kind: PingKind::Pulse,
+            kind: PingKind::Tick,
             aim_deg: None,
         });
     step_fixed(&mut app, 40);
@@ -364,6 +370,6 @@ fn gpu_crt_scope_lights_after_a_ping() {
     assert_eq!(strip_after, 0, "fathometer strip must be dark");
     assert!(
         lit_after > lit_before + 5_000,
-        "a Pulse should light the scope: {lit_before} -> {lit_after}"
+        "a ping should light the scope: {lit_before} -> {lit_after}"
     );
 }

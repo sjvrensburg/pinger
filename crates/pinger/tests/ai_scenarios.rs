@@ -142,7 +142,12 @@ fn a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol() {
     s.step(2 * HZ);
     s.place_sub(ping_at);
     s.step(1);
-    s.act(ping(PingKind::Pulse));
+    // A Sweep aimed at the Listener (the sub faces north; the Listener is
+    // 51 degrees to starboard). An omni Pulse did this until Q258.
+    s.act(PilotAction::Ping {
+        kind: PingKind::Sweep,
+        aim_deg: Some(51.0),
+    });
     s.step(1);
     let pinged_from = s.sub().state.pos;
     // The sub is elsewhere now, dark and still, far out of earshot.
@@ -208,7 +213,7 @@ fn a_latcher_hears_only_hull_vibration_and_only_within_60_m() {
     // Pings, the sub otherwise dark, 19 m away.
     let mut s = Scenario::new_with(5, &latcher_near_spawn(0.0, 12.0, 15.0), dark());
     assert!((s.range(1) - 19.2).abs() < 0.1);
-    for kind in [PingKind::Pulse, PingKind::Tick, PingKind::Pulse] {
+    for kind in [PingKind::Sweep, PingKind::Tick, PingKind::Sweep] {
         s.act(ping(kind));
         s.step(2 * HZ);
     }

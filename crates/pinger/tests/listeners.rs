@@ -60,6 +60,12 @@ fn open_water_app() -> App {
         .resource_mut::<WaveWorldSource>()
         .set(open_water());
     app.world_mut().spawn(WaveFocus::at(Vec2::ZERO));
+    // The omni ping these measurements use is the long survey wavelet (the
+    // Pulse until Q258 dropped it), fired as the Tick. Scenario setup only.
+    app.world_mut()
+        .resource_mut::<pinger::tuning::Tuned<pinger_acoustics::waveform::PingTuning>>()
+        .0
+        .tick = pinger_acoustics::waveform::PingSpec::SURVEY;
     step_fixed(&mut app, 1);
     app
 }
@@ -117,7 +123,7 @@ fn cpu_hearing_is_stamped_every_tick_and_none_outside() {
     let sponge = spawn(&mut app, 3, Vec2::new(0.0, 240.0), 0.0);
     let deep = spawn(&mut app, 4, Vec2::new(0.0, 20.0), 5.5);
     let near_slice = spawn(&mut app, 5, Vec2::new(-20.0, 0.0), -5.0);
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Tick);
     let all = [inside, outside, sponge, deep, near_slice];
     let mut loudest = [0.0f32; 2];
     for _ in 0..60 {
@@ -178,7 +184,7 @@ fn arrival_matches_the_sound_speed() {
             Vec2::new(1.0, 1.0).normalize(),
             Vec2::new(-0.6, -0.8),
         ];
-        // Grid dispersion slows the Pulse by ~1.5-2 % of the range (more at
+        // Grid dispersion slows the survey wavelet by ~1.5-2 % of the range (more at
         // lower Courant numbers; +2.3 m at 100 m at Courant 0.6), so the
         // two-cell bound holds out to ~80 m.
         let radii = [10.0f32, 30.0, 50.0, 70.0];
@@ -192,7 +198,7 @@ fn arrival_matches_the_sound_speed() {
                 want.push(r);
             }
         }
-        ping(&mut app, PingKind::Pulse);
+        ping(&mut app, PingKind::Tick);
         step_fixed(&mut app, 1);
         let centre = ping_centre(&app);
         let t = timing(&app);
@@ -246,7 +252,7 @@ fn listeners_do_not_change_the_checksum() {
         for k in 0..4 {
             ping(
                 &mut app,
-                [PingKind::Pulse, PingKind::Tick, PingKind::Sweep][k % 3],
+                [PingKind::Sweep, PingKind::Tick, PingKind::Sweep][k % 3],
             );
             step_fixed(&mut app, 75);
         }
@@ -281,7 +287,7 @@ const CAL_SOURCE: Vec2 = Vec2::new(100.5, 222.5);
 /// Substeps to run: the farthest listener (~250 m) plus the pulse and its tail.
 const CAL_SUBSTEPS: u64 = 700;
 
-/// A Pulse fired in chamber A of `test_sector`, run on the canonical CPU
+/// A ping fired in chamber A of `test_sector`, run on the canonical CPU
 /// solver in that slice and in an all-water window at the same origin, with
 /// listeners in open water, around corners and in sealed-off rock. Prints the
 /// wave-field transmission loss (re the free-field envelope at 1 m), the 2D
@@ -303,7 +309,11 @@ fn calibration_test_sector_tl_table() {
     let fdtd = w.resource::<Tuned<FdtdParams>>().0;
     let palette = w.resource::<Tuned<MaterialPalette>>().0.clone();
     let timing = w.resource::<Tuned<WaveTiming>>().0;
-    let pings = w.resource::<Tuned<PingTuning>>().0.clone();
+    // The omni wavelet of the table: the survey ping (the Pulse until Q258).
+    let pings = w
+        .resource::<Tuned<PingTuning>>()
+        .0
+        .with_omni(pinger_acoustics::waveform::PingSpec::SURVEY);
     let n = 512u32;
     // A window holding A, the tunnel and B, clear of the sponge.
     let origin = pinger::wave::WaveWindow::origin_for(Vec2::new(200.0, 300.0), n);
@@ -354,7 +364,7 @@ fn calibration_test_sector_tl_table() {
     let run = |grid: &mut WaveGrid| {
         let ping = PingSchedule::new(
             &pings,
-            pinger_acoustics::waveform::PingKind::Pulse,
+            pinger_acoustics::waveform::PingKind::Tick,
             CAL_SOURCE,
             Vec2::X,
             0,
@@ -382,7 +392,7 @@ fn calibration_test_sector_tl_table() {
     let reference = free.slots[0].max_env;
     let db = |e: f32| 20.0 * (reference / e.max(1e-30)).log10();
     println!(
-        "\nWave-field TL in test_sector at {CAL_DEPTH_M} m: a Pulse at ({}, {}) in chamber A, \
+        "\nWave-field TL in test_sector at {CAL_DEPTH_M} m: a survey ping at ({}, {}) in chamber A, \
          {} m/s, Courant {}, {CAL_SUBSTEPS} substeps ({:.1} s); TL re the free-field \
          envelope at 1 m ({reference:.4})",
         CAL_SOURCE.x,
@@ -397,7 +407,7 @@ fn calibration_test_sector_tl_table() {
     println!("|---|---|---|---|---|---|---|---|---|---|---|");
     let centre = PingSchedule::new(
         &pings,
-        pinger_acoustics::waveform::PingKind::Pulse,
+        pinger_acoustics::waveform::PingKind::Tick,
         CAL_SOURCE,
         Vec2::X,
         0,
@@ -499,7 +509,7 @@ fn cavern_listeners(app: &mut App) -> Vec<Entity> {
 }
 
 /// The same scenario on both backends (the CPU one in `headless-cpu`, the
-/// GPU one in `headless-gpu`, fed identical ticks): a Pulse in the test
+/// GPU one in `headless-gpu`, fed identical ticks): a ping in the test
 /// cavern heard by nine listeners. The GPU hearing of tick `T` is on the
 /// entities when the update of tick `T + 2` returns (two frames), each frame
 /// window is exactly one tick, and every tick's `max_env` and
@@ -527,7 +537,7 @@ fn gpu_listeners_match_cpu_two_frames_late() {
     // Let the GPU pipelines compile (its first frame runs the backlog).
     for app in [&mut cpu, &mut gpu] {
         step_fixed(app, 60);
-        ping(app, PingKind::Pulse);
+        ping(app, PingKind::Sweep);
     }
     use std::collections::BTreeMap;
     let mut cpu_by_tick: BTreeMap<u64, Vec<WaveHearing>> = BTreeMap::new();
@@ -724,7 +734,7 @@ fn gpu_perf_listener_cost() {
             take(&mut app, FDTD_MS);
             for t in 0..120u64 {
                 if t % 20 == 0 {
-                    ping(&mut app, PingKind::Pulse);
+                    ping(&mut app, PingKind::Sweep);
                 }
                 step_fixed(&mut app, 1);
             }

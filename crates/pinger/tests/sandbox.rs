@@ -1,7 +1,7 @@
 //! P1-08b: the sandbox scene, driven headlessly through `build_app` and
 //! `PendingCommands` only (the phase-1 agent gate).
 //!
-//! The `gpu_` tests fire a Pulse in `headless-gpu`: one reads the phosphor
+//! The `gpu_` tests fire a ping in `headless-gpu`: one reads the phosphor
 //! display texture back, one takes the agent's screenshot observation (P1-14)
 //! and finds the walls near the start lit on it, and one checks that the GPU
 //! screenshot and the `headless-cpu` scope observation agree.
@@ -125,7 +125,7 @@ fn title_select_enters_and_sandbox_commands_are_ignored_elsewhere() {
     ui(
         &mut app,
         SandboxAction::PingAt {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             x_m: 10.0,
             y_m: 10.0,
         },
@@ -153,7 +153,7 @@ fn title_select_enters_and_sandbox_commands_are_ignored_elsewhere() {
 /// Phase-1 agent gate (CPU side): pings, ping-at, pan, pause and single
 /// steps, all through `PendingCommands`, change the main-world state as the
 /// controls promise.
-// The CPU phosphor field and the scope observation after a Pulse:
+// The CPU phosphor field and the scope observation after a ping:
 // `cpu_sandbox_pulse_lights_the_walls_near_start` (P1-12, P1-13); the GPU
 // screenshot observation: `gpu_agent_gate_screenshot_shows_the_lit_walls`,
 // and the two compared: `gpu_agent_gate_cpu_and_gpu_observations_agree` (P1-14).
@@ -163,11 +163,11 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     enter(&mut app);
     let start = TestCavern::START.center();
 
-    // 1 / 2 / 3: Tick, Sweep, Pulse from the focus, this tick.
+    // 1 / 2 / 3: Tick, Sweep, ping from the focus, this tick.
     let substep = clock(&app).substep;
     ping(&mut app, PingKind::Tick);
     ping(&mut app, PingKind::Sweep);
-    ping(&mut app, PingKind::Pulse);
+    ping(&mut app, PingKind::Sweep);
     step_fixed(&mut app, 1);
     let pings = app.world().resource::<PendingEmissions>().pings.clone();
     let kinds: Vec<_> = pings.iter().map(|p| p.kind()).collect();
@@ -176,7 +176,7 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
         [
             waveform::PingKind::Tick,
             waveform::PingKind::Sweep,
-            waveform::PingKind::Pulse
+            waveform::PingKind::Sweep
         ]
     );
     for p in &pings {
@@ -192,12 +192,12 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
             .any(|e| e.is_active())
     );
 
-    // LMB: a Pulse at a point.
+    // LMB: a ping at a point.
     let target = Vec2::new(300.5, 240.5);
     ui(
         &mut app,
         SandboxAction::PingAt {
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
             x_m: target.x,
             y_m: target.y,
         },
@@ -206,7 +206,7 @@ fn agent_gate_cpu_drives_the_sandbox_through_commands() {
     let at = app.world().resource::<PendingEmissions>();
     assert_eq!(at.fired, 4);
     let last = at.pings.last().expect("ping_at queued");
-    assert_eq!(last.kind(), waveform::PingKind::Pulse);
+    assert_eq!(last.kind(), waveform::PingKind::Sweep);
     assert_eq!(last.origin(), target);
 
     // Arrows: pan moves the focus; the window scrolls by whole cells and
@@ -360,7 +360,7 @@ fn scripted_run(sub_cell_pan: f32) -> (Vec<pinger_agent_protocol::Checkpoint>, A
             40 => ui(
                 &mut app,
                 SandboxAction::PingAt {
-                    kind: PingKind::Pulse,
+                    kind: PingKind::Sweep,
                     x_m: 200.5,
                     y_m: 200.5,
                 },
@@ -477,7 +477,7 @@ fn walls_near_start_lit(green_at: impl Fn(CellCoord) -> f32) -> (usize, usize) {
     (wall, lit)
 }
 
-/// Phase-1 agent gate (CPU side, P1-12): in `headless-cpu`, a Pulse fired
+/// Phase-1 agent gate (CPU side, P1-12): in `headless-cpu`, a ping fired
 /// through `PendingCommands` in the sandbox lights the cavern walls around
 /// the start in the CPU backend's phosphor field (same criterion as the GPU
 /// test below).
@@ -491,8 +491,8 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
         "lit before any ping"
     );
 
-    ping(&mut app, PingKind::Pulse);
-    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    ping(&mut app, PingKind::Sweep);
+    // 80 ticks (1.33 s): at 90 m/s the ping has gone ~120 m (its open-water
     // reach is ~130 m, P1-17).
     step_fixed(&mut app, 80);
     let field = app.world().resource::<PhosphorField>();
@@ -511,7 +511,7 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
 
     // P1-13: the scope observation (what an agent gets) shows the same
     // walls: the pixels over the wall cells near START are lit, and the
-    // corners of the window, beyond the Pulse's reach, are dark.
+    // corners of the window, beyond the ping's reach, are dark.
     app.world_mut().insert_resource(ScopeCapture::Once);
     step_fixed(&mut app, 1);
     let obs = app
@@ -545,7 +545,7 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
         wall_px.len()
     );
     // Far regions: every pixel whose cells are all > 180 m from START is
-    // dark (the disc reaches 220 m; the Pulse has gone ~120 m in 80 ticks).
+    // dark (the disc reaches 220 m; the ping has gone ~120 m in 80 ticks).
     let centre = obs.geometry.centre.as_vec2();
     let start = TestCavern::START.center();
     let k = obs.cells_per_px();
@@ -565,7 +565,7 @@ fn cpu_sandbox_pulse_lights_the_walls_near_start() {
     assert!(far > 1000, "{far} far pixels");
 }
 
-/// Phase-1 agent gate (GPU side): in `headless-gpu`, a Pulse fired through
+/// Phase-1 agent gate (GPU side): in `headless-gpu`, a ping fired through
 /// `PendingCommands` in the sandbox lights the cavern walls around the start
 /// (the water cells along the rock face, Q12) on the phosphor display.
 #[test]
@@ -591,8 +591,8 @@ fn gpu_sandbox_pulse_lights_the_walls_near_start() {
     let dark = read_green(&mut app);
     assert!(dark.iter().all(|&g| g == 0.0), "lit before any ping");
 
-    ping(&mut app, PingKind::Pulse);
-    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    ping(&mut app, PingKind::Sweep);
+    // 80 ticks (1.33 s): at 90 m/s the ping has gone ~120 m (its open-water
     // reach is ~130 m, P1-17).
     step_fixed(&mut app, 80);
     let green = read_green(&mut app);
@@ -717,7 +717,7 @@ fn green_lit(p: &image::Rgb<u8>) -> bool {
     g >= 100 && g > r && g > b
 }
 
-/// Phase-1 agent gate (GPU half): in `headless-gpu`, a Pulse fired through
+/// Phase-1 agent gate (GPU half): in `headless-gpu`, a ping fired through
 /// `PendingCommands` in the sandbox lights the cavern walls near START on the
 /// agent's screenshot observation, the full CRT screen with every effect on,
 /// received as a PNG in a JSON observation. The fathometer strip is black.
@@ -735,8 +735,14 @@ fn gpu_agent_gate_screenshot_shows_the_lit_walls() {
     let (now, dark) = screenshot(&mut app);
     let dark = through_the_wire(now, &dark);
 
-    ping(&mut app, PingKind::Pulse);
-    // 80 ticks (1.33 s): at 90 m/s the Pulse has gone ~120 m (its open-water
+    // The long omni survey wavelet as the Tick (the Pulse until Q258):
+    // scenario setup only, to light the whole scope.
+    app.world_mut()
+        .resource_mut::<pinger::tuning::Tuned<pinger_acoustics::waveform::PingTuning>>()
+        .0
+        .tick = pinger_acoustics::waveform::PingSpec::SURVEY;
+    ping(&mut app, PingKind::Tick);
+    // 80 ticks (1.33 s): at 90 m/s the ping has gone ~120 m (its open-water
     // reach is ~130 m, P1-17).
     step_fixed(&mut app, 80);
     let (now, shot) = screenshot(&mut app);
@@ -803,7 +809,13 @@ fn gpu_agent_gate_cpu_and_gpu_observations_agree() {
     enter(&mut cpu);
     assert_eq!(sim_tick(&cpu), sim_tick(&gpu));
     for app in [&mut cpu, &mut gpu] {
-        ping(app, PingKind::Pulse);
+        // The long omni survey wavelet as the Tick (the Pulse until Q258):
+        // scenario setup only, to light the whole scope.
+        app.world_mut()
+            .resource_mut::<pinger::tuning::Tuned<pinger_acoustics::waveform::PingTuning>>()
+            .0
+            .tick = pinger_acoustics::waveform::PingSpec::SURVEY;
+        ping(app, PingKind::Tick);
         // ~120 m at 90 m/s.
         step_fixed(app, 80);
     }
@@ -908,7 +920,7 @@ fn gpu_agent_gate_cpu_and_gpu_observations_agree() {
     // the f16 display texture); 2 more for the two solvers (GPU vs CPU wave
     // within the P1-09 parity tolerance). Measured: mean 0.14, worst 2, no flips.
     assert!(compared > 9_000, "{compared}");
-    assert!(lit > 1_000, "the Pulse is on both ({lit})");
+    assert!(lit > 1_000, "the ping is on both ({lit})");
     assert!(mean < 0.5, "mean |dg| {mean}");
     assert!(worst <= 4, "worst |dg| {worst}");
     assert_eq!(flips, 0, "lit on one backend, dark on the other");

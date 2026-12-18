@@ -75,7 +75,7 @@ mod tests {
         assert_eq!(obs.last_refused, None);
         obs.refuse(PingRefused {
             tick: 10,
-            kind: PingKind::Pulse,
+            kind: PingKind::Sweep,
         });
         obs.refuse(PingRefused {
             tick: 12,

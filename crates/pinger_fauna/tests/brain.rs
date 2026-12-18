@@ -57,7 +57,7 @@ struct Run {
     hash: u64,
 }
 
-/// The sub pings a Pulse from the centre of A at t = 1 s, then goes silent
+/// The sub pings loudly from the centre of A at t = 1 s, then goes silent
 /// and moves to D (scripted, 2 m/s). A Listener-configured creature rests
 /// in B. Runs for `seconds`.
 fn ping_then_slip_away(seed: Seed, seconds: f32) -> Run {
@@ -88,10 +88,10 @@ fn ping_then_slip_away(seed: Seed, seconds: f32) -> Run {
     let ticks = (seconds * 60.0).round() as u64;
     for tick in 1..=ticks {
         let time_s = tick as f64 / 60.0;
-        // The sub: one Pulse at t = 1 s, then silent, drifting toward D.
+        // The sub: one loud ping at t = 1 s, then silent, drifting toward D.
         if tick == 60 {
             let pulse = Emission {
-                kind: EmissionKind::Ping(PingKind::Pulse),
+                kind: EmissionKind::Ping(PingKind::Sweep),
                 pos: sub,
                 t: time_s,
                 source_level_db: 190.0,
@@ -178,7 +178,7 @@ fn investigates_the_origin_not_the_sub() {
     let tuning = FaunaTuning::default().listener.brain;
     let nav = test_sector_nav(shared_test_sector());
 
-    assert_eq!(run.heard.len(), 1, "the Pulse is heard once");
+    assert_eq!(run.heard.len(), 1, "the ping is heard once");
     let estimate = run.heard[0].origin_estimate;
     assert!(
         distance(estimate, run.ping_origin) < 4.0 * run.heard[0].sigma_m + 1.0,

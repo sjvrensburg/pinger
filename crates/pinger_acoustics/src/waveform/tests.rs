@@ -12,11 +12,31 @@ fn timing() -> WaveTiming {
 /// (P1-03) aimed at ~60 / 150 / 250 m; since P1-17 the defaults are the
 /// shorter, dimmer look the project lead chose at 90 m/s and Courant 0.8
 /// (measured 30 / 99 / 131 m).
-const TARGET_RANGE_M: [(PingKind, f32); 3] = [
-    (PingKind::Tick, 30.0),
-    (PingKind::Sweep, 100.0),
-    (PingKind::Pulse, 130.0),
+const TARGET_RANGE_M: [(Shot, f32); 3] = [
+    (Shot::Tick, 30.0),
+    (Shot::Sweep, 100.0),
+    (Shot::Survey, 130.0),
 ];
+
+/// What a test fires: the sub's two pings, or the long-range omni survey
+/// wavelet ([`PingSpec::SURVEY`], the Pulse before Q258) as an omni ping.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shot {
+    Tick,
+    Sweep,
+    Survey,
+}
+
+impl Shot {
+    /// The kind to fire and the tuning to fire it with.
+    fn of(self, tuning: &PingTuning) -> (PingKind, PingTuning) {
+        match self {
+            Shot::Tick => (PingKind::Tick, tuning.clone()),
+            Shot::Sweep => (PingKind::Sweep, tuning.clone()),
+            Shot::Survey => (PingKind::Tick, tuning.with_omni(PingSpec::SURVEY)),
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Solver harness
@@ -291,7 +311,11 @@ fn default_tuning_is_valid_and_follows_the_plan() {
     t.validate().expect("defaults are valid");
     assert_eq!(t.tick.wavelength_cells, 6.0);
     assert_eq!(t.sweep.wavelength_cells, 8.0);
-    assert_eq!(t.pulse.wavelength_cells, 12.0);
+    assert_eq!(PingSpec::SURVEY.wavelength_cells, 12.0);
+    PingSpec::SURVEY
+        .validate("survey")
+        .expect("the survey wavelet is valid");
+    assert_eq!(t.with_omni(PingSpec::SURVEY).tick, PingSpec::SURVEY);
     assert_eq!(t.sweep_spacing_wavelengths, 0.25);
     // Design angle 35°: the broadband beam then measures ~40° at Courant 0.8
     // (~45° at 0.5; P1-15, P1-17, module docs).
@@ -301,17 +325,17 @@ fn default_tuning_is_valid_and_follows_the_plan() {
     }
     // Louder kinds are louder in the ledger too.
     assert!(t.tick.source_level_db < t.sweep.source_level_db);
-    assert!(t.sweep.source_level_db < t.pulse.source_level_db);
+    assert!(t.sweep.source_level_db < PingSpec::SURVEY.source_level_db);
 }
 
 #[test]
 fn validation_rejects_unusable_values() {
     let bad: [fn(&mut PingTuning); 8] = [
         |t| t.tick.wavelength_cells = 5.0,
-        |t| t.pulse.amplitude = 0.0,
+        |t| t.sweep.amplitude = 0.0,
         |t| t.sweep.source_radius_m = 0.0,
         |t| t.tick.source_radius_m = 3.5, // > half of 6 cells
-        |t| t.pulse.source_level_db = f32::NAN,
+        |t| t.tick.source_level_db = f32::NAN,
         |t| t.sweep_elements = 1,
         |t| t.sweep_half_angle_deg = 90.0,
         |t| t.range_threshold = 0.0,
@@ -330,7 +354,7 @@ fn tuning_round_trips_through_ron_and_fills_missing_fields() {
     assert_eq!(ron::from_str::<PingTuning>(&text).expect("de"), t);
     let partial: PingTuning = ron::from_str("(sweep_half_angle_deg: 60.0)").expect("partial");
     assert_eq!(partial.sweep_half_angle_deg, 60.0);
-    assert_eq!(partial.pulse, t.pulse);
+    assert_eq!(partial.sweep, t.sweep);
 }
 
 // ---------------------------------------------------------------------------
@@ -448,13 +472,15 @@ fn sweep_is_forward_with_a_cone() {
 
 /// Open water: the envelope stays above `range_threshold` out to about
 /// 30 / 100 / 130 m along an axis (±15 %), each kind clearly (25 %) beyond the
-/// previous one (Pulse over Sweep: measured 32 %).
+/// previous one (survey over Sweep: measured 32 %).
 #[test]
 fn kinds_reach_their_target_ranges_in_open_water() {
     let tuning = PingTuning::default();
     let mut last = 0.0;
-    for (kind, target) in TARGET_RANGE_M {
-        let (ray, mps) = open_water_ray(kind, &tuning, false);
+    for (shot, target) in TARGET_RANGE_M {
+        let (ping_kind, tuning) = shot.of(&tuning);
+        let kind = shot;
+        let (ray, mps) = open_water_ray(ping_kind, &tuning, false);
         let r = reach(&ray, mps, tuning.range_threshold);
         println!("{kind:?}: open-water reach {r} m (target {target} m)");
         assert!(
@@ -471,9 +497,9 @@ fn kinds_reach_their_target_ranges_in_open_water() {
 
 /// Test cavern (P1-08a): from the sub start, aimed east down the chamber
 /// towards the passage, the farthest water lit above threshold grows clearly
-/// from Tick to Sweep and again to the Pulse, and the Pulse lights far more of
+/// from Tick to Sweep and again to the survey ping, which lights far more of
 /// the cavern than the Tick. (The Sweep lights a cone, so its area need not
-/// exceed the Tick's. The cavern's walls cap the Pulse's lead over the Sweep's
+/// exceed the Tick's. The cavern's walls cap the survey's lead over the Sweep's
 /// beam down the passage: about 9 % in the P1-16 field, about 5 % at the
 /// P1-17 defaults, 145 vs 138 m.)
 #[test]
@@ -482,7 +508,9 @@ fn kinds_reach_different_ranges_in_the_cavern() {
     let start = TestCavern::START;
     let mut last = (0.0f32, 0usize);
     let mut areas = Vec::new();
-    for (kind, target) in TARGET_RANGE_M {
+    for (shot, target) in TARGET_RANGE_M {
+        let (ping_kind, tuning) = shot.of(&tuning);
+        let kind = shot;
         let mut g = WaveGrid::with_world(
             TestCavern::SIZE as u32,
             TestCavern::WINDOW_ORIGIN,
@@ -490,7 +518,7 @@ fn kinds_reach_different_ranges_in_the_cavern() {
             FdtdParams::default(),
             &fixtures::test_cavern(),
         );
-        let ping = PingSchedule::new(&tuning, kind, start.center(), Vec2::X, 0);
+        let ping = PingSchedule::new(&tuning, ping_kind, start.center(), Vec2::X, 0);
         // Time for the wavefront to travel 1.2x the kind's open-water range.
         let steps = ping.end_substep(&timing()) + substeps_for(&timing(), target * 1.2);
         run_ping(&mut g, &ping, steps, |_| {});
@@ -504,14 +532,14 @@ fn kinds_reach_different_ranges_in_the_cavern() {
             }
         }
         println!("{kind:?}: cavern reach {far:.0} m, lit area {area} cells");
-        let lead = if kind == PingKind::Pulse { 1.03 } else { 1.3 };
+        let lead = if shot == Shot::Survey { 1.03 } else { 1.3 };
         assert!(far > last.0 * lead, "{kind:?}: reach {far} vs {}", last.0);
         areas.push(area);
         last = (far, area);
     }
     assert!(
         2 * areas[2] > 3 * areas[0],
-        "Pulse area {} vs Tick {}",
+        "survey area {} vs Tick {}",
         areas[2],
         areas[0]
     );
@@ -585,7 +613,7 @@ fn schedules_are_deterministic_and_time_invariant() {
 #[test]
 fn schedules_follow_the_timing_in_force() {
     let tuning = PingTuning::default();
-    let ping = PingSchedule::new(&tuning, PingKind::Pulse, Vec2::ZERO, Vec2::Y, 0);
+    let ping = PingSchedule::new(&tuning, PingKind::Sweep, Vec2::ZERO, Vec2::Y, 0);
     let slow = WaveTiming {
         sound_speed_mps: 30.0,
         ..timing()
@@ -705,12 +733,12 @@ fn omni_envelope_is_isotropic() {
 /// P1-17 acceptance: absorption, the sponge and the sources are rescaled with
 /// the Courant number, so a ping radiates the same field at Courant 0.5 as at
 /// the default 0.8. Per kind, the open-water envelope 20 m out agrees within
-/// 15 %, and so does the Pulse's reach. Only grid dispersion still differs: it
+/// 15 %, and so does the survey ping's reach. Only grid dispersion still differs: it
 /// is larger at 0.5 and spreads the short Tick and Sweep wavelets as they
 /// travel, so their reach (where the slowly decaying envelope crosses the
 /// threshold, very sensitive to its level) is shorter at 0.5, and only
 /// within 25 % (measured 24 vs 30 m and 81 vs 99 m; the plan asked 15 %).
-/// The Pulse: 118 vs 131 m. Levels at 20 m: 11 / 1.6 / 0.5 % apart.
+/// The survey ping: 118 vs 131 m. Levels at 20 m: 11 / 1.6 / 0.5 % apart.
 /// Without the rescaling the field at 0.5 would be 2.56x the field at 0.8.
 #[test]
 fn ranges_and_levels_are_courant_invariant() {
@@ -721,13 +749,15 @@ fn ranges_and_levels_are_courant_invariant() {
         courant: 0.5,
         ..reference
     };
-    for (kind, reach_tolerance) in [
-        (PingKind::Tick, 0.25),
-        (PingKind::Sweep, 0.25),
-        (PingKind::Pulse, 0.15),
+    for (shot, reach_tolerance) in [
+        (Shot::Tick, 0.25),
+        (Shot::Sweep, 0.25),
+        (Shot::Survey, 0.15),
     ] {
-        let (a, m) = open_water_ray_at(&reference, kind, &tuning, false);
-        let (b, _) = open_water_ray_at(&half, kind, &tuning, false);
+        let (ping_kind, tuning) = shot.of(&tuning);
+        let kind = shot;
+        let (a, m) = open_water_ray_at(&reference, ping_kind, &tuning, false);
+        let (b, _) = open_water_ray_at(&half, ping_kind, &tuning, false);
         let at_20 = (20.0 / m).round() as usize;
         let (level_ref, level_half) = (a[at_20], b[at_20]);
         let (reach_ref, reach_half) = (
@@ -755,9 +785,11 @@ fn ranges_and_levels_are_courant_invariant() {
 #[test]
 fn ranges_are_isotropic() {
     let tuning = PingTuning::default();
-    for kind in [PingKind::Tick, PingKind::Pulse] {
-        let (axis, m1) = open_water_ray(kind, &tuning, false);
-        let (diag, m2) = open_water_ray(kind, &tuning, true);
+    for shot in [Shot::Tick, Shot::Survey] {
+        let (ping_kind, tuning) = shot.of(&tuning);
+        let kind = shot;
+        let (axis, m1) = open_water_ray(ping_kind, &tuning, false);
+        let (diag, m2) = open_water_ray(ping_kind, &tuning, true);
         let (a, d) = (
             reach(&axis, m1, tuning.range_threshold),
             reach(&diag, m2, tuning.range_threshold),

@@ -120,7 +120,7 @@ fn too_many_substeps_are_clamped() {
 fn live_sound_speed_change_mid_ping() {
     let mut app = app();
     set_speed(&mut app, 30.0);
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Sweep, None);
     let mut inputs = run(&mut app, 6);
     assert!(inputs.iter().all(|t| t.substeps <= 2));
     set_speed(&mut app, 240.0);
@@ -150,7 +150,7 @@ fn live_sound_speed_change_mid_ping() {
 
     let schedule = PingSchedule::new(
         &PingTuning::default(),
-        waveform::PingKind::Pulse,
+        waveform::PingKind::Sweep,
         WaveWindow::default().centre(512),
         Vec2::X,
         0,
@@ -204,13 +204,13 @@ fn pause_freezes_the_clock_and_keeps_pings() {
 fn ping_commands_become_schedules_at_the_focus() {
     let mut app = app();
     // No focus: the window centre, facing east.
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Tick, None);
     let t = run(&mut app, 1).remove(0);
     let pending = app.world().resource::<PendingEmissions>().clone();
     assert_eq!(pending.pings.len(), 1);
     assert_eq!(pending.fired, 1);
     let p = pending.pings[0];
-    assert_eq!(p.kind(), waveform::PingKind::Pulse);
+    assert_eq!(p.kind(), waveform::PingKind::Tick);
     assert_eq!(p.origin(), Vec2::new(256.0, 256.0));
     assert_eq!(p.start_substep(), 0);
     assert_eq!(t.emitter_width, 1);
@@ -410,7 +410,7 @@ fn read_display(app: &mut App) -> Vec<[f32; 2]> {
     panic!("display texture readback never completed");
 }
 
-/// The real kernels in `headless-gpu`: a Pulse and a Sweep from a moving focus
+/// The real kernels in `headless-gpu`: a ping and a Sweep from a moving focus
 /// in the test cavern light the phosphor, with the sound speed switched from
 /// 30 to 240 m/s mid-ping; the result matches the CPU reference run on the
 /// same tick inputs (strips, emitters, ping-pong and all), and pausing (N = 0)
@@ -458,7 +458,7 @@ fn gpu_wave_rings_match_cpu_and_pause_freezes() {
     // Start slow and switch to 240 m/s mid-ping (ADR 0004: a live dial).
     set_speed(&mut app, 30.0);
     step(&mut app, 5);
-    ping(&mut app, PingKind::Pulse, None);
+    ping(&mut app, PingKind::Sweep, None);
     step(&mut app, 20);
     set_speed(&mut app, 240.0);
     step(&mut app, 10);

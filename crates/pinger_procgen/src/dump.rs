@@ -158,10 +158,10 @@ pub fn summary(sector: &GeneratedSector) -> String {
         if let Some(r) = sector.metrics.readability.chambers.get(i) {
             let _ = writeln!(
                 s,
-                "    readability: coverage {:.0} % (pulse {:.0} %, sweeps {:.0} %) of {} wall cells, \
+                "    readability: coverage {:.0} % (survey {:.0} %, sweeps {:.0} %) of {} wall cells, \
                  clutter {:.2}, {} dead zones (longest unlit run {:.0} m)",
                 100.0 * r.coverage,
-                100.0 * r.pulse_coverage,
+                100.0 * r.survey_coverage,
                 100.0 * r.sweep_coverage,
                 r.wall_cells,
                 r.clutter,

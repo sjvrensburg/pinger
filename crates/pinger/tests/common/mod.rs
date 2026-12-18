@@ -74,3 +74,14 @@ impl CpuReference {
 pub fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
+
+/// Give the sub's omni ping (the Tick) the long-range survey wavelet
+/// ([`PingSpec::SURVEY`](pinger_acoustics::waveform::PingSpec::SURVEY), the
+/// Pulse until Q258 dropped it), for tests of the wave and phosphor pipeline
+/// that need an omni ping reaching past the Tick's 30 m. Scenario setup only:
+/// the game has no such ping.
+pub fn survey_omni(app: &mut bevy::prelude::App) {
+    use pinger::tuning::Tuned;
+    use pinger_acoustics::waveform::{PingSpec, PingTuning};
+    app.world_mut().resource_mut::<Tuned<PingTuning>>().0.tick = PingSpec::SURVEY;
+}

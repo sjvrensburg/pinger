@@ -87,7 +87,7 @@ struct Setup {
     /// Where the Listener rests: 45–70 m from the sub, toward B's centre
     /// (± 40°), 3074–3082 m deep, in open water.
     listener: TrenchPos,
-    /// Seconds before the first ping (a Pulse).
+    /// Seconds before the first ping (a ping).
     ping_after_s: f32,
     /// Seconds from it to the second (a Tick).
     second_ping_s: f32,
@@ -156,8 +156,8 @@ fn p3_06_hearing(s: &mut Scenario) {
     let w = s.app.world_mut();
     let mut noise = w.resource_mut::<Tuned<pinger_vessel::NoiseTuning>>();
     noise.0.ping_tick.level_db = 150.0;
-    noise.0.ping_sweep.level_db = 170.0;
-    noise.0.ping_pulse.level_db = 190.0;
+    // 190 dB: the level of the Pulse the scenario pinged with until Q258.
+    noise.0.ping_sweep.level_db = 190.0;
     let mut fauna = w.resource_mut::<Tuned<pinger_fauna::FaunaTuning>>();
     fauna.0.listener.brain.investigate_interest = 0.2;
     fauna.0.listener.brain.hunt_interest = 0.6;
@@ -173,7 +173,7 @@ fn run(seed: u64, cross: bool) -> Outcome {
     p3_06_hearing(&mut s);
     s.place_sub(st.sub);
     s.step(secs(st.ping_after_s));
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     s.step(secs(st.second_ping_s));
     s.act(ping(PingKind::Tick));
     let hunting = |s: &Scenario| matches!(s.creature(1).brain.state(), BrainState::Hunt { .. });
@@ -283,13 +283,13 @@ fn near_spawn() -> CreatureTuning {
     listener_at(TrenchPos::new(s.x + 21.0, s.y + 21.0, s.z), &[])
 }
 
-/// A dive with `creatures`, the sub careless at the spawn: idling, a Pulse
+/// A dive with `creatures`, the sub careless at the spawn: idling, a ping
 /// after 1 s and a Tick 2 s later.
 fn careless(seed: u64, creatures: &CreatureTuning) -> Scenario {
     let mut s = Scenario::new(seed, creatures);
     s.pilot(idle());
     s.step(HZ);
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     s.step(2 * HZ);
     s.act(ping(PingKind::Tick));
     s
@@ -391,7 +391,7 @@ fn a_listener_coming_is_heard_one_at_rest_is_not() {
     s.step(3 * HZ);
     assert_eq!(presence_db(&s), None, "silent at rest");
     assert!(s.creature(1).own_sounds.is_empty());
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     s.step(2 * HZ);
     s.act(ping(PingKind::Tick));
     let mut levels = Vec::new();
@@ -485,7 +485,7 @@ fn one_hit_per_strike_and_two_end_the_dive() {
         throttle: 1.0,
         ..idle()
     });
-    s.act(ping(PingKind::Pulse));
+    s.act(ping(PingKind::Sweep));
     s.step(2 * HZ);
     let v = s.sub();
     assert_eq!(v.state.throttle, 0.0);
@@ -553,7 +553,7 @@ fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
                 .contact_needs_sound_within_s = None;
         }
         s.step(3 * HZ);
-        s.act(ping(PingKind::Pulse));
+        s.act(ping(PingKind::Sweep));
         s.step(2 * HZ);
         s.act(ping(PingKind::Tick));
         let mut nearest = f32::INFINITY;
@@ -751,7 +751,7 @@ fn an_agent_is_told_the_dive_ended() {
     session.act(UiCommand::Select { id: "dive".into() });
     session.step(HZ);
     session.act(PilotCommand {
-        actions: vec![ping(PingKind::Pulse)],
+        actions: vec![ping(PingKind::Sweep)],
         ..PilotCommand::default()
     });
     let mut events = Vec::new();

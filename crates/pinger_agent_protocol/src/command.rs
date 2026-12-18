@@ -26,7 +26,8 @@ pub enum TrimSetting {
     Negative,
 }
 
-/// The three ping types (GDD section 4).
+/// The two ping types (GDD section 4 had a third, the long-range omni
+/// `pulse`; Q258 dropped it, and a command log that names it no longer parses).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PingKind {
@@ -34,8 +35,6 @@ pub enum PingKind {
     Tick,
     /// Forward cone.
     Sweep,
-    /// Long range, loud.
-    Pulse,
 }
 
 /// A one-shot pilot action. Fires on the tick it is issued, once.

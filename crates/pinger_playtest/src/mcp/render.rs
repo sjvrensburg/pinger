@@ -247,14 +247,10 @@ fn hud_block(out: &mut String, obs: &Observation, hud: &HudFrame) {
     );
     let mut sonar = match &hud.sonar {
         Some(g) => {
-            let ready: Vec<&str> = [
-                (g.ready.tick, "tick"),
-                (g.ready.sweep, "sweep"),
-                (g.ready.pulse, "pulse"),
-            ]
-            .into_iter()
-            .filter_map(|(r, n)| r.then_some(n))
-            .collect();
+            let ready: Vec<&str> = [(g.ready.tick, "tick"), (g.ready.sweep, "sweep")]
+                .into_iter()
+                .filter_map(|(r, n)| r.then_some(n))
+                .collect();
             format!(
                 "SONAR charge {}/{}, ready: {}",
                 g.lit,
@@ -560,7 +556,7 @@ pub fn sound_name(c: &HeardCue) -> String {
         "buoy.beacon" => "slow, loud high ping",
         "impact" => "thud",
         "hull_creak" => "groan",
-        "ping.tick" | "ping.sweep" | "ping.pulse" => "ping",
+        "ping.tick" | "ping.sweep" => "ping",
         _ => "",
     };
     if known.is_empty() {
