@@ -62,8 +62,8 @@
 //! observation for vision agents on the CPU backend, as the composite does
 //! with [`CrtTuning::effects_off`]: per channel the dequantised persistence
 //! through the CRT tone curve ([`crate::crt::mapping::tone`] with the
-//! [`CrtTuning`] gains), times the palette's [`PHOSPHOR`] / [`AMBER`] in
-//! linear light, added, clamped, sRGB-encoded. No scanlines, curvature, glow,
+//! [`CrtTuning`] gains), times the shipped [`Palette`]'s `screen` / `caution` in
+//! linear light, added to the unlit glass (`screen_face`), clamped, sRGB-encoded. No scanlines, curvature, glow,
 //! noise or graticule. An observation with `size` = `view_cells` is the
 //! full-resolution raster (one cell per pixel). In a dive the passive ambient
 //! sweep (P2-18) is drawn into the green channel as the composite draws it
@@ -95,7 +95,7 @@ use crate::command::CurrentCommands;
 use crate::crt::CrtTuning;
 use crate::crt::mapping::tone;
 use crate::determinism::StateHash;
-use crate::palette::{AMBER, PHOSPHOR};
+use crate::palette::Palette;
 use crate::tuning::Tuned;
 use crate::wave::{PhosphorField, WaveFocus};
 
@@ -540,16 +540,22 @@ impl ScopeObservation {
         let value = |q: u8| self.saturation * (f32::from(q) / 255.0).powf(self.gamma);
         let lut = |gain: f32| -> Vec<f32> { (0..=255u8).map(|q| tone(value(q), gain)).collect() };
         let (tone_g, tone_a) = (lut(crt.green_gain), lut(crt.amber_gain));
-        let green = PHOSPHOR.to_linear();
-        let amber = AMBER.to_linear();
+        // The shipped screen colours, never the player's retint: the
+        // observation does not depend on presentation settings.
+        let shipped = Palette::default();
+        let green = shipped.screen.color().to_linear();
+        let amber = shipped.caution.color().to_linear();
+        // The unlit glass under the phosphor, as the composite draws it
+        // inside the PPI (Q270).
+        let face = shipped.screen_face.color().to_linear();
         let mut out = Vec::with_capacity(self.green.len() * 3);
         for (i, (&g, &a)) in self.green.iter().zip(&self.amber).enumerate() {
             let p = self.passive.get(i).map_or(0.0, |&p| f32::from(p) / 255.0);
             let (g, a) = (tone_g[usize::from(g)].max(p), tone_a[usize::from(a)]);
             let lin = LinearRgba::rgb(
-                (g * green.red + a * amber.red).min(1.0),
-                (g * green.green + a * amber.green).min(1.0),
-                (g * green.blue + a * amber.blue).min(1.0),
+                (g * green.red + a * amber.red + face.red).min(1.0),
+                (g * green.green + a * amber.green + face.green).min(1.0),
+                (g * green.blue + a * amber.blue + face.blue).min(1.0),
             );
             out.extend_from_slice(&Srgba::from(lin).to_u8_array_no_alpha());
         }

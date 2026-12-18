@@ -142,9 +142,11 @@ pub fn setting_value_text(s: &UiSetting) -> String {
 }
 
 /// `Update`: (re)build the card when the model or the highlight changes.
+#[allow(clippy::too_many_arguments)]
 fn draw_menu(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    tuned_palette: Option<Res<crate::tuning::Tuned<palette::Palette>>>,
     model: Res<ScreenModel>,
     cursor: Res<MenuCursor>,
     cards: Query<Entity, With<MenuCard>>,
@@ -165,6 +167,7 @@ fn draw_menu(
     let Some(want) = want else {
         return;
     };
+    let pal = palette::in_force(tuned_palette.as_deref());
     let font: Handle<Font> = assets.load(HUD_FONT);
     // The long screens are packed tighter, to fit a 540-line screen.
     let dense = matches!(want.screen.id.as_str(), "settings" | "controls" | "credits");
@@ -189,9 +192,9 @@ fn draw_menu(
             },
             // Over a held dive the scope shows through.
             BackgroundColor(if want.screen.id == "paused" {
-                Color::BLACK.with_alpha(0.8)
+                pal.screen_face.color().with_alpha(0.85)
             } else {
-                Color::BLACK
+                pal.screen_face.color()
             }),
             // Under the loading screen (100), which covers a briefing whose
             // sector is still being generated.
@@ -210,10 +213,10 @@ fn draw_menu(
         } else {
             52.0
         }),
-        TextColor(palette::PHOSPHOR),
+        TextColor(pal.screen.color()),
         TextShadow {
             offset: Vec2::ZERO,
-            color: palette::PHOSPHOR_DIM.with_alpha(0.8),
+            color: pal.screen_dim.color().with_alpha(0.8),
         },
         Node {
             margin: UiRect::bottom(px(if dense { 6 } else { 18 })),
@@ -235,7 +238,7 @@ fn draw_menu(
         } else {
             l.clone()
         };
-        line(&mut commands, s, body_px, palette::PHOSPHOR_DIM);
+        line(&mut commands, s, body_px, pal.screen_dim.color());
     }
     commands.spawn((
         Node {
@@ -246,9 +249,9 @@ fn draw_menu(
     ));
     let colour = |on: bool| {
         if on {
-            palette::PHOSPHOR
+            pal.contact.color()
         } else {
-            palette::PHOSPHOR_DIM
+            pal.screen_dim.color()
         }
     };
     for (s, on) in item_lines(&want.screen, want.cursor) {
@@ -298,7 +301,7 @@ fn draw_menu(
             HINT_TEXT
         }),
         text(20.0),
-        TextColor(palette::PHOSPHOR_DIM),
+        TextColor(pal.screen_dim.color()),
         Node {
             margin: UiRect::top(px(if dense { 8 } else { 36 })),
             ..default()

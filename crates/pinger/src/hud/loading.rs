@@ -61,6 +61,7 @@ pub fn detail_line(request: &SectorRequest, seconds: f32) -> String {
 fn loading_screen(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    tuned_palette: Option<Res<crate::tuning::Tuned<palette::Palette>>>,
     task: Option<Res<SectorTask>>,
     screens: Query<Entity, With<LoadingScreen>>,
     mut detail: Query<&mut Text, With<LoadingDetail>>,
@@ -80,6 +81,7 @@ fn loading_screen(
         }
         return;
     }
+    let pal = palette::in_force(tuned_palette.as_deref());
     let font: Handle<Font> = assets.load(HUD_FONT);
     let text = |size: f32| TextFont {
         font: font.clone().into(),
@@ -100,17 +102,17 @@ fn loading_screen(
                 row_gap: px(18),
                 ..default()
             },
-            BackgroundColor(Color::BLACK),
+            BackgroundColor(pal.screen_face.color()),
             GlobalZIndex(100),
         ))
         .id();
     commands.spawn((
         Text::new(LOADING_TEXT),
         text(48.0),
-        TextColor(palette::PHOSPHOR),
+        TextColor(pal.screen.color()),
         TextShadow {
             offset: Vec2::ZERO,
-            color: palette::PHOSPHOR_DIM.with_alpha(0.8),
+            color: pal.screen_dim.color().with_alpha(0.8),
         },
         ChildOf(root),
     ));
@@ -118,7 +120,7 @@ fn loading_screen(
         LoadingDetail,
         Text::new(line),
         text(24.0),
-        TextColor(palette::PHOSPHOR_DIM),
+        TextColor(pal.screen_dim.color()),
         ChildOf(root),
     ));
 }

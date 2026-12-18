@@ -44,6 +44,11 @@
 //!   [`CrtTuning::effects_off`] is the clean image to compare against.
 //! * Phase 2 heading-up: set [`CrtView::rotation`].
 //! * P2-11: the right `1 − scope_fraction` of the screen is left black.
+//! * Q270: on the cockpit console the default view's camera draws into the
+//!   sonar screen's rect only (`Camera::viewport`, set by
+//!   [`crate::console`], no clear), the tube filling it (`scope_fraction`
+//!   1); [`CrtLayout`] then carries that rect. The colours are the
+//!   palette's (`CrtParams::with_palette`).
 //! * P2-13: [`jolt`] shakes the CRT quads after a hull impact (their
 //!   `Transform`; nothing else may move them).
 //! * P2-18: [`passive`] draws the passive ambient sweep (faint dots and the
@@ -314,7 +319,7 @@ fn update_crt(
     bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
-    (death, flow, crossings, fx, player, range, hull, subs): (
+    (death, flow, crossings, fx, player, range, hull, subs, console, palette): (
         Option<Res<crate::flow::DeathSequence>>,
         Option<Res<Tuned<crate::flow::FlowTuning>>>,
         Option<Res<crate::perception::ThermoclineObservation>>,
@@ -323,6 +328,8 @@ fn update_crt(
         Option<Res<crate::perception::ScopeRange>>,
         Option<Res<Tuned<pinger_vessel::MotionTuning>>>,
         Query<(), With<crate::vessel::Vessel>>,
+        Option<Res<crate::console::ConsoleScreen>>,
+        Option<Res<Tuned<crate::palette::Palette>>>,
     ),
 ) {
     // The range switch (Q256) picks the scale; the player's video settings
@@ -373,41 +380,55 @@ fn update_crt(
             _ => None,
         },
     };
+    let palette = crate::palette::in_force(palette.as_deref());
     for (screen, material) in &screens {
-        let Some(size) = cameras
-            .get(screen.camera)
-            .ok()
-            .and_then(Camera::physical_target_size)
-        else {
+        let Some(camera) = cameras.get(screen.camera).ok() else {
             continue;
         };
-        let params = CrtParams {
-            overlay_alpha: overlay.as_ref().map_or(0.0, |o| o.alpha),
-            ..CrtParams::build(
-                &tuning,
+        let Some(target) = camera.physical_target_size() else {
+            continue;
+        };
+        let is_primary = primary.as_ref().is_some_and(|p| p.0 == screen.camera);
+        // On the console (Q270) the primary view draws into the sonar's
+        // screen (its camera's viewport), the tube filling it.
+        let on_console = is_primary && console.is_some();
+        let (size, viewport) = match camera.physical_viewport_rect() {
+            Some(r) if on_console => (r.size(), Some(r)),
+            _ => (target, None),
+        };
+        let build = |t: &CrtTuning| {
+            let p = CrtParams::build(
+                t,
                 &CrtFrameInputs {
                     resolution: size.as_vec2(),
                     ..inputs
                 },
             )
+            .with_palette(&palette);
+            CrtParams {
+                overlay_alpha: overlay.as_ref().map_or(0.0, |o| o.alpha),
+                scope_fraction: if on_console { 1.0 } else { p.scope_fraction },
+                ..p
+            }
         };
-        if primary.as_ref().is_some_and(|p| p.0 == screen.camera) {
-            let new = CrtLayout::from_params(&params, window.origin);
+        let params = build(&tuning);
+        if is_primary {
+            let mut new = CrtLayout::from_params(&params, window.origin);
+            if let Some(r) = viewport {
+                new = new.with_scope_rect(Rect::new(
+                    r.min.x as f32,
+                    r.min.y as f32,
+                    r.max.x as f32,
+                    r.max.y as f32,
+                ));
+                new.viewport = target.as_vec2();
+            }
             if *layout != new {
                 *layout = new;
             }
         }
         let params = match &shown {
-            Some(t) => CrtParams {
-                overlay_alpha: params.overlay_alpha,
-                ..CrtParams::build(
-                    t,
-                    &CrtFrameInputs {
-                        resolution: size.as_vec2(),
-                        ..inputs
-                    },
-                )
-            },
+            Some(t) => build(t),
             None => params,
         };
         let sweep = passive.as_deref().copied().unwrap_or_default().0;

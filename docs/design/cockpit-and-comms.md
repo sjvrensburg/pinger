@@ -1,8 +1,8 @@
 # Cockpit frame and the comms screen (design direction, 2026-12-12)
 
-Status: **direction agreed in principle, details open**. Raised by the user after the first `--dive`.
-Nothing here is scheduled yet; it shapes P6-03 (Moss comms) and the tutorial dive. The decisions in the
-last section get settled one at a time before any of it is built.
+Status: **built (Q270, 2026-12-18)**: the cockpit console with five instruments, click-to-focus, the slow-scan
+comms picture of Moss and the palette. See "Built" at the end for what was decided and what is still open.
+Raised by the user after the first `--dive`; the first sections are the original direction.
 
 ## The idea
 The screen becomes a **cockpit console** in the spirit of mid-90s full-motion-video space sims: a framed
@@ -127,3 +127,28 @@ You write the row. Facts to cite:
 - Do not start any other model server on this box without asking the operator.
 - Do not copy the voice files into Pinger's repo. Only the baked lines go in.
 - Commit the rendered lines and a small script or manifest that lists each line's text and voice name, so the lines can be re-rendered later. Do not commit this prompt's server details as game code.
+
+## Built (Q270, 2026-12-18)
+
+The user's decisions of 2026-12-18 (mockup `out/ui-mockup-2026-12-18/mockup.png`) and how they were built:
+
+1. **Colours are the mockup's**: cyan-teal screens on deep navy glass, contacts and highlights yellow, cautions
+   amber, danger red, OK lamps green, gunmetal panels with pale engraved labels. All in `assets/tuning/palette.ron`
+   (hot-reloaded, validated for contrast, not hashed: Q271, Q276).
+2. **Click an instrument to focus it**: it takes 80 % of the width; the other four stay live as tiles in a column
+   with a CONSOLE tile. The view is the command `PilotAction::Focus`, recorded and replayed (Q272); keys `3`
+   (cycle, also pad East), `4`-`8`, `0`, `Esc` back (Q273).
+3. **Drawn by the game**: a backdrop shader draws the panels, bevels, screws, bezels, glass and title plates from
+   the layout's rects at the target's resolution; no image files, sharp at any size (`console::backdrop`).
+4. **Comms is a slow-scan portrait of Moss** (`assets/art/comms/moss.png`): built line by line every 6 s,
+   torn by a weak link, frozen and rolling with static when the link is down (Q275).
+
+Layout (Q270): the annunciator strip across the top (cargo, prompt, every alarm in words, the warning lamps: Q274),
+COMMS - COMMAND SHIP and TRIM / CO2 / LIFE SUPPORT above, BTR DISPLAY, SONAR and FATHOMETER below. Only controls
+that show real state are drawn: the mockup's knobs, frequency, volume, encrypt lamp, preset buttons and
+depth-history chart are left out. Where it is drawn: the window and replay exports (Q277);
+`--export-player-view` exports the player's screen (Q278).
+
+Still open (for the user's eye): the proportions and colours by play, the Moss portrait's other expressions, Moss's
+voice on the comms panel, and whether the slow-scan picture should fade with depth (Q259's open door).
+

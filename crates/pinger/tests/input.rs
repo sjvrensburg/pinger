@@ -135,10 +135,19 @@ fn keys_map_to_pilot_commands() {
     };
     assert_eq!(tap(&mut app, KeyCode::Digit1), [ping(PingKind::Tick)]);
     assert_eq!(tap(&mut app, KeyCode::Digit2), [sweep()]);
-    assert!(
-        tap(&mut app, KeyCode::Digit3).is_empty(),
-        "no third ping (Q258)"
+    // No third ping (Q258): `3` cycles the console's views (Q270), from the
+    // console to the sonar; `5` brings up the BTR; `0` on the console does
+    // nothing.
+    let focus = |view| PilotAction::Focus { view };
+    assert_eq!(
+        tap(&mut app, KeyCode::Digit3),
+        [focus(pinger_agent_protocol::ConsoleView::Sonar)]
     );
+    assert_eq!(
+        tap(&mut app, KeyCode::Digit5),
+        [focus(pinger_agent_protocol::ConsoleView::Btr)]
+    );
+    assert!(tap(&mut app, KeyCode::Digit0).is_empty());
     assert_eq!(tap(&mut app, KeyCode::KeyT), [PilotAction::Retrim]);
     assert_eq!(tap(&mut app, KeyCode::KeyB), [PilotAction::Blow]);
     assert_eq!(tap(&mut app, KeyCode::KeyV), [PilotAction::Flood]);
@@ -374,6 +383,35 @@ fn tap_n(app: &mut App, key: KeyCode, n: usize) {
     for _ in 0..n {
         tap(app, key);
     }
+}
+
+/// Q270: in a focus view Esc goes back to the console first, and only
+/// pauses from the console.
+#[test]
+fn esc_in_a_focus_view_returns_to_the_console() {
+    use pinger::flow::Menu;
+    use pinger::perception::ConsoleFocus;
+    use pinger_agent_protocol::ConsoleView;
+    let mut app = app_with_menus();
+    go(&mut app, AppState::Dive);
+    app.insert_resource(ConsoleFocus(ConsoleView::Comms));
+    assert_eq!(
+        tap(&mut app, KeyCode::Escape),
+        [PilotAction::Focus {
+            view: ConsoleView::Console
+        }]
+    );
+    assert_eq!(top(&app), None, "not paused");
+    // `7` on the comms view toggles back to the console too.
+    assert_eq!(
+        tap(&mut app, KeyCode::Digit7),
+        [PilotAction::Focus {
+            view: ConsoleView::Console
+        }]
+    );
+    app.insert_resource(ConsoleFocus(ConsoleView::Console));
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(top(&app), Some(Menu::Paused));
 }
 
 /// P6-04: Esc pauses; the menu keys drive the pause menu, the settings

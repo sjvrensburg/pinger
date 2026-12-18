@@ -577,6 +577,7 @@ mod tests {
                 dock_ready: true,
                 docking_pct: Some(100),
             }),
+            view: Default::default(),
         }
     }
 

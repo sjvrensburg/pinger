@@ -45,8 +45,8 @@ pub mod ui;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 pub use command::{
-    PilotAction, PilotCommand, PingKind, SandboxAction, SettingValue, TickCommands, TrimSetting,
-    UiCommand,
+    ConsoleView, PilotAction, PilotCommand, PingKind, SandboxAction, SettingValue, TickCommands,
+    TrimSetting, UiCommand,
 };
 pub use log::{CommandLog, CommandRun};
 pub use observation::{

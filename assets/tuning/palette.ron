@@ -1,0 +1,30 @@
+// The cockpit console's colours (pinger::palette::Palette, Q270), "#rrggbb" sRGB.
+// Hot-reloads under `cargo dev`: edit and save to retint the console live.
+// Presentation only: not hashed, so retinting never changes a replay's checksums.
+// Rejected (keeping the previous colours) when a lit colour stands less than 3:1 above
+// screen_face, a label less than 3:1 above its plate, or the two layer tints are less
+// than 0.15 apart in luminance (they must not differ by hue alone).
+(
+    // Every screen: traces, graticule and lit text; secondary text; the navy glass.
+    screen: "#4AD8DC",
+    screen_dim: "#2A7C86",
+    screen_face: "#071620",
+    // Contacts and highlights; cautions and ghost contours; real danger only.
+    contact: "#ECD35C",
+    caution: "#FFA21F",
+    danger: "#FF483A",
+    // Lamps: lit "OK", and any lamp that is off.
+    ok: "#6CF08A",
+    lamp_off: "#1D2628",
+    // The console: gunmetal panels, their lit bevels and screw heads, the gaps and shadows.
+    console: "#3A4547",
+    console_edge: "#6A7774",
+    console_shadow: "#070C0E",
+    // Engraved labels and their plates.
+    label: "#B8C1BC",
+    plate: "#181F21",
+    // The fathometer's water layers: above the first thermocline (and every other one
+    // down), and the layers between (also hatched).
+    layer_warm: "#C2E68A",
+    layer_cold: "#7662F0",
+)

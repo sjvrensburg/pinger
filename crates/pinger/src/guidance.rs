@@ -14,29 +14,24 @@
 //!
 //! # The comms readout
 //!
-//! [`comms_rect`]: the left margin between the alerts and the trim readouts.
-//! The speaker, the last call (bright for a few seconds after it is made)
-//! and the age of the fix it stands on, or "no link". It is text for now;
-//! the video comms display and Moss's voice come later and take this place.
+//! The call, the speaker and the fix's age are on the console's comms panel
+//! ([`crate::console`], Q270) beside Moss's slow-scan picture; this module
+//! keeps [`fix_line`] for it.
 
 use bevy::prelude::*;
-use bevy::text::{FontSize, LineHeight};
+use bevy::text::FontSize;
 use bevy::window::PrimaryWindow;
-use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
+use pinger_core::units::CELL_SIZE_M;
 
 use crate::crt::{CrtLayout, CrtTuning};
-use crate::flow::{CommsText, GameText};
-use crate::hud::{HUD_FONT, HudLayout, HudPanel, HudTuning};
-use crate::palette;
+use crate::flow::CommsText;
+use crate::hud::{HUD_FONT, HudLayout, HudTuning};
+use crate::palette::Palette;
 use crate::perception::guidance::compass_name;
 use crate::perception::{Guidance, GuidanceFix, GuidanceTuning};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
-
-/// Text rows of the comms readout: the speaker, up to four of the call and
-/// the fix.
-pub const COMMS_ROWS: usize = 6;
 
 /// Where the mark sits on the screen `layout` describes (pixels, `y`
 /// down) for a leg called at compass bearing `point_deg`: `rim_inset` of the
@@ -67,38 +62,7 @@ pub fn fix_line(fix: &GuidanceFix, tick: u64, text: &CommsText) -> String {
     text.fix_age(fix.fix_age_s(tick) as u32)
 }
 
-/// Where the comms readout sits on the screen `crt` describes (pixels, `y`
-/// down): in the scope tube's left margin, just above the trim readout,
-/// left-aligned with the HUD's left panels, never over the round scope.
-/// `None` when there is no room for it.
-pub fn comms_rect(hud: &HudTuning, crt: &CrtLayout) -> Option<Rect> {
-    let layout = HudLayout::new(hud, crt);
-    let (alerts, trim) = (layout.rect(HudPanel::Alerts), layout.rect(HudPanel::Trim));
-    let gap = layout.line_px;
-    let height = COMMS_ROWS as f32 * layout.line_px;
-    let bottom = trim.min.y - gap;
-    let top = bottom - height;
-    if top < alerts.max.y + gap {
-        return None;
-    }
-    // Clear of the scope's rim along the readout's whole height: the rim is
-    // nearest at the row closest to the scope's centre line.
-    let centre = crt.ppi_centre_px();
-    let dy = if (top..=bottom).contains(&centre.y) {
-        0.0
-    } else {
-        (top - centre.y).abs().min((bottom - centre.y).abs())
-    };
-    let r = crt.ppi_radius_px();
-    let rim_x = centre.x - (r * r - dy * dy).max(0.0).sqrt();
-    let width = alerts.width().min(rim_x - gap - alerts.min.x);
-    if width < 0.6 * alerts.width() {
-        return None;
-    }
-    Some(Rect::new(alerts.min.x, top, alerts.min.x + width, bottom))
-}
-
-/// Draws the marker and the comms readout. Added by the presentation
+/// Draws Moss's mark on the scope. Added by the presentation
 /// plugin; active where the HUD is (a real window, or a replay rendered
 /// offscreen).
 pub struct GuidanceRenderPlugin;
@@ -131,22 +95,7 @@ pub struct LegMarker;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct LegMarkerLabel;
 
-/// The comms readout's box.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct CommsReadout;
-
-/// A row of the comms readout.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommsRow {
-    /// Who is speaking.
-    Speaker,
-    /// The last call.
-    Call,
-    /// The age of the fix.
-    Fix,
-}
-
-/// `OnEnter(Dive)`: the marker and the readout, hidden until there is a fix.
+/// `OnEnter(Dive)`: the marker, hidden until there is a fix.
 fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
     let font: Handle<Font> = assets.load(HUD_FONT);
     let text_font = TextFont {
@@ -165,7 +114,7 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BorderColor::all(palette::PHOSPHOR),
+            BorderColor::all(Palette::default().screen.color()),
             DespawnOnExit(AppState::Dive),
         ))
         .with_children(|parent| {
@@ -173,7 +122,7 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
                 LegMarkerLabel,
                 Text::default(),
                 text_font.clone(),
-                TextColor(palette::PHOSPHOR),
+                TextColor(Palette::default().screen.color()),
                 TextLayout::no_wrap(),
                 TextShadow::default(),
                 Node {
@@ -184,36 +133,9 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
                 },
             ));
         });
-    commands
-        .spawn((
-            Name::new("comms readout"),
-            CommsReadout,
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::FlexEnd,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            DespawnOnExit(AppState::Dive),
-        ))
-        .with_children(|parent| {
-            for row in [CommsRow::Speaker, CommsRow::Call, CommsRow::Fix] {
-                parent.spawn((
-                    row,
-                    Text::default(),
-                    text_font.clone(),
-                    TextColor(palette::PHOSPHOR_DIM),
-                    LineHeight::Px(16.0),
-                    TextShadow::default(),
-                ));
-            }
-        });
 }
 
-/// `PostUpdate` (in a dive): place the marker and write the readout from
-/// the [`Guidance`].
+/// `PostUpdate` (in a dive): place the marker from the [`Guidance`].
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw_guidance(
     guidance: Res<Guidance>,
@@ -221,30 +143,27 @@ fn draw_guidance(
     hud: Res<Tuned<HudTuning>>,
     crt: Res<Tuned<CrtTuning>>,
     scope: Option<Res<CrtLayout>>,
-    text: Option<Res<GameText>>,
     tick: Res<SimTick>,
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut markers: Query<(&mut Node, &mut BorderColor), (With<LegMarker>, Without<CommsReadout>)>,
+    mut markers: Query<(&mut Node, &mut BorderColor), With<LegMarker>>,
     mut labels: Query<
-        (&mut Text, &mut TextFont, &mut TextColor, &mut TextShadow),
-        (With<LegMarkerLabel>, Without<CommsRow>),
-    >,
-    mut readouts: Query<&mut Node, (With<CommsReadout>, Without<LegMarker>)>,
-    mut rows: Query<
         (
-            &CommsRow,
+            &mut Node,
             &mut Text,
             &mut TextFont,
-            &mut LineHeight,
             &mut TextColor,
             &mut TextShadow,
         ),
-        Without<LegMarkerLabel>,
+        (With<LegMarkerLabel>, Without<LegMarker>),
     >,
+    (console, palette): (
+        Option<Res<crate::console::ConsoleScreen>>,
+        Option<Res<Tuned<Palette>>>,
+    ),
 ) {
     // The size of what the UI camera draws into: the window, or the replay
-    // viewer's game-screen image (as the HUD does).
+    // viewer's game-screen image.
     let Some(size) = ui_cameras
         .iter()
         .find_map(Camera::logical_target_size)
@@ -252,33 +171,44 @@ fn draw_guidance(
     else {
         return;
     };
-    let screen = CrtLayout::new(
-        &crt,
-        size,
-        pinger_core::CellCoord::new(0, 0),
-        Vec2::ZERO,
-        0.0,
-    );
-    let layout = HudLayout::new(&hud, &screen);
-    let font_size = FontSize::Px(layout.font_px);
-    let glow = |color: Color| TextShadow {
-        offset: Vec2::splat(hud.glow_offset_px),
-        color: color.with_alpha(hud.glow_alpha),
+    let palette = crate::palette::in_force(palette.as_deref());
+    // On the console (Q270) the mark scales with the sonar's screen, and
+    // its label goes on a tile.
+    let slot = console
+        .as_deref()
+        .map(|c| *c.layout.slot(crate::console::Instrument::Sonar));
+    let (scope_h, font_px, labelled) = match slot {
+        Some(s) => (
+            s.screen.height(),
+            (0.8 * s.font_px).round().max(10.0),
+            !s.tile,
+        ),
+        None => {
+            let screen = CrtLayout::new(
+                &crt,
+                size,
+                pinger_core::CellCoord::new(0, 0),
+                Vec2::ZERO,
+                0.0,
+            );
+            (size.y, HudLayout::new(&hud, &screen).font_px, true)
+        }
     };
+    let font_size = FontSize::Px(font_px);
     let fix = guidance.fix.as_ref();
 
     // The mark: only with the link up, on the rim of the scope as it is
     // drawn now. Dim once the fix is old.
-    let side = (tuning.marker_size * size.y).max(8.0);
+    let side = (tuning.marker_size * scope_h).max(6.0);
     let at = fix.filter(|f| f.link).and_then(|f| {
         let scope = scope.as_deref()?.with_viewport(size);
         rim_px(&scope, f.called.point_deg, tuning.rim_inset)
     });
     let stale = fix.is_some_and(|f| f.fix_age_s(tick.0) > tuning.stale_s);
     let mark_tone = if stale {
-        palette::PHOSPHOR_DIM
+        palette.screen_dim.color()
     } else {
-        palette::PHOSPHOR
+        palette.contact.color()
     };
     for (mut node, mut border) in &mut markers {
         let want = match at {
@@ -299,7 +229,15 @@ fn draw_guidance(
             *border = want;
         }
     }
-    for (mut label, mut font, mut color, mut shadow) in &mut labels {
+    for (mut node, mut label, mut font, mut color, mut shadow) in &mut labels {
+        let display = if labelled {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
         let want = fix.map_or_else(String::new, marker_label);
         if label.0 != want {
             label.0 = want;
@@ -310,71 +248,10 @@ fn draw_guidance(
         if color.0 != mark_tone {
             color.0 = mark_tone;
         }
-        let g = glow(mark_tone);
-        if *shadow != g {
-            *shadow = g;
-        }
-    }
-
-    // The comms readout.
-    let rect = fix.and_then(|_| comms_rect(&hud, &screen));
-    for mut node in &mut readouts {
-        let want = match rect {
-            Some(r) => (
-                Display::Flex,
-                Val::Px(r.min.x),
-                Val::Px(r.min.y),
-                Val::Px(r.width()),
-                Val::Px(r.height()),
-            ),
-            None => (Display::None, node.left, node.top, node.width, node.height),
+        let g = TextShadow {
+            offset: Vec2::splat(hud.glow_offset_px),
+            color: mark_tone.with_alpha(hud.glow_alpha),
         };
-        if (node.display, node.left, node.top, node.width, node.height) != want {
-            (node.display, node.left, node.top, node.width, node.height) = want;
-        }
-    }
-    let Some(fix) = fix else {
-        return;
-    };
-    let fallback;
-    let comms = match text.as_deref() {
-        Some(t) => &t.comms,
-        None => {
-            fallback = GameText::default().comms;
-            &fallback
-        }
-    };
-    let fresh =
-        tick.0.saturating_sub(fix.call_tick) as f32 <= tuning.call_bright_s * FIXED_TICK_HZ as f32;
-    for (row, mut label, mut font, mut line_height, mut color, mut shadow) in &mut rows {
-        let (want, tone) = match row {
-            CommsRow::Speaker => (comms.speaker.clone(), palette::PHOSPHOR_DIM),
-            CommsRow::Call => (
-                fix.call.clone(),
-                if fresh {
-                    palette::PHOSPHOR
-                } else {
-                    palette::PHOSPHOR_DIM
-                },
-            ),
-            CommsRow::Fix if !fix.link => (fix_line(fix, tick.0, comms), palette::AMBER),
-            CommsRow::Fix if stale => (fix_line(fix, tick.0, comms), palette::PHOSPHOR_DIM),
-            CommsRow::Fix => (fix_line(fix, tick.0, comms), palette::PHOSPHOR),
-        };
-        if label.0 != want {
-            label.0 = want;
-        }
-        if font.font_size != font_size {
-            font.font_size = font_size;
-        }
-        let lh = LineHeight::Px(layout.line_px);
-        if *line_height != lh {
-            *line_height = lh;
-        }
-        if color.0 != tone {
-            color.0 = tone;
-        }
-        let g = glow(tone);
         if *shadow != g {
             *shadow = g;
         }
@@ -386,21 +263,11 @@ mod tests {
     use std::f32::consts::FRAC_1_SQRT_2;
 
     use pinger_agent_protocol::GuidanceGoal;
-    use pinger_core::{CellCoord, TrenchPos};
+    use pinger_core::TrenchPos;
 
     use super::*;
     use crate::perception::Leg;
     use crate::perception::guidance::Called;
-
-    fn screen(w: f32, h: f32) -> CrtLayout {
-        CrtLayout::new(
-            &CrtTuning::default(),
-            Vec2::new(w, h),
-            CellCoord::new(0, 0),
-            Vec2::ZERO,
-            0.0,
-        )
-    }
 
     fn fix(point_deg: u16, link: bool) -> GuidanceFix {
         GuidanceFix {
@@ -446,42 +313,10 @@ mod tests {
     fn the_label_gives_the_point_and_the_distance_and_the_row_the_age() {
         assert_eq!(marker_label(&fix(45, true)), "NE 130 M");
         assert_eq!(marker_label(&fix(270, true)), "W 130 M");
-        let text = GameText::default().comms;
+        let text = crate::flow::GameText::default().comms;
         // Fixed at tick 60, read 42 s later.
         let line = fix_line(&fix(0, true), 60 + 42 * 60, &text);
         assert!(line.contains("42"), "{line}");
         assert_eq!(fix_line(&fix(0, false), 9999, &text), text.link_down);
-    }
-
-    #[test]
-    fn the_comms_readout_keeps_off_the_scope_and_the_readouts() {
-        let hud = HudTuning::default();
-        for (w, h) in [
-            (1920.0, 1080.0),
-            (1600.0, 900.0),
-            (960.0, 540.0),
-            (2560.0, 1080.0),
-        ] {
-            let crt = screen(w, h);
-            let r = comms_rect(&hud, &crt).expect("room on a 16:9 or wider screen");
-            let layout = HudLayout::new(&hud, &crt);
-            for panel in HudPanel::ALL {
-                let p = layout.rect(panel);
-                let apart = r.max.x <= p.min.x
-                    || p.max.x <= r.min.x
-                    || r.max.y <= p.min.y
-                    || p.max.y <= r.min.y;
-                assert!(apart, "{w}x{h}: over {panel:?}");
-            }
-            // No corner of it is inside the rim.
-            let c = crt.ppi_centre_px();
-            for corner in [r.max, Vec2::new(r.max.x, r.min.y)] {
-                assert!(
-                    corner.distance(c) > crt.ppi_radius_px(),
-                    "{w}x{h}: over the scope"
-                );
-            }
-            assert!(r.height() >= COMMS_ROWS as f32 * layout.line_px - 0.5);
-        }
     }
 }

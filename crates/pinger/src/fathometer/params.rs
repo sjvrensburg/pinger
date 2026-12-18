@@ -5,7 +5,7 @@ use bevy::math::Vec4;
 use bevy::render::render_resource::ShaderType;
 use bytemuck::{Pod, Zeroable};
 
-use crate::palette;
+use crate::palette::Palette;
 use crate::perception::fathometer::{
     EchoSurface, FathometerState, FathometerTuning, MAX_AHEAD_SAMPLES, MAX_THERMOCLINES,
 };
@@ -27,22 +27,25 @@ pub const WARN_FLOOR: u32 = 2;
 ///
 /// WGSL twin: `struct FathometerParams` in `assets/shaders/fathometer.wgsl`
 /// (keep in sync; `tests/fathometer_render.rs` compares the layouts with
-/// naga). Every field sits at its natural WGSL uniform alignment: 1248 bytes.
+/// naga). Every field sits at its natural WGSL uniform alignment: 1264 bytes.
+/// The colours come from the [`Palette`] ([`FathometerParams::with_palette`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, ShaderType)]
 pub struct FathometerParams {
-    /// Linear RGB of the green phosphor (`palette::PHOSPHOR`).
+    /// Linear RGB of the trace colour (`Palette::screen`; the old name).
     pub green: Vec4,
-    /// Linear RGB of dim phosphor (`palette::PHOSPHOR_DIM`).
+    /// Linear RGB of dim trace (`Palette::screen_dim`).
     pub dim: Vec4,
-    /// Linear RGB of amber (`palette::AMBER`).
+    /// Linear RGB of amber (`Palette::caution`).
     pub amber: Vec4,
-    /// Linear RGB of danger red (`palette::DANGER`).
+    /// Linear RGB of danger red (`Palette::danger`).
     pub danger: Vec4,
-    /// Linear RGB of the even water layers' tint (`palette::LAYER_WARM`).
+    /// Linear RGB of the even water layers' tint (`Palette::layer_warm`).
     pub warm: Vec4,
-    /// Linear RGB of the odd water layers' tint (`palette::LAYER_COLD`).
+    /// Linear RGB of the odd water layers' tint (`Palette::layer_cold`).
     pub cold: Vec4,
+    /// Linear RGB of the unlit glass (`Palette::screen_face`).
+    pub face: Vec4,
     /// Thermocline depths, metres (the first `thermocline_count`).
     pub thermoclines: Vec4,
     /// Depth at the top of the strip, metres.
@@ -129,7 +132,22 @@ pub struct StripShares {
 }
 
 impl FathometerParams {
-    /// The uniform for `state`, at fixed tick `frame`.
+    /// The same uniform in `palette`'s colours.
+    pub fn with_palette(self, palette: &Palette) -> Self {
+        Self {
+            green: palette.screen.linear(),
+            dim: palette.screen_dim.linear(),
+            amber: palette.caution.linear(),
+            danger: palette.danger.linear(),
+            warm: palette.layer_warm.linear(),
+            cold: palette.layer_cold.linear(),
+            face: palette.screen_face.linear(),
+            ..self
+        }
+    }
+
+    /// The uniform for `state`, at fixed tick `frame`, in the shipped
+    /// colours ([`Self::with_palette`] retints it).
     pub fn build(
         state: &FathometerState,
         tuning: &FathometerTuning,
@@ -137,10 +155,6 @@ impl FathometerParams {
         shares: StripShares,
         leg_depth_m: Option<f32>,
     ) -> Self {
-        let linear = |c: bevy::color::Color| {
-            let l = c.to_linear();
-            Vec4::new(l.red, l.green, l.blue, 1.0)
-        };
         let mut thermoclines = [0.0f32; MAX_THERMOCLINES];
         let bands = state.thermoclines_m.len().min(MAX_THERMOCLINES);
         thermoclines[..bands].copy_from_slice(&state.thermoclines_m[..bands]);
@@ -175,12 +189,13 @@ impl FathometerParams {
             warnings |= WARN_FLOOR;
         }
         Self {
-            green: linear(palette::PHOSPHOR),
-            dim: linear(palette::PHOSPHOR_DIM),
-            amber: linear(palette::AMBER),
-            danger: linear(palette::DANGER),
-            warm: linear(palette::LAYER_WARM),
-            cold: linear(palette::LAYER_COLD),
+            green: Vec4::ZERO,
+            dim: Vec4::ZERO,
+            amber: Vec4::ZERO,
+            danger: Vec4::ZERO,
+            warm: Vec4::ZERO,
+            cold: Vec4::ZERO,
+            face: Vec4::ZERO,
             thermoclines: Vec4::from_array(thermoclines),
             range_top_m: state.range.top_m,
             range_bottom_m: state.range.bottom_m,
@@ -213,6 +228,7 @@ impl FathometerParams {
             ahead_fraction: shares.ahead,
             leg_depth_m: leg_depth_m.unwrap_or(0.0),
         }
+        .with_palette(&Palette::default())
     }
 }
 
@@ -242,8 +258,8 @@ mod tests {
     };
 
     #[test]
-    fn layout_is_1248_bytes_and_matches_encase() {
-        assert_eq!(size_of::<FathometerParams>(), 1248);
+    fn layout_is_1264_bytes_and_matches_encase() {
+        assert_eq!(size_of::<FathometerParams>(), 1264);
         assert_eq!(
             <FathometerParams as ShaderType>::min_size().get() as usize,
             size_of::<FathometerParams>()

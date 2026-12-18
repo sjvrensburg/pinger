@@ -256,6 +256,8 @@ pub struct HudState {
     /// Recorders aboard, the arm and the buoy dock (P6-02); `Some` in a dive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo: Option<crate::recorders::HudCargo>,
+    /// Which view of the cockpit console is up (Q270).
+    pub view: pinger_agent_protocol::ConsoleView,
 }
 
 /// `x` rounded to a multiple of `step` (deterministic: plain `f32` ops).
@@ -357,6 +359,7 @@ impl HudState {
             decoys: None,
             scope_range_m: None,
             cargo: None,
+            view: pinger_agent_protocol::ConsoleView::Console,
         }
     }
 
@@ -387,7 +390,11 @@ pub(super) fn read_gauges(
         Res<Tuned<crate::recorders::RecorderTuning>>,
         Res<Tuned<crate::flow::FlowTuning>>,
     ),
-    (range, crt): (Res<super::ScopeRange>, Res<Tuned<crate::crt::CrtTuning>>),
+    (range, crt, focus): (
+        Res<super::ScopeRange>,
+        Res<Tuned<crate::crt::CrtTuning>>,
+        Res<super::ConsoleFocus>,
+    ),
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
@@ -401,6 +408,7 @@ pub(super) fn read_gauges(
         next.dive_over = ended.map(|e| e.cause);
         next.decoys = rack.map(|r| r.remaining);
         next.scope_range_m = Some(range.of(&crt).range_m().round() as u16);
+        next.view = focus.0;
         next.cargo = cargo.map(|c| {
             crate::recorders::HudCargo::read(
                 &c,
@@ -683,6 +691,9 @@ mod tests {
             "sonar.ready.sweep",
             "decoys",
             "scope_range_m",
+            // The console view up (Q270): what the player looks at, never
+            // hidden state.
+            "view",
         ]
         .into_iter()
         .map(String::from)

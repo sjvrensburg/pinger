@@ -58,6 +58,22 @@ pub trait Tunable:
     fn validate(&self) -> Result<(), String> {
         Ok(())
     }
+
+    /// Whether the text in force goes into the world checksum. Only
+    /// presentation that no rule, perception or observation reads may opt
+    /// out (the palette, Q270): its text is still recorded in `.pingrec`
+    /// headers, but changing it never changes a checksum, and recordings
+    /// made before it existed keep theirs.
+    const HASHED: bool = true;
+}
+
+impl Tunable for crate::palette::Palette {
+    const NAME: &'static str = "palette";
+    const HASHED: bool = false;
+
+    fn validate(&self) -> Result<(), String> {
+        self.check()
+    }
 }
 
 impl Tunable for WaveTiming {
@@ -390,6 +406,10 @@ impl Default for TuningDir {
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct TunablesInForce(pub BTreeMap<String, String>);
 
+/// Tunables left out of the world checksum ([`Tunable::HASHED`] false).
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnhashedTunables(pub std::collections::BTreeSet<&'static str>);
+
 /// Tunables the command line set (`--sector`): hot reload leaves them alone,
 /// so the values a run started with stay in force.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
@@ -481,6 +501,12 @@ impl<T: Tunable> Plugin for TunablesPlugin<T> {
             .resource_mut::<TunableRegistry>()
             .0
             .insert(T::NAME, apply::<T>);
+        if !T::HASHED {
+            app.world_mut()
+                .resource_mut::<UnhashedTunables>()
+                .0
+                .insert(T::NAME);
+        }
 
         let windowed = app.world().get_resource::<RuntimeMode>() == Some(&RuntimeMode::Windowed);
         // A replay keeps its recorded tunables (P2-19).
@@ -509,6 +535,7 @@ impl Plugin for TuningCorePlugin {
         }
         app.init_resource::<TunablesInForce>()
             .init_resource::<TunableRegistry>()
+            .init_resource::<UnhashedTunables>()
             .add_systems(
                 FixedLast,
                 hash_tunables.in_set(DeterminismSystems::Contribute),
@@ -520,10 +547,16 @@ impl Plugin for TuningCorePlugin {
     }
 }
 
-fn hash_tunables(force: Res<TunablesInForce>, mut hash: ResMut<StateHash>) {
+fn hash_tunables(
+    force: Res<TunablesInForce>,
+    unhashed: Res<UnhashedTunables>,
+    mut hash: ResMut<StateHash>,
+) {
     hash.add("tunables", |h| {
         for (name, text) in &force.0 {
-            h.write_str(name).write_str(text);
+            if !unhashed.0.contains(name.as_str()) {
+                h.write_str(name).write_str(text);
+            }
         }
     });
 }
@@ -658,6 +691,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::recorders::RecorderTuning>::default(),
             TunablesPlugin::<crate::perception::ThermoclineFxTuning>::default(),
             TunablesPlugin::<crate::haptics::HapticsTuning>::default(),
+            TunablesPlugin::<crate::palette::Palette>::default(),
         ));
     }
 }
@@ -917,5 +951,45 @@ mod tests {
         assert!(parse_tunable::<ScopeTuning>("(size: 4096)").is_err());
         assert!(parse_tunable::<ScopeTuning>("(saturation: 0.0)").is_err());
         assert!(parse_tunable::<ScopeTuning>("(quantisation: Gamma(-1.0))").is_err());
+    }
+
+    #[test]
+    fn shipped_palette_parses_as_default_and_is_not_hashed() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        use crate::palette::Palette;
+        let path = TuningDir::default_dir().join("palette.ron");
+        let text = std::fs::read_to_string(path).expect("shipped palette.ron");
+        assert_eq!(
+            parse_tunable::<Palette>(&text).expect("parse"),
+            Palette::default()
+        );
+        assert!(parse_tunable::<Palette>("(screen: \"teal\")").is_err());
+        assert!(
+            parse_tunable::<Palette>("(layer_cold: \"#C2E68A\")").is_err(),
+            "layers that differ by hue alone"
+        );
+        const { assert!(!<Palette as Tunable>::HASHED) };
+
+        // Retinting changes no checksum.
+        let checksum = |palette: Option<&str>| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<StateHash>()
+                .add_plugins(TunablesPlugin::<Palette>::default())
+                .add_plugins(TunablesPlugin::<PingTuning>::default());
+            if let Some(text) = palette {
+                apply_tunable_text(app.world_mut(), "palette", text).expect("apply");
+            }
+            app.world_mut()
+                .run_system_once(hash_tunables)
+                .expect("hash");
+            format!("{:?}", app.world().resource::<StateHash>())
+        };
+        assert_eq!(
+            checksum(None),
+            checksum(Some("(screen: \"#50E0E0\")")),
+            "the palette is not in the checksum"
+        );
     }
 }

@@ -509,6 +509,13 @@ with it (the close view is the same water, 2.75 times finer). On the screen the 
 and numbers, ring ranges and the sub's hull to scale; none of that is in the `scope` planes, which stay the bare
 phosphor, north-up and centred on the sub. The switch makes no sound and does not interrupt the manipulator arm.
 
+The cockpit console's view (Q270, Q272): `{"type":"focus","view":"sonar"}` (`console`, `sonar`, `btr`,
+`fathometer`, `comms`, `systems`) brings one instrument up large on the human's screen, or the whole console back.
+`hud.view` says which is up; every dive starts on `console`. It is presentation the player chooses, recorded like any
+command so a replay shows what the pilot was looking at: it changes nothing in the water or the sub, makes no sound,
+does not interrupt the arm, and every other observation is the same in every view. It is in the checksum only while
+off the console, so runs that never use it keep their checksums.
+
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
 bearing_deg, distance_m, depth_m, fix_tick, link, call, call_tick}`. Moss knows the chart, not where the sub is:
 only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own

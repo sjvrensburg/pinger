@@ -73,6 +73,67 @@ pub enum PilotAction {
     /// the screen show the range in force. An instrument switch: it makes
     /// no sound and does not disturb the manipulator arm.
     ScopeRange,
+    /// Bring an instrument of the console up large, or go back to the whole
+    /// console (Q270): which view the player looks at. Presentation only: it
+    /// changes nothing in the water or the sub, makes no sound and does not
+    /// disturb the manipulator arm. It is recorded so a replay shows what the
+    /// player watched; `HudFrame.view` says which view is up. Agents never
+    /// need it: the observation carries every instrument in every view.
+    Focus {
+        /// The view to bring up.
+        view: ConsoleView,
+    },
+}
+
+/// What the cockpit console shows (Q270): the whole console, or one
+/// instrument large with the others as small tiles beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleView {
+    /// Every instrument at its place on the console (a dive starts here).
+    #[default]
+    Console,
+    /// The sonar scope.
+    Sonar,
+    /// The passive bearing-time record.
+    Btr,
+    /// The fathometer strip.
+    Fathometer,
+    /// The comms screen: Moss's picture and calls.
+    Comms,
+    /// Trim, CO2 and life support.
+    Systems,
+}
+
+impl ConsoleView {
+    /// Every view, in cycling order.
+    pub const ALL: [ConsoleView; 6] = [
+        ConsoleView::Console,
+        ConsoleView::Sonar,
+        ConsoleView::Btr,
+        ConsoleView::Fathometer,
+        ConsoleView::Comms,
+        ConsoleView::Systems,
+    ];
+
+    /// The view after this one (the gamepad's cycle), back to the console
+    /// after the last.
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|v| *v == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+
+    /// As on the wire (`"btr"`).
+    pub fn label(self) -> &'static str {
+        match self {
+            ConsoleView::Console => "console",
+            ConsoleView::Sonar => "sonar",
+            ConsoleView::Btr => "btr",
+            ConsoleView::Fathometer => "fathometer",
+            ConsoleView::Comms => "comms",
+            ConsoleView::Systems => "systems",
+        }
+    }
 }
 
 /// The pilot's input for one fixed tick.
@@ -340,6 +401,34 @@ mod tests {
             UiCommand::Sandbox {
                 action: SandboxAction::Step { substeps: 1 }
             }
+        );
+    }
+
+    #[test]
+    fn focus_on_the_wire_and_the_views_cycle() {
+        let a: PilotAction =
+            serde_json::from_str(r#"{"type":"focus","view":"btr"}"#).expect("parse");
+        assert_eq!(
+            a,
+            PilotAction::Focus {
+                view: ConsoleView::Btr
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&a).expect("json"),
+            r#"{"type":"focus","view":"btr"}"#
+        );
+        let mut v = ConsoleView::default();
+        assert_eq!(v, ConsoleView::Console);
+        let mut seen = Vec::new();
+        for _ in 0..ConsoleView::ALL.len() {
+            seen.push(v.label());
+            v = v.next();
+        }
+        assert_eq!(v, ConsoleView::Console, "the cycle comes back");
+        assert_eq!(
+            seen,
+            ["console", "sonar", "btr", "fathometer", "comms", "systems"]
         );
     }
 

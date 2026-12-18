@@ -1,29 +1,33 @@
 //! The composite's uniform, `CrtParams`, shared with `assets/shaders/crt_composite.wgsl`.
 
-use bevy::color::LinearRgba;
 use bevy::math::{IVec2, Vec2, Vec4};
 use bevy::render::render_resource::ShaderType;
 use bytemuck::{Pod, Zeroable};
 use pinger_core::{CellCoord, units::CELL_SIZE_M};
 
 use super::tuning::CrtTuning;
-use crate::palette;
+use crate::palette::Palette;
 
 /// The CRT composite uniform (`@group(2) @binding(0)`).
 ///
 /// WGSL twin: `struct CrtParams` in `assets/shaders/crt_composite.wgsl`
 /// (keep in sync; `tests/crt.rs` compares the layouts with naga). Every
 /// field sits at its natural WGSL uniform alignment, so `#[repr(C)]`, encase
-/// (`ShaderType`) and WGSL agree: 192 bytes.
+/// (`ShaderType`) and WGSL agree: 208 bytes.
+///
+/// The colours come from the [`Palette`] ([`CrtParams::with_palette`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, ShaderType)]
 pub struct CrtParams {
-    /// Linear RGB of the green phosphor (`palette::PHOSPHOR`); `w` unused.
+    /// Linear RGB of the phosphor's main channel (`Palette::screen`, the
+    /// cyan-teal trace; the field keeps its old name); `w` unused.
     pub green: Vec4,
-    /// Linear RGB of amber (`palette::AMBER`).
+    /// Linear RGB of the amber channel (`Palette::caution`: ghost contours).
     pub amber: Vec4,
-    /// Linear RGB of danger red (`palette::DANGER`).
+    /// Linear RGB of danger red (`Palette::danger`).
     pub danger: Vec4,
+    /// Linear RGB of the unlit glass (`Palette::screen_face`, deep navy).
+    pub face: Vec4,
     /// Window origin wrapped into `0..n` (`origin.rem_euclid(n)`): the storage
     /// texel of logical cell `(0, 0)`.
     pub origin_wrapped: IVec2,
@@ -39,9 +43,12 @@ pub struct CrtParams {
     /// Bearing shown at the top of the scope, radians counter-clockwise from
     /// north: 0 = north-up. Heading-up (phase 2) sets it from the heading.
     pub rotation: f32,
-    /// Size of the render target in physical pixels.
+    /// Size of what the composite's quad fills, in physical pixels: the
+    /// render target, or the camera's viewport when the scope has its own
+    /// rect on the console (Q270).
     pub resolution: Vec2,
-    /// Share of the width the scope fills (from the left).
+    /// Share of that width the scope fills (from the left): 1 on the
+    /// console, where the viewport is the scope's own rect.
     pub scope_fraction: f32,
     /// PPI radius as a fraction of half the scope height.
     pub ppi_radius: f32,
@@ -136,19 +143,31 @@ pub fn view_centre(focus: Option<Vec2>, origin: CellCoord, grid_size: u32) -> Ve
     }
 }
 
-fn linear(c: bevy::color::Color) -> Vec4 {
-    let l = LinearRgba::from(c);
-    Vec4::new(l.red, l.green, l.blue, 1.0)
-}
-
 impl CrtParams {
-    /// The uniform for one frame.
+    /// The uniform for one frame, in the shipped colours
+    /// ([`Self::with_palette`] retints it).
     pub fn build(t: &CrtTuning, f: &CrtFrameInputs) -> Self {
+        Self::from_tuning(t, f).with_palette(&Palette::default())
+    }
+
+    /// The same uniform in `palette`'s colours.
+    pub fn with_palette(self, palette: &Palette) -> Self {
+        Self {
+            green: palette.screen.linear(),
+            amber: palette.caution.linear(),
+            danger: palette.danger.linear(),
+            face: palette.screen_face.linear(),
+            ..self
+        }
+    }
+
+    fn from_tuning(t: &CrtTuning, f: &CrtFrameInputs) -> Self {
         let n = f.grid_size.max(1) as i32;
         Self {
-            green: linear(palette::PHOSPHOR),
-            amber: linear(palette::AMBER),
-            danger: linear(palette::DANGER),
+            green: Vec4::ZERO,
+            amber: Vec4::ZERO,
+            danger: Vec4::ZERO,
+            face: Vec4::ZERO,
             origin_wrapped: IVec2::new(f.origin.0.x.rem_euclid(n), f.origin.0.y.rem_euclid(n)),
             grid_size: f.grid_size,
             frame: f.frame,
@@ -199,20 +218,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_is_192_bytes_and_matches_encase() {
-        assert_eq!(size_of::<CrtParams>(), 192);
-        assert_eq!(CrtParams::min_size().get(), 192);
-        assert_eq!(offset_of!(CrtParams, sub_forward), 160);
-        assert_eq!(offset_of!(CrtParams, sub_intensity), 176);
-        assert_eq!(offset_of!(CrtParams, tick_length), 188);
-        assert_eq!(offset_of!(CrtParams, origin_wrapped), 48);
-        assert_eq!(offset_of!(CrtParams, view_centre), 64);
-        assert_eq!(offset_of!(CrtParams, resolution), 80);
-        assert_eq!(offset_of!(CrtParams, green_gain), 96);
-        assert_eq!(offset_of!(CrtParams, scanline_intensity), 112);
-        assert_eq!(offset_of!(CrtParams, glow_threshold), 128);
-        assert_eq!(offset_of!(CrtParams, graticule_intensity), 144);
-        assert_eq!(offset_of!(CrtParams, seed), 152);
+    fn layout_is_208_bytes_and_matches_encase() {
+        assert_eq!(size_of::<CrtParams>(), 208);
+        assert_eq!(CrtParams::min_size().get(), 208);
+        assert_eq!(offset_of!(CrtParams, face), 48);
+        assert_eq!(offset_of!(CrtParams, sub_forward), 176);
+        assert_eq!(offset_of!(CrtParams, sub_intensity), 192);
+        assert_eq!(offset_of!(CrtParams, tick_length), 204);
+        assert_eq!(offset_of!(CrtParams, origin_wrapped), 64);
+        assert_eq!(offset_of!(CrtParams, view_centre), 80);
+        assert_eq!(offset_of!(CrtParams, resolution), 96);
+        assert_eq!(offset_of!(CrtParams, green_gain), 112);
+        assert_eq!(offset_of!(CrtParams, scanline_intensity), 128);
+        assert_eq!(offset_of!(CrtParams, glow_threshold), 144);
+        assert_eq!(offset_of!(CrtParams, graticule_intensity), 160);
+        assert_eq!(offset_of!(CrtParams, seed), 168);
     }
 
     #[test]
@@ -233,8 +253,15 @@ mod tests {
         assert_eq!(p.origin_wrapped, IVec2::new(509, 6));
         assert_eq!(p.ring_spacing_cells, 50.0 / CELL_SIZE_M);
         assert!((p.scope_aspect() - 1408.0 / 900.0).abs() < 1e-5);
-        // Palette: green is the brightest channel of the phosphor colour.
-        assert!(p.green.y > p.green.x && p.green.y > p.green.z);
+        // Palette: the trace is cyan-teal on a dark navy face.
+        assert!(p.green.y > 2.0 * p.green.x && p.green.z > 2.0 * p.green.x);
+        assert!(p.face.truncate().length() < 0.05 && p.face.z > p.face.x);
+        let tinted = p.with_palette(&Palette {
+            screen: crate::palette::Hex::rgb(255, 0, 0),
+            ..Palette::default()
+        });
+        assert_eq!(tinted.green, Vec4::new(1.0, 0.0, 0.0, 1.0));
+        assert_eq!(tinted.view_centre, p.view_centre);
     }
 
     #[test]

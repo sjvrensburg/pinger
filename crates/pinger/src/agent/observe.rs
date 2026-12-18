@@ -192,6 +192,7 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
         decoys: h.decoys,
         scope_range_m: h.scope_range_m,
         cargo: h.cargo.map(cargo_frame),
+        view: h.view,
     }
 }
 

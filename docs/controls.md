@@ -97,7 +97,8 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 `throttle_astern`, `yaw_port`, `yaw_starboard`, `ping_tick`, `ping_sweep`,
 `trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
 `silent_running`, `scrubber`, `heater`, `thrusters`, `manipulator`, `decoy`,
-`scope_range`, `bearing_ring`. Bindings never change what a command does: agents fly with
+`scope_range`, `bearing_ring`, `focus_cycle`, `focus_sonar`, `focus_btr`,
+`focus_fathometer`, `focus_comms`, `focus_systems`, `focus_console`. Bindings never change what a command does: agents fly with
 `PilotCommand`s whatever the keys are.
 
 ## Dive
@@ -121,7 +122,11 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
 | Scope range: long / close | `Tab` | left trigger | `PilotAction::ScopeRange` |
 | Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
-| Pause menu | `Esc` (not rebindable) | Start | `UiCommand::Select { id: "pause" }` |
+| Next console view (console, sonar, BTR, fathometer, comms, life support) | `3` | East (B) | `PilotAction::Focus { view }` (Q270) |
+| Sonar / BTR / fathometer / comms / life support large (again: the console) | `4` / `5` / `6` / `7` / `8` | none | `PilotAction::Focus { view }` |
+| The whole console | `0` | none | `PilotAction::Focus { view: console }` |
+| Focus an instrument (console); switch to a tile, or back from the title plate or the CONSOLE tile (focus view) | left click | none | `PilotAction::Focus { view }` |
+| Back to the console (in a focus view); pause menu (on the console) | `Esc` (not rebindable) | Start (pause only) | `PilotAction::Focus { view: console }`; `UiCommand::Select { id: "pause" }` |
 
 The keys above are the defaults; the CONTROLS menu rebinds them.
 
@@ -278,7 +283,7 @@ The **`ai` overlay** (P3-08) draws, over the scope and lined up with it:
   **open water** (spreading and absorption only; rock and thermoclines are
   ignored, so the real range is never larger), cut to the species' hearing
   range. Both use the same ears by default, so the rings often coincide;
-* the Listener's true footprint: a red ellipse, labelled with its depth
+* the Listener's true footprint: a crimson-pink ellipse, labelled with its depth
   offset from the active slice (`-27 m` is 27 m above, `+` below).
 
 It reads the true world state. It is a debug view for developers: agents

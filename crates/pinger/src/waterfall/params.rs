@@ -6,7 +6,7 @@ use bevy::math::Vec4;
 use bevy::render::render_resource::ShaderType;
 use bytemuck::{Pod, Zeroable};
 
-use crate::palette;
+use crate::palette::Palette;
 use crate::perception::waterfall::{
     BearingWaterfall, MAX_WATERFALL_ROWS, WATERFALL_BINS, WaterfallTuning,
 };
@@ -20,18 +20,21 @@ pub const FOOT_PX: f32 = 16.0;
 ///
 /// WGSL twin: `struct WaterfallParams` in `assets/shaders/waterfall.wgsl`
 /// (keep in sync; `tests/waterfall_render.rs` compares the layouts with
-/// naga). Every field sits at its natural WGSL uniform alignment: 112 bytes.
+/// naga). Every field sits at its natural WGSL uniform alignment: 128 bytes.
+/// The colours come from the [`Palette`] ([`WaterfallParams::with_palette`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, ShaderType)]
 pub struct WaterfallParams {
-    /// Linear RGB of the green phosphor (`palette::PHOSPHOR`).
+    /// Linear RGB of a clear trace (`Palette::screen`, cyan; the old name).
     pub green: Vec4,
-    /// Linear RGB of dim phosphor (`palette::PHOSPHOR_DIM`).
+    /// Linear RGB of a faint trace (`Palette::screen_dim`, dim teal).
     pub dim: Vec4,
-    /// Linear RGB of amber (`palette::AMBER`).
+    /// Linear RGB of a strong trace (`Palette::contact`, yellow-amber).
     pub amber: Vec4,
-    /// Linear RGB of danger red (`palette::DANGER`): the strongest sounds.
+    /// Linear RGB of danger red (`Palette::danger`): the strongest sounds.
     pub danger: Vec4,
+    /// Linear RGB of the unlit glass (`Palette::screen_face`).
+    pub face: Vec4,
     /// Rows the record spans, top (now) to bottom (`history_s` ago).
     pub rows: u32,
     /// Rows of the texture that hold data (newest first; the rest is blank).
@@ -58,19 +61,29 @@ pub struct WaterfallParams {
     pub _pad0: u32,
 }
 
-fn linear(c: bevy::color::Color) -> Vec4 {
-    let l = c.to_linear();
-    Vec4::new(l.red, l.green, l.blue, 1.0)
-}
-
 impl WaterfallParams {
-    /// The uniform for this record at fixed tick `frame`.
+    /// The same uniform in `palette`'s colours: the strength scale runs dim
+    /// teal, cyan, yellow-amber, red (Q270).
+    pub fn with_palette(self, palette: &Palette) -> Self {
+        Self {
+            green: palette.screen.linear(),
+            dim: palette.screen_dim.linear(),
+            amber: palette.contact.linear(),
+            danger: palette.danger.linear(),
+            face: palette.screen_face.linear(),
+            ..self
+        }
+    }
+
+    /// The uniform for this record at fixed tick `frame`, in the shipped
+    /// colours ([`Self::with_palette`] retints it).
     pub fn build(record: &BearingWaterfall, tuning: &WaterfallTuning, frame: u32) -> Self {
         Self {
-            green: linear(palette::PHOSPHOR),
-            dim: linear(palette::PHOSPHOR_DIM),
-            amber: linear(palette::AMBER),
-            danger: linear(palette::DANGER),
+            green: Vec4::ZERO,
+            dim: Vec4::ZERO,
+            amber: Vec4::ZERO,
+            danger: Vec4::ZERO,
+            face: Vec4::ZERO,
             rows: tuning.rows() as u32,
             filled: record.rows().len().min(MAX_WATERFALL_ROWS) as u32,
             history_s: tuning.history_s,
@@ -84,6 +97,7 @@ impl WaterfallParams {
             frame,
             _pad0: 0,
         }
+        .with_palette(&Palette::default())
     }
 }
 
@@ -110,9 +124,9 @@ mod tests {
     use crate::perception::hearing::{Elevation, HeardCue};
 
     #[test]
-    fn layout_is_112_bytes_and_matches_encase() {
-        assert_eq!(std::mem::size_of::<WaterfallParams>(), 112);
-        assert_eq!(WaterfallParams::min_size().get(), 112);
+    fn layout_is_128_bytes_and_matches_encase() {
+        assert_eq!(std::mem::size_of::<WaterfallParams>(), 128);
+        assert_eq!(WaterfallParams::min_size().get(), 128);
     }
 
     #[test]

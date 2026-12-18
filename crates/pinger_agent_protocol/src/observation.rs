@@ -16,7 +16,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::command::{PingKind, TrimSetting};
+use crate::command::{ConsoleView, PingKind, TrimSetting};
 use crate::oracle::{OracleResources, OracleSwitches};
 
 /// What an observation includes, chosen at session start (`reset`). Costly
@@ -254,6 +254,10 @@ pub struct HudFrame {
     /// Absent outside a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cargo: Option<CargoFrame>,
+    /// Which view of the cockpit console is up (Q270): the whole console or
+    /// one instrument large (`PilotAction::Focus` changes it). Every other
+    /// field is there whatever the view.
+    pub view: ConsoleView,
 }
 
 /// What the manipulator arm is doing, as its lamp shows it (P6-02).

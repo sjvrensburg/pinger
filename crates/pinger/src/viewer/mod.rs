@@ -357,7 +357,10 @@ pub fn build_viewer_app(
     if let Some(start) = opts.viewer.start_tick {
         app.world_mut().resource_mut::<Playback>().seek(0, start);
     }
-    if opts.mode.renders() {
+    // `--export-player-view` (Q278): the game's cameras render straight
+    // into the offscreen target, as the player saw it.
+    let player_view = opts.export.as_ref().is_some_and(|e| e.player_view);
+    if opts.mode.renders() && !player_view {
         app.add_plugins(ui::ReplayViewerUiPlugin {
             export: opts.export.is_some(),
             screen_size: opts.screen_size,

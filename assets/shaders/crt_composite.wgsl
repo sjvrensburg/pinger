@@ -43,11 +43,12 @@
 // streaks from the PPI centre along heard bearings, tapering to dark at the
 // sweep's range. Both go through the green tone curve and blend by `max`.
 
-// keep in sync with pinger::crt::params::CrtParams (192 bytes)
+// keep in sync with pinger::crt::params::CrtParams (208 bytes)
 struct CrtParams {
     green: vec4<f32>,
     amber: vec4<f32>,
     danger: vec4<f32>,
+    face: vec4<f32>,
     origin_wrapped: vec2<i32>,
     grid_size: u32,
     frame: u32,
@@ -323,7 +324,9 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         lit.x = max(lit.x, max(smear.x, ring.x));
         tinted = max(smear.y, ring.y);
     }
-    var colour = (palette(lit) + bearings.layer_tint.rgb * tinted) * inside;
+    // The unlit glass (Q270): deep navy, a little darker off the PPI.
+    var colour = (palette(lit) + bearings.layer_tint.rgb * tinted) * inside
+        + params.face.rgb * (0.55 + 0.45 * inside);
     if params.glow_intensity > 0.0 && ppi.ok {
         let r = params.glow_radius_cells;
         let k = vec3<f32>(params.glow_threshold);

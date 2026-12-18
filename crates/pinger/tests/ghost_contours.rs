@@ -283,10 +283,11 @@ fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 2]>
     panic!("display texture readback never completed");
 }
 
-/// Phosphor green on screen (as in `sandbox.rs`).
+/// The lit trace on screen (as in `sandbox.rs`).
 fn green_lit(p: &image::Rgb<u8>) -> bool {
+    // The trace is cyan-teal (Q270): green and blue both well above red.
     let [r, g, b] = p.0;
-    g >= 100 && g > r && g > b
+    g >= 100 && u16::from(g) > 2 * u16::from(r) && u16::from(b) > 2 * u16::from(r)
 }
 
 /// Phosphor amber on screen: red leads, green follows, little blue.

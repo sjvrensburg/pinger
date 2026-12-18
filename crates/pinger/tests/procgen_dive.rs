@@ -496,7 +496,7 @@ fn the_sector_flag_records_a_replayable_generated_dive() {
 
 /// The loading screen draws while a sector generates off the main thread:
 /// a screenshot of the `headless-gpu` screen (the windowed path, forced) is
-/// black with scope-green text. Every seed is rejected late (an impossible
+/// dark glass with screen-colour text. Every seed is rejected late (an impossible
 /// silt share), so it shows for nine attempts, then the test sector.
 /// `PINGER_LOADING_PNG=path` keeps the screenshot there.
 #[test]
@@ -575,19 +575,21 @@ fn gpu_the_loading_screen_draws_while_the_sector_generates() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let shot = image::open(&path).expect("screenshot saved").to_rgb8();
+    // Screen-colour (teal, `Palette::screen`) text on the dark glass
+    // (`Palette::screen_face`, every channel under 60).
     let (mut green, mut lit) = (0usize, 0usize);
     for p in shot.pixels() {
-        let [r, g, b] = p.0;
-        if r > 30 || g > 30 || b > 30 {
+        let [r, g, b] = p.0.map(u16::from);
+        if r > 60 || g > 60 || b > 60 {
             lit += 1;
         }
-        if g > 120 && g > 2 * r && g > b {
+        if g > 120 && g > 2 * r && b > 2 * r {
             green += 1;
         }
     }
     let total = (shot.width() * shot.height()) as usize;
-    assert!(green > 500, "scope-green text: {green} px");
-    assert!(lit < total / 10, "a black card: {lit} of {total} px lit");
+    assert!(green > 500, "screen-colour text: {green} px");
+    assert!(lit < total / 10, "a dark card: {lit} of {total} px lit");
 
     // Every attempt is rejected: the dive starts in the test sector.
     let started = Instant::now();

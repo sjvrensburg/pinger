@@ -39,6 +39,7 @@ fn waterfall_params_match_the_wgsl_struct() {
         ("dim", offset_of!(WaterfallParams, dim)),
         ("amber", offset_of!(WaterfallParams, amber)),
         ("danger", offset_of!(WaterfallParams, danger)),
+        ("face", offset_of!(WaterfallParams, face)),
         ("rows", offset_of!(WaterfallParams, rows)),
         ("filled", offset_of!(WaterfallParams, filled)),
         ("history_s", offset_of!(WaterfallParams, history_s)),

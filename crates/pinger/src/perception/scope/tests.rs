@@ -348,19 +348,32 @@ fn raster_is_the_clean_crt_image() {
     let obs = obs_2x2(1.0);
     let rgb = obs.raster_rgb(&crt);
     let px = |rgb: &[u8], i: usize| [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]];
-    assert_eq!(px(&rgb, 0), [0, 0, 0]);
-    // Byte 255 at saturation 1 is persistence 1: the CRT tone of 1, in green.
+    let pal = crate::palette::Palette::default();
+    let (screen, caution, face) = (
+        LinearRgba::from(pal.screen.color()),
+        LinearRgba::from(pal.caution.color()),
+        LinearRgba::from(pal.screen_face.color()),
+    );
+    // Unlit: the navy glass (Q270).
+    assert_eq!(px(&rgb, 0), [0x07, 0x16, 0x20]);
+    // Byte 255 at saturation 1 is persistence 1: the CRT tone of 1, in the
+    // screen colour, over the glass.
     let b = tone(1.0, crt.green_gain);
-    let want = Srgba::from(LinearRgba::from(PHOSPHOR) * b).to_u8_array_no_alpha();
+    let want = Srgba::from(screen * b + face).to_u8_array_no_alpha();
     assert_eq!(px(&rgb, 1), want);
     let b = tone(1.0, crt.amber_gain);
-    let want = Srgba::from(LinearRgba::from(AMBER) * b).to_u8_array_no_alpha();
+    let want = Srgba::from(caution * b + face).to_u8_array_no_alpha();
     assert_eq!(px(&rgb, 2), want);
-    // At a high saturation byte 255 is the full palette colour.
+    // At a high saturation byte 255 is the full palette colour over the glass.
     let full = obs_2x2(100.0).raster_rgb(&crt);
-    assert_eq!(px(&full, 1), PHOSPHOR.to_srgba().to_u8_array_no_alpha());
-    assert_eq!(px(&full, 1), [51, 255, 102]);
-    assert_eq!(px(&full, 2), AMBER.to_srgba().to_u8_array_no_alpha());
+    assert_eq!(
+        px(&full, 1),
+        Srgba::from(screen + face).to_u8_array_no_alpha()
+    );
+    assert_eq!(
+        px(&full, 2),
+        Srgba::from(caution + face).to_u8_array_no_alpha()
+    );
     // Green and amber add in linear light and clip.
     assert_eq!(px(&full, 3)[0], 255);
     assert_eq!(px(&full, 3)[1], 255);

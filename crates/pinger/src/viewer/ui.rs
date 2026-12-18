@@ -38,7 +38,7 @@ use super::notes::{active_notes, note_linger_ticks, subtitle};
 use super::spectator::SpectatorLog;
 use super::{ChecksumCheck, MapMode, Playback, Speed, ViewedReplay, restart_at};
 use crate::hud::HUD_FONT;
-use crate::palette;
+use crate::palette::Palette;
 use crate::runtime::OffscreenTarget;
 use crate::sim::SimTick;
 use crate::trench::CurrentSector;
@@ -301,7 +301,7 @@ fn spawn_viewer(
     commands.spawn((
         StatusText,
         Text::default(),
-        text(&font, 16.0, palette::PHOSPHOR),
+        text(&font, 16.0, Palette::default().screen.color()),
         abs(),
         ChildOf(root),
     ));
@@ -345,11 +345,14 @@ fn spawn_viewer(
                 border: UiRect::all(px(1)),
                 ..default()
             },
-            BorderColor::all(palette::PHOSPHOR_DIM),
+            BorderColor::all(Palette::default().screen_dim.color()),
             ChildOf(panel),
         ))
         .id();
-    for (marker, colour, h) in [(true, palette::AMBER, 2.0), (false, Color::WHITE, 4.0)] {
+    for (marker, colour, h) in [
+        (true, Palette::default().caution.color(), 2.0),
+        (false, Color::WHITE, 4.0),
+    ] {
         let mut e = commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -375,7 +378,7 @@ fn spawn_viewer(
         commands.spawn((
             GaugeLabel(top),
             Text::default(),
-            text(&font, 14.0, palette::PHOSPHOR),
+            text(&font, 14.0, Palette::default().screen.color()),
             node,
             ChildOf(panel),
         ));
@@ -386,7 +389,7 @@ fn spawn_viewer(
     commands.spawn((
         MapKey,
         Text::default(),
-        text(&font, 14.0, palette::PHOSPHOR),
+        text(&font, 14.0, Palette::default().screen.color()),
         key,
         ChildOf(panel),
     ));
@@ -396,21 +399,21 @@ fn spawn_viewer(
     commands.spawn((
         MapLegend,
         Text::default(),
-        text(&font, 14.0, palette::PHOSPHOR),
+        text(&font, 14.0, Palette::default().screen.color()),
         legend,
         ChildOf(panel),
     ));
     commands.spawn((
         NotesText,
         Text::default(),
-        text(&font, 16.0, palette::AMBER),
+        text(&font, 16.0, Palette::default().caution.color()),
         abs(),
         ChildOf(root),
     ));
     commands.spawn((
         HelpText,
         Text::default(),
-        text(&font, 14.0, palette::PHOSPHOR_DIM),
+        text(&font, 14.0, Palette::default().screen_dim.color()),
         abs(),
         ChildOf(root),
     ));
@@ -628,9 +631,9 @@ fn draw_status(
         }
     }
     let colour = if check.first_divergence.is_some() {
-        palette::DANGER
+        Palette::default().danger.color()
     } else {
-        palette::PHOSPHOR
+        Palette::default().screen.color()
     };
     for mut c in &mut status_colour {
         if c.0 != colour {

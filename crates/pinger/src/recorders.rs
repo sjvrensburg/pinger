@@ -380,17 +380,19 @@ pub struct ArmNotice {
 }
 
 /// Whether this tick's command is "input" that stops the arm: a lever
-/// beyond `deadzone` or any action but `Manipulator` and the scope's range
-/// switch, which is only an instrument (see the
+/// beyond `deadzone` or any action but `Manipulator`, the scope's range
+/// switch and the console's focus (Q270), which are only instruments (see the
 /// [module docs](self#the-arm-open-question-q123)).
 pub fn cancels_arm(cmd: &PilotCommand, deadzone: f32) -> bool {
     let lever = |v: f32| !v.is_finite() || v.abs() > deadzone;
     lever(cmd.throttle)
         || lever(cmd.yaw)
-        || cmd
-            .actions
-            .iter()
-            .any(|a| !matches!(a, PilotAction::Manipulator | PilotAction::ScopeRange))
+        || cmd.actions.iter().any(|a| {
+            !matches!(
+                a,
+                PilotAction::Manipulator | PilotAction::ScopeRange | PilotAction::Focus { .. }
+            )
+        })
 }
 
 /// The recorders, the arm and the dock during a dive. See the

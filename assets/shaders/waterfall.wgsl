@@ -12,16 +12,17 @@
 // bearing runs left to right from south through west, north (the middle) and
 // east back to south; time runs down from now to `history_s` ago.
 // Record texels (bin, row), newest row first: r = the strength of the sound
-// heard at that bearing (from its SNR), colour-coded dim green, green, amber, red.
+// heard at that bearing (from its SNR), colour-coded dim teal, cyan, yellow-amber, red.
 //
 // Nothing reads the wall clock: the hiss uses `frame` (the fixed tick).
 
-// keep in sync with pinger::waterfall::params::WaterfallParams (112 bytes)
+// keep in sync with pinger::waterfall::params::WaterfallParams (128 bytes)
 struct WaterfallParams {
     green: vec4<f32>,
     dim: vec4<f32>,
     amber: vec4<f32>,
     danger: vec4<f32>,
+    face: vec4<f32>,
     rows: u32,
     filled: u32,
     history_s: f32,
@@ -75,8 +76,8 @@ fn load(bin: i32, row: i32) -> f32 {
     return textureLoad(record, vec2<i32>(b, row), 0).r;
 }
 
-// The colour of a strength: dim green at 0, the phosphor's green at 0.4,
-// amber at 0.7, red at 1.
+// The colour of a strength: dim teal at 0, cyan at 0.4, yellow-amber at
+// 0.7, red at 1 (the palette's screen_dim, screen, contact, danger).
 fn strength_colour(s: f32) -> vec3<f32> {
     let low = mix(params.dim.rgb, params.green.rgb, smoothstep(0.0, 0.4, s));
     let mid = mix(low, params.amber.rgb, smoothstep(0.4, 0.7, s));
@@ -158,7 +159,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     // faint one is also dimmer, and old rows fade.
     let glow = tone(params.brightness * mix(0.45, 1.0, heard) * fade) * cover;
     let back = tone(hiss + lines);
-    let col = params.dim.rgb * 0.05 + params.green.rgb * back * (1.0 - glow)
+    let col = params.face.rgb + params.dim.rgb * 0.05 + params.green.rgb * back * (1.0 - glow)
         + strength_colour(heard) * glow;
     return vec4<f32>(col, 1.0);
 }

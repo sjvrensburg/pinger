@@ -68,6 +68,13 @@ actions! {
     "decoy", "CLATTER CHARGE", [KeyG];
     "scope_range", "SCOPE RANGE", [Tab];
     "bearing_ring", "BEARING RING", [KeyH];
+    "focus_cycle", "NEXT VIEW", [Digit3];
+    "focus_sonar", "SONAR VIEW", [Digit4];
+    "focus_btr", "BTR VIEW", [Digit5];
+    "focus_fathometer", "FATHOMETER VIEW", [Digit6];
+    "focus_comms", "COMMS VIEW", [Digit7];
+    "focus_systems", "LIFE SUPPORT VIEW", [Digit8];
+    "focus_console", "CONSOLE VIEW", [Digit0];
 }
 
 macro_rules! key_names {

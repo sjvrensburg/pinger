@@ -13,7 +13,7 @@ impl Plugin for PingerPresentationPlugin {
             crate::waterfall::WaterfallRenderPlugin,
             crate::guidance::GuidanceRenderPlugin,
             crate::scope_marks::ScopeMarksPlugin,
-            crate::hud::HudPlugin,
+            crate::console::ConsolePlugin,
             crate::hud::LoadingScreenPlugin,
             crate::hud::MenuScreenPlugin,
         ))

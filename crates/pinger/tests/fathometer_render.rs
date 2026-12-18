@@ -38,6 +38,7 @@ fn fathometer_params_match_the_wgsl_struct() {
         ("danger", offset_of!(FathometerParams, danger)),
         ("warm", offset_of!(FathometerParams, warm)),
         ("cold", offset_of!(FathometerParams, cold)),
+        ("face", offset_of!(FathometerParams, face)),
         ("thermoclines", offset_of!(FathometerParams, thermoclines)),
         ("range_top_m", offset_of!(FathometerParams, range_top_m)),
         (
@@ -333,7 +334,12 @@ fn gpu_strip_tints_the_water_layers() {
     // At the spawn (3040 m, strip 2990-3090 m): all warm; the layer at
     // 3100 m is marked amber on the bottom edge.
     let warm = frame(&mut app, "fathometer-layer-warm.png", (0.42, 0.48));
-    assert!(warm[2] < warm[0], "warm water is not blue: {warm:?}");
+    // The palette's layer tints (Q270): warm water yellow-green
+    // (`layer_warm`), cold water violet (`layer_cold`), over the navy glass.
+    assert!(
+        warm[1] > warm[2],
+        "warm water reads green, not blue: {warm:?}"
+    );
     let s = app.world().resource::<Fathometer>().state().clone();
     assert_eq!((s.water_layer, s.layer_below_m), (0, Some(3100.0)));
 
@@ -347,7 +353,7 @@ fn gpu_strip_tints_the_water_layers() {
     step_fixed(&mut app, 30);
     let cold = frame(&mut app, "fathometer-layer-cold.png", (0.2, 0.3));
     assert!(
-        cold[2] > cold[0] && cold[2] > warm[2] * 1.5,
-        "cold water is blue: {cold:?} against warm {warm:?}"
+        cold[2] > cold[1] && cold[2] - cold[1] > warm[2] - warm[1] + 10.0,
+        "cold water is bluer: {cold:?} against warm {warm:?}"
     );
 }

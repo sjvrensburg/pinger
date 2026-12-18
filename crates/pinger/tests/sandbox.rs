@@ -710,11 +710,12 @@ fn wall_pixels(layout: &CrtLayout) -> Vec<UVec2> {
         .collect()
 }
 
-/// Phosphor green on screen: the palette's green dominates and is bright
+/// The lit trace on screen: the palette's cyan-teal, bright
 /// (the noise floor stays under 80 in `g`).
 fn green_lit(p: &image::Rgb<u8>) -> bool {
+    // The trace is cyan-teal (Q270): green and blue both well above red.
     let [r, g, b] = p.0;
-    g >= 100 && g > r && g > b
+    g >= 100 && u16::from(g) > 2 * u16::from(r) && u16::from(b) > 2 * u16::from(r)
 }
 
 /// Phase-1 agent gate (GPU half): in `headless-gpu`, a ping fired through

@@ -18,6 +18,12 @@
 //! window centre), north up while `rotation` is 0. It is **not** the largest
 //! centred square of the window.
 //!
+//! On the cockpit console (Q270) the scope has its own rect anywhere on the
+//! target ([`CrtLayout::with_scope_rect`], [`CrtLayout::rect`]): the
+//! composite draws into that rect alone (its camera's viewport) and the
+//! mapping is the same with the rect in place of the left strip. Every
+//! mapping below holds for either.
+//!
 //! In-game, [`CrtPlugin`](super::CrtPlugin) keeps a `Res<CrtLayout>` for the
 //! default view up to date every frame (`PostUpdate`, in physical pixels of
 //! the target; scale cursor positions by the window's scale factor, or build
@@ -40,8 +46,12 @@ const BARREL_ITERATIONS: usize = 12;
 pub struct CrtLayout {
     /// Render target size, in the unit of the pixel positions you pass.
     pub viewport: Vec2,
-    /// Share of the width the scope fills, from the left.
+    /// Share of the width the scope fills, from the left (when it has no
+    /// [`rect`](Self::rect) of its own).
     pub scope_fraction: f32,
+    /// The scope's own rect on the target (the console, Q270), in the
+    /// viewport's unit; `None`: the left `scope_fraction`, full height.
+    pub rect: Option<Rect>,
     /// PPI radius as a fraction of half the scope height.
     pub ppi_radius: f32,
     /// Cells across the PPI diameter.
@@ -82,6 +92,7 @@ impl CrtLayout {
         Self {
             viewport,
             scope_fraction: tuning.scope_fraction,
+            rect: None,
             ppi_radius: tuning.ppi_radius,
             view_cells: tuning.view_cells,
             curvature: tuning.curvature,
@@ -91,11 +102,14 @@ impl CrtLayout {
         }
     }
 
-    /// The layout a composite uniform draws (viewport = its `resolution`).
+    /// The layout a composite uniform draws (viewport = its `resolution`;
+    /// place it with [`Self::with_scope_rect`] when the composite draws
+    /// into a viewport).
     pub fn from_params(p: &CrtParams, origin: CellCoord) -> Self {
         Self {
             viewport: p.resolution,
             scope_fraction: p.scope_fraction,
+            rect: None,
             ppi_radius: p.ppi_radius,
             view_cells: p.view_cells,
             curvature: p.curvature,
@@ -109,25 +123,45 @@ impl CrtLayout {
     /// `layout.with_viewport(window.size())` to use `cursor_position()`
     /// (logical pixels) with the in-game `Res<CrtLayout>` (physical pixels).
     pub fn with_viewport(self, viewport: Vec2) -> Self {
-        Self { viewport, ..self }
+        let scale = viewport / self.viewport.max(Vec2::splat(f32::EPSILON));
+        Self {
+            viewport,
+            rect: self
+                .rect
+                .map(|r| Rect::from_corners(r.min * scale, r.max * scale)),
+            ..self
+        }
+    }
+
+    /// The same layout with the scope in its own `rect` of the viewport
+    /// (the console, Q270): the tube fills the rect, the PPI is centred in
+    /// it, `ppi_radius` of half its height.
+    pub fn with_scope_rect(self, rect: Rect) -> Self {
+        Self {
+            rect: Some(rect),
+            ..self
+        }
     }
 
     /// Width / height of the scope rect.
     pub fn aspect(&self) -> f32 {
-        self.viewport.x * self.scope_fraction / self.viewport.y
+        let r = self.scope_rect();
+        r.width() / r.height().max(f32::EPSILON)
     }
 
-    /// The scope tube's rect (the left `scope_fraction` of the target).
+    /// The scope tube's rect: its own [`rect`](Self::rect), or the left
+    /// `scope_fraction` of the target.
     pub fn scope_rect(&self) -> Rect {
-        Rect::new(
+        self.rect.unwrap_or(Rect::new(
             0.0,
             0.0,
             self.viewport.x * self.scope_fraction,
             self.viewport.y,
-        )
+        ))
     }
 
-    /// The reserved right strip (fathometer, P2-11).
+    /// The reserved right strip (fathometer, P2-11) of the full-screen
+    /// layout (the sandbox); on the console the fathometer has its own rect.
     pub fn fathometer_rect(&self) -> Rect {
         Rect::new(
             self.viewport.x * self.scope_fraction,
@@ -144,7 +178,7 @@ impl CrtLayout {
 
     /// PPI radius in pixels on a flat tube (curvature shrinks the outer rim slightly).
     pub fn ppi_radius_px(&self) -> f32 {
-        self.ppi_radius * self.viewport.y * 0.5
+        self.ppi_radius * self.scope_rect().height() * 0.5
     }
 
     /// Pixels per cell at the PPI centre.
@@ -156,13 +190,13 @@ impl CrtLayout {
     /// with curvature. `None` in the fathometer strip, off the curved tube or
     /// outside the PPI. Same chain as the shader's `fragment`.
     pub fn screen_to_logical(&self, px: Vec2) -> Option<Vec2> {
-        let uv = px / self.viewport;
+        let r = self.scope_rect();
+        let uv = (px - r.min) / r.size().max(Vec2::splat(f32::EPSILON));
+        if uv.x < 0.0 || uv.y < 0.0 || uv.y > 1.0 {
+            return None;
+        }
         let aspect = self.aspect();
-        let c = barrel(
-            scope_coords(uv, self.scope_fraction)?,
-            self.curvature,
-            aspect,
-        );
+        let c = barrel(scope_coords(uv, 1.0)?, self.curvature, aspect);
         if c.x.abs() > 1.0 || c.y.abs() > 1.0 {
             return None;
         }
@@ -193,8 +227,9 @@ impl CrtLayout {
             let r2 = d.dot(d) / (aspect * aspect + 1.0);
             c = flat / (1.0 + self.curvature * r2);
         }
-        let uv = Vec2::new((c.x + 1.0) * 0.5 * self.scope_fraction, (1.0 - c.y) * 0.5);
-        Some(uv * self.viewport)
+        let uv = Vec2::new((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
+        let r = self.scope_rect();
+        Some(r.min + uv * r.size())
     }
 
     /// World position in metres → pixel. `None` outside the PPI.
@@ -311,6 +346,111 @@ mod tests {
                 .screen_to_logical(px)
                 .and_then(|lg| logical_to_storage(lg, p.origin_wrapped, p.grid_size));
             assert_eq!(via_layout, screen_to_storage(uv, &p), "{px}");
+        }
+    }
+
+    /// A scope in its own rect of a 1920 × 1080 target (the console).
+    fn in_rect(curvature: f32, rotation: f32) -> (CrtLayout, Rect) {
+        let rect = Rect::new(700.0, 380.0, 1260.0, 1010.0);
+        let l = layout(curvature, rotation)
+            .with_viewport(Vec2::new(1920.0, 1080.0))
+            .with_scope_rect(rect);
+        (l, rect)
+    }
+
+    #[test]
+    fn a_scope_in_its_own_rect_maps_like_a_full_scope_of_that_size() {
+        for (k, rot) in [(0.0, 0.0), (0.06, 0.4), (0.3, -1.2)] {
+            let (l, rect) = in_rect(k, rot);
+            assert_eq!(l.scope_rect(), rect);
+            assert_eq!(l.ppi_centre_px(), rect.center());
+            assert!((l.ppi_radius_px() - l.ppi_radius * 0.5 * rect.height()).abs() < 1e-3);
+            // The composite drawn into the rect alone (its camera's
+            // viewport): a full-target layout of the rect's size, whose
+            // whole width is scope.
+            let alone = CrtLayout {
+                viewport: rect.size(),
+                scope_fraction: 1.0,
+                rect: None,
+                ..l
+            };
+            for px in [
+                rect.center(),
+                rect.center() + Vec2::new(-180.0, 90.0),
+                rect.center() + Vec2::new(150.0, -200.0),
+            ] {
+                let a = l.screen_to_logical(px).expect("inside");
+                let b = alone.screen_to_logical(px - rect.min).expect("inside");
+                assert!(a.distance(b) < 1e-4, "k {k} rot {rot}: {a} vs {b}");
+                let back = l.logical_to_screen(a).expect("inside");
+                assert!(back.distance(px) < 0.01, "k {k} rot {rot}: {px} -> {back}");
+                let w = l.screen_to_world(px).expect("world");
+                assert!(l.world_to_screen(w).expect("inside").distance(px) < 0.01);
+            }
+            // Nothing outside the rect maps, even within the PPI's reach.
+            assert_eq!(
+                l.screen_to_logical(Vec2::new(rect.min.x - 2.0, 600.0)),
+                None
+            );
+            assert_eq!(
+                l.screen_to_logical(Vec2::new(900.0, rect.max.y + 1.0)),
+                None
+            );
+            assert_eq!(l.screen_to_logical(Vec2::new(100.0, 600.0)), None);
+        }
+    }
+
+    #[test]
+    fn a_rect_scales_with_the_viewport_for_hidpi() {
+        let (l, rect) = in_rect(0.06, 0.0);
+        let half = l.with_viewport(l.viewport * 0.5);
+        assert_eq!(
+            half.scope_rect(),
+            Rect::from_corners(rect.min * 0.5, rect.max * 0.5)
+        );
+        let p = Vec2::new(1000.0, 650.0);
+        let a = l.screen_to_logical(p).expect("inside");
+        let b = half.screen_to_logical(p * 0.5).expect("inside");
+        assert!(a.distance(b) < 1e-3);
+    }
+
+    #[test]
+    fn a_rect_agrees_with_the_composite_drawn_into_its_viewport() {
+        // The composite in a viewport the size of the rect, resolution =
+        // that size and the whole width scope: the same texel for the same
+        // target pixel.
+        let t = CrtTuning::default();
+        let origin = CellCoord::new(-300, 40);
+        let rect = Rect::new(640.0, 300.0, 1200.0, 860.0);
+        let p = CrtParams::build(
+            &CrtTuning {
+                scope_fraction: 1.0,
+                ..t
+            },
+            &CrtFrameInputs {
+                origin,
+                grid_size: 512,
+                view_centre: Vec2::new(250.25, 260.5),
+                rotation: 0.3,
+                resolution: rect.size(),
+                frame: 0,
+                seed: 0,
+                sub: None,
+            },
+        );
+        let l = CrtLayout::from_params(&p, origin)
+            .with_viewport(Vec2::new(1920.0, 1080.0))
+            .with_scope_rect(rect);
+        for local in [
+            Vec2::new(280.5, 280.5),
+            Vec2::new(100.0, 150.0),
+            Vec2::new(400.0, 420.0),
+        ] {
+            let uv = local / rect.size();
+            let via_layout = l
+                .screen_to_logical(rect.min + local)
+                .and_then(|lg| logical_to_storage(lg, p.origin_wrapped, p.grid_size));
+            assert_eq!(via_layout, screen_to_storage(uv, &p), "{local}");
         }
     }
 }

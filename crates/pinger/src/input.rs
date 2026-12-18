@@ -60,7 +60,11 @@
 //! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
 //! | [`ScopeRangeSwitch`] | `Tab` | left trigger | `PilotAction::ScopeRange` (the scope's range switch, Q256) |
 //! | [`ToggleBearingRing`] | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
-//! | [`PauseGame`] | `Esc` (fixed) | Start | `UiCommand::Select { id: "pause" }` (P6-04) |
+//! | [`FocusCycle`] | `3` | East (B) | `PilotAction::Focus`: the next view (console, sonar, BTR, fathometer, comms, systems) (Q270) |
+//! | [`FocusSonar`] … [`FocusSystems`] | `4` sonar, `5` BTR, `6` fathometer, `7` comms, `8` systems | none | `PilotAction::Focus` on that instrument; again: back to the console |
+//! | [`FocusConsole`] | `0` | none | `PilotAction::Focus { view: console }` |
+//! | left click | (mouse) | none | on the console: focus the instrument clicked; in a focus view: the tile clicked, or the console from its title plate or the CONSOLE tile |
+//! | [`PauseGame`] | `Esc` (fixed) | Start | in a focus view `Focus { view: console }`; on the console `UiCommand::Select { id: "pause" }` (P6-04) |
 //!
 //! The axes are spring-loaded: the lever follows the key or stick every
 //! frame and returns to 0 on release. `input.invert_throttle` /
@@ -71,14 +75,18 @@
 //! Gamepad rumble is [`crate::haptics`] (P5-07), added beside this plugin.
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
 use pinger_agent_protocol::{
-    PilotAction, PilotCommand, PingKind, SettingRange, SettingValue, TrimSetting, UiCommand,
-    UiSetting,
+    ConsoleView, PilotAction, PilotCommand, PingKind, SettingRange, SettingValue, TrimSetting,
+    UiCommand, UiSetting,
 };
 
 use crate::command::PendingCommands;
+use crate::console::{ConsoleLayout, ConsoleScreen};
 use crate::flow::menu::{MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
+use crate::perception::ConsoleFocus;
+use crate::perception::console::focus_after;
 use crate::perception::screen::edits_settings;
 use crate::perception::{MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
@@ -238,6 +246,41 @@ pub struct ScopeRangeSwitch;
 #[action_output(bool)]
 pub struct ToggleBearingRing;
 
+/// Dive: the next console view (Q270).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusCycle;
+
+/// Dive: the sonar large (again: the console).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusSonar;
+
+/// Dive: the BTR large (again: the console).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusBtr;
+
+/// Dive: the fathometer large (again: the console).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusFathometer;
+
+/// Dive: comms large (again: the console).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusComms;
+
+/// Dive: life support large (again: the console).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusSystems;
+
+/// Dive: back to the whole console.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct FocusConsole;
+
 /// Keyboard and gamepad → [`PendingCommands`]. Added by
 /// [`PingerCorePlugin`](crate::PingerCorePlugin) when
 /// [`human_input_available`]; needs `InputPlugin`, `StatesPlugin`, the
@@ -306,12 +349,37 @@ impl Plugin for HumanInputPlugin {
                 },
             )
             .add_observer(
-                |_: On<Start<PauseGame>>, mut pending: ResMut<PendingCommands>| {
-                    pending.push_ui(UiCommand::Select {
-                        id: PAUSE_ID.into(),
-                    });
+                |_: On<Start<PauseGame>>,
+                 focus: Option<Res<ConsoleFocus>>,
+                 mut pending: ResMut<PendingCommands>| {
+                    // In a focus view Esc goes back to the console first.
+                    if view_now(focus.as_deref(), &pending) != ConsoleView::Console {
+                        push(
+                            &mut pending,
+                            PilotAction::Focus {
+                                view: ConsoleView::Console,
+                            },
+                        );
+                    } else {
+                        pending.push_ui(UiCommand::Select {
+                            id: PAUSE_ID.into(),
+                        });
+                    }
                 },
+            )
+            .add_systems(
+                Update,
+                click_console
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(no_menu),
             );
+        focus_on::<FocusCycle>(app, |now| now.next());
+        focus_on::<FocusSonar>(app, |now| toggled(now, ConsoleView::Sonar));
+        focus_on::<FocusBtr>(app, |now| toggled(now, ConsoleView::Btr));
+        focus_on::<FocusFathometer>(app, |now| toggled(now, ConsoleView::Fathometer));
+        focus_on::<FocusComms>(app, |now| toggled(now, ConsoleView::Comms));
+        focus_on::<FocusSystems>(app, |now| toggled(now, ConsoleView::Systems));
+        focus_on::<FocusConsole>(app, |_| ConsoleView::Console);
         for state in MENU_STATES {
             app.add_systems(OnEnter(state), move |mut commands: Commands| {
                 spawn_menu_controls(&mut commands, state);
@@ -368,6 +436,68 @@ fn on_press<A: InputAction>(app: &mut App, f: fn(&mut PendingCommands)) {
             f(&mut pending);
         },
     );
+}
+
+/// The console view after what is already queued for the next tick.
+fn view_now(focus: Option<&ConsoleFocus>, pending: &PendingCommands) -> ConsoleView {
+    focus_after(
+        focus.map_or(ConsoleView::Console, |f| f.0),
+        pending.queued_actions(),
+    )
+}
+
+/// `view` from `now`, or the console when it is already up.
+pub fn toggled(now: ConsoleView, view: ConsoleView) -> ConsoleView {
+    if now == view {
+        ConsoleView::Console
+    } else {
+        view
+    }
+}
+
+/// Push `PilotAction::Focus` on the view `f` picks from the one in force,
+/// once per press of `A` (nothing when it would not change).
+fn focus_on<A: InputAction>(app: &mut App, f: fn(ConsoleView) -> ConsoleView) {
+    app.add_observer(
+        move |_: On<Start<A>>,
+              focus: Option<Res<ConsoleFocus>>,
+              mut pending: ResMut<PendingCommands>| {
+            let now = view_now(focus.as_deref(), &pending);
+            let view = f(now);
+            if view != now {
+                push(&mut pending, PilotAction::Focus { view });
+            }
+        },
+    );
+}
+
+/// `Update` (dive, no menu): a left click on the console asks for the view
+/// it hits (`ConsoleLayout::hit`).
+fn click_console(
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    screen: Option<Res<ConsoleScreen>>,
+    focus: Option<Res<ConsoleFocus>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let (Some(buttons), Some(screen)) = (buttons, screen) else {
+        return;
+    };
+    if !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some(at) = windows.single().ok().and_then(Window::cursor_position) else {
+        return;
+    };
+    let now = view_now(focus.as_deref(), &pending);
+    let layout = if now == screen.target.view {
+        screen.target
+    } else {
+        ConsoleLayout::new(screen.target.viewport, now)
+    };
+    if let Some(view) = layout.hit(at) {
+        push(&mut pending, PilotAction::Focus { view });
+    }
 }
 
 fn ping(kind: PingKind) -> PilotAction {
@@ -796,6 +926,13 @@ fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, a
     button::<DiveControls, ThrowDecoy>(c, ctx, k("decoy"), &[G::RightTrigger2], None);
     button::<DiveControls, ScopeRangeSwitch>(c, ctx, k("scope_range"), &[G::LeftTrigger2], None);
     button::<DiveControls, ToggleBearingRing>(c, ctx, k("bearing_ring"), &[], None);
+    button::<DiveControls, FocusCycle>(c, ctx, k("focus_cycle"), &[G::East], None);
+    button::<DiveControls, FocusSonar>(c, ctx, k("focus_sonar"), &[], None);
+    button::<DiveControls, FocusBtr>(c, ctx, k("focus_btr"), &[], None);
+    button::<DiveControls, FocusFathometer>(c, ctx, k("focus_fathometer"), &[], None);
+    button::<DiveControls, FocusComms>(c, ctx, k("focus_comms"), &[], None);
+    button::<DiveControls, FocusSystems>(c, ctx, k("focus_systems"), &[], None);
+    button::<DiveControls, FocusConsole>(c, ctx, k("focus_console"), &[], None);
     button::<DiveControls, PauseGame>(c, ctx, &[KeyCode::Escape], &[G::Start], Some(needs_reset()));
 }
 

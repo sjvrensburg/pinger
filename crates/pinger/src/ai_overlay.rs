@@ -25,7 +25,7 @@
 //!   `HearingSpec`, or the ledger's default listener), among the kinds it
 //!   hears, capped at its perception range. Rock and thermoclines only
 //!   lower a level, so the true range is never larger. The legend says so.
-//! * **The Listener's true footprint** ([`ListenerBody::footprint`]): a red
+//! * **The Listener's true footprint** ([`ListenerBody::footprint`]): a crimson-pink
 //!   ellipse, labelled with its depth offset from the active slice
 //!   (`LISTENER #1 -27 m`: negative is above, positive below).
 //!
@@ -55,14 +55,16 @@ use crate::vessel::Vessel;
 /// The overlay's name in the F3 cycle (`DebugOverlays`).
 pub const AI_OVERLAY_NAME: &str = "ai";
 
-/// Creature marker and label.
-pub const CREATURE_COLOUR: Color = Color::srgb(1.0, 0.59, 0.12);
+/// Creature marker and label. The overlay's colours stay clear of every
+/// colour in the console's palette (`crate::palette`, Q270), so a frame
+/// tells the oracle drawing from the CRT's own.
+pub const CREATURE_COLOUR: Color = Color::srgb(1.0, 0.45, 0.05);
 /// Last heard estimate: cross, σ circle, label.
 pub const HEARD_COLOUR: Color = Color::srgb(1.0, 0.95, 0.30);
 /// Line to the waypoint.
-pub const WAYPOINT_COLOUR: Color = Color::srgba(1.0, 0.59, 0.12, 0.45);
+pub const WAYPOINT_COLOUR: Color = Color::srgba(1.0, 0.45, 0.05, 0.45);
 /// The Listener's footprint.
-pub const FOOTPRINT_COLOUR: Color = Color::srgb(1.0, 0.25, 0.30);
+pub const FOOTPRINT_COLOUR: Color = Color::srgb(0.85, 0.20, 0.55);
 /// The legend.
 pub const LEGEND_COLOUR: Color = Color::srgb(0.85, 0.85, 0.85);
 

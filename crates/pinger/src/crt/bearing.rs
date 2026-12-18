@@ -25,7 +25,7 @@ use bevy::render::render_resource::ShaderType;
 use bytemuck::{Pod, Zeroable};
 use pinger_core::units::CELL_SIZE_M;
 
-use crate::palette;
+use crate::palette::Palette;
 use crate::perception::bearing::{MAX_RING_SECTORS, MAX_SMEAR_STREAKS};
 use crate::perception::{BearingRing, BearingRingTuning, Fathometer, SweepSmear};
 use crate::tuning::Tuned;
@@ -84,9 +84,10 @@ impl BearingParams {
         smear: &SweepSmear,
         tuning: &BearingRingTuning,
         water_layer: u8,
+        palette: &Palette,
     ) -> Self {
         let mut p = Self {
-            layer_tint: neighbour_tint(water_layer),
+            layer_tint: neighbour_tint(water_layer, palette),
             ..Self::default()
         };
         if ring.on {
@@ -116,13 +117,13 @@ impl BearingParams {
 
 /// The tint of the water layers next to layer `water_layer`: the fathometer
 /// draws even layers warm and odd layers cold, so both neighbours share one.
-pub fn neighbour_tint(water_layer: u8) -> Vec4 {
+pub fn neighbour_tint(water_layer: u8, palette: &Palette) -> Vec4 {
     let tint = if water_layer.is_multiple_of(2) {
-        palette::LAYER_COLD
+        palette.layer_cold
     } else {
-        palette::LAYER_WARM
+        palette.layer_warm
     };
-    tint.to_linear().to_vec4()
+    tint.linear()
 }
 
 /// This frame's [`BearingParams`] for every CRT view.
@@ -135,11 +136,13 @@ pub(super) fn paint_bearings(
     smear: Option<Res<SweepSmear>>,
     fathometer: Option<Res<Fathometer>>,
     tuning: Res<Tuned<BearingRingTuning>>,
+    palette: Option<Res<Tuned<Palette>>>,
     mut out: ResMut<CrtBearings>,
 ) {
     let layer = fathometer.map_or(0, |f| f.state().water_layer);
+    let palette = crate::palette::in_force(palette.as_deref());
     let params = match (ring, smear) {
-        (Some(ring), Some(smear)) => BearingParams::new(&ring, &smear, &tuning, layer),
+        (Some(ring), Some(smear)) => BearingParams::new(&ring, &smear, &tuning, layer, &palette),
         _ => BearingParams::default(),
     };
     if out.0 != params {
@@ -183,7 +186,7 @@ mod tests {
             intensity: 1.0,
             across: false,
         }];
-        let p = BearingParams::new(&ring, &smear, &t, 0);
+        let p = BearingParams::new(&ring, &smear, &t, 0, &Palette::default());
         assert_eq!(p.sector_count, 12);
         assert_eq!(p.sectors[1].y, 0.5 * t.arc_brightness);
         let lit = p
@@ -201,18 +204,18 @@ mod tests {
         // From across a thermocline: the same values, negative.
         ring.arcs[0].across = true;
         smear.streaks[0].across = true;
-        let a = BearingParams::new(&ring, &smear, &t, 0);
+        let a = BearingParams::new(&ring, &smear, &t, 0, &Palette::default());
         assert_eq!(a.sectors[1].y, -p.sectors[1].y);
         // Drawn in the tint of the layer beyond the band: cold from a warm
         // layer, warm from a cold one.
-        assert_eq!(a.layer_tint, palette::LAYER_COLD.to_linear().to_vec4());
-        let cold = BearingParams::new(&ring, &smear, &t, 1);
-        assert_eq!(cold.layer_tint, palette::LAYER_WARM.to_linear().to_vec4());
+        assert_eq!(a.layer_tint, Palette::default().layer_cold.linear());
+        let cold = BearingParams::new(&ring, &smear, &t, 1, &Palette::default());
+        assert_eq!(cold.layer_tint, Palette::default().layer_warm.linear());
         assert_eq!(a.smears[0].z, -p.smears[0].z);
         assert_eq!(a.smears[0].w, p.smears[0].w);
 
         // The setting off: no ring at all (not even the track), the smear stays.
-        let off = BearingParams::new(&BearingRing::default(), &smear, &t, 0);
+        let off = BearingParams::new(&BearingRing::default(), &smear, &t, 0, &Palette::default());
         assert_eq!(off.sector_count, 0);
         assert_eq!(off.track, 0.0);
         assert_eq!(off.smear_count, 1);

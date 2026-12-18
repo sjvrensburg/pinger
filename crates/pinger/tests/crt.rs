@@ -37,6 +37,7 @@ fn crt_params_match_the_wgsl_struct() {
         ("green", offset_of!(CrtParams, green)),
         ("amber", offset_of!(CrtParams, amber)),
         ("danger", offset_of!(CrtParams, danger)),
+        ("face", offset_of!(CrtParams, face)),
         ("origin_wrapped", offset_of!(CrtParams, origin_wrapped)),
         ("grid_size", offset_of!(CrtParams, grid_size)),
         ("frame", offset_of!(CrtParams, frame)),
@@ -356,7 +357,8 @@ fn gpu_crt_scope_lights_after_a_ping() {
                 let [r, g, b, _] = img[(y * size.x + x) as usize];
                 if x >= strip {
                     strip_max = strip_max.max(r).max(g).max(b);
-                } else if g > 60 && g > r && g > b {
+                } else if g > 60 && u16::from(g) > 2 * u16::from(r) {
+                    // Lit trace: cyan-teal (Q270), green well above red.
                     scope += 1;
                 }
             }

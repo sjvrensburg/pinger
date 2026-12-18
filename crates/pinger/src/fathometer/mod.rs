@@ -9,7 +9,9 @@
 //! `assets/shaders/fathometer.wgsl`), absolutely positioned over the strip the
 //! CRT composite leaves black: the right `1 − scope_fraction` of the screen
 //! (`crt.ron`; [`CrtLayout::fathometer_rect`](crate::crt::CrtLayout::fathometer_rect)),
-//! full height, so the scope is never covered. It exists only in a dive.
+//! full height, so the scope is never covered. On the cockpit console
+//! (Q270) it sits in the fathometer's screen instead, its lettering scaled
+//! with the panel and hidden on a tile. It exists only in a dive.
 //!
 //! Per frame (`PostUpdate`), [`update_strip`] rebuilds the uniform
 //! ([`FathometerParams`]: scale, caret, `v_z`, crush line, thermoclines,
@@ -45,7 +47,7 @@ use bevy::text::FontSize;
 pub use params::{FathometerParams, StripShares};
 
 use crate::crt::CrtTuning;
-use crate::palette;
+use crate::palette::Palette;
 use crate::perception::fathometer::{
     AheadProfile, DepthRange, Fathometer, FathometerTuning, MAX_TRACE_SAMPLES,
 };
@@ -89,6 +91,10 @@ impl UiMaterial for FathometerMaterial {
 /// The strip's node.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct FathometerStrip;
+
+/// Every text of the strip (sized with the console's panel).
+#[derive(Component, Debug, Clone, Copy)]
+struct StripText;
 
 /// Which depth label a text node is.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,7 +213,12 @@ impl Plugin for FathometerRenderPlugin {
         }
         app.add_plugins(UiMaterialPlugin::<FathometerMaterial>::default())
             .add_systems(OnEnter(AppState::Dive), spawn_strip)
-            .add_systems(PostUpdate, update_strip.run_if(in_state(AppState::Dive)));
+            .add_systems(
+                PostUpdate,
+                update_strip
+                    .in_set(crate::console::ConsoleSystems::Place)
+                    .run_if(in_state(AppState::Dive)),
+            );
     }
 }
 
@@ -263,9 +274,10 @@ fn spawn_strip(
                 font_size: FontSize::Px(12.0),
                 ..default()
             },
-            TextColor(palette::PHOSPHOR_DIM),
+            TextColor(Palette::default().screen_dim.color()),
             node,
             which,
+            StripText,
         )
     };
     let layer_text = |which: LayerLabel| {
@@ -284,9 +296,10 @@ fn spawn_strip(
                 font_size: FontSize::Px(12.0),
                 ..default()
             },
-            TextColor(palette::AMBER),
+            TextColor(Palette::default().caution.color()),
             node,
             which,
+            StripText,
         )
     };
     let small = |color: Color| {
@@ -297,6 +310,7 @@ fn spawn_strip(
                 ..default()
             },
             TextColor(color),
+            StripText,
         )
     };
     let absolute = || Node {
@@ -323,23 +337,31 @@ fn spawn_strip(
                 layer_text(LayerLabel::Above),
                 layer_text(LayerLabel::Below),
                 (
-                    small(palette::PHOSPHOR),
+                    small(Palette::default().screen.color()),
                     absolute(),
                     StripLabel::ClearanceUp
                 ),
                 (
-                    small(palette::PHOSPHOR),
+                    small(Palette::default().screen.color()),
                     absolute(),
                     StripLabel::ClearanceDown
                 ),
-                (small(palette::PHOSPHOR), absolute(), StripLabel::Ahead),
-                (small(palette::PHOSPHOR), absolute(), StripLabel::Leg),
+                (
+                    small(Palette::default().screen.color()),
+                    absolute(),
+                    StripLabel::Ahead
+                ),
+                (
+                    small(Palette::default().screen.color()),
+                    absolute(),
+                    StripLabel::Leg
+                ),
             ],
         ))
         .id();
     for n in 0..MAX_DEPTH_LABELS {
         commands.spawn((
-            small(palette::PHOSPHOR_DIM),
+            small(Palette::default().screen_dim.color()),
             absolute(),
             StripLabel::Depth(n),
             ChildOf(strip),
@@ -386,24 +408,57 @@ fn update_strip(
     mut moving: MovingLabels,
     mut materials: ResMut<Assets<FathometerMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    (console, palette, mut fonts): (
+        Option<Res<crate::console::ConsoleScreen>>,
+        Option<Res<Tuned<Palette>>>,
+        Query<&mut TextFont, With<StripText>>,
+    ),
 ) {
     let Some(fathometer) = fathometer else {
         return;
     };
+    let palette = crate::palette::in_force(palette.as_deref());
+    // On the console (Q270): the strip in the fathometer's screen, its
+    // lettering scaled with the panel, none on a tile.
+    let slot = console
+        .as_deref()
+        .map(|c| *c.layout.slot(crate::console::Instrument::Fathometer));
+    let show = slot.is_none_or(|s| !s.tile);
+    let label_px = slot.map_or(12.0, |s| (0.8 * s.font_px).round().max(10.0));
+    for mut font in &mut fonts {
+        if font.font_size != FontSize::Px(label_px) {
+            font.font_size = FontSize::Px(label_px);
+        }
+    }
+    let shown = |s: String| if show { s } else { String::new() };
     let state = fathometer.state();
     let shares = strip_shares(&tuning);
     let leg = guidance.as_deref().and_then(leg_depth_m);
     let (left, width) = strip_percent(&crt);
     for (mut node, material) in &mut strips {
-        if node.left != Val::Percent(left) || node.width != Val::Percent(width) {
-            node.left = Val::Percent(left);
-            node.width = Val::Percent(width);
+        let want = match slot {
+            Some(s) => (
+                Val::Px(s.screen.min.x),
+                Val::Px(s.screen.min.y),
+                Val::Px(s.screen.width()),
+                Val::Px(s.screen.height()),
+            ),
+            None => (
+                Val::Percent(left),
+                Val::Px(0.0),
+                Val::Percent(width),
+                Val::Percent(100.0),
+            ),
+        };
+        if (node.left, node.top, node.width, node.height) != want {
+            (node.left, node.top, node.width, node.height) = want;
         }
         let Some(mut m) = materials.get_mut(&material.0) else {
             continue;
         };
         // Wraps after ~2 years at 60 Hz; only feeds the shimmer.
-        m.params = FathometerParams::build(state, &tuning, tick.0 as u32, shares, leg);
+        m.params = FathometerParams::build(state, &tuning, tick.0 as u32, shares, leg)
+            .with_palette(&palette);
         if let Some(mut image) = images.get_mut(&m.trace) {
             let texels = params::trace_texels(state, MAX_TRACE_SAMPLES);
             image.data = Some(bytemuck::cast_slice(&texels).to_vec());
@@ -414,7 +469,7 @@ fn update_strip(
             ScaleLabel::Top => state.range.top_m,
             ScaleLabel::Bottom => state.range.bottom_m,
         };
-        let want = format!("{depth:.0} m");
+        let want = shown(format!("{depth:.0} m"));
         if text.0 != want {
             text.0 = want;
         }
@@ -424,7 +479,7 @@ fn update_strip(
             LayerLabel::Above => state.layer_above_m,
             LayerLabel::Below => state.layer_below_m,
         };
-        let want = layer_label(layer, state.depth_m);
+        let want = shown(layer_label(layer, state.depth_m));
         if text.0 != want {
             text.0 = want;
         }
@@ -457,9 +512,9 @@ fn update_strip(
                 node.top = Val::Percent(caret);
                 node.margin = UiRect::top(Val::Px(if up { -20.0 } else { 6.0 }));
                 tint = Some(if warning {
-                    palette::AMBER
+                    palette.caution.color()
                 } else {
-                    palette::PHOSPHOR
+                    palette.screen.color()
                 });
                 clearance_label(clearance)
             }
@@ -478,7 +533,7 @@ fn update_strip(
                 "LEG".to_owned()
             }),
         };
-        set_text(&mut text, want);
+        set_text(&mut text, shown(want));
         if let Some(tint) = tint
             && color.0 != tint
         {

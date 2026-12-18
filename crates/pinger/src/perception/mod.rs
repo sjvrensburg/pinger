@@ -19,9 +19,11 @@
 //! | [`waterfall`] | [`BearingWaterfall`]: the passive sonar's bearing-time record, every heard contact at its bearing with time running down | Q254 |
 //! | [`bearing`] | [`BearingRing`]: the optional accessibility bearing ring, heard contacts as fading 30° arcs; [`SweepSmear`]: heard bearings smeared faintly on the passive sweep, out to its masked range | P5-06 |
 //! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
+//! | [`console`] | [`ConsoleFocus`]: which view of the cockpit console is up (the whole console or one instrument), from `PilotAction::Focus` | Q270 |
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
 
 pub mod bearing;
+pub mod console;
 pub mod fathometer;
 pub mod guidance;
 pub mod hearing;
@@ -38,6 +40,7 @@ pub mod waterfall;
 use bevy::prelude::*;
 
 pub use bearing::{BearingRing, BearingRingTuning, RingArc, Streak, SweepSmear};
+pub use console::ConsoleFocus;
 pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
@@ -148,14 +151,18 @@ impl Plugin for PerceptionPlugin {
                     PerceptionSystems::Hud.after(PerceptionSystems::Range),
                 ),
             )
-            .add_systems(OnEnter(AppState::Dive), scope::reset_range)
+            .init_resource::<ConsoleFocus>()
+            .add_systems(
+                OnEnter(AppState::Dive),
+                (scope::reset_range, console::reset_focus),
+            )
             .add_systems(
                 FixedUpdate,
-                scope::switch_range.in_set(PerceptionSystems::Range),
+                (scope::switch_range, console::switch_focus).in_set(PerceptionSystems::Range),
             )
             .add_systems(
                 FixedLast,
-                scope::hash_range.in_set(DeterminismSystems::Contribute),
+                (scope::hash_range, console::hash_focus).in_set(DeterminismSystems::Contribute),
             )
             .init_resource::<ScreenshotCapture>()
             .init_resource::<LatestScreenshot>()

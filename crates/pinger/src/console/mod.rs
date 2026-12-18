@@ -1,0 +1,483 @@
+//! The cockpit console (Q270): five instruments on a gunmetal console, drawn
+//! by the game (`docs/design/cockpit-and-comms.md`).
+//!
+//! * [`layout`]: where every panel, screen and readout sits, for any
+//!   target size and view (pure, tested).
+//! * [`backdrop`]: the console itself (panels, bevels, screws, bezels,
+//!   glass, title plates), one `Material2d` behind everything.
+//! * [`readouts`]: what the panels say (pure, tested), drawn by [`draw`]'s
+//!   pool of UI nodes.
+//! * [`slowscan`]: Moss's slow-scan picture on the comms screen.
+//!
+//! The other instruments draw themselves into their slot's screen: the CRT
+//! composite into the sonar's (its camera's viewport, `crt::update_crt`),
+//! the fathometer strip and the bearing-time display as UI nodes, the
+//! scope's lettering and Moss's mark from the `CrtLayout`.
+//!
+//! # Views
+//! Which instrument is up is the latched [`ConsoleFocus`]
+//! (`PilotAction::Focus`, recorded and replayed; agents read it as
+//! `hud.view`). [`ConsoleScreen`] eases from one view's layout to the
+//! next over [`TRANSITION_S`]. Clicks and keys only push commands
+//! (`input.rs`).
+//!
+//! # Where
+//! Where the HUD used to be: a real window, or a replay rendered offscreen
+//! ([`console_wanted`]). Agents' headless-gpu screenshots keep the
+//! full-screen scope; headless cpu builds none of this. The sandbox keeps
+//! its own full-screen scope (the console exists only in a dive).
+
+pub mod backdrop;
+pub mod draw;
+pub mod layout;
+pub mod readouts;
+pub mod slowscan;
+
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{CameraUpdateSystems, ScalingMode, Viewport};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::sprite_render::{Material2dPlugin, MeshMaterial2d};
+use pinger_agent_protocol::ConsoleView;
+use pinger_core::units::FIXED_TICK_HZ;
+
+pub use backdrop::{ConsoleMaterial, ConsoleParams};
+pub use draw::{Align, Draw, Draws};
+pub use layout::{ConsoleLayout, Instrument, Slot};
+pub use readouts::readout_glass;
+pub use slowscan::{SlowScan, SlowScanMaterial, SlowScanParams};
+
+use crate::crt::{CrtCamera, CrtPrimaryView, CrtTuning};
+use crate::flow::GameText;
+use crate::palette::{self, Palette};
+use crate::perception::fathometer::Fathometer;
+use crate::perception::{ConsoleFocus, Guidance, GuidanceTuning, HudState};
+use crate::sim::SimTick;
+use crate::state::AppState;
+use crate::tuning::Tuned;
+
+/// Camera order of the backdrop: before the CRT (`crt::CRT_CAMERA_ORDER`).
+pub const BACKDROP_CAMERA_ORDER: isize = -3;
+/// Render layer of the backdrop's camera and quad.
+pub const BACKDROP_RENDER_LAYER: usize = 11;
+/// Seconds a change of view takes (eased).
+pub const TRANSITION_S: f32 = 0.22;
+
+/// Whether the console is built in `app`: where the HUD was (a real
+/// window, or a replay rendered offscreen), with window and UI plugins.
+pub fn console_wanted(app: &App) -> bool {
+    let mode = app.world().get_resource::<crate::RuntimeMode>().copied();
+    let replay = app.world().contains_resource::<crate::runtime::ReplayRun>();
+    let wanted = match mode {
+        Some(crate::RuntimeMode::Windowed) => true,
+        Some(crate::RuntimeMode::HeadlessGpu) => replay,
+        _ => false,
+    };
+    wanted
+        && app.is_plugin_added::<bevy::window::WindowPlugin>()
+        && app.is_plugin_added::<bevy::ui::UiPlugin>()
+        && app.get_sub_app(RenderApp).is_some()
+}
+
+/// The console as drawn this frame: present only in a dive where the
+/// console is built. Every instrument places itself from [`Self::layout`].
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct ConsoleScreen {
+    /// The layout drawn now (part way through a change of view).
+    pub layout: ConsoleLayout,
+    /// The layout of the view in force (where a change ends).
+    pub target: ConsoleLayout,
+    /// Physical pixels per logical pixel of the target.
+    pub scale: f32,
+    from: ConsoleLayout,
+    started_s: f32,
+}
+
+impl ConsoleScreen {
+    /// The console settled in `view` on a target of `size` logical pixels.
+    pub fn new(size: Vec2, view: ConsoleView, scale: f32, now_s: f32) -> Self {
+        let l = ConsoleLayout::new(size, view);
+        Self {
+            layout: l,
+            target: l,
+            scale,
+            from: l,
+            started_s: now_s - TRANSITION_S,
+        }
+    }
+
+    /// Advance to `now_s` with the target `size` and `view` in force: a
+    /// new view starts an eased change from what is drawn now; a new size
+    /// snaps.
+    pub fn advance(&mut self, size: Vec2, view: ConsoleView, scale: f32, now_s: f32) {
+        self.scale = scale;
+        if size != self.target.viewport {
+            *self = Self::new(size, view, scale, now_s);
+            return;
+        }
+        if view != self.target.view {
+            self.from = self.layout;
+            self.target = ConsoleLayout::new(size, view);
+            self.started_s = now_s;
+        }
+        let t = ((now_s - self.started_s) / TRANSITION_S).clamp(0.0, 1.0);
+        self.layout = ConsoleLayout::lerp(&self.from, &self.target, layout::ease(t));
+    }
+
+    /// A slot's rect in physical pixels of the target.
+    pub fn physical(&self, r: Rect) -> Rect {
+        Rect::from_corners(r.min * self.scale, r.max * self.scale)
+    }
+}
+
+/// System sets of the console, in `PostUpdate` (before the cameras and UI
+/// lay out).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ConsoleSystems {
+    /// [`ConsoleScreen`] is up to date after this.
+    Layout,
+    /// The instruments place themselves in their slots.
+    Place,
+}
+
+/// The backdrop's camera.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BackdropCamera;
+
+/// The backdrop's quad.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BackdropQuad;
+
+/// The comms screen's picture node.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct CommsPicture;
+
+/// The comms still: the portrait, or the placeholder card.
+#[derive(Resource, Debug, Clone)]
+pub struct CommsStill(pub Handle<Image>);
+
+/// The slow-scan receiver of the dive.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct SlowScanState(pub SlowScan);
+
+/// Draws the console in a dive. Part of the presentation plugin; builds
+/// nothing unless [`console_wanted`].
+pub struct ConsolePlugin;
+
+impl Plugin for ConsolePlugin {
+    fn build(&self, app: &mut App) {
+        if !console_wanted(app) {
+            return;
+        }
+        app.add_plugins((
+            Material2dPlugin::<ConsoleMaterial>::default(),
+            UiMaterialPlugin::<SlowScanMaterial>::default(),
+        ))
+        .init_resource::<Draws>()
+        .configure_sets(
+            PostUpdate,
+            (ConsoleSystems::Layout, ConsoleSystems::Place)
+                .chain()
+                .before(CameraUpdateSystems),
+        )
+        .add_systems(Startup, load_still)
+        .add_systems(OnEnter(AppState::Dive), spawn_console)
+        .add_systems(OnExit(AppState::Dive), leave_console)
+        .add_systems(
+            PostUpdate,
+            (
+                update_screen.in_set(ConsoleSystems::Layout),
+                (
+                    place_crt,
+                    update_backdrop,
+                    update_picture,
+                    (fill_readouts, draw::apply_draws).chain(),
+                )
+                    .in_set(ConsoleSystems::Place),
+            )
+                .run_if(in_state(AppState::Dive)),
+        );
+    }
+}
+
+/// `Startup`: the portrait if it is there, else the placeholder card.
+fn load_still(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
+    let still = if slowscan::portrait_exists() {
+        assets.load(slowscan::PORTRAIT_PATH)
+    } else {
+        info!(
+            "console: no {}, showing the test card",
+            slowscan::PORTRAIT_PATH
+        );
+        images.add(slowscan::placeholder_image())
+    };
+    commands.insert_resource(CommsStill(still));
+}
+
+/// `OnEnter(Dive)`: the backdrop's camera and quad, the comms picture node,
+/// a fresh receiver and the text font.
+fn spawn_console(
+    mut commands: Commands,
+    tick: Res<SimTick>,
+    still: Res<CommsStill>,
+    font: Option<Res<crate::presentation::HudFontHandle>>,
+    assets: Res<AssetServer>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut backdrops: ResMut<Assets<ConsoleMaterial>>,
+    mut pictures: ResMut<Assets<SlowScanMaterial>>,
+) {
+    commands.spawn((
+        Name::new("console backdrop camera"),
+        Camera2d,
+        Camera {
+            order: BACKDROP_CAMERA_ORDER,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed {
+                width: 1.0,
+                height: 1.0,
+            },
+            ..OrthographicProjection::default_2d()
+        }),
+        Msaa::Off,
+        RenderLayers::layer(BACKDROP_RENDER_LAYER),
+        BackdropCamera,
+        DespawnOnExit(AppState::Dive),
+    ));
+    commands.spawn((
+        Name::new("console backdrop"),
+        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
+        MeshMaterial2d(backdrops.add(ConsoleMaterial {
+            params: ConsoleParams::default(),
+        })),
+        Transform::default(),
+        RenderLayers::layer(BACKDROP_RENDER_LAYER),
+        BackdropQuad,
+        DespawnOnExit(AppState::Dive),
+    ));
+    commands.spawn((
+        Name::new("comms picture"),
+        Node {
+            position_type: PositionType::Absolute,
+            display: Display::None,
+            ..default()
+        },
+        MaterialNode(pictures.add(SlowScanMaterial {
+            params: SlowScanParams::default(),
+            picture: still.0.clone(),
+        })),
+        CommsPicture,
+        DespawnOnExit(AppState::Dive),
+    ));
+    commands.insert_resource(SlowScanState(SlowScan::new(tick.0)));
+    let font = font.map_or_else(|| assets.load(crate::hud::HUD_FONT), |f| f.0.clone());
+    commands.insert_resource(draw::ConsoleFont(font));
+}
+
+/// `OnExit(Dive)`: the scope back to the whole target.
+fn leave_console(mut commands: Commands, mut cameras: Query<&mut Camera, With<CrtCamera>>) {
+    commands.remove_resource::<ConsoleScreen>();
+    for mut camera in &mut cameras {
+        camera.viewport = None;
+        camera.clear_color = ClearColorConfig::Custom(Color::BLACK);
+    }
+}
+
+/// The size of the UI's target (logical pixels) and its scale factor.
+fn ui_target(cameras: &Query<&Camera, With<IsDefaultUiCamera>>) -> Option<(Vec2, f32)> {
+    cameras.iter().find_map(|c| {
+        Some((
+            c.logical_target_size()?,
+            c.target_scaling_factor().unwrap_or(1.0),
+        ))
+    })
+}
+
+/// `PostUpdate` (dive): bring [`ConsoleScreen`] up to the view in force.
+fn update_screen(
+    mut commands: Commands,
+    focus: Option<Res<ConsoleFocus>>,
+    time: Res<Time>,
+    ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
+    screen: Option<ResMut<ConsoleScreen>>,
+) {
+    let Some((size, scale)) = ui_target(&ui_cameras) else {
+        return;
+    };
+    let view = focus.map_or(ConsoleView::Console, |f| f.0);
+    let now = time.elapsed_secs();
+    match screen {
+        Some(mut s) => s.advance(size, view, scale, now),
+        None => commands.insert_resource(ConsoleScreen::new(size, view, scale, now)),
+    }
+}
+
+/// `PostUpdate` (dive): the scope's camera draws into the sonar's screen
+/// only, over the backdrop (no clear: a clear wipes the whole target).
+fn place_crt(
+    screen: Option<Res<ConsoleScreen>>,
+    primary: Option<Res<CrtPrimaryView>>,
+    mut cameras: Query<&mut Camera, With<CrtCamera>>,
+) {
+    let (Some(screen), Some(primary)) = (screen, primary) else {
+        return;
+    };
+    let Ok(mut camera) = cameras.get_mut(primary.0) else {
+        return;
+    };
+    let target = screen.target.viewport * screen.scale;
+    let r = screen.physical(screen.layout.slot(Instrument::Sonar).screen);
+    let min = r.min.max(Vec2::ZERO).min(target - 1.0).round();
+    let max = r.max.min(target).max(min + 1.0).round();
+    let (position, size) = (min.as_uvec2(), (max - min).max(Vec2::ONE).as_uvec2());
+    let same = camera
+        .viewport
+        .as_ref()
+        .is_some_and(|v| v.physical_position == position && v.physical_size == size);
+    if !same {
+        camera.viewport = Some(Viewport {
+            physical_position: position,
+            physical_size: size,
+            ..default()
+        });
+    }
+    if !matches!(camera.clear_color, ClearColorConfig::None) {
+        camera.clear_color = ClearColorConfig::None;
+    }
+}
+
+/// `PostUpdate` (dive): the backdrop's uniform for the layout drawn now.
+fn update_backdrop(
+    screen: Option<Res<ConsoleScreen>>,
+    tuned: Option<Res<Tuned<Palette>>>,
+    quads: Query<&MeshMaterial2d<ConsoleMaterial>, With<BackdropQuad>>,
+    mut materials: ResMut<Assets<ConsoleMaterial>>,
+) {
+    let Some(screen) = screen else {
+        return;
+    };
+    let palette = palette::in_force(tuned.as_deref());
+    let map = ConsoleLayout::new(screen.target.viewport, ConsoleView::Console);
+    let params = ConsoleParams::build(&screen.layout, &map, screen.scale, &palette);
+    for quad in &quads {
+        if materials.get(&quad.0).is_some_and(|m| m.params != params)
+            && let Some(mut m) = materials.get_mut(&quad.0)
+        {
+            m.params = params;
+        }
+    }
+}
+
+/// `PostUpdate` (dive): the comms picture in its screen, the receiver
+/// stepped with the link.
+fn update_picture(
+    screen: Option<Res<ConsoleScreen>>,
+    tuned: Option<Res<Tuned<Palette>>>,
+    guidance: Option<Res<Guidance>>,
+    tick: Res<SimTick>,
+    mut scan: ResMut<SlowScanState>,
+    mut nodes: Query<(&mut Node, &MaterialNode<SlowScanMaterial>), With<CommsPicture>>,
+    mut materials: ResMut<Assets<SlowScanMaterial>>,
+) {
+    let Some(screen) = screen else {
+        return;
+    };
+    let link = guidance
+        .as_deref()
+        .and_then(|g| g.fix.as_ref())
+        .is_none_or(|f| f.link);
+    let frame = scan.0.step(tick.0, link);
+    let palette = palette::in_force(tuned.as_deref());
+    let r = screen.layout.slot(Instrument::Comms).screen;
+    for (mut node, material) in &mut nodes {
+        let want = (
+            Display::Flex,
+            Val::Px(r.min.x),
+            Val::Px(r.min.y),
+            Val::Px(r.width()),
+            Val::Px(r.height()),
+        );
+        if (node.display, node.left, node.top, node.width, node.height) != want {
+            (node.display, node.left, node.top, node.width, node.height) = want;
+        }
+        // Wraps after ~2 years at 60 Hz; only feeds the noise.
+        let params = SlowScanParams::build(&frame, tick.0 as u32, &palette);
+        if materials
+            .get(&material.0)
+            .is_some_and(|m| m.params != params)
+            && let Some(mut m) = materials.get_mut(&material.0)
+        {
+            m.params = params;
+        }
+    }
+}
+
+/// `PostUpdate` (dive): this frame's readouts into [`Draws`].
+#[allow(clippy::too_many_arguments)]
+fn fill_readouts(
+    screen: Option<Res<ConsoleScreen>>,
+    hud: Res<HudState>,
+    tuned: Option<Res<Tuned<Palette>>>,
+    guidance: Option<Res<Guidance>>,
+    guidance_tuning: Option<Res<Tuned<GuidanceTuning>>>,
+    text: Option<Res<GameText>>,
+    fathometer: Option<Res<Fathometer>>,
+    resources: Option<Res<Tuned<pinger_vessel::ResourceTuning>>>,
+    crt: Res<Tuned<CrtTuning>>,
+    scan: Res<SlowScanState>,
+    tick: Res<SimTick>,
+    mut draws: ResMut<Draws>,
+) {
+    let Some(screen) = screen else {
+        return;
+    };
+    let palette = palette::in_force(tuned.as_deref());
+    let colours = readouts::Colours::new(&palette);
+    let gt = guidance_tuning.as_deref().map(|t| t.0).unwrap_or_default();
+    let fallback = GameText::default();
+    let comms_text = &text.as_deref().unwrap_or(&fallback).comms;
+    let fix = guidance.as_deref().and_then(|g| g.fix.as_ref());
+    let frame = scan.0.frame();
+    let comms = readouts::CommsReadout {
+        speaker: comms_text.speaker.clone(),
+        call: fix.map(|f| f.call.clone()),
+        fix: fix.map_or_else(String::new, |f| {
+            crate::guidance::fix_line(f, tick.0, comms_text)
+        }),
+        link: fix.is_none_or(|f| f.link),
+        fresh: fix.is_some_and(|f| {
+            tick.0.saturating_sub(f.call_tick) as f32 <= gt.call_bright_s * FIXED_TICK_HZ as f32
+        }),
+        stale: fix.is_some_and(|f| f.fix_age_s(tick.0) > gt.stale_s),
+        signal: if frame.link { frame.quality_now } else { 0.0 },
+    };
+    let fathometer = fathometer
+        .as_deref()
+        .map_or_else(readouts::FathometerReadout::default, |f| {
+            let s = f.state();
+            readouts::FathometerReadout {
+                above_m: s.clearance_up_m,
+                below_m: s.clearance_down_m,
+                ceiling_warning: s.ceiling_warning,
+                floor_warning: s.floor_warning,
+                leg_m: guidance.as_deref().and_then(crate::fathometer::leg_depth_m),
+                layer_above_m: s.layer_above_m,
+                layer_below_m: s.layer_below_m,
+            }
+        });
+    let resources = resources
+        .as_deref()
+        .map(|t| t.0.clone())
+        .unwrap_or_default();
+    let range = |close: bool| crt.for_range(close).range_m().round() as u16;
+    let data = readouts::ConsoleData {
+        hud: &hud,
+        comms,
+        fathometer,
+        gauges: readouts::gauges(&hud, &resources),
+        ranges_m: [range(false), range(true)],
+    };
+    draws.0 = readouts::all(&screen.layout, &data, &colours);
+}

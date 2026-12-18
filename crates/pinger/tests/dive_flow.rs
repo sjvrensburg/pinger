@@ -514,7 +514,7 @@ fn a_whole_run_is_deterministic_and_replays() {
 // --- GPU --------------------------------------------------------------------
 
 /// The briefing card, a death-sequence frame and the debrief card draw in
-/// `headless-gpu`: black cards with scope-green text, and a dying scope.
+/// `headless-gpu`: dark cards with screen-colour text (the palette), and a dying scope.
 /// `PINGER_FLOW_PNG_DIR=dir` keeps `briefing.png`, `death.png` and
 /// `debrief.png` there.
 #[test]
@@ -581,14 +581,16 @@ fn gpu_briefing_and_debrief_screens_draw() {
         }
         image::open(&path).expect("screenshot saved").to_rgb8()
     };
+    // Screen-colour (teal phosphor, `Palette::screen`) text on the dark
+    // glass (`Palette::screen_face`, deep navy: every channel under 60).
     let card_stats = |shot: &image::RgbImage| {
         let (mut green, mut lit) = (0usize, 0usize);
         for p in shot.pixels() {
-            let [r, g, b] = p.0;
-            if r > 30 || g > 30 || b > 30 {
+            let [r, g, b] = p.0.map(u16::from);
+            if r > 60 || g > 60 || b > 60 {
                 lit += 1;
             }
-            if g > 120 && g > 2 * r && g > b {
+            if g > 120 && g > 2 * r && b > 2 * r {
                 green += 1;
             }
         }
@@ -618,8 +620,8 @@ fn gpu_briefing_and_debrief_screens_draw() {
     assert_eq!(cards(&mut app), 1, "the briefing card is up");
     let shot = shoot(&mut app, "briefing.png");
     let (green, lit, total) = card_stats(&shot);
-    assert!(green > 2000, "scope-green text: {green} px");
-    assert!(lit < total / 5, "a black card: {lit} of {total} px lit");
+    assert!(green > 2000, "screen-colour text: {green} px");
+    assert!(lit < total / 5, "a dark card: {lit} of {total} px lit");
 
     push(
         &mut app,
@@ -651,6 +653,6 @@ fn gpu_briefing_and_debrief_screens_draw() {
     assert_eq!(cards(&mut app), 1, "the debrief card is up");
     let shot = shoot(&mut app, "debrief.png");
     let (green, lit, total) = card_stats(&shot);
-    assert!(green > 2000, "scope-green text: {green} px");
-    assert!(lit < total / 5, "a black card: {lit} of {total} px lit");
+    assert!(green > 2000, "screen-colour text: {green} px");
+    assert!(lit < total / 5, "a dark card: {lit} of {total} px lit");
 }

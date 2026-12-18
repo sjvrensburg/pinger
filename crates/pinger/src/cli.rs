@@ -47,6 +47,8 @@ usage: pinger [options]
   --paused                replay viewer: start paused
   --export-frames DIR     with --headless gpu --replay: write the viewer's frames (scope +
                           map + notes) as DIR/frame_000000.png, ... (default 1280x720)
+  --export-player-view    with --export-frames: the player's screen alone (the cockpit
+                          console) at the whole --screen-size, no viewer status, map or notes
   --export-audio OUT.wav  with --export-frames: also write the game's sound over the exported
                           ticks (48 kHz stereo WAV, the shipped mix, rendered offline with no
                           audio device). Real time only: --export-speed is then 1
@@ -131,6 +133,10 @@ pub struct ExportOptions {
     /// `--export-audio FILE`: also write the game's sound over the same
     /// ticks as a WAV (Q252). Real time only (`speed` is then 1).
     pub audio: Option<PathBuf>,
+    /// `--export-player-view`: the player's screen alone, at the whole
+    /// `--screen-size` (the cockpit console, Q278), without the viewer's
+    /// status bar, map and notes.
+    pub player_view: bool,
 }
 
 /// Default `--export-fps`.
@@ -259,6 +265,7 @@ impl LaunchOptions {
         let mut export_from = None;
         let mut export_to = None;
         let mut export_audio: Option<PathBuf> = None;
+        let mut export_player = false;
         let mut args = args.into_iter().map(Into::into);
         while let Some(arg) = args.next() {
             let mut value = |flag: &'static str| args.next().ok_or(CliError::MissingValue(flag));
@@ -314,6 +321,7 @@ impl LaunchOptions {
                 "--paused" => opts.viewer.paused = true,
                 "--export-frames" => export_dir = Some(value("--export-frames")?.into()),
                 "--export-audio" => export_audio = Some(value("--export-audio")?.into()),
+                "--export-player-view" => export_player = true,
                 "--export-fps" => {
                     let v = value("--export-fps")?;
                     export_fps = Some(
@@ -401,6 +409,7 @@ impl LaunchOptions {
             ));
         }
         let export_flags = export_fps.is_some()
+            || export_player
             || export_audio.is_some()
             || export_speed.is_some()
             || export_from.is_some()
@@ -418,12 +427,13 @@ impl LaunchOptions {
                     from_tick: export_from.unwrap_or(0),
                     to_tick: export_to,
                     audio: export_audio,
+                    player_view: export_player,
                 });
             }
             None if export_flags => {
                 return Err(CliError::Conflict(
-                    "--export-fps, --export-speed, --export-audio, --export-from-s and --export-to-s \
-                     need --export-frames",
+                    "--export-fps, --export-speed, --export-audio, --export-player-view, --export-from-s \
+                     and --export-to-s need --export-frames",
                 ));
             }
             None => {}
@@ -833,8 +843,12 @@ mod tests {
                 from_tick: 0,
                 to_tick: None,
                 audio: None,
+                player_view: false,
             })
         );
+        let o = parse("--headless gpu --replay r --export-frames f --export-player-view")
+            .expect("valid");
+        assert!(o.export.expect("export").player_view);
         let o = parse(
             "--headless gpu --replay r --export-frames f --export-fps 24 --export-speed 8 \
              --export-from-s 10 --export-to-s 20.5 --screen-size 640x360",
@@ -859,6 +873,7 @@ mod tests {
             "--headless gpu --ticks 5 --export-frames f",
             "--replay r --export-frames f",
             "--headless gpu --replay r --export-fps 30",
+            "--headless gpu --replay r --export-player-view",
             "--headless gpu --replay r --export-frames f --export-from-s 9 --export-to-s 9",
             "--headless gpu --replay r --export-frames f --record x",
         ] {

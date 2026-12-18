@@ -327,6 +327,41 @@
         "commands"
       ]
     },
+    "ConsoleView": {
+      "description": "What the cockpit console shows (Q270): the whole console, or one\ninstrument large with the others as small tiles beside it.",
+      "oneOf": [
+        {
+          "description": "Every instrument at its place on the console (a dive starts here).",
+          "type": "string",
+          "const": "console"
+        },
+        {
+          "description": "The sonar scope.",
+          "type": "string",
+          "const": "sonar"
+        },
+        {
+          "description": "The passive bearing-time record.",
+          "type": "string",
+          "const": "btr"
+        },
+        {
+          "description": "The fathometer strip.",
+          "type": "string",
+          "const": "fathometer"
+        },
+        {
+          "description": "The comms screen: Moss's picture and calls.",
+          "type": "string",
+          "const": "comms"
+        },
+        {
+          "description": "Trim, CO2 and life support.",
+          "type": "string",
+          "const": "systems"
+        }
+      ]
+    },
     "CrossingDirection": {
       "description": "Which way the sub went through a thermocline (P5-04).",
       "oneOf": [
@@ -1325,6 +1360,11 @@
           "description": "Trim lever.",
           "$ref": "#/$defs/TrimSetting",
           "default": "neutral"
+        },
+        "view": {
+          "description": "Which view of the cockpit console is up (Q270): the whole console or\none instrument large (`PilotAction::Focus` changes it). Every other\nfield is there whatever the view.",
+          "$ref": "#/$defs/ConsoleView",
+          "default": "console"
         },
         "warnings": {
           "description": "Lit alarms, at most one per kind (its worst level), in kind order.",
@@ -2998,6 +3038,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Bring an instrument of the console up large, or go back to the whole\nconsole (Q270): which view the player looks at. Presentation only: it\nchanges nothing in the water or the sub, makes no sound and does not\ndisturb the manipulator arm. It is recorded so a replay shows what the\nplayer watched; `HudFrame.view` says which view is up. Agents never\nneed it: the observation carries every instrument in every view.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "focus"
+            },
+            "view": {
+              "description": "The view to bring up.",
+              "$ref": "#/$defs/ConsoleView"
+            }
+          },
+          "required": [
+            "type",
+            "view"
           ]
         }
       ]

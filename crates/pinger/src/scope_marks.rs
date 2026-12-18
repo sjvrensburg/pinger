@@ -22,7 +22,7 @@ use pinger_core::units::CELL_SIZE_M;
 
 use crate::crt::{CrtLayout, CrtTuning};
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
-use crate::palette;
+use crate::palette::Palette;
 use crate::perception::ScopeRange;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -130,7 +130,7 @@ fn spawn_marks(mut commands: Commands, assets: Res<AssetServer>) {
                 font_size: FontSize::Px(14.0),
                 ..default()
             },
-            TextColor(palette::PHOSPHOR_DIM),
+            TextColor(Palette::default().screen_dim.color()),
             TextLayout::no_wrap(),
             Node {
                 position_type: PositionType::Absolute,
@@ -152,7 +152,21 @@ fn draw_marks(
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut marks: Query<(&ScopeMark, &mut Node, &mut Text, &mut TextFont)>,
+    console: Option<Res<crate::console::ConsoleScreen>>,
 ) {
+    // On the console (Q270) the lettering follows the sonar's panel, and a
+    // tile is too small for it.
+    let slot = console
+        .as_deref()
+        .map(|c| *c.layout.slot(crate::console::Instrument::Sonar));
+    if slot.is_some_and(|s| s.tile) {
+        for (_, mut node, _, _) in &mut marks {
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
+        }
+        return;
+    }
     let Some(size) = ui_cameras
         .iter()
         .find_map(Camera::logical_target_size)
@@ -164,7 +178,10 @@ fn draw_marks(
         return;
     };
     let crt = range.of(&crt);
-    let font_px = (0.85 * HudLayout::new(&hud, &layout).font_px).max(8.0);
+    let font_px = match slot {
+        Some(s) => (0.8 * s.font_px).round().max(10.0),
+        None => (0.85 * HudLayout::new(&hud, &layout).font_px).max(8.0),
+    };
     // The glyph box of the HUD font: about half an em wide.
     let (glyph_w, glyph_h) = (0.5 * font_px, font_px);
     let bearings = labelled_bearings(&crt);

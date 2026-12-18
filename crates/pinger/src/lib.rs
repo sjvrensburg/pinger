@@ -25,8 +25,9 @@
 //!   the sub's fixed-tick model (P2-08); its sounds go into the
 //!   [`emission::SoundEmitted`] stream.
 //!
-//! * [`hud::HudPlugin`] (part of the presentation plugin, windowed only): the
-//!   cockpit readouts drawn from [`perception::HudState`] (P2-12).
+//! * [`console::ConsolePlugin`] (part of the presentation plugin, windowed
+//!   or a replay export): the cockpit console (Q270), its readouts drawn
+//!   from [`perception::HudState`].
 //!
 //! * [`input`]: keyboard and gamepad → commands (`bevy_enhanced_input`,
 //!   P2-08), only where a human can press keys.
@@ -74,6 +75,7 @@ pub mod audio;
 pub mod campaign;
 pub mod cli;
 pub mod command;
+pub mod console;
 pub mod crt;
 pub mod determinism;
 pub mod emission;

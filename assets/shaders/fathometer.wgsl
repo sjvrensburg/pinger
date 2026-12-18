@@ -21,7 +21,7 @@
 //
 // Nothing reads the wall clock: shimmer and noise use `frame` (the fixed tick).
 
-// keep in sync with pinger::fathometer::params::FathometerParams (1248 bytes)
+// keep in sync with pinger::fathometer::params::FathometerParams (1264 bytes)
 struct FathometerParams {
     green: vec4<f32>,
     dim: vec4<f32>,
@@ -29,6 +29,7 @@ struct FathometerParams {
     danger: vec4<f32>,
     warm: vec4<f32>,
     cold: vec4<f32>,
+    face: vec4<f32>,
     thermoclines: vec4<f32>,
     range_top_m: f32,
     range_bottom_m: f32,
@@ -146,8 +147,8 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let ceiling_warn = (params.warnings & WARN_CEILING) != 0u;
     let floor_warn = (params.warnings & WARN_FLOOR) != 0u;
 
-    // Background: faint phosphor floor and scanlines.
-    var col = params.dim.rgb * 0.06;
+    // Background: the navy glass (Q270), a faint phosphor floor and scanlines.
+    var col = params.face.rgb + params.dim.rgb * 0.06;
 
     // Water layers: the layer's tint over the whole strip, a hard edge at
     // each thermocline. Cold layers are also hatched with short dashes, so

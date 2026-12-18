@@ -631,7 +631,7 @@ fn fresh_apps_start_with_the_clock_running() {
 
 // --- GPU ----------------------------------------------------------------------
 
-/// The menus draw in `headless-gpu`: cards with scope-green text, the
+/// The menus draw in `headless-gpu`: cards with screen-colour text, the
 /// pause card translucent over the held scope. `PINGER_MENU_PNG_DIR=dir`
 /// keeps `settings.png`, `controls.png`, `credits.png` and `paused.png`.
 #[test]
@@ -700,11 +700,12 @@ fn gpu_menus_draw() {
         }
         image::open(&path).expect("screenshot saved").to_rgb8()
     };
+    // Screen-colour (teal, `Palette::screen`) pixels.
     let green = |shot: &image::RgbImage| {
         shot.pixels()
             .filter(|p| {
-                let [r, g, b] = p.0;
-                g > 60 && g > 2 * r && g > b
+                let [r, g, b] = p.0.map(u16::from);
+                g > 60 && g > 2 * r && b > 2 * r
             })
             .count()
     };
@@ -732,7 +733,7 @@ fn gpu_menus_draw() {
         }
         assert_eq!(cards(&mut app), 1, "{name}: one card");
         let shot = shoot(&mut app, name);
-        assert!(green(&shot) > 2000, "{name}: scope-green text");
+        assert!(green(&shot) > 2000, "{name}: screen-colour text");
     }
     // Into a dive, ping, pause.
     assert!(!pinger::flow::clock_held(app.world()));
