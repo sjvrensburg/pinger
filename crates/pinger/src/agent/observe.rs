@@ -211,6 +211,7 @@ pub fn cargo_frame(c: crate::recorders::HudCargo) -> CargoFrame {
         },
         arm_pct: c.arm_pct,
         at_buoy: c.at_buoy,
+        dock_ready: c.dock_ready,
         docking_pct: c.docking_pct,
     }
 }

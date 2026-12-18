@@ -406,6 +406,7 @@ fn cockpit_words() {
         arm,
         arm_pct: 40,
         at_buoy,
+        dock_ready: at_buoy && aboard == 3,
         docking_pct,
     };
     assert_eq!(
@@ -422,6 +423,10 @@ fn cockpit_words() {
     );
     assert_eq!(
         cargo_prompt(&c(ArmLamp::Idle, None, false, true, 2)).as_deref(),
+        Some("BUOY: ARM TO DOCK")
+    );
+    assert_eq!(
+        cargo_prompt(&c(ArmLamp::Idle, None, false, true, 3)).as_deref(),
         Some("AT BUOY: HOLD STILL")
     );
     assert_eq!(cargo_prompt(&c(ArmLamp::Idle, None, false, false, 2)), None);

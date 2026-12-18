@@ -307,7 +307,8 @@ fn cargo_line(c: HudCargo) -> HudLine {
 
 /// The arm / buoy prompt (P6-02), the most urgent first: the arm working or
 /// its last result, docking, a recorder in reach, at the buoy with nothing
-/// to deliver.
+/// to deliver, with part of the contract (the arm hooks the line, Q242) or
+/// ready to dock.
 fn prompt_line(c: HudCargo) -> HudLine {
     let (text, tone) = match c.arm {
         ArmLamp::Working => (format!("ARM WORKING {:>3}%", c.arm_pct), Tone::Normal),
@@ -318,6 +319,7 @@ fn prompt_line(c: HudCargo) -> HudLine {
             Some(p) => (format!("DOCKING {p:>3}%"), Tone::Normal),
             None if c.in_reach => ("RECORDER IN REACH".into(), Tone::Normal),
             None if c.at_buoy && c.recorders == 0 => ("BUOY: NO RECORDERS".into(), Tone::Dim),
+            None if c.at_buoy && !c.dock_ready => ("BUOY: ARM TO DOCK".into(), Tone::Normal),
             None if c.at_buoy => ("AT BUOY: HOLD STILL".into(), Tone::Normal),
             None => return HudLine::blank(),
         },
@@ -572,6 +574,7 @@ mod tests {
                 arm: ArmLamp::Working,
                 arm_pct: 100,
                 at_buoy: true,
+                dock_ready: true,
                 docking_pct: Some(100),
             }),
         }
@@ -671,6 +674,8 @@ mod tests {
         );
         c.in_reach = false;
         assert_eq!(prompt_of(&mut hud, c).0, "AT BUOY: HOLD STILL");
+        c.dock_ready = false;
+        assert_eq!(prompt_of(&mut hud, c).0, "BUOY: ARM TO DOCK");
         c.recorders = 0;
         assert_eq!(
             prompt_of(&mut hud, c),

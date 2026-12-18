@@ -206,8 +206,13 @@
           "type": "boolean",
           "default": false
         },
+        "dock_ready": {
+          "description": "At the buoy and holding still would dock. True by itself with the\nwhole contract aboard; with part of it only after a `Manipulator`\nat the buoy with no recorder in reach (the arm hooks the buoy's\nline, Q242), until the hull leaves the buoy.",
+          "type": "boolean",
+          "default": false
+        },
         "docking_pct": {
-          "description": "Docking at the buoy, whole percent: present while the sub holds\nstill at the dock with at least one recorder aboard; at 100 the dive\nends in extraction.",
+          "description": "Docking at the buoy, whole percent: present while the sub holds\nstill at the dock with `dock_ready`; at 100 the dive\nends in extraction.",
           "type": [
             "integer",
             "null"

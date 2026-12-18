@@ -457,11 +457,14 @@ then dock at the extraction buoy.
   still for 3 s: throttle and yaw within 0.05 of 0 and no other action (trim and the switches are
   fine), or the arm cancels. It whines while it works (`manipulator.whine`, a self cue; creatures hear
   it). A recovered recorder stops beaconing.
-- **Docking:** within 8 m of the buoy, at most 0.3 m/s, with at least one recorder aboard and the arm
-  idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`).
+- **Docking:** within 8 m of the buoy, at most 0.3 m/s, with the dock ready and the arm
+  idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`). The dock is ready by itself
+  with the whole contract aboard. With part of it (at least one recorder), send `Manipulator` at the buoy
+  with no recorder in reach: the arm hooks the buoy's line and the dock is ready until the hull leaves
+  the buoy (Q242).
 - **`hud.cargo`** (fair, during a dive): `recorders_aboard`, `recorders_total`, `in_reach` (the arm
   would start), `arm` (`idle`, `working`, `recovered`, `cancelled`, `nothing_in_reach`; the last three
-  for 2 s after the event), `arm_pct`, `at_buoy`, `docking_pct` (while docking).
+  for 2 s after the event), `arm_pct`, `at_buoy`, `dock_ready` (holding still would dock), `docking_pct` (while docking).
 
 ## Files
 

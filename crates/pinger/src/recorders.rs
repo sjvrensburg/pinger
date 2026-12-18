@@ -65,15 +65,22 @@
 //! sent with the throttle open cancels at once. More `Manipulator`s while
 //! it works change nothing.
 //!
-//! # Docking (open question Q124)
+//! # Docking (open questions Q124, Q242)
 //! The sub is **at the buoy** while its hull centre is within
 //! `dock_radius_m` (8 m) of it. It **docks** while at the buoy, moving no
-//! faster than `dock_max_speed_mps` (0.3 m/s, nearly still), with at least
-//! one recorder aboard, the arm not working and the dive not over: `dock_s`
+//! faster than `dock_max_speed_mps` (0.3 m/s, nearly still), with the dock
+//! **ready**, the arm not working and the dive not over: `dock_s`
 //! (5 s) of that in a row ends the dive by extraction ([`ExtractionRequested`] with the
 //! recorders aboard), and P6-01's flow shows the extraction screen and the
 //! debrief. Leaving the dock or speeding up starts the count again. With no
 //! recorder aboard nothing happens (the HUD says so).
+//!
+//! The dock is ready by itself only with the **whole contract** aboard
+//! (Q242). With part of it, leaving early is the pilot's choice: a
+//! `Manipulator` at the buoy with no recorder in reach **hooks the buoy's
+//! line**, and the dock is ready until the hull leaves the buoy. (Before,
+//! any sub that slowed beside the buoy with one recorder aboard was
+//! extracted, contract unfinished.)
 //!
 //! # Order and determinism
 //! `FixedUpdate`, in a dive:
@@ -404,6 +411,12 @@ pub struct RecorderState {
     pub notice: Option<ArmNotice>,
     /// Ticks docked in a row so far.
     pub dock_ticks: u64,
+    /// The recorders the contract asks for (`flow.ron` `recorders_contract`
+    /// when the dive began). 0: no contract, any haul is the whole of it.
+    pub contract: u32,
+    /// The pilot hooked the buoy's line with part of the contract aboard
+    /// (Q242). Cleared when the hull leaves the buoy.
+    pub dock_hooked: bool,
     /// The dock asked for the extraction (once).
     pub extraction_requested: bool,
 }
@@ -440,6 +453,22 @@ impl RecorderState {
     /// Recorders aboard.
     pub fn aboard(&self) -> u32 {
         self.recorders.iter().filter(|r| !r.waiting()).count() as u32
+    }
+
+    /// The whole contract is aboard: as many recorders as it asks for, or
+    /// all the sector holds if that is fewer (at least one).
+    pub fn haul_complete(&self) -> bool {
+        let want = match self.contract {
+            0 => 1,
+            n => n.min(self.recorders.len() as u32).max(1),
+        };
+        self.aboard() >= want
+    }
+
+    /// The dock would count a still hull at the buoy: something is aboard,
+    /// and it is the whole contract or the pilot hooked the line (Q242).
+    pub fn dock_ready(&self) -> bool {
+        self.aboard() >= 1 && (self.haul_complete() || self.dock_hooked)
     }
 
     /// The nearest recorder still on the floor within `reach_m` of `pos`
@@ -523,7 +552,16 @@ impl RecorderState {
                     return;
                 }
                 let Some(target) = sub.and_then(|p| self.in_reach(p, tuning.reach_m)) else {
-                    self.notify(ArmOutcome::NothingInReach, tick);
+                    // At the buoy with part of the contract: the arm hooks
+                    // the line, and the dock is ready (Q242).
+                    let hooks = self.aboard() >= 1
+                        && !self.haul_complete()
+                        && sub.is_some_and(|p| self.at_buoy(p, tuning));
+                    if hooks {
+                        self.dock_hooked = true;
+                    } else {
+                        self.notify(ArmOutcome::NothingInReach, tick);
+                    }
                     return;
                 };
                 if input {
@@ -584,8 +622,11 @@ impl RecorderState {
         if self.extraction_requested {
             return false;
         }
+        if !sub.is_some_and(|s| self.at_buoy(s.pos, tuning)) {
+            self.dock_hooked = false;
+        }
         let docking = !dead
-            && self.aboard() >= 1
+            && self.dock_ready()
             && !matches!(self.arm, Arm::Working { .. })
             && sub.is_some_and(|s| {
                 self.at_buoy(s.pos, tuning) && s.speed_mps <= tuning.dock_max_speed_mps
@@ -634,6 +675,8 @@ impl RecorderState {
             None => h.write(&[255]),
         };
         h.write_u64(self.dock_ticks)
+            .write_u64(u64::from(self.contract))
+            .write_bool(self.dock_hooked)
             .write_bool(self.extraction_requested);
     }
 }
@@ -683,6 +726,9 @@ pub struct HudCargo {
     pub arm_pct: u8,
     /// The hull is at the buoy's dock.
     pub at_buoy: bool,
+    /// At the buoy and the dock is ready: holding still docks. With part
+    /// of the contract aboard only after the arm hooked the line (Q242).
+    pub dock_ready: bool,
     /// Docking progress, whole percent, while docking.
     pub docking_pct: Option<u8>,
 }
@@ -719,6 +765,7 @@ impl HudCargo {
             arm,
             arm_pct: pct(state.arm_progress(tuning)),
             at_buoy: state.at_buoy(pos, tuning),
+            dock_ready: state.at_buoy(pos, tuning) && state.dock_ready(),
             docking_pct: state.dock_progress(tuning).map(pct),
         }
     }
@@ -804,7 +851,10 @@ fn place_recorders(
             flow.recorders_contract
         );
     }
-    commands.insert_resource(RecorderState::new(&sites.recorders, sites.buoy, tick.0));
+    commands.insert_resource(RecorderState {
+        contract: flow.recorders_contract,
+        ..RecorderState::new(&sites.recorders, sites.buoy, tick.0)
+    });
 }
 
 fn clear_recorders(mut commands: Commands) {
@@ -1079,6 +1129,73 @@ mod tests {
                 .all(|e| e.kind != EmissionKind::RecorderBeacon || e.pos.x != 0.0),
             "a recovered recorder is silent"
         );
+    }
+
+    #[test]
+    fn part_of_the_contract_docks_only_after_the_arm_hooks_the_line() {
+        let t = tuning();
+        let at_buoy = TrenchPos::new(0.0, 95.0, 52.0);
+        let still_at = |pos| {
+            Some(SubAtDock {
+                pos,
+                speed_mps: 0.0,
+            })
+        };
+        let mut s = RecorderState {
+            contract: 2,
+            ..state()
+        };
+        s.recorders[1].recovered_tick = Some(1);
+        assert!(!s.haul_complete() && !s.dock_ready());
+        for _ in 0..1000 {
+            assert!(
+                !s.dock_step(still_at(at_buoy), false, &t),
+                "idling beside the buoy"
+            );
+        }
+        assert_eq!(s.dock_progress(&t), None);
+        // The arm away from the buoy finds nothing and hooks nothing.
+        s.arm_step(
+            &press(),
+            Some(TrenchPos::new(0.0, 60.0, 50.0)),
+            false,
+            5,
+            &t,
+        );
+        assert!(!s.dock_hooked);
+        assert_eq!(
+            s.notice.map(|n| n.outcome),
+            Some(ArmOutcome::NothingInReach)
+        );
+        // At the buoy it hooks the line; the dock then counts.
+        s.notice = None;
+        s.arm_step(&press(), Some(at_buoy), false, 6, &t);
+        assert!(s.dock_hooked && s.dock_ready());
+        assert_eq!(s.notice, None);
+        assert!(!s.dock_step(still_at(at_buoy), false, &t));
+        assert_eq!(s.dock_ticks, 1);
+        // Leaving the buoy lets go of the line.
+        assert!(!s.dock_step(still_at(TrenchPos::new(0.0, 60.0, 50.0)), false, &t));
+        assert!(!s.dock_hooked);
+        for _ in 0..1000 {
+            assert!(!s.dock_step(still_at(at_buoy), false, &t));
+        }
+        // The whole contract docks by itself, and the arm hooks nothing.
+        s.recorders[0].recovered_tick = Some(2);
+        assert!(s.haul_complete());
+        s.arm_step(&press(), Some(at_buoy), false, 7, &t);
+        assert!(!s.dock_hooked);
+        for _ in 1..t.dock_ticks() {
+            assert!(!s.dock_step(still_at(at_buoy), false, &t));
+        }
+        assert!(s.dock_step(still_at(at_buoy), false, &t));
+        // With nothing aboard the arm at the buoy hooks nothing.
+        let mut s = RecorderState {
+            contract: 2,
+            ..state()
+        };
+        s.arm_step(&press(), Some(at_buoy), false, 8, &t);
+        assert!(!s.dock_hooked);
     }
 
     #[test]

@@ -466,6 +466,22 @@ fn one_recorder_docked_is_a_partial_extraction() {
     s.act(still());
     s.step(WORK_TICKS);
     assert_eq!(cargo(&s).recorders_aboard, 1);
+    // Q242: part of the contract does not dock by itself, however long the
+    // hull sits beside the buoy.
+    s.step(3 * DOCK_TICKS);
+    let c = cargo(&s);
+    assert!(
+        c.at_buoy && !c.dock_ready && c.docking_pct.is_none(),
+        "{c:?}"
+    );
+    assert_eq!(s.observe().screen, "dive");
+    // The arm hooks the buoy's line (no recorder is in reach any more).
+    s.act(arm());
+    s.step(1);
+    s.act(still());
+    let c = cargo(&s);
+    assert!(c.dock_ready && !c.in_reach, "{c:?}");
+    assert_eq!(c.arm, ArmLamp::Idle, "hooking is not a miss");
     s.step(DOCK_TICKS / 2);
     let c = cargo(&s);
     assert!(

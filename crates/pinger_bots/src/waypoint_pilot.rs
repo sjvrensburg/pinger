@@ -1017,8 +1017,13 @@ impl WaypointPilot {
             if !slow {
                 return rest;
             }
-            let start = task == LegTask::Recover && cargo.arm != ArmLamp::Working;
-            if start {
+            // At the buoy with part of the contract the dock waits for the
+            // arm to hook the line (Q242).
+            let hook = task == LegTask::Extract && cargo.recorders_aboard > 0 && !cargo.dock_ready;
+            let start = hook || (task == LegTask::Recover && cargo.arm != ArmLamp::Working);
+            if hook {
+                self.note("at the buoy with part of the contract: hooking the line");
+            } else if start {
                 self.note("recorder in reach: working the arm");
             }
             self.still = Some(start);
@@ -1497,9 +1502,23 @@ mod tests {
             recorders_aboard: aboard,
             recorders_total: 3,
             at_buoy: true,
+            dock_ready: true,
             docking_pct: Some(40),
             ..Default::default()
         };
+        // Part of the contract and the dock not ready: the arm hooks the
+        // buoy's line (Q242).
+        let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
+        let waiting = CargoFrame {
+            dock_ready: false,
+            docking_pct: None,
+            ..dock(1)
+        };
+        p.act(&obs(0.0, waiting));
+        let out = p.act(&obs(0.5, waiting));
+        let cmd = command(&out);
+        assert_eq!(cmd.actions, vec![PilotAction::Manipulator], "{cmd:?}");
+        assert!(at_rest(cmd), "{cmd:?}");
         for (aboard, met) in [(3, true), (1, false)] {
             let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
             p.act(&obs(0.0, dock(aboard)));

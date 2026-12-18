@@ -344,8 +344,13 @@ pub struct CargoFrame {
     pub arm_pct: u8,
     /// The hull is at the buoy's dock (within the dock radius).
     pub at_buoy: bool,
+    /// At the buoy and holding still would dock. True by itself with the
+    /// whole contract aboard; with part of it only after a `Manipulator`
+    /// at the buoy with no recorder in reach (the arm hooks the buoy's
+    /// line, Q242), until the hull leaves the buoy.
+    pub dock_ready: bool,
     /// Docking at the buoy, whole percent: present while the sub holds
-    /// still at the dock with at least one recorder aboard; at 100 the dive
+    /// still at the dock with `dock_ready`; at 100 the dive
     /// ends in extraction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docking_pct: Option<u8>,
