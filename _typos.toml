@@ -7,6 +7,8 @@ extend-ignore-re = ["\\(([0-9a-f]{7,40})\\)"]
 thermocline = "thermocline"
 fathometer = "fathometer"
 SOFAR = "SOFAR"
+# Story names (docs/design/story-draft.md)
+Ines = "Ines"
 
 [files]
 # *.snap: insta snapshots (hex hashes, e.g. "...69ba86...").
