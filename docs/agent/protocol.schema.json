@@ -977,11 +977,11 @@
       ]
     },
     "GuidanceFrame": {
-      "description": "Moss's guidance (Q255), in a dive: the support ship tracks the sub and\ncalls the next leg of the way to the nearest recorder still on the floor,\nthen to the buoy. The cockpit shows it as Moss's line of text, a fix\nreadout and one marker on the scope. Fair: it is what a human pilot is\ntold, no more. A bearing, a distance and a depth, never coordinates and\nnever the way beyond the next point.",
+      "description": "Moss's guidance (Q255, Q259), in a dive: the support ship calls the next\nleg of the way to the nearest recorder still on the floor, then to the\nbuoy. It knows the chart but not where the sub is, only where it last\nfixed it, so the call is a compass point and a rough distance from that\nfix and does not change until the next fix (a ping buys one). The\ncockpit shows it as Moss's line of text, the age of the fix and one mark\non the scope's rim. Fair: it is what a human pilot is told, no more.\nNever coordinates and never the way beyond the next point.",
       "type": "object",
       "properties": {
         "bearing_deg": {
-          "description": "Compass bearing from the sub to the leg's end now, whole degrees\n`0..=359` (0 north, clockwise).",
+          "description": "The direction Moss called: the compass point from the **last fix of\nthe sub** to the leg's end, as that point's bearing in whole degrees\n(0 north, clockwise; with eight points 0, 45, 90, ...). Not the\nbearing from where the sub is now (Q259).",
           "type": "integer",
           "format": "uint16",
           "default": 0,
@@ -1001,15 +1001,22 @@
           "minimum": 0
         },
         "depth_m": {
-          "description": "Its depth, whole metres.",
+          "description": "The charted depth of the leg's end, whole metres.",
           "type": "integer",
           "format": "int32",
           "default": 0
         },
         "distance_m": {
-          "description": "Horizontal distance to it now, whole metres.",
+          "description": "The distance Moss called: over the ground from that fix to the leg's\nend, rounded (to the nearest 10 m as shipped), metres.",
           "type": "integer",
           "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "fix_tick": {
+          "description": "The tick of the fix the call stands on. The surface fixes the sub\nwhen the dive starts, on each of the sub's own pings and when a\nrecorder comes aboard, only while the link is up.",
+          "type": "integer",
+          "format": "uint64",
           "default": 0,
           "minimum": 0
         },
@@ -1026,7 +1033,7 @@
           "minimum": 0
         },
         "link": {
-          "description": "The acoustic link is up. While it is down (after a thermocline\ncrossing) the fix is the last one received and no leg is called.",
+          "description": "The acoustic link is up. While it is down (after a thermocline\ncrossing) no fix is taken and no leg is called.",
           "type": "boolean",
           "default": false
         }

@@ -287,12 +287,14 @@ pub enum GuidanceGoal {
     Buoy,
 }
 
-/// Moss's guidance (Q255), in a dive: the support ship tracks the sub and
-/// calls the next leg of the way to the nearest recorder still on the floor,
-/// then to the buoy. The cockpit shows it as Moss's line of text, a fix
-/// readout and one marker on the scope. Fair: it is what a human pilot is
-/// told, no more. A bearing, a distance and a depth, never coordinates and
-/// never the way beyond the next point.
+/// Moss's guidance (Q255, Q259), in a dive: the support ship calls the next
+/// leg of the way to the nearest recorder still on the floor, then to the
+/// buoy. It knows the chart but not where the sub is, only where it last
+/// fixed it, so the call is a compass point and a rough distance from that
+/// fix and does not change until the next fix (a ping buys one). The
+/// cockpit shows it as Moss's line of text, the age of the fix and one mark
+/// on the scope's rim. Fair: it is what a human pilot is told, no more.
+/// Never coordinates and never the way beyond the next point.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct GuidanceFrame {
@@ -301,15 +303,22 @@ pub struct GuidanceFrame {
     pub leg: u32,
     /// What the leg ends at.
     pub goal: GuidanceGoal,
-    /// Compass bearing from the sub to the leg's end now, whole degrees
-    /// `0..=359` (0 north, clockwise).
+    /// The direction Moss called: the compass point from the **last fix of
+    /// the sub** to the leg's end, as that point's bearing in whole degrees
+    /// (0 north, clockwise; with eight points 0, 45, 90, ...). Not the
+    /// bearing from where the sub is now (Q259).
     pub bearing_deg: u16,
-    /// Horizontal distance to it now, whole metres.
+    /// The distance Moss called: over the ground from that fix to the leg's
+    /// end, rounded (to the nearest 10 m as shipped), metres.
     pub distance_m: u32,
-    /// Its depth, whole metres.
+    /// The charted depth of the leg's end, whole metres.
     pub depth_m: i32,
+    /// The tick of the fix the call stands on. The surface fixes the sub
+    /// when the dive starts, on each of the sub's own pings and when a
+    /// recorder comes aboard, only while the link is up.
+    pub fix_tick: u64,
     /// The acoustic link is up. While it is down (after a thermocline
-    /// crossing) the fix is the last one received and no leg is called.
+    /// crossing) no fix is taken and no leg is called.
     pub link: bool,
     /// Moss's last call, as the cockpit prints it.
     pub call: String,

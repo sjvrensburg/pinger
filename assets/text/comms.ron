@@ -1,16 +1,17 @@
-// What Moss says over the acoustic link (pinger::flow::text::CommsText, Q255).
-// In every line {bearing} is the compass bearing in three digits, {distance} whole
-// metres and {depth} the depth of the leg's end in whole metres.
+// What Moss says over the acoustic link (pinger::flow::text::CommsText, Q255, Q259).
+// In every leg line {direction} is the compass point from the last fix of the sub
+// to the leg's end ("NORTH-EAST"), {distance} the rounded distance in metres and
+// {depth} the charted depth of the leg's end in whole metres.
 (
     speaker: "MOSS",
     // A new leg: the next point on the way.
-    leg_waypoint: "NEXT LEG. BEARING {bearing}, {distance} METRES. DEPTH {depth}.",
+    leg_waypoint: "NEXT LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // The leg ends at a recorder.
-    leg_recorder: "RECORDER ON THIS LEG. BEARING {bearing}, {distance} METRES. DEPTH {depth}.",
+    leg_recorder: "RECORDER ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // The leg ends at the buoy.
-    leg_buoy: "THE BUOY IS ON THIS LEG. BEARING {bearing}, {distance} METRES. DEPTH {depth}.",
-    // The live fix under the call: bearing, range, depth. One short row.
-    fix: "{bearing}  {distance} M  Z {depth}",
-    // In place of the fix while the link is down (after a thermocline crossing).
+    leg_buoy: "THE BUOY IS ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
+    // Under the call: how old the fix it stands on is. {age} is whole seconds.
+    fix: "FIX {age} S OLD",
+    // In place of it while the link is down (after a thermocline crossing).
     link_down: "-- NO LINK --",
 )

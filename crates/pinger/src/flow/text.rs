@@ -168,16 +168,17 @@ pub struct CreditsText {
 pub struct CommsText {
     /// Who is speaking, printed above a call.
     pub speaker: String,
-    /// The call for a leg that ends at a point on the way. `{bearing}` is
-    /// three digits of compass bearing, `{distance}` whole metres and
-    /// `{depth}` the point's depth in whole metres, in every call.
+    /// The call for a leg that ends at a point on the way. `{direction}` is
+    /// the compass point from the last fix of the sub ("NORTH-EAST"),
+    /// `{distance}` the rounded distance in metres and `{depth}` the
+    /// point's charted depth in whole metres, in every call.
     pub leg_waypoint: String,
     /// The call for a leg that ends at a recorder.
     pub leg_recorder: String,
     /// The call for a leg that ends at the buoy.
     pub leg_buoy: String,
-    /// The label of the live fix under the call: `{bearing}`, `{distance}`,
-    /// `{depth}` as above.
+    /// Under the call, how old the fix it stands on is: `{age}` is whole
+    /// seconds.
     pub fix: String,
     /// Shown in place of the fix while the link is down.
     pub link_down: String,
@@ -185,11 +186,16 @@ pub struct CommsText {
 
 impl CommsText {
     /// `template` with a leg's numbers filled in.
-    pub fn fill(template: &str, bearing_deg: u16, distance_m: u32, depth_m: i32) -> String {
+    pub fn fill(template: &str, direction: &str, distance_m: u32, depth_m: i32) -> String {
         template
-            .replace("{bearing}", &format!("{bearing_deg:03}"))
+            .replace("{direction}", direction)
             .replace("{distance}", &distance_m.to_string())
             .replace("{depth}", &depth_m.to_string())
+    }
+
+    /// The fix row for a fix `age_s` seconds old.
+    pub fn fix_age(&self, age_s: u32) -> String {
+        self.fix.replace("{age}", &age_s.to_string())
     }
 }
 
@@ -266,14 +272,16 @@ mod tests {
         let comms: CommsText = ron::from_str(COMMS_RON).expect("comms.ron");
         assert_eq!(GameText::default().comms, comms);
         for line in [&comms.leg_waypoint, &comms.leg_recorder, &comms.leg_buoy] {
-            let said = CommsText::fill(line, 5, 30, 3040);
+            let said = CommsText::fill(line, "NORTH-EAST", 30, 3040);
             assert!(
-                said.contains("005") && said.contains("30") && said.contains("3040"),
+                said.contains("NORTH-EAST") && said.contains("30") && said.contains("3040"),
                 "{said}"
             );
             assert!(!said.contains('{'), "{said}");
         }
         assert!(!comms.speaker.is_empty() && !comms.link_down.is_empty());
+        let age = comms.fix_age(42);
+        assert!(age.contains("42") && !age.contains('{'), "{age}");
         assert_eq!(GameText::default().briefing, briefing);
         let test = briefing.body(None, 3);
         assert!(

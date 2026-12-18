@@ -95,9 +95,10 @@
 //! recorders and the buoy are is oracle data (`OracleObservation.recorders`,
 //! `.buoy`; the replay viewer's map).
 //! Since Q255 Moss leads the sub to them one leg at a time
-//! (`Observation.guidance`, [`crate::perception::guidance`]): a bearing, a
-//! range and a depth from the sub, on the last leg to the site itself. Still
-//! never a position.
+//! (`Observation.guidance`, [`crate::perception::guidance`]): a compass
+//! point and a rough distance from where the surface last fixed the sub
+//! (Q259), and a depth, on the last leg to the site itself. Still never a
+//! position.
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{PilotAction, PilotCommand};

@@ -1,70 +1,84 @@
-//! Moss's directions (Q255): the surface calls the dive one **leg** at a
-//! time, and the scope shows one marker, the end of the current leg.
+//! Moss's directions (Q255, Q259): the surface calls the dive one **leg**
+//! at a time, and the scope shows one mark on its rim, the way the leg runs.
 //!
 //! The pilot's request (2026-12-17): "Moss calls the next leg, with one
 //! marker on the scope". So there is no chart and no route on the screen:
-//! only where to go next, as a compass bearing, a range and a depth.
+//! only where to go next.
 //!
-//! # What Moss knows
+//! # What Moss knows (Q259: the chart, not the sub)
 //!
 //! The survey of the sector (its passages, as the sub's nav graph,
 //! [`SectorLayout::sub_nav`]), where the recorders were lost and where the
-//! buoy hangs, and the sub's own position, tracked over the acoustic link.
-//! Nothing about creatures. This is information the fair observation did not
-//! carry before Q255: a pilot who follows the legs no longer has to find a
-//! recorder by its beacon alone.
+//! buoy hangs. Nothing about creatures, and **not where the sub is**: only
+//! where it last was **fixed** ([`SubFix`]). The surface fixes the sub
+//!
+//! * when the dive starts (it lowered the sub there),
+//! * on each of the sub's own pings (it hears them), and
+//! * when a recorder comes aboard (the sub is at a charted site),
+//!
+//! and only while the acoustic link is up. So a ping buys directions, and
+//! a silent sub flies on a call that grows old. (Before Q259 Moss tracked
+//! the sub every tick, and a pilot could fly a whole dive on the live
+//! bearing and range without one ping.)
 //!
 //! # The leg
 //!
-//! [`next_leg`], once per fixed tick:
+//! [`next_leg`], worked **from the fix**, not from the sub:
 //!
 //! 1. The goal is the waiting recorder with the shortest way to it through
 //!    the graph (the lowest index on a tie), or the buoy once none waits.
-//! 2. The way is the graph's path from the node nearest the sub to the node
+//! 2. The way is the graph's path from the node nearest the fix to the node
 //!    nearest the goal, then the goal itself.
-//! 3. A point is dropped when the sub has reached it (`arrive_m`), when it
-//!    is within `arrive_m` of the one after it, when the sub is already on
-//!    the stretch from it to the one after it, or when the sub can go
-//!    **straight to the one after it** ([`clear_way`]: no rock on the line,
-//!    nor within `clearance_m` to either side or `clearance_vertical_m`
-//!    above and below). The first point left is the leg's
-//!    end: the furthest point of the way the sub can make for in a straight
-//!    line. So in open water Moss sends the sub straight to a recorder it
-//!    could reach, never round by the middle of the chamber.
-//! 4. A point already called stays the leg's end while the sub can still go
-//!    straight to it, so a sight line that flickers at a corner does not
-//!    take a leg back.
+//! 3. A point is dropped when the fix has reached it (`arrive_m`), when it
+//!    is within `arrive_m` of the one after it, when the fix is already on
+//!    the stretch from it to the one after it, or when a sub at the fix
+//!    could go **straight to the one after it** ([`clear_way`]: no rock on
+//!    the line, nor within `clearance_m` to either side or
+//!    `clearance_vertical_m` above and below). The first point left is the
+//!    leg's end.
+//! 4. A point already called stays the leg's end while a sub at the fix
+//!    could still go straight to it, so a sight line that flickers at a
+//!    corner does not take a leg back.
 //!
 //! # The call
 //!
-//! When the leg's end changes, Moss calls it ([`Guidance::call`], the line
-//! from `assets/text/comms.ron` with the bearing, range and depth of that
-//! moment), at most once every `min_call_s`. Between calls the **fix**
-//! (bearing, range) follows the sub.
+//! [`Called`]: what Moss says of a leg. From the fix to the leg's end, the
+//! **compass point** (one of `compass_points`: "NORTH-EAST") and the
+//! distance over the ground to the nearest `distance_round_m`; and the
+//! end's charted depth, in whole metres (the chart's own figure, which does
+//! not depend on where the sub is). When what Moss would say changes (a new
+//! end, or a new fix that reads differently), Moss calls it (the line from
+//! `assets/text/comms.ron`), at most once every `min_call_s`. Between fixes
+//! nothing changes: the call does **not** follow the sub.
 //!
 //! While the link is down ([`CommsDropout`], after a thermocline crossing)
-//! nothing updates: the fix keeps its last values, `link` is false, and the
-//! marker is not drawn. The leg is called when the link returns.
+//! nothing updates and no fix is taken: `link` is false, and the mark is
+//! not drawn.
+//!
+//! All of the call is built in [`Called::of`] and [`Called::text`]. A later
+//! rule that makes Moss say less with depth (the option kept open in Q259:
+//! direction only below a thermocline) belongs there.
 //!
 //! # State
 //!
 //! [`Guidance`] is perception data, stepped in `FixedUpdate`
 //! ([`PerceptionSystems::Guidance`](super::PerceptionSystems::Guidance)).
-//! It carries a little history (the leg count, the last call), but every bit
-//! of it follows from hashed state (the sub's track, the recorders, the
-//! dropout) and no rule reads it, so it adds nothing to the checksum, like
-//! the [`BearingWaterfall`](super::BearingWaterfall). Agents get it as
-//! `Observation.guidance`; `crate::guidance` draws it. Moss's voice is not
-//! in yet: the calls are text.
+//! It carries a little history (the fix, the leg count, the last call), but
+//! every bit of it follows from hashed state (the sub's track and pings,
+//! the recorders, the dropout) and no rule reads it, so it adds nothing to
+//! the checksum, like the [`BearingWaterfall`](super::BearingWaterfall).
+//! Agents get it as `Observation.guidance`; `crate::guidance` draws it.
+//! Moss's voice is not in yet: the calls are text.
 
 use bevy::prelude::*;
 use pinger_agent_protocol::{GuidanceFrame, GuidanceGoal};
 use pinger_core::units::FIXED_TICK_HZ;
-use pinger_core::{DensityField, TrenchPos};
+use pinger_core::{DensityField, Emission, EmissionKind, TrenchPos};
 use pinger_fauna::nav::{NavGraph, distance};
 use serde::{Deserialize, Serialize};
 
 use super::thermocline::CommsDropout;
+use crate::emission::SoundEmitted;
 use crate::flow::{CommsText, GameText};
 use crate::recorders::RecorderState;
 use crate::sim::SimTick;
@@ -86,13 +100,17 @@ pub struct GuidanceTuning {
     pub sight_step_m: f32,
     /// Least seconds between two calls.
     pub min_call_s: f32,
-    /// The marker reads `UP` / `DN` when the leg's end is more than this
-    /// above or below the sub, metres.
-    pub level_band_m: f32,
-    /// The marker's side, as a share of the screen height.
+    /// Calls give the direction as one of this many compass points: 4, 8
+    /// or 16.
+    pub compass_points: u8,
+    /// Calls give the distance to the nearest this, metres (and never less
+    /// than it).
+    pub distance_round_m: f32,
+    /// A fix older than this is shown as old (dim), seconds.
+    pub stale_s: f32,
+    /// The mark's side, as a share of the screen height.
     pub marker_size: f32,
-    /// A marker beyond the scope's range sits this share of the scope's
-    /// radius inside its rim.
+    /// The mark sits this share of the scope's radius inside its rim.
     pub rim_inset: f32,
     /// Seconds a new call's text stays bright.
     pub call_bright_s: f32,
@@ -106,7 +124,9 @@ impl Default for GuidanceTuning {
             clearance_vertical_m: 1.5,
             sight_step_m: 1.5,
             min_call_s: 4.0,
-            level_band_m: 5.0,
+            compass_points: 8,
+            distance_round_m: 10.0,
+            stale_s: 30.0,
             marker_size: 0.022,
             rim_inset: 0.05,
             call_bright_s: 6.0,
@@ -120,7 +140,7 @@ impl GuidanceTuning {
         let positive = [
             ("arrive_m", self.arrive_m),
             ("sight_step_m", self.sight_step_m),
-            ("level_band_m", self.level_band_m),
+            ("distance_round_m", self.distance_round_m),
             ("marker_size", self.marker_size),
         ];
         for (name, v) in positive {
@@ -133,10 +153,17 @@ impl GuidanceTuning {
             ("clearance_m", self.clearance_m),
             ("clearance_vertical_m", self.clearance_vertical_m),
             ("call_bright_s", self.call_bright_s),
+            ("stale_s", self.stale_s),
         ] {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} {v} must be >= 0"));
             }
+        }
+        if !matches!(self.compass_points, 4 | 8 | 16) {
+            return Err(format!(
+                "compass_points {} must be 4, 8 or 16",
+                self.compass_points
+            ));
         }
         if !(0.0..0.5).contains(&self.rim_inset) {
             return Err(format!("rim_inset {} must be in [0, 0.5)", self.rim_inset));
@@ -167,6 +194,43 @@ pub fn bearing_deg(from: TrenchPos, to: TrenchPos) -> u16 {
         return 0;
     }
     (dx.atan2(dy).to_degrees().rem_euclid(360.0).round() as u16) % 360
+}
+
+/// The sixteen compass points, clockwise from north: (short, spoken).
+const COMPASS: [(&str, &str); 16] = [
+    ("N", "NORTH"),
+    ("NNE", "NORTH-NORTH-EAST"),
+    ("NE", "NORTH-EAST"),
+    ("ENE", "EAST-NORTH-EAST"),
+    ("E", "EAST"),
+    ("ESE", "EAST-SOUTH-EAST"),
+    ("SE", "SOUTH-EAST"),
+    ("SSE", "SOUTH-SOUTH-EAST"),
+    ("S", "SOUTH"),
+    ("SSW", "SOUTH-SOUTH-WEST"),
+    ("SW", "SOUTH-WEST"),
+    ("WSW", "WEST-SOUTH-WEST"),
+    ("W", "WEST"),
+    ("WNW", "WEST-NORTH-WEST"),
+    ("NW", "NORTH-WEST"),
+    ("NNW", "NORTH-NORTH-WEST"),
+];
+
+/// `bearing_deg` to the nearest of `points` compass points (4, 8 or 16;
+/// anything else counts as 16), as that point's own bearing in whole
+/// degrees `0..360`.
+pub fn compass_point_deg(bearing_deg: u16, points: u8) -> u16 {
+    let points = if matches!(points, 4 | 8) { points } else { 16 };
+    let step = 360.0 / f32::from(points);
+    let index = (f32::from(bearing_deg % 360) / step).round() as u16 % u16::from(points);
+    (f32::from(index) * step).round() as u16
+}
+
+/// The name of the compass point at `point_deg` (a value of
+/// [`compass_point_deg`]): `(short, spoken)`, `("NE", "NORTH-EAST")`.
+pub fn compass_name(point_deg: u16) -> (&'static str, &'static str) {
+    let index = (f32::from(point_deg % 360) / 22.5).round() as usize % 16;
+    COMPASS[index]
 }
 
 /// Range over the ground from `from` to `to`, metres.
@@ -327,20 +391,71 @@ pub fn next_leg(
     })
 }
 
-/// Moss's fix on the current leg: what the marker and the comms readout
-/// show, and what `Observation.guidance` carries.
+/// Where the surface last fixed the sub. See the [module docs](self).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubFix {
+    /// Where the sub was, metres.
+    pub pos: TrenchPos,
+    /// The tick of the fix.
+    pub tick: u64,
+}
+
+/// What Moss says of a leg, worked from a fix: nothing here follows the
+/// sub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Called {
+    /// The compass point from the fix to the leg's end, as its bearing in
+    /// whole degrees ([`compass_point_deg`]).
+    pub point_deg: u16,
+    /// The distance over the ground from the fix to the end, to the nearest
+    /// `distance_round_m`, metres.
+    pub distance_m: u32,
+    /// The end's charted depth, whole metres.
+    pub depth_m: i32,
+}
+
+impl Called {
+    /// The call for `leg` from a sub fixed at `from`.
+    pub fn of(from: TrenchPos, leg: Leg, tuning: &GuidanceTuning) -> Self {
+        let step = tuning.distance_round_m.max(1.0);
+        let rounded = (ground_range_m(from, leg.pos) / step).round().max(1.0) * step;
+        Self {
+            point_deg: compass_point_deg(bearing_deg(from, leg.pos), tuning.compass_points),
+            distance_m: rounded.round() as u32,
+            depth_m: leg.pos.z.round() as i32,
+        }
+    }
+
+    /// The line Moss speaks for a leg that ends at `goal`.
+    pub fn text(&self, goal: GuidanceGoal, text: &CommsText) -> String {
+        let template = match goal {
+            GuidanceGoal::Waypoint => &text.leg_waypoint,
+            GuidanceGoal::Recorder => &text.leg_recorder,
+            GuidanceGoal::Buoy => &text.leg_buoy,
+        };
+        CommsText::fill(
+            template,
+            compass_name(self.point_deg).1,
+            self.distance_m,
+            self.depth_m,
+        )
+    }
+}
+
+/// Moss's current call: what the mark and the comms readout show, and what
+/// `Observation.guidance` carries.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GuidanceFix {
-    /// How many legs Moss has called this dive, from 1.
+    /// How many legs Moss has called this dive, from 1. A call that only
+    /// reads the same leg from a newer fix does not count.
     pub leg: u32,
-    /// The leg's end.
+    /// The leg's end. Never shown: only [`called`](Self::called) is.
     pub target: Leg,
-    /// Compass bearing from the sub to it, degrees.
-    pub bearing_deg: u16,
-    /// Range over the ground, metres.
-    pub distance_m: f32,
-    /// The end's depth below the sub, metres (negative: above it).
-    pub below_m: f32,
+    /// What Moss said of it.
+    pub called: Called,
+    /// The tick of the fix the call stands on (the newest fix that reads
+    /// this way).
+    pub fix_tick: u64,
     /// The acoustic link is up. `false`: the values above are the last ones
     /// before it dropped.
     pub link: bool,
@@ -356,30 +471,47 @@ impl GuidanceFix {
         GuidanceFrame {
             leg: self.leg,
             goal: self.target.goal,
-            bearing_deg: self.bearing_deg,
-            distance_m: self.distance_m.round() as u32,
-            depth_m: self.target.pos.z.round() as i32,
+            bearing_deg: self.called.point_deg,
+            distance_m: self.called.distance_m,
+            depth_m: self.called.depth_m,
+            fix_tick: self.fix_tick,
             link: self.link,
             call: self.call.clone(),
             call_tick: self.call_tick,
         }
+    }
+
+    /// Seconds since the fix the call stands on, at `tick`.
+    pub fn fix_age_s(&self, tick: u64) -> f32 {
+        tick.saturating_sub(self.fix_tick) as f32 / FIXED_TICK_HZ as f32
     }
 }
 
 /// Moss's directions for the dive. See the [module docs](self).
 #[derive(Resource, Debug, Clone, PartialEq, Default)]
 pub struct Guidance {
-    /// The current fix; `None` outside a dive, before the first call and
+    /// Where the surface last fixed the sub; `None` outside a dive and
+    /// before the first fix.
+    pub sub_fix: Option<SubFix>,
+    /// Recorders still waiting at the last step (one fewer: a recovery, and
+    /// so a fix).
+    pub waiting: Option<usize>,
+    /// The current call; `None` outside a dive, before the first call and
     /// when there is nowhere to send the sub.
     pub fix: Option<GuidanceFix>,
 }
 
 impl Guidance {
-    /// One fixed tick: `leg` is [`next_leg`] for the sub at `sub`.
+    /// The surface fixes the sub at `pos`.
+    pub fn fix_sub(&mut self, pos: TrenchPos, tick: u64) {
+        self.sub_fix = Some(SubFix { pos, tick });
+    }
+
+    /// One fixed tick: `leg` is [`next_leg`] for a sub at the
+    /// [fix](Self::sub_fix).
     pub fn step(
         &mut self,
         leg: Option<Leg>,
-        sub: TrenchPos,
         link: bool,
         tick: u64,
         tuning: &GuidanceTuning,
@@ -391,42 +523,37 @@ impl Guidance {
             }
             return;
         }
-        let Some(leg) = leg else {
+        let (Some(leg), Some(seen)) = (leg, self.sub_fix) else {
             self.fix = None;
             return;
         };
-        let bearing = bearing_deg(sub, leg.pos);
-        let range = ground_range_m(sub, leg.pos);
-        let due = self.fix.as_ref().is_none_or(|f| {
-            f.target != leg && tick.saturating_sub(f.call_tick) >= tuning.min_call_ticks()
-        });
-        if due {
-            let template = match leg.goal {
-                GuidanceGoal::Waypoint => &text.leg_waypoint,
-                GuidanceGoal::Recorder => &text.leg_recorder,
-                GuidanceGoal::Buoy => &text.leg_buoy,
-            };
-            self.fix = Some(GuidanceFix {
-                leg: self.fix.as_ref().map_or(1, |f| f.leg + 1),
-                target: leg,
-                bearing_deg: bearing,
-                distance_m: range,
-                below_m: leg.pos.z - sub.z,
-                link: true,
-                call: CommsText::fill(
-                    template,
-                    bearing,
-                    range.round() as u32,
-                    leg.pos.z.round() as i32,
-                ),
-                call_tick: tick,
-            });
-        } else if let Some(fix) = &mut self.fix {
-            // Between calls the fix follows the sub towards the called end.
-            fix.bearing_deg = bearing_deg(sub, fix.target.pos);
-            fix.distance_m = ground_range_m(sub, fix.target.pos);
-            fix.below_m = fix.target.pos.z - sub.z;
-            fix.link = true;
+        let called = Called::of(seen.pos, leg, tuning);
+        match &mut self.fix {
+            // The newest fix reads as the call does: the call stands on it.
+            Some(fix) if fix.target == leg && fix.called == called => {
+                fix.fix_tick = seen.tick;
+                fix.link = true;
+            }
+            // Something new to say, but too soon after the last call.
+            Some(fix) if tick.saturating_sub(fix.call_tick) < tuning.min_call_ticks() => {
+                fix.link = true;
+            }
+            prev => {
+                let leg_no = match prev {
+                    Some(fix) if fix.target == leg => fix.leg,
+                    Some(fix) => fix.leg + 1,
+                    None => 1,
+                };
+                self.fix = Some(GuidanceFix {
+                    leg: leg_no,
+                    target: leg,
+                    called,
+                    fix_tick: seen.tick,
+                    link: true,
+                    call: called.text(leg.goal, text),
+                    call_tick: tick,
+                });
+            }
         }
     }
 }
@@ -441,12 +568,21 @@ pub(super) fn derive_guidance(
     recorders: Option<Res<RecorderState>>,
     dropout: Res<CommsDropout>,
     vessels: Query<&Vessel>,
+    mut sounds: MessageReader<SoundEmitted>,
     mut guidance: ResMut<Guidance>,
 ) {
+    // Only this tick's own pings (a message can outlive one update).
+    let tick_start = tick.0.saturating_sub(1) as f64 / FIXED_TICK_HZ;
+    let pinged = sounds
+        .read()
+        .map(|s| -> Emission { s.0 })
+        .filter(|e| matches!(e.kind, EmissionKind::Ping(_)) && e.t >= tick_start)
+        .count()
+        > 0;
     let (Some(layout), Some(recorders), Some(vessel)) = (layout, recorders, vessels.iter().next())
     else {
-        if guidance.fix.is_some() {
-            guidance.fix = None;
+        if *guidance != Guidance::default() {
+            *guidance = Guidance::default();
         }
         return;
     };
@@ -469,13 +605,20 @@ pub(super) fn derive_guidance(
         };
         clear_way(field, a, b, room, tuning.sight_step_m)
     };
-    // While the link is down nothing is worked out (and nothing is shown).
+    // While the link is down nothing is worked out (and nothing is shown),
+    // and the surface takes no fix.
     let link = !dropout.active(tick.0);
+    let mut next = guidance.clone();
+    let recovered = next.waiting.is_some_and(|n| waiting.len() < n);
+    next.waiting = Some(waiting.len());
+    if link && (next.sub_fix.is_none() || pinged || recovered) {
+        next.fix_sub(sub, tick.0);
+    }
     let leg = link
         .then(|| {
             next_leg(
                 &layout.sub_nav,
-                sub,
+                next.sub_fix?.pos,
                 &waiting,
                 recorders.buoy,
                 tuning.arrive_m,
@@ -492,8 +635,7 @@ pub(super) fn derive_guidance(
             &fallback
         }
     };
-    let mut next = guidance.clone();
-    next.step(leg, sub, link, tick.0, &tuning, comms);
+    next.step(leg, link, tick.0, &tuning, comms);
     if *guidance != next {
         *guidance = next;
     }
@@ -660,41 +802,116 @@ mod tests {
     }
 
     #[test]
-    fn moss_calls_a_leg_once_and_the_fix_follows_the_sub() {
+    fn compass_points_round_a_bearing() {
+        assert_eq!(compass_point_deg(22, 8), 0);
+        assert_eq!(compass_point_deg(23, 8), 45);
+        assert_eq!(compass_point_deg(350, 8), 0, "wraps to north");
+        assert_eq!(compass_point_deg(200, 4), 180);
+        assert_eq!(compass_point_deg(200, 16), 203, "202.5, rounded");
+        assert_eq!(compass_name(45), ("NE", "NORTH-EAST"));
+        assert_eq!(compass_name(203).0, "SSW");
+        assert_eq!(compass_name(0).1, "NORTH");
+        for points in [4u8, 8, 16] {
+            for b in 0..360u16 {
+                let point = compass_point_deg(b, points);
+                let off = (i32::from(b) - i32::from(point) + 540).rem_euclid(360) - 180;
+                assert!(
+                    off.abs() as f32 <= 180.0 / f32::from(points) + 1.0,
+                    "{b} -> {point} of {points}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_is_a_compass_point_a_rough_distance_and_the_charted_depth() {
+        let (t, text) = (GuidanceTuning::default(), GameText::default().comms);
+        let site = Leg {
+            pos: SITE,
+            goal: GuidanceGoal::Recorder,
+        };
+        // 110 m east and 63 m north: bearing 060, 126.8 m.
+        let called = Called::of(p(0.0, 37.0, 3050.0), site, &t);
+        assert_eq!(
+            called,
+            Called {
+                point_deg: 45,
+                distance_m: 130,
+                depth_m: 3004
+            }
+        );
+        let said = called.text(site.goal, &text);
+        assert!(
+            said.contains("NORTH-EAST") && said.contains("130") && said.contains("3004"),
+            "{said}"
+        );
+        assert!(!said.contains("060") && !said.contains("127"), "{said}");
+        // Right on top of it: never "0 metres".
+        assert_eq!(Called::of(p(110.0, 99.0, 3004.0), site, &t).distance_m, 10);
+    }
+
+    #[test]
+    fn the_call_stands_on_the_fix_and_does_not_follow_the_sub() {
         let (t, text) = (GuidanceTuning::default(), GameText::default().comms);
         let corner = Leg {
             pos: p(0.0, 100.0, 3000.0),
             goal: GuidanceGoal::Waypoint,
         };
         let mut g = Guidance::default();
-        g.step(Some(corner), p(0.0, 20.0, 3010.0), true, 10, &t, &text);
+        // No fix yet: nothing to say.
+        g.step(Some(corner), true, 5, &t, &text);
+        assert_eq!(g.fix, None);
+        g.fix_sub(p(0.0, 20.0, 3010.0), 10);
+        g.step(Some(corner), true, 10, &t, &text);
         let first = g.fix.clone().expect("called");
-        assert_eq!((first.leg, first.call_tick), (1, 10));
-        assert_eq!((first.bearing_deg, first.distance_m), (0, 80.0));
-        assert_eq!(first.below_m, -10.0);
+        assert_eq!((first.leg, first.call_tick, first.fix_tick), (1, 10, 10));
+        assert_eq!((first.called.point_deg, first.called.distance_m), (0, 80));
         assert!(
-            first.call.contains("000") && first.call.contains("80"),
+            first.call.contains("NORTH") && first.call.contains("80"),
             "{}",
             first.call
         );
-        // The same leg later: no new call, a nearer fix.
-        g.step(Some(corner), p(0.0, 60.0, 3000.0), true, 400, &t, &text);
-        let later = g.fix.clone().expect("still there");
+        // Later, with no new fix: wherever the sub is now, nothing changes.
+        g.step(Some(corner), true, 400, &t, &text);
+        assert_eq!(g.fix.as_ref(), Some(&first));
+        assert_eq!(first.fix_age_s(400), 6.5);
+        // A fix that reads the same: no new call, a younger fix.
+        g.fix_sub(p(1.0, 22.0, 3000.0), 500);
+        g.step(Some(corner), true, 500, &t, &text);
+        let same = g.fix.clone().expect("still there");
         assert_eq!(
-            (later.leg, later.call_tick, &later.call),
-            (1, 10, &first.call)
+            (same.leg, same.call_tick, same.fix_tick),
+            (1, 10, 500),
+            "{same:?}"
         );
-        assert_eq!(later.distance_m, 40.0);
-        // A new end: the next call.
+        // A fix half way along: the same leg, called again with the new
+        // distance.
+        g.fix_sub(p(0.0, 60.0, 3000.0), 900);
+        g.step(Some(corner), true, 900, &t, &text);
+        let nearer = g.fix.clone().expect("called");
+        assert_eq!((nearer.leg, nearer.call_tick), (1, 900));
+        assert_eq!(nearer.called.distance_m, 40);
+        assert_ne!(nearer.call, first.call);
+        // A new end: the next leg.
         let site = Leg {
             pos: SITE,
             goal: GuidanceGoal::Recorder,
         };
-        g.step(Some(site), p(0.0, 98.0, 3000.0), true, 600, &t, &text);
+        g.fix_sub(p(0.0, 98.0, 3000.0), 1500);
+        g.step(Some(site), true, 1500, &t, &text);
         let second = g.fix.clone().expect("called");
-        assert_eq!((second.leg, second.call_tick), (2, 600));
-        assert_eq!(second.frame().goal, GuidanceGoal::Recorder);
-        assert_eq!(second.frame().depth_m, 3004);
+        assert_eq!((second.leg, second.call_tick), (2, 1500));
+        let frame = second.frame();
+        assert_eq!(
+            (
+                frame.goal,
+                frame.bearing_deg,
+                frame.distance_m,
+                frame.depth_m
+            ),
+            (GuidanceGoal::Recorder, 90, 110, 3004)
+        );
+        assert_eq!(frame.fix_tick, 1500);
     }
 
     #[test]
@@ -708,30 +925,43 @@ mod tests {
             pos: p(100.0, 100.0, 3000.0),
             goal: GuidanceGoal::Waypoint,
         };
-        let sub = p(0.0, 95.0, 3000.0);
         let mut g = Guidance::default();
-        g.step(Some(a), sub, true, 0, &t, &text);
+        g.fix_sub(p(0.0, 95.0, 3000.0), 0);
+        g.step(Some(a), true, 0, &t, &text);
         // Too soon after the last call: still leg 1.
-        g.step(Some(b), sub, true, 30, &t, &text);
+        g.step(Some(b), true, 30, &t, &text);
         assert_eq!(g.fix.as_ref().map(|f| (f.leg, f.target)), Some((1, a)));
-        // The link drops: nothing moves, and the fix says so.
-        let moved = p(40.0, 100.0, 3000.0);
-        g.step(Some(b), moved, false, 1000, &t, &text);
+        // The link drops: nothing moves, and the call says so.
+        g.step(Some(b), false, 1000, &t, &text);
         let held = g.fix.clone().expect("held");
         assert!(!held.link);
         assert_eq!(
-            (held.leg, held.target, held.distance_m),
-            (1, a, 5.0),
+            (held.leg, held.target, held.called.distance_m),
+            (1, a, 10),
             "frozen"
         );
         // It returns: the leg is called.
-        g.step(Some(b), moved, true, 1001, &t, &text);
+        g.step(Some(b), true, 1001, &t, &text);
         let back = g.fix.clone().expect("called");
         assert!(back.link);
         assert_eq!((back.leg, back.target, back.call_tick), (2, b, 1001));
         // Nowhere left to go.
-        g.step(None, moved, true, 1002, &t, &text);
+        g.step(None, true, 1002, &t, &text);
         assert_eq!(g.fix, None);
+    }
+
+    #[test]
+    fn the_tunables_are_checked() {
+        let bad = GuidanceTuning {
+            compass_points: 6,
+            ..Default::default()
+        };
+        assert!(bad.validate().is_err());
+        let bad = GuidanceTuning {
+            distance_round_m: 0.0,
+            ..Default::default()
+        };
+        assert!(bad.validate().is_err());
     }
 
     #[test]

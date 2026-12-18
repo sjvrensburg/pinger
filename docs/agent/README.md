@@ -506,13 +506,19 @@ with it (the close view is the same water, 2.75 times finer). On the screen the 
 and numbers, ring ranges and the sub's hull to scale; none of that is in the `scope` planes, which stay the bare
 phosphor, north-up and centred on the sub. The switch makes no sound and does not interrupt the manipulator arm.
 
-Moss's directions (Q255): in a dive `guidance` carries the leg the surface has called, `{leg, goal, bearing_deg,
-distance_m, depth_m, link, call, call_tick}`: the compass bearing and ground range from the sub to the leg's end,
-the end's depth, what is there (`waypoint`, `recorder` or `buoy`), the text of the last call and its tick. `leg`
-counts the calls from 1. The fix follows the sub every tick. While `link` is false (a thermocline crossing's comms
-dropout) the values are the last ones before it dropped. Legs lead to the nearest waiting recorder by the sector's
-passages, then to the buoy, each one a straight line the sub can fly. It is fair: the same numbers are on the
-screen (the scope's marker and the comms readout). It never gives a position.
+Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
+bearing_deg, distance_m, depth_m, fix_tick, link, call, call_tick}`. Moss knows the chart, not where the sub is:
+only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own
+pings and when a recorder comes aboard. `bearing_deg` is the compass point from that fix to the leg's end (one of
+eight: 0, 45, 90, ...), `distance_m` the ground range from that fix to the nearest 10 m (never below 10), `depth_m`
+the charted depth of the end, `goal` what is there (`waypoint`, `recorder` or `buoy`), `call` the text of the last
+call and `call_tick` its tick. **Nothing follows the sub between fixes**: without a ping the frame stays as it
+was, however far the sub has moved, so steer by it only as far as the fix is fresh, and ping to have the leg
+worked again from where you are. `leg` counts the legs from 1; the same leg read again from a new fix keeps its
+number and gets a new `call`. While `link` is false (a thermocline crossing's comms dropout) the values are held
+and a ping gives no fix. Legs lead to the nearest waiting recorder by the sector's passages, then to the buoy,
+each one a straight line from the fix that a sub could fly. It is fair: the same call is on the screen (the mark
+on the scope's rim and the comms readout). It never gives a position.
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;

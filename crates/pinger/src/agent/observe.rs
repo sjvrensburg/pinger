@@ -29,10 +29,11 @@
 //!   dive ended through the debrief.
 //! * `debrief`: the [`DiveReport`](crate::flow::DiveReport) on the
 //!   extraction and debrief screens.
-//! * `guidance`: Moss's directions ([`crate::perception::guidance`], Q255):
-//!   the current leg's compass bearing, range and depth, and the last call.
-//!   In a dive only. Fair: it is what the comms readout and the scope's
-//!   marker show.
+//! * `guidance`: Moss's directions ([`crate::perception::guidance`], Q255,
+//!   Q259): the current leg as called from the last fix of the sub (compass
+//!   point, rough distance, charted depth), the tick of that fix and the
+//!   last call. In a dive only. Fair: it is what the comms readout and the
+//!   scope's mark show.
 //! * `campaign`: where the campaign stands ([`crate::campaign`], Q248), as
 //!   the briefing and debrief print it; never its seed.
 //!

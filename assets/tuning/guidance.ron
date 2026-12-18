@@ -1,8 +1,9 @@
-// Moss's directions (pinger::perception::GuidanceTuning, Q255): the surface calls
-// the dive one leg at a time, and the scope shows one marker, the end of that leg.
+// Moss's directions (pinger::perception::GuidanceTuning, Q255, Q259): the surface
+// calls the dive one leg at a time, from where it last fixed the sub (the dive's
+// start, each own ping, each recovery), and the scope shows one mark on its rim.
 // Hot-reloads under `cargo dev`.
 (
-    // The sub has reached a point of the way within this, metres.
+    // The fix has reached a point of the way within this, metres.
     arrive_m: 8.0,
     // A leg runs straight to the furthest point of the way with no rock on the
     // line, nor within this to either side of it, metres ...
@@ -13,13 +14,16 @@
     sight_step_m: 1.5,
     // Least seconds between two calls.
     min_call_s: 4.0,
-    // The marker reads UP / DN when the leg's end is more than this above or
-    // below the sub, metres.
-    level_band_m: 5.0,
-    // The marker's side, as a share of the screen height.
+    // Calls give the direction from the last fix as one of this many compass
+    // points (4, 8 or 16) ...
+    compass_points: 8,
+    // ... and the distance to the nearest this, metres (never less than it).
+    distance_round_m: 10.0,
+    // A fix older than this is shown as old (dim), seconds.
+    stale_s: 30.0,
+    // The mark's side, as a share of the screen height.
     marker_size: 0.022,
-    // A marker beyond the scope's range sits this share of the scope's radius
-    // inside its rim.
+    // The mark sits this share of the scope's radius inside its rim.
     rim_inset: 0.05,
     // Seconds a new call's text stays bright.
     call_bright_s: 6.0,

@@ -111,8 +111,8 @@ pub enum PerceptionSystems {
     Thermocline,
     /// [`guidance::derive_guidance`]: Moss's [`Guidance`], in a dive, after
     /// [`VesselSystems::Step`], the recorders' step and
-    /// [`PerceptionSystems::Thermocline`] (this tick's position, recoveries
-    /// and comms dropout).
+    /// [`PerceptionSystems::Thermocline`] (this tick's position, pings,
+    /// recoveries and comms dropout).
     Guidance,
 }
 

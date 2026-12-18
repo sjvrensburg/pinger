@@ -1,23 +1,23 @@
-//! Draws Moss's directions (Q255): one marker on the scope at the end of
-//! the current leg, and the call as text in the left margin. Rendering only:
-//! everything shown comes from the [`Guidance`] perception resource (ADR
-//! 0008 R3), which agents read as `Observation.guidance`.
+//! Draws Moss's directions (Q255, Q259): one mark on the scope's rim, the
+//! way the current leg runs, and the call as text in the left margin.
+//! Rendering only: everything shown comes from the [`Guidance`] perception
+//! resource (ADR 0008 R3), which agents read as `Observation.guidance`.
 //!
-//! # The marker
+//! # The mark
 //!
-//! A hollow square at the leg's end, placed with the scope's own mapping
-//! ([`CrtLayout::world_to_screen`], so it lines up with the echoes). An end
-//! beyond the scope's range sits just inside the rim at its bearing, so the
-//! marker always says which way to go. Under it: the range, and `UP` / `DN`
-//! when the end is well above or below the sub. Not drawn while the link is
+//! A hollow square just inside the scope's rim at the compass point Moss
+//! called ([`rim_px`]), with the point and the called distance under it
+//! (`NE 130 M`). It says which way, never where: the leg's end itself is
+//! not drawn (Q259), and the mark does not move until Moss has a new fix.
+//! Dim once the fix is older than `stale_s`. Not drawn while the link is
 //! down.
 //!
 //! # The comms readout
 //!
 //! [`comms_rect`]: the left margin between the alerts and the trim readouts.
 //! The speaker, the last call (bright for a few seconds after it is made)
-//! and the live fix, or "no link". It is text for now; the video comms
-//! display and Moss's voice come later and take this place.
+//! and the age of the fix it stands on, or "no link". It is text for now;
+//! the video comms display and Moss's voice come later and take this place.
 
 use bevy::prelude::*;
 use bevy::text::{FontSize, LineHeight};
@@ -28,6 +28,7 @@ use crate::crt::{CrtLayout, CrtTuning};
 use crate::flow::{CommsText, GameText};
 use crate::hud::{HUD_FONT, HudLayout, HudPanel, HudTuning};
 use crate::palette;
+use crate::perception::guidance::compass_name;
 use crate::perception::{Guidance, GuidanceFix, GuidanceTuning};
 use crate::sim::SimTick;
 use crate::state::AppState;
@@ -37,49 +38,33 @@ use crate::tuning::Tuned;
 /// the fix.
 pub const COMMS_ROWS: usize = 6;
 
-/// Where the marker sits on the screen `layout` describes (pixels, `y`
-/// down) for a leg that ends at `target` (world metres, `x` east, `y`
-/// north), and whether that is the end itself (`false`: the end is beyond
-/// the scope's range and the marker is on the rim at its bearing). `None`
-/// when the scope is off the tube.
-pub fn marker_px(layout: &CrtLayout, target: Vec2, rim_inset: f32) -> Option<(Vec2, bool)> {
+/// Where the mark sits on the screen `layout` describes (pixels, `y`
+/// down) for a leg called at compass bearing `point_deg`: `rim_inset` of the
+/// scope's radius inside its rim, at that bearing from the scope's centre.
+/// `None` when the scope is off the tube.
+pub fn rim_px(layout: &CrtLayout, point_deg: u16, rim_inset: f32) -> Option<Vec2> {
     let centre = (layout.view_centre + layout.origin.0.as_vec2()) * CELL_SIZE_M;
     let reach = layout.view_cells * 0.5 * CELL_SIZE_M * (1.0 - rim_inset);
-    let offset = target - centre;
-    let on_scope = offset.length() <= reach;
-    let shown = if on_scope {
-        target
-    } else {
-        centre + offset.normalize_or_zero() * reach
-    };
-    layout.world_to_screen(shown).map(|px| (px, on_scope))
+    let (east, north) = f32::from(point_deg).to_radians().sin_cos();
+    layout.world_to_screen(centre + Vec2::new(east, north) * reach)
 }
 
-/// The marker's label: the range, and `UP` / `DN` when the end is more than
-/// the level band above or below the sub.
-pub fn marker_label(fix: &GuidanceFix, tuning: &GuidanceTuning) -> String {
-    let range = fix.distance_m.round() as u32;
-    if fix.below_m > tuning.level_band_m {
-        format!("{range} M DN")
-    } else if fix.below_m < -tuning.level_band_m {
-        format!("{range} M UP")
-    } else {
-        format!("{range} M")
-    }
+/// The mark's label: the compass point and the distance, as called.
+pub fn marker_label(fix: &GuidanceFix) -> String {
+    format!(
+        "{} {} M",
+        compass_name(fix.called.point_deg).0,
+        fix.called.distance_m
+    )
 }
 
-/// The comms readout's last row: the live fix, or the no-link text.
-pub fn fix_line(fix: &GuidanceFix, text: &CommsText) -> String {
+/// The comms readout's last row: the age of the fix at `tick`, or the
+/// no-link text.
+pub fn fix_line(fix: &GuidanceFix, tick: u64, text: &CommsText) -> String {
     if !fix.link {
         return text.link_down.clone();
     }
-    let frame = fix.frame();
-    CommsText::fill(
-        &text.fix,
-        frame.bearing_deg,
-        frame.distance_m,
-        frame.depth_m,
-    )
+    text.fix_age(fix.fix_age_s(tick) as u32)
 }
 
 /// Where the comms readout sits on the screen `crt` describes (pixels, `y`
@@ -138,7 +123,7 @@ impl Plugin for GuidanceRenderPlugin {
     }
 }
 
-/// The marker's square.
+/// The mark's square.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct LegMarker;
 
@@ -157,7 +142,7 @@ pub enum CommsRow {
     Speaker,
     /// The last call.
     Call,
-    /// The live fix.
+    /// The age of the fix.
     Fix,
 }
 
@@ -240,9 +225,9 @@ fn draw_guidance(
     tick: Res<SimTick>,
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut markers: Query<&mut Node, (With<LegMarker>, Without<CommsReadout>)>,
+    mut markers: Query<(&mut Node, &mut BorderColor), (With<LegMarker>, Without<CommsReadout>)>,
     mut labels: Query<
-        (&mut Text, &mut TextFont, &mut TextShadow),
+        (&mut Text, &mut TextFont, &mut TextColor, &mut TextShadow),
         (With<LegMarkerLabel>, Without<CommsRow>),
     >,
     mut readouts: Query<&mut Node, (With<CommsReadout>, Without<LegMarker>)>,
@@ -282,19 +267,22 @@ fn draw_guidance(
     };
     let fix = guidance.fix.as_ref();
 
-    // The marker: only with the link up, on the scope as it is drawn now.
+    // The mark: only with the link up, on the rim of the scope as it is
+    // drawn now. Dim once the fix is old.
     let side = (tuning.marker_size * size.y).max(8.0);
     let at = fix.filter(|f| f.link).and_then(|f| {
         let scope = scope.as_deref()?.with_viewport(size);
-        marker_px(
-            &scope,
-            Vec2::new(f.target.pos.x, f.target.pos.y),
-            tuning.rim_inset,
-        )
+        rim_px(&scope, f.called.point_deg, tuning.rim_inset)
     });
-    for mut node in &mut markers {
+    let stale = fix.is_some_and(|f| f.fix_age_s(tick.0) > tuning.stale_s);
+    let mark_tone = if stale {
+        palette::PHOSPHOR_DIM
+    } else {
+        palette::PHOSPHOR
+    };
+    for (mut node, mut border) in &mut markers {
         let want = match at {
-            Some((px, _)) => (
+            Some(px) => (
                 Display::Flex,
                 Val::Px(px.x - 0.5 * side),
                 Val::Px(px.y - 0.5 * side),
@@ -306,16 +294,23 @@ fn draw_guidance(
         if (node.display, node.left, node.top, node.width, node.height) != want {
             (node.display, node.left, node.top, node.width, node.height) = want;
         }
+        let want = BorderColor::all(mark_tone);
+        if *border != want {
+            *border = want;
+        }
     }
-    for (mut label, mut font, mut shadow) in &mut labels {
-        let want = fix.map_or_else(String::new, |f| marker_label(f, &tuning));
+    for (mut label, mut font, mut color, mut shadow) in &mut labels {
+        let want = fix.map_or_else(String::new, marker_label);
         if label.0 != want {
             label.0 = want;
         }
         if font.font_size != font_size {
             font.font_size = font_size;
         }
-        let g = glow(palette::PHOSPHOR);
+        if color.0 != mark_tone {
+            color.0 = mark_tone;
+        }
+        let g = glow(mark_tone);
         if *shadow != g {
             *shadow = g;
         }
@@ -362,8 +357,9 @@ fn draw_guidance(
                     palette::PHOSPHOR_DIM
                 },
             ),
-            CommsRow::Fix if fix.link => (fix_line(fix, comms), palette::PHOSPHOR),
-            CommsRow::Fix => (fix_line(fix, comms), palette::AMBER),
+            CommsRow::Fix if !fix.link => (fix_line(fix, tick.0, comms), palette::AMBER),
+            CommsRow::Fix if stale => (fix_line(fix, tick.0, comms), palette::PHOSPHOR_DIM),
+            CommsRow::Fix => (fix_line(fix, tick.0, comms), palette::PHOSPHOR),
         };
         if label.0 != want {
             label.0 = want;
@@ -387,11 +383,14 @@ fn draw_guidance(
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::FRAC_1_SQRT_2;
+
     use pinger_agent_protocol::GuidanceGoal;
     use pinger_core::{CellCoord, TrenchPos};
 
     use super::*;
     use crate::perception::Leg;
+    use crate::perception::guidance::Called;
 
     fn screen(w: f32, h: f32) -> CrtLayout {
         CrtLayout::new(
@@ -403,58 +402,55 @@ mod tests {
         )
     }
 
-    fn fix(below_m: f32, link: bool) -> GuidanceFix {
+    fn fix(point_deg: u16, link: bool) -> GuidanceFix {
         GuidanceFix {
             leg: 1,
             target: Leg {
                 pos: TrenchPos::new(0.0, 0.0, 3040.0),
                 goal: GuidanceGoal::Waypoint,
             },
-            bearing_deg: 7,
-            distance_m: 30.4,
-            below_m,
+            called: Called {
+                point_deg,
+                distance_m: 130,
+                depth_m: 3040,
+            },
+            fix_tick: 60,
             link,
             call: String::new(),
-            call_tick: 0,
+            call_tick: 60,
         }
     }
 
     #[test]
-    fn a_near_end_is_marked_where_it_is_and_a_far_one_on_the_rim() {
+    fn the_mark_sits_on_the_rim_at_the_called_point() {
         let l = CrtLayout::default();
-        let centre = (l.view_centre + l.origin.0.as_vec2()) * CELL_SIZE_M;
-        let radius_m = l.view_cells * 0.5 * CELL_SIZE_M;
         let c = l.ppi_centre_px();
-        // 40 % of the range to the north-east.
-        let near = centre + Vec2::new(1.0, 1.0).normalize() * 0.4 * radius_m;
-        let (px, on) = marker_px(&l, near, 0.05).expect("on the tube");
-        assert!(on);
-        assert_eq!(l.world_to_screen(near), Some(px));
-        assert!(px.x > c.x && px.y < c.y, "north-east is up and right");
-        // Five times the range to the west: on the rim, due west.
-        let far = centre + Vec2::new(-5.0 * radius_m, 0.0);
-        let (px, on) = marker_px(&l, far, 0.05).expect("on the tube");
-        assert!(!on);
-        assert!((px.y - c.y).abs() < 1.0, "due west: {px:?}");
-        let share = (c.x - px.x) / l.ppi_radius_px();
-        assert!((0.85..1.0).contains(&share), "just inside the rim: {share}");
-        // Dead centre is fine too.
-        assert!(marker_px(&l, centre, 0.05).is_some());
+        let r = l.ppi_radius_px();
+        for (deg, east, south) in [
+            (0u16, 0.0f32, -1.0f32),
+            (90, 1.0, 0.0),
+            (180, 0.0, 1.0),
+            (270, -1.0, 0.0),
+            (45, FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
+        ] {
+            let px = rim_px(&l, deg, 0.05).expect("on the tube");
+            let off = (px - c) / r;
+            assert!(
+                (off.x - 0.95 * east).abs() < 0.02 && (off.y - 0.95 * south).abs() < 0.02,
+                "{deg}: {off:?}"
+            );
+        }
     }
 
     #[test]
-    fn the_label_gives_the_range_and_up_or_down() {
-        let t = GuidanceTuning::default();
-        assert_eq!(marker_label(&fix(0.0, true), &t), "30 M");
-        assert_eq!(marker_label(&fix(12.0, true), &t), "30 M DN");
-        assert_eq!(marker_label(&fix(-12.0, true), &t), "30 M UP");
+    fn the_label_gives_the_point_and_the_distance_and_the_row_the_age() {
+        assert_eq!(marker_label(&fix(45, true)), "NE 130 M");
+        assert_eq!(marker_label(&fix(270, true)), "W 130 M");
         let text = GameText::default().comms;
-        let line = fix_line(&fix(0.0, true), &text);
-        assert!(
-            line.contains("007") && line.contains("30") && line.contains("3040"),
-            "{line}"
-        );
-        assert_eq!(fix_line(&fix(0.0, false), &text), text.link_down);
+        // Fixed at tick 60, read 42 s later.
+        let line = fix_line(&fix(0, true), 60 + 42 * 60, &text);
+        assert!(line.contains("42"), "{line}");
+        assert_eq!(fix_line(&fix(0, false), 9999, &text), text.link_down);
     }
 
     #[test]

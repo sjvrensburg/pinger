@@ -179,17 +179,22 @@ Notes:
   after 12 s; the next ping replaces it. It is a slice along one bearing
   at one depth, as old as the ping. Tunables in
   `assets/tuning/fathometer.ron`.
-* **Moss's directions** (Q255): the surface calls the dive one leg at a
-  time. The hollow square on the scope is the end of the current leg, with
-  its range under it and `UP` / `DN` when it is well above or below the
-  sub; when the end is beyond the scope's range the square sits on the rim
-  at its bearing. The call itself ("NEXT LEG. BEARING 059, 222 METRES.
-  DEPTH 3070.") is in the left margin above the trim readout, with the live
-  fix under it: bearing, range, depth. Legs lead to the nearest recorder
-  still on the floor, then to the buoy. Crossing a thermocline drops the
-  link for a couple of seconds: the fix reads `-- NO LINK --` and the square
-  is gone until Moss calls again. Tunables in `assets/tuning/guidance.ron`,
-  the lines in `assets/text/comms.ron`.
+* **Moss's directions** (Q255, Q259): the surface calls the dive one leg
+  at a time. Moss knows the chart but not where the sub is, only where it
+  was last **fixed**: at the start of the dive, at each of your own pings
+  and when a recorder comes aboard. The call ("NEXT LEG. NORTH-EAST, ABOUT
+  220 METRES. DEPTH 3070.") is in the left margin above the trim readout:
+  one of eight compass points and a rough distance, both from that fix,
+  and the charted depth of the leg's end. Under it, `FIX 12 S OLD`. The
+  call does not follow the sub: fly silent and it stays as it was, going
+  stale; ping and Moss works it again from where you are. The hollow
+  square on the scope's rim marks the called compass point, with `NE 220 M`
+  under it; it shows which way, not where, and dims once the fix is more
+  than 30 s old. Legs lead to the nearest recorder still on the floor,
+  then to the buoy. Crossing a thermocline drops the link for a couple of
+  seconds: the row reads `-- NO LINK --`, the square is gone and a ping is
+  not heard. Tunables in `assets/tuning/guidance.ron`, the lines in
+  `assets/text/comms.ron`.
 * **Passive sonar** (Q254): the bearing-time record beside the scope, right
   of it between the life-support and systems readouts. Every sound the
   hydrophone hears from outside the sub writes a trace at its bearing

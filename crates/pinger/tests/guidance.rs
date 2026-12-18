@@ -1,29 +1,39 @@
-//! Q255: Moss calls the next leg, and the fair observation carries it
-//! (`Observation.guidance`): the same bearing, range and depth the scope's
-//! marker and the comms readout show. Driven headlessly through commands
-//! and tunables only.
+//! Q255, Q259: Moss calls the next leg from where the surface last fixed
+//! the sub, and the fair observation carries it (`Observation.guidance`):
+//! the same compass point, rough distance and charted depth the scope's
+//! mark and the comms readout show. Driven headlessly through commands and
+//! tunables only.
 //!
-//! * a dive opens with a call, and the fix follows the sub;
-//! * close to a recorder the leg ends at it, at its bearing and range;
-//! * recovering it brings the next call, for somewhere else;
+//! * a dive opens with a call, and a silent sub flies on it as it is: the
+//!   call does not follow the sub;
+//! * a ping buys a fix: the call is worked again from where the sub is;
+//! * close to a recorder the leg ends at it, at its compass point;
+//! * recovering it is a fix too, and brings the next call;
 //! * with no recorder waiting the leg ends at the buoy;
-//! * a thermocline crossing drops the link: the fix freezes, then a call;
+//! * a thermocline crossing drops the link: the call is held, and a ping
+//!   in the dropout is not heard;
 //! * the fair observation still never gives coordinates, and two runs of
 //!   the same commands give the same calls;
-//! * `agent_moss_alone_*` (`#[ignore]`d, `PINGER_AGENT_TESTS=1`): a pilot
-//!   that reads nothing but Moss's leg and the cockpit gauges recovers all
-//!   three recorders and docks, in the test sector and a generated one.
+//! * `agent_moss_and_pings_*` (`#[ignore]`d, `PINGER_AGENT_TESTS=1`): a
+//!   pilot that reads nothing but Moss's calls and the cockpit gauges, and
+//!   pings for a fix every 3 s, still gets through the test sector: the
+//!   legs chain from the start to the buoy. It never looks at the scope, so
+//!   it pays in hull (49 % left when this was written; before Q259 the same
+//!   pilot flew the dive without one ping). In a generated sector it is
+//!   lost, which is the point of Q259 and is not asserted.
 
 use std::collections::BTreeSet;
 
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger::perception::Guidance;
-use pinger::perception::guidance::{Clearance, bearing_deg, clear_way, next_leg};
+use pinger::perception::guidance::{
+    Clearance, bearing_deg, clear_way, compass_name, compass_point_deg, next_leg,
+};
 use pinger::recorders::RecorderState;
 use pinger::trench::SectorLayout;
 use pinger_agent_protocol::{
     ArmLamp, Channel, DiveOutcome, GuidanceFrame, GuidanceGoal, PilotAction, PilotCommand,
-    TrimSetting, UiCommand,
+    PingKind, TrimSetting, UiCommand,
 };
 use pinger_core::{DensityField, TrenchPos};
 use pinger_trench::shared_test_sector;
@@ -84,8 +94,34 @@ fn sub(s: &AgentSession) -> TrenchPos {
     TrenchPos::new(v.x_m, v.y_m, v.z_m)
 }
 
+/// The true compass bearing from the sub to the end of the leg Moss has
+/// called (oracle: the test's own check of the call).
+fn true_bearing(s: &AgentSession) -> u16 {
+    let target = s
+        .world()
+        .resource::<Guidance>()
+        .fix
+        .as_ref()
+        .expect("a call")
+        .target
+        .pos;
+    bearing_deg(sub(s), target)
+}
+
+fn ping(s: &mut AgentSession) {
+    s.act(PilotCommand {
+        actions: vec![PilotAction::Ping {
+            kind: PingKind::Tick,
+            aim_deg: None,
+        }],
+        ..Default::default()
+    });
+    s.step(1);
+    s.act(PilotCommand::default());
+}
+
 #[test]
-fn a_dive_opens_with_a_call_and_the_fix_follows_the_sub() {
+fn a_dive_opens_with_a_call_and_a_silent_sub_flies_on_it_as_it_is() {
     let mut s = dive(1, &[]);
     assert_eq!(
         AgentSession::new(config(1, &[]))
@@ -99,11 +135,14 @@ fn a_dive_opens_with_a_call_and_the_fix_follows_the_sub() {
     let g = guidance(&s);
     assert_eq!(g.leg, 1);
     assert!(g.link);
-    assert!(g.call_tick <= s.tick());
+    assert!(g.call_tick <= s.tick() && g.fix_tick <= g.call_tick);
     assert!(
-        g.call.contains(&format!("{:03}", g.bearing_deg)),
-        "the call gives the bearing: {g:?}"
+        g.call.contains(compass_name(g.bearing_deg).1),
+        "the call names the compass point: {g:?}"
     );
+    assert!(g.call.contains(&g.distance_m.to_string()), "{g:?}");
+    assert_eq!(g.bearing_deg % 45, 0, "one of eight points: {g:?}");
+    assert_eq!(g.distance_m % 10, 0, "to the nearest 10 m: {g:?}");
     // It is the leg the rule gives for the sector's own graph: the way to
     // the nearest recorder, one point at a time.
     let layout = s.world().resource::<SectorLayout>();
@@ -129,37 +168,70 @@ fn a_dive_opens_with_a_call_and_the_fix_follows_the_sub() {
     };
     let leg = next_leg(&layout.sub_nav, sub(&s), &waiting, None, 8.0, None, &clear).expect("a leg");
     assert_eq!(g.goal, leg.goal);
-    assert_eq!(g.bearing_deg, bearing_deg(sub(&s), leg.pos));
+    assert_eq!(
+        g.bearing_deg,
+        compass_point_deg(bearing_deg(sub(&s), leg.pos), 8)
+    );
     assert_eq!(g.depth_m, leg.pos.z.round() as i32);
     assert!(g.distance_m > 8, "a leg worth flying: {g:?}");
 
-    // Flying it: the range comes down, the call stays as it was.
-    let mut closing = None;
-    for _ in 0..40 * HZ {
-        let now = guidance(&s);
-        if now.leg > 1 {
-            break;
-        }
-        let off = (f32::from(now.bearing_deg)
-            - f32::from(s.observe().hud.expect("hud").heading_deg))
-        .rem_euclid(360.0);
-        let off = if off > 180.0 { off - 360.0 } else { off };
+    // Flying a circle for 30 s without a ping: the sub moves, the true
+    // bearing to the leg's end swings, and Moss says nothing new.
+    let from = sub(&s);
+    for _ in 0..30 {
         s.act(PilotCommand {
-            throttle: if off.abs() < 30.0 { 0.6 } else { 0.0 },
-            yaw: (off / 30.0).clamp(-1.0, 1.0),
+            throttle: 0.6,
+            yaw: 0.5,
             ..Default::default()
         });
-        s.step(6);
-        closing = Some(guidance(&s));
+        s.step(HZ);
+        assert_eq!(guidance(&s), g, "nothing changes without a fix");
     }
-    let flown = closing.expect("flew");
+    let moved = (sub(&s).x - from.x).hypot(sub(&s).y - from.y);
+    assert!(moved > 3.0, "the sub did move: {moved} m");
+}
+
+#[test]
+fn a_ping_buys_a_fix() {
+    // The B chamber is open water round its recorder: from 17 m south-west
+    // of the site the leg ends at it.
+    let mut s = dive_at(7, [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0], &[]);
+    s.step(5);
+    let opened = guidance(&s);
+    assert_eq!(opened.goal, GuidanceGoal::Recorder, "{opened:?}");
+    assert_eq!(opened.bearing_deg, 45, "north-east: {opened:?}");
+    // Past the recorder, heading north (the start's heading), silent.
+    s.act(PilotCommand {
+        throttle: 0.7,
+        ..Default::default()
+    });
+    let mut flown = 0;
+    while sub(&s).y < REC_B[1] + 6.0 {
+        s.step(HZ);
+        flown += 1;
+        assert!(flown < 60, "the sub got north of the site: {:?}", sub(&s));
+    }
+    s.act(PilotCommand::default());
+    assert_eq!(guidance(&s), opened, "still the call from the start");
+    let truth = true_bearing(&s);
     assert!(
-        flown.leg > 1 || flown.distance_m + 5 < g.distance_m,
-        "following the bearing closes the leg: {g:?} then {flown:?}"
+        (90..=180).contains(&truth),
+        "the site is now to the south-east: {truth}"
     );
-    if flown.leg == 1 {
-        assert_eq!(flown.call, g.call, "one call per leg");
-    }
+    // One Tick: the surface hears it and the call is worked again.
+    let pinged_at = s.tick() + 1;
+    ping(&mut s);
+    s.step(2);
+    let fresh = guidance(&s);
+    assert_eq!(fresh.fix_tick, pinged_at, "{fresh:?}");
+    assert_eq!(fresh.call_tick, pinged_at);
+    assert_eq!(fresh.leg, opened.leg, "the same leg, read from a new fix");
+    assert_ne!(fresh.call, opened.call);
+    assert_eq!(fresh.bearing_deg, compass_point_deg(truth, 8), "{fresh:?}");
+    assert!(
+        fresh.call.contains(compass_name(fresh.bearing_deg).1),
+        "{fresh:?}"
+    );
 }
 
 #[test]
@@ -169,13 +241,14 @@ fn close_to_a_recorder_the_leg_ends_at_it() {
     s.step(5);
     let g = guidance(&s);
     assert_eq!(g.goal, GuidanceGoal::Recorder, "{g:?}");
-    assert!(
-        g.bearing_deg <= 2 || g.bearing_deg >= 358,
-        "due north: {g:?}"
-    );
-    assert!((18..=22).contains(&g.distance_m), "{g:?}");
+    assert_eq!(g.bearing_deg, 0, "north: {g:?}");
+    assert_eq!(g.distance_m, 20, "{g:?}");
     assert_eq!(g.depth_m, REC_B[2] as i32);
-    assert!(g.call.contains("RECORDER"), "{}", g.call);
+    assert!(
+        g.call.contains("RECORDER") && g.call.contains("NORTH"),
+        "{}",
+        g.call
+    );
 }
 
 #[test]
@@ -184,7 +257,7 @@ fn recovering_a_recorder_brings_the_next_call() {
     s.step(HZ);
     let before = guidance(&s);
     assert_eq!(before.goal, GuidanceGoal::Recorder);
-    assert!(before.distance_m <= 2, "right over it: {before:?}");
+    assert_eq!(before.distance_m, 10, "right over it: {before:?}");
     s.act(PilotCommand {
         actions: vec![PilotAction::Manipulator],
         ..Default::default()
@@ -198,6 +271,10 @@ fn recovering_a_recorder_brings_the_next_call() {
     let after = guidance(&s);
     assert!(after.leg > before.leg, "{before:?} then {after:?}");
     assert!(after.call_tick > before.call_tick);
+    assert!(
+        after.fix_tick > before.fix_tick,
+        "a recovery is a fix: {before:?} then {after:?}"
+    );
     assert_ne!(after.call, before.call);
     assert!(
         after.distance_m > 8,
@@ -212,12 +289,12 @@ fn with_no_recorder_waiting_the_leg_ends_at_the_buoy() {
     s.step(5);
     let g = guidance(&s);
     assert_eq!(g.goal, GuidanceGoal::Buoy, "{g:?}");
-    assert!((13..=17).contains(&g.distance_m), "{g:?}");
+    assert!((10..=20).contains(&g.distance_m), "{g:?}");
     assert!(g.call.contains("BUOY"), "{}", g.call);
 }
 
 #[test]
-fn a_thermocline_crossing_drops_the_link_and_the_fix_freezes() {
+fn a_thermocline_crossing_drops_the_link_and_no_fix_is_taken() {
     // In the chimney from B down to C, just above the layer at 3100 m.
     let c = shared_test_sector().chimney.a;
     let mut s = dive_at(5, [c.x, c.y, 3098.5], &[]);
@@ -246,11 +323,16 @@ fn a_thermocline_crossing_drops_the_link_and_the_fix_freezes() {
             link: false,
             ..last_linked.clone()
         },
-        "the last fix, held"
+        "the last call, held"
     );
     // The link is out for 2 s (thermocline_fx.ron `dropout_s`), the sub
-    // still sinking: nothing moves.
-    s.step(HZ);
+    // still sinking: nothing moves, and a ping is not heard.
+    ping(&mut s);
+    s.act(PilotCommand {
+        trim: TrimSetting::Negative,
+        ..Default::default()
+    });
+    s.step(HZ - 1);
     assert_eq!(guidance(&s), dropped);
     assert!(
         !s.world()
@@ -263,6 +345,15 @@ fn a_thermocline_crossing_drops_the_link_and_the_fix_freezes() {
     s.step(2 * HZ);
     let back = guidance(&s);
     assert!(back.link, "{back:?}");
+    assert_eq!(
+        back.fix_tick, dropped.fix_tick,
+        "no fix in the dropout: {back:?}"
+    );
+    // With the link up again the next ping is heard.
+    let pinged_at = s.tick() + 1;
+    ping(&mut s);
+    s.step(1);
+    assert_eq!(guidance(&s).fix_tick, pinged_at);
 }
 
 fn collect_keys(v: &serde_json::Value, out: &mut BTreeSet<String>) {
@@ -287,6 +378,14 @@ fn guidance_is_fair_and_deterministic() {
             s.act(PilotCommand {
                 throttle: 0.5,
                 yaw: if i % 4 == 0 { 0.4 } else { -0.1 },
+                actions: if i % 5 == 4 {
+                    vec![PilotAction::Ping {
+                        kind: PingKind::Tick,
+                        aim_deg: None,
+                    }]
+                } else {
+                    Vec::new()
+                },
                 ..Default::default()
             });
             s.step(30);
@@ -299,8 +398,10 @@ fn guidance_is_fair_and_deterministic() {
     assert_eq!(a, b);
     assert_eq!(sum_a, sum_b);
     assert!(a.iter().all(Option::is_some));
+    let fixes: BTreeSet<u64> = a.iter().flatten().map(|g| g.fix_tick).collect();
+    assert!(fixes.len() >= 3, "the pings were fixes: {fixes:?}");
 
-    // A bearing and a range, never a position.
+    // A compass point and a rough distance, never a position.
     let json = serde_json::to_value(&obs).expect("json");
     let mut keys = BTreeSet::new();
     collect_keys(&json, &mut keys);
@@ -317,6 +418,7 @@ fn guidance_is_fair_and_deterministic() {
         "bearing_deg",
         "distance_m",
         "depth_m",
+        "fix_tick",
         "link",
         "call",
         "call_tick",
@@ -333,11 +435,13 @@ fn wrap_deg(d: f32) -> f32 {
     (d + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// A pilot that reads only the fair observation: Moss's leg (bearing,
-/// range, depth), the compass, the depth gauge, the speed log and the cargo
-/// lamps. Flies each leg in a straight line, works the arm at a recorder
-/// and holds still at the buoy. Returns the legs it was called.
-fn follow_moss(s: &mut AgentSession, max_s: u64) -> Vec<GuidanceFrame> {
+/// A pilot that reads only the fair observation: Moss's call (compass
+/// point, rough distance, depth), the compass, the depth gauge, the speed
+/// log and the cargo lamps. It Ticks whenever the fix is `ping_every_s`
+/// old, flies along the called point, works the arm at a recorder and holds
+/// still at the buoy. It never looks at the scope. Returns the legs it was
+/// called.
+fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<GuidanceFrame> {
     const STEP: u64 = 6;
     let levers = |throttle: f32, yaw: f32, trim: TrimSetting| PilotCommand {
         throttle,
@@ -374,6 +478,15 @@ fn follow_moss(s: &mut AgentSession, max_s: u64) -> Vec<GuidanceFrame> {
             leg_start = (hud.depth_m, (g.distance_m as f32).max(1.0));
             calls.push(g.clone());
         }
+        // An old fix: a Tick buys a new one.
+        let ping = if g.link && obs.tick.saturating_sub(g.fix_tick) >= ping_every_s * HZ {
+            vec![PilotAction::Ping {
+                kind: PingKind::Tick,
+                aim_deg: None,
+            }]
+        } else {
+            Vec::new()
+        };
         // At a recorder: stop, then the arm. At the buoy: stop and wait.
         let at_site = (g.goal == GuidanceGoal::Recorder && cargo.in_reach)
             || (g.goal == GuidanceGoal::Buoy && cargo.at_buoy);
@@ -442,8 +555,12 @@ fn follow_moss(s: &mut AgentSession, max_s: u64) -> Vec<GuidanceFrame> {
         } else {
             (off / 25.0).clamp(-1.0, 1.0)
         };
+        let mut cmd = levers(throttle, yaw, trim);
+        cmd.actions = ping;
+        s.act(cmd);
+        s.step(1);
         s.act(levers(throttle, yaw, trim));
-        s.step(STEP);
+        s.step(STEP - 1);
     }
     let obs = s.observe();
     panic!(
@@ -456,7 +573,7 @@ fn follow_moss(s: &mut AgentSession, max_s: u64) -> Vec<GuidanceFrame> {
     );
 }
 
-fn dive_on_moss_alone(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
+fn dive_on_moss_and_pings(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
     let mut cfg = config(seed, tunables);
     cfg.obs.scope = false;
     cfg.obs.passive_dots = false;
@@ -478,7 +595,7 @@ fn dive_on_moss_alone(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
     });
     s.step(2);
     assert_eq!(s.observe().screen, "dive");
-    let calls = follow_moss(&mut s, 1500);
+    let calls = follow_moss(&mut s, 1500, 3);
     let obs = s.observe();
     assert_eq!(obs.screen, "extraction", "{calls:#?}");
     s.act(UiCommand::Advance);
@@ -486,7 +603,9 @@ fn dive_on_moss_alone(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
     let r = s.observe().debrief.expect("report");
     assert_eq!(r.outcome, DiveOutcome::Extracted);
     assert_eq!((r.recorders_recovered, r.recorders_total), (3, 3));
-    assert!(r.hull_pct > 50.0, "{r:?}");
+    // It never looks at the scope, so it finds the walls with its hull:
+    // the dive is made, not made well.
+    assert!(r.hull_pct > 0.0, "{r:?}");
     let recorders = calls
         .iter()
         .filter(|c| c.goal == GuidanceGoal::Recorder)
@@ -494,7 +613,7 @@ fn dive_on_moss_alone(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
     assert!(recorders >= 3, "a call for each recorder: {calls:#?}");
     assert_eq!(calls.last().map(|c| c.goal), Some(GuidanceGoal::Buoy));
     eprintln!(
-        "on Moss alone, seed {seed}: {} ticks ({:.0} s game), {} calls, hull {:.0} %",
+        "on Moss and pings, seed {seed}: {} ticks ({:.0} s game), {} calls, hull {:.0} %",
         s.tick(),
         s.tick() as f64 / HZ as f64,
         calls.len(),
@@ -505,22 +624,10 @@ fn dive_on_moss_alone(seed: u64, tunables: &[(&str, &str)]) -> AgentSession {
 
 #[test]
 #[ignore = "a whole dive: PINGER_AGENT_TESTS=1 scripts/check.sh"]
-fn agent_moss_alone_leads_a_dive_through_the_test_sector() {
+fn agent_moss_and_pings_lead_a_dive_through_the_test_sector() {
     // `PINGER_MOSS_DIVE_REC=path` keeps the replay (for `scripts/replay-video.sh`).
-    let s = dive_on_moss_alone(31, &[]);
+    let s = dive_on_moss_and_pings(31, &[]);
     if let Some(path) = std::env::var_os("PINGER_MOSS_DIVE_REC") {
         s.save_replay(&path).expect("save the replay");
     }
-}
-
-#[test]
-#[ignore = "a whole dive: PINGER_AGENT_TESTS=1 scripts/check.sh"]
-fn agent_moss_alone_leads_a_dive_through_a_generated_sector() {
-    let _ = dive_on_moss_alone(
-        32,
-        &[(
-            "dive",
-            "(sector: Generated(campaign: Some(42), index: 0, retries: 8))",
-        )],
-    );
 }
