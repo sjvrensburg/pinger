@@ -57,3 +57,73 @@ art, layout, characters or look. All art is original.
    only until final VO.
 5. **When:** reserve the corner and move NAV now (cheap, avoids rework), or do everything with P6-03 and the
    tutorial dive.
+
+## Moss's voice: the local Qwen3-TTS server
+
+Recorded 2026-12-18 from the project lead's instructions, for when the comms lines are baked. Nothing here is
+scheduled yet. It settles decision 4 above (voice): a local model, baked offline; it replaces the Gradium idea and
+the VoxCPM2 placeholder as the way lines are rendered.
+
+Moss, the dive supervisor, has a locked voice, and a local server renders it. Use it to bake Moss's lines offline into `assets/audio/comms/`, as `cockpit-and-comms.md` says. Do not design a new voice or switch engines.
+
+### What exists
+
+- **Server:** `audiocpp-qwen3tts`, a systemd user unit on this machine (the EVO-X3), at `http://localhost:8121`. It is on demand and not enabled.
+  - Start it with `systemctl --user start audiocpp-qwen3tts`.
+  - Stop it with `systemctl --user stop audiocpp-qwen3tts` when you finish. Stop only a server you started.
+  - It has no auth. Never expose it with `tailscale serve`, never bind it beyond localhost, and never call it from game code at runtime. It is a build-time tool.
+- **Model:** Qwen3-TTS-12Hz-1.7B Base, Apache-2.0, voice cloning. The model id is `qwen3-clone`. The server also lists `qwen3-design` and `qwen3-custom`, but do not use them for Moss. They take emotion instructions but lose his identity, and none of the stock voices is Scottish.
+- **Voices:** Moss is cloned from his locked VoxCPM2 take (Scottish, VoxCPM2 `design` seed 2, saved 2026-12-18). Each emotion is a separate voice name, cloned from an acted reference take:
+
+  | Voice name | Use |
+  |---|---|
+  | `moss` | default, neutral |
+  | `moss_neutral` | neutral |
+  | `moss_whisper` | whispered |
+  | `moss_alarm` | alarmed |
+  | `moss_urgent` | urgent, clipped, controlled fear |
+  | `moss_weary` | weary |
+  | `moss_relieved` | relieved |
+  | `moss_panicked` | panicked, near shouting |
+  | `moss_too_calm` | unnervingly calm |
+  | `moss_enticing` | soft, coaxing (for the mimic) |
+
+  You pick the emotion by choosing the voice name. You cannot pass an instruction to the clone model.
+- **Voice files:** `~/.local/share/qwen3tts/voices/`, with `<name>.wav` and a `prompt_text` file holding the transcript for each. Do not edit or overwrite them. If a voice needs a re-take, tell the operator.
+
+### How to call it
+
+```bash
+curl -s --max-time 300 localhost:8121/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-clone","voice":"moss_urgent","input":"Contact, bearing zero five nine. Do not ping.","response_format":"wav"}' \
+  -o line.wav
+```
+
+- Output is 16-bit mono WAV at 24 kHz.
+- The first request loads the model, so allow extra time. After that a short clip takes about 12-15 s. The box may be busy, so run requests one at a time.
+- The model unloads itself after 15 min idle.
+
+### Rules for good lines
+
+- **Render one sentence or short phrase per request.** Join them yourself with a chosen silence, such as 250-400 ms between sentences and longer after a pause. Long inputs drift more.
+- **Spell out numbers and callsigns as they should be spoken.** Write "zero five nine", not "059".
+- **Match the voice to the beat.** Use `moss_panicked` sparingly. It was the weakest clone on the crude timbre check.
+- **Render each emotion variant of a line separately** if the script needs both.
+- **Check by ear.** The box has no speech recogniser, so no one has verified pronunciation automatically. The operator confirmed that the voices sound right and keep the Scottish accent. If a line mispronounces a word or drops the accent, re-render it, or respell the word phonetically. If that fails, tell the operator.
+- **Keep the same voice name for the same emotion** across the whole game. Do not mix `moss` and `moss_neutral` for one register.
+- **Normalise loudness across all baked lines** in your own pipeline. The server does not.
+
+### Licence record (for `assets/LICENSES.md`)
+
+You write the row. Facts to cite:
+- Generator: Qwen3-TTS-12Hz-1.7B-Base, Apache-2.0, run locally through audio.cpp.
+- Reference takes: generated with VoxCPM2 (Apache-2.0) from a designed voice (a text description, no real person's voice), also run locally.
+- No NC-licensed audio is involved.
+
+### Boundaries
+
+- Do not edit anything in the `halo-prep` repo. The server and voices belong to it.
+- Do not start any other model server on this box without asking the operator.
+- Do not copy the voice files into Pinger's repo. Only the baked lines go in.
+- Commit the rendered lines and a small script or manifest that lists each line's text and voice name, so the lines can be re-rendered later. Do not commit this prompt's server details as game code.
