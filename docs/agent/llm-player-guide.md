@@ -46,6 +46,7 @@ with the tools. `act` sets levers and fires actions; time passes only with `step
 | **Work** | | |
 | manipulator arm: recover a recorder within 6 m (hold still 3 s) | E | action `{"type":"manipulator"}` |
 | throw a clatter charge (3 per dive) | G | action `{"type":"decoy"}` |
+| scope range: 220 m / 80 m close view | Tab | action `{"type":"scope_range"}` (`hud.scope_range_m` says which is on) |
 | bearing ring on/off (accessibility aid) | H | `act {"ui":[{"type":"set_setting","key":"access.bearing_ring","value":true}]}` (it is drawn on the screen image only; the text always gives bearings) |
 | pause menu (settings, abandon dive) | Esc | `act {"ui":[{"type":"select","id":"pause"}]}` |
 | **Menus** | arrow keys and Enter; Esc goes back | `act {"ui":[{"type":"select","id":ITEM}]}`, `{"type":"advance"}` (the first item), `{"type":"back"}` |

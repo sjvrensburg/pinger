@@ -97,7 +97,7 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 `throttle_astern`, `yaw_port`, `yaw_starboard`, `ping_tick`, `ping_sweep`,
 `ping_pulse`, `trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
 `silent_running`, `scrubber`, `heater`, `thrusters`, `manipulator`, `decoy`,
-`bearing_ring`. Bindings never change what a command does: agents fly with
+`scope_range`, `bearing_ring`. Bindings never change what a command does: agents fly with
 `PilotCommand`s whatever the keys are.
 
 ## Dive
@@ -120,6 +120,7 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Thrusters on/off | `C` | Select | `thrusters` lever |
 | Manipulator arm (recover a recorder) | `E` | South (A) | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
+| Scope range: long / close | `Tab` | left trigger | `PilotAction::ScopeRange` |
 | Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
 | Pause menu | `Esc` (not rebindable) | Start | `UiCommand::Select { id: "pause" }` |
 
@@ -151,6 +152,16 @@ Notes:
   hydrophone hears (never the sub's own sounds, nothing masked by its noise),
   so it gives no more than listening does. Tunables in
   `assets/tuning/bearing_ring.ron`. Saved with the other settings.
+* **The scope's range and marks** (Q256): the scope has two ranges, 220 m
+  to the rim (rings every 50 m) and a close view of 80 m (rings every
+  20 m), flipped with the range switch; every dive starts on the long one.
+  `RNG 220 M` at the scope's top-left corner says which is on, and each
+  ring carries its range beside the north line. Round the rim there is a
+  tick every 10° and a number every 30° (true bearings: north is up). The
+  sub is drawn at the centre to scale, its hull's outline with a line ahead
+  of the bow; on the close view it is big enough to judge a gap by. The
+  switch is only an instrument: it makes no sound and does not stop the
+  arm. Tunables in `assets/tuning/crt.ron`.
 * **Moss's directions** (Q255): the surface calls the dive one leg at a
   time. The hollow square on the scope is the end of the current leg, with
   its range under it and `UP` / `DN` when it is well above or below the

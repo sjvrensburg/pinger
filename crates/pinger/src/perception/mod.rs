@@ -47,7 +47,9 @@ pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
 pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
-pub use scope::{LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeTuning};
+pub use scope::{
+    LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeRange, ScopeTuning,
+};
 pub use screen::{MenuCursor, ScreenModel, screen_model};
 pub use screenshot::{
     LatestScreenshot, SCREENSHOT_LAG_TICKS, ScreenshotCapture, ScreenshotObservation,
@@ -72,6 +74,10 @@ use crate::wave::WaveSystems;
 pub enum PerceptionSystems {
     /// [`scope::capture_scope`]: builds the [`ScopeObservation`] on request.
     Scope,
+    /// [`scope::switch_range`]: the [`ScopeRange`] switch, before
+    /// [`PerceptionSystems::Scope`] and [`PerceptionSystems::Hud`], so
+    /// both show the range this tick's command chose.
+    Range,
     /// [`ImpactObservation`] from this tick's hull impacts, right after
     /// [`VesselSystems::Step`].
     Impact,
@@ -134,6 +140,23 @@ impl Plugin for PerceptionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ScopeCapture>()
             .init_resource::<LatestScope>()
+            .init_resource::<ScopeRange>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    PerceptionSystems::Scope.after(PerceptionSystems::Range),
+                    PerceptionSystems::Hud.after(PerceptionSystems::Range),
+                ),
+            )
+            .add_systems(OnEnter(AppState::Dive), scope::reset_range)
+            .add_systems(
+                FixedUpdate,
+                scope::switch_range.in_set(PerceptionSystems::Range),
+            )
+            .add_systems(
+                FixedLast,
+                scope::hash_range.in_set(DeterminismSystems::Contribute),
+            )
             .init_resource::<ScreenshotCapture>()
             .init_resource::<LatestScreenshot>()
             .init_resource::<ImpactObservation>()

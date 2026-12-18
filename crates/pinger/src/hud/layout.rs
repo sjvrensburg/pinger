@@ -570,6 +570,7 @@ mod tests {
             }),
             dive_over: Some(DiveEndCause::HullBreached),
             decoys: Some(3),
+            scope_range_m: Some(220),
             cargo: Some(HudCargo {
                 recorders: 2,
                 recorders_total: 3,

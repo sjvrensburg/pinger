@@ -190,6 +190,7 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
             },
         }),
         decoys: h.decoys,
+        scope_range_m: h.scope_range_m,
         cargo: h.cargo.map(cargo_frame),
     }
 }
@@ -309,6 +310,10 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
             let crt = world.get_resource::<Tuned<CrtTuning>>()?;
             let tuning = world.get_resource::<Tuned<ScopeTuning>>()?;
             let focus = the_focus(world);
+            let crt = world
+                .get_resource::<crate::perception::ScopeRange>()
+                .map_or(crt.0, |r| r.of(crt));
+            let crt = &crt;
             let mut obs =
                 ScopeObservation::from_field(field, focus.as_ref(), crt.view_cells, tuning)?;
             if let (Some(sweep), Some(f), Some(passive)) = (
@@ -324,7 +329,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
                     obs = obs.with_smear(smear, f.pos, t, crt.green_gain);
                 }
             }
-            match obs.to_frame(cfg.scope_png.then_some(&crt.0)) {
+            match obs.to_frame(cfg.scope_png.then_some(crt)) {
                 Ok(frame) => Some(frame),
                 Err(err) => {
                     warn!("agent: scope PNG failed ({err}); sending the planes only");

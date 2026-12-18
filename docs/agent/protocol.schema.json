@@ -1159,6 +1159,16 @@
           "$ref": "#/$defs/PumpLamp",
           "default": "idle"
         },
+        "scope_range_m": {
+          "description": "The scope's range switch (Q256): the radius the scope shows now,\nwhole metres. `PilotAction::ScopeRange` flips it.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
         "silent_running": {
           "description": "Silent running is engaged.",
           "type": "boolean",
@@ -2858,6 +2868,19 @@
             "type": {
               "type": "string",
               "const": "decoy"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Flip the scope's range switch (Q256): between the long range and the\nclose view (220 m and 80 m of radius as shipped;\n`HudFrame.scope_range_m` says which). The `scope` observation and\nthe screen show the range in force. An instrument switch: it makes\nno sound and does not disturb the manipulator arm.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scope_range"
             }
           },
           "required": [

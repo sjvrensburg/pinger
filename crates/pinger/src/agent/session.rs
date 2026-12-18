@@ -74,7 +74,7 @@ use pinger_agent_protocol::{
     PilotCommand, PingKind, PingRec, SalientEvent, UiCommand, WaitEvent,
 };
 use pinger_core::MaterialPalette;
-use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
+use pinger_core::units::FIXED_TICK_HZ;
 
 use super::events::{AgentEvents, AgentEventsPlugin};
 use super::observe::{message, observation, the_sub};
@@ -562,9 +562,12 @@ impl AgentSession {
         let c = world
             .get_resource::<Tuned<WaveTiming>>()
             .map_or(90.0, |t| t.sound_speed_mps);
+        let close = world
+            .get_resource::<crate::perception::ScopeRange>()
+            .is_some_and(|r| r.close);
         let radius_m = world
             .get_resource::<Tuned<CrtTuning>>()
-            .map_or(220.0, |t| t.view_cells * 0.5 * CELL_SIZE_M);
+            .map_or(220.0, |t| t.for_range(close).range_m());
         let glow_s = world
             .get_resource::<Tuned<PhosphorTuning>>()
             .map_or(1.5, |t| t.glow_lifetime_s);

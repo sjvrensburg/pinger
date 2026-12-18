@@ -251,6 +251,10 @@ pub struct HudState {
     /// Clatter charges left in the rack (P3-07); `Some` in a dive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decoys: Option<u8>,
+    /// The radius the scope shows, whole metres (the range switch, Q256);
+    /// `Some` in a dive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_range_m: Option<u16>,
     /// Recorders aboard, the arm and the buoy dock (P6-02); `Some` in a dive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo: Option<crate::recorders::HudCargo>,
@@ -354,6 +358,7 @@ impl HudState {
             sonar: Some(SonarGauge::read(vessel, sonar)),
             dive_over: None,
             decoys: None,
+            scope_range_m: None,
             cargo: None,
         }
     }
@@ -385,6 +390,7 @@ pub(super) fn read_gauges(
         Res<Tuned<crate::recorders::RecorderTuning>>,
         Res<Tuned<crate::flow::FlowTuning>>,
     ),
+    (range, crt): (Res<super::ScopeRange>, Res<Tuned<crate::crt::CrtTuning>>),
     mut state: ResMut<HudState>,
 ) {
     if let Some(vessel) = subs.iter().next() {
@@ -397,6 +403,7 @@ pub(super) fn read_gauges(
         );
         next.dive_over = ended.map(|e| e.cause);
         next.decoys = rack.map(|r| r.remaining);
+        next.scope_range_m = Some(range.of(&crt).range_m().round() as u16);
         next.cargo = cargo.map(|c| {
             crate::recorders::HudCargo::read(
                 &c,
@@ -641,6 +648,7 @@ mod tests {
         assert!(!hud.warnings.is_empty() && hud.impact.is_some());
         let hud = HudState {
             decoys: Some(2),
+            scope_range_m: Some(220),
             ..hud
         };
         let json = serde_json::to_value(&hud).expect("json");
@@ -680,6 +688,7 @@ mod tests {
             "sonar.ready.sweep",
             "sonar.ready.pulse",
             "decoys",
+            "scope_range_m",
         ]
         .into_iter()
         .map(String::from)

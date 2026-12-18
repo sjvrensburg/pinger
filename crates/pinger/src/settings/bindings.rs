@@ -67,6 +67,7 @@ actions! {
     "thrusters", "THRUSTERS", [KeyC];
     "manipulator", "MANIPULATOR ARM", [KeyE];
     "decoy", "CLATTER CHARGE", [KeyG];
+    "scope_range", "SCOPE RANGE", [Tab];
     "bearing_ring", "BEARING RING", [KeyH];
 }
 

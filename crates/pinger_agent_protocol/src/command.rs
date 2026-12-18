@@ -68,6 +68,12 @@ pub enum PilotAction {
     /// hunt by ear go to it. Does nothing with the rack empty
     /// (`HudFrame.decoys`).
     Decoy,
+    /// Flip the scope's range switch (Q256): between the long range and the
+    /// close view (220 m and 80 m of radius as shipped;
+    /// `HudFrame.scope_range_m` says which). The `scope` observation and
+    /// the screen show the range in force. An instrument switch: it makes
+    /// no sound and does not disturb the manipulator arm.
+    ScopeRange,
 }
 
 /// The pilot's input for one fixed tick.

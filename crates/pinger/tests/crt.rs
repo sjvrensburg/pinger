@@ -83,6 +83,19 @@ fn crt_params_match_the_wgsl_struct() {
         ),
         ("seed", offset_of!(CrtParams, seed)),
         ("overlay_alpha", offset_of!(CrtParams, overlay_alpha)),
+        ("sub_forward", offset_of!(CrtParams, sub_forward)),
+        (
+            "sub_half_length_cells",
+            offset_of!(CrtParams, sub_half_length_cells),
+        ),
+        (
+            "sub_half_beam_cells",
+            offset_of!(CrtParams, sub_half_beam_cells),
+        ),
+        ("sub_intensity", offset_of!(CrtParams, sub_intensity)),
+        ("tick_step_deg", offset_of!(CrtParams, tick_step_deg)),
+        ("tick_major_deg", offset_of!(CrtParams, tick_major_deg)),
+        ("tick_length", offset_of!(CrtParams, tick_length)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
     for (m, (name, offset)) in members.iter().zip(rust) {

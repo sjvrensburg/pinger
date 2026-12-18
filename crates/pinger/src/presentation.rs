@@ -12,6 +12,7 @@ impl Plugin for PingerPresentationPlugin {
             crate::fathometer::FathometerRenderPlugin,
             crate::waterfall::WaterfallRenderPlugin,
             crate::guidance::GuidanceRenderPlugin,
+            crate::scope_marks::ScopeMarksPlugin,
             crate::hud::HudPlugin,
             crate::hud::LoadingScreenPlugin,
             crate::hud::MenuScreenPlugin,

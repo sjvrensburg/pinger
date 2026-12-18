@@ -104,6 +104,7 @@ mod tests {
                 resolution: Vec2::new(1600.0, 900.0),
                 frame: 0,
                 seed: 0,
+                sub: None,
             },
         )
     }

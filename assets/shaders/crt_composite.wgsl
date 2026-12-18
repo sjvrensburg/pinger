@@ -43,7 +43,7 @@
 // streaks from the PPI centre along heard bearings, tapering to dark at the
 // sweep's range. Both go through the green tone curve and blend by `max`.
 
-// keep in sync with pinger::crt::params::CrtParams (160 bytes)
+// keep in sync with pinger::crt::params::CrtParams (192 bytes)
 struct CrtParams {
     green: vec4<f32>,
     amber: vec4<f32>,
@@ -73,6 +73,13 @@ struct CrtParams {
     ring_spacing_cells: f32,
     seed: u32,
     overlay_alpha: f32,
+    sub_forward: vec2<f32>,
+    sub_half_length_cells: f32,
+    sub_half_beam_cells: f32,
+    sub_intensity: f32,
+    tick_step_deg: f32,
+    tick_major_deg: f32,
+    tick_length: f32,
 }
 
 // keep in sync with pinger::crt::passive::PassiveParams (32 bytes)
@@ -345,7 +352,42 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         let local = rotate(ppi.offset, -params.rotation);
         var g = max(line(ring / cells_per_px, 1.0), max(line(local.x / cells_per_px, 1.0), line(local.y / cells_per_px, 1.0))) * inside;
         g = max(g, line((ppi.radius - params.ppi_radius) / px, 1.5));
+        // Bearing ticks inside the rim (world bearings: 0 north, clockwise),
+        // a long one every `tick_major_deg`.
+        if params.tick_step_deg > 0.0 && d > 0.0 {
+            let deg = degrees(atan2(ppi.offset.x, ppi.offset.y));
+            let at = params.tick_step_deg * round(deg / params.tick_step_deg);
+            let across_px = radians(deg - at) * d / cells_per_px;
+            var length_share = params.tick_length;
+            if params.tick_major_deg > 0.0
+                && abs(at - params.tick_major_deg * round(at / params.tick_major_deg)) < 0.5 * params.tick_step_deg {
+                length_share = 2.0 * params.tick_length;
+            }
+            let share = d / (0.5 * params.view_cells);
+            // Short marks need more light than the long lines to read.
+            g = max(g, 3.0 * line(across_px, 1.5) * step(1.0 - length_share, share) * inside);
+        }
         colour += params.green.rgb * (g * params.graticule_intensity);
+    }
+
+    // The sub at the centre, to scale (Q256): the hull's outline (an ellipse,
+    // as the hull is in the vessel model) and a heading line one hull length
+    // out from the bow.
+    if params.sub_intensity > 0.0 && params.sub_half_length_cells > 0.0 && ppi.ok {
+        let cells_per_px = params.view_cells / (params.ppi_radius * res.y);
+        let f = params.sub_forward;
+        let along = dot(ppi.offset, f);
+        let across = dot(ppi.offset, vec2<f32>(f.y, -f.x));
+        let a = params.sub_half_length_cells;
+        let b = max(params.sub_half_beam_cells, 1e-3);
+        let q = vec2<f32>(along / a, across / b);
+        let e = length(q);
+        // Distance to the ellipse, first order: (e - 1) / |grad e|.
+        let grad = length(vec2<f32>(q.x / a, q.y / b)) / max(e, 1e-4);
+        let hull = line((e - 1.0) / max(grad, 1e-4) / cells_per_px, 1.0);
+        let ahead = step(a, along) * step(along, 3.0 * a);
+        let heading_line = line(across / cells_per_px, 1.0) * ahead;
+        colour += params.green.rgb * (max(hull, heading_line) * params.sub_intensity);
     }
 
     // Noise floor: sparse speckle (cubed hash) per pixel and frame, seeded;

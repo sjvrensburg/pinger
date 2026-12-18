@@ -81,7 +81,7 @@ use bevy::transform::TransformSystems;
 
 pub use bearing::{BearingParams, CrtBearings};
 pub use layout::CrtLayout;
-pub use params::{CrtFrameInputs, CrtParams, view_centre};
+pub use params::{CrtFrameInputs, CrtParams, SubMark, view_centre};
 pub use passive::{CrtPassive, PASSIVE_DOTS_IMAGE, PassiveParams};
 pub use tuning::CrtTuning;
 
@@ -314,19 +314,24 @@ fn update_crt(
     bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
-    (death, flow, crossings, fx, player): (
+    (death, flow, crossings, fx, player, range, hull, subs): (
         Option<Res<crate::flow::DeathSequence>>,
         Option<Res<Tuned<crate::flow::FlowTuning>>>,
         Option<Res<crate::perception::ThermoclineObservation>>,
         Option<Res<Tuned<crate::perception::ThermoclineFxTuning>>>,
         Option<Res<crate::settings::Settings>>,
+        Option<Res<crate::perception::ScopeRange>>,
+        Option<Res<Tuned<pinger_vessel::MotionTuning>>>,
+        Query<(), With<crate::vessel::Vessel>>,
     ),
 ) {
-    // The player's video settings (P6-04) only ever take effects away
+    // The range switch (Q256) picks the scale; the player's video settings
+    // (P6-04) only ever take effects away
     // (review B6): the layout follows them (curvature), the rest is drawn.
+    let ranged = shipped.for_range(range.as_deref().is_some_and(|r| r.close));
     let tuning = match player.as_deref() {
-        Some(p) => shipped.for_player(p.crt_effects, p.flicker),
-        None => **shipped,
+        Some(p) => ranged.for_player(p.crt_effects, p.flicker),
+        None => ranged,
     };
     let crt_static = player.as_deref().map_or(1.0, |p| p.crt_static);
     // A thermocline's static burst (P5-04) and the death sequence (P6-01)
@@ -358,6 +363,15 @@ fn update_crt(
         // Wraps after ~2 years at 60 Hz; only feeds a hash.
         frame: tick.0 as u32,
         seed: seed.0.derive("crt").0 as u32,
+        // The sub's hull at the centre: only where the focus is a sub.
+        sub: match (focus.single().ok(), hull.as_deref(), subs.is_empty()) {
+            (Some(f), Some(hull), false) => Some(SubMark {
+                forward: f.heading,
+                length_m: hull.hull_length_m,
+                beam_m: hull.hull_beam_m,
+            }),
+            _ => None,
+        },
     };
     for (screen, material) in &screens {
         let Some(size) = cameras

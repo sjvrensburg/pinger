@@ -487,6 +487,13 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+The scope's range switch (Q256): the pilot action `{"type":"scope_range"}` flips the scope between the long range
+(220 m to the edge) and the close view (80 m); `hud.scope_range_m` is the radius in force, and every dive starts on
+the long range. The `scope` observation covers the range in force at the same `size`, so `metres_per_px` changes
+with it (the close view is the same water, 2.75 times finer). On the screen the scope also carries bearing ticks
+and numbers, ring ranges and the sub's hull to scale; none of that is in the `scope` planes, which stay the bare
+phosphor, north-up and centred on the sub. The switch makes no sound and does not interrupt the manipulator arm.
+
 Moss's directions (Q255): in a dive `guidance` carries the leg the surface has called, `{leg, goal, bearing_deg,
 distance_m, depth_m, link, call, call_tick}`: the compass bearing and ground range from the sub to the leg's end,
 the end's depth, what is there (`waypoint`, `recorder` or `buoy`), the text of the last call and its tick. `leg`

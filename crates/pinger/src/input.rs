@@ -59,6 +59,7 @@
 //! | [`ToggleThrusters`] | `C` | Select | toggles the `thrusters` lever |
 //! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
 //! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
+//! | [`ScopeRangeSwitch`] | `Tab` | left trigger | `PilotAction::ScopeRange` (the scope's range switch, Q256) |
 //! | [`ToggleBearingRing`] | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
 //! | [`PauseGame`] | `Esc` (fixed) | Start | `UiCommand::Select { id: "pause" }` (P6-04) |
 //!
@@ -233,6 +234,11 @@ pub struct Manipulator;
 #[action_output(bool)]
 pub struct ThrowDecoy;
 
+/// Dive: the scope's range switch (Q256).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ScopeRangeSwitch;
+
 /// Dive: the accessibility bearing ring on/off (P5-06).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -325,6 +331,7 @@ impl Plugin for HumanInputPlugin {
         on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
         on_press::<Manipulator>(app, |p| push(p, PilotAction::Manipulator));
         on_press::<ThrowDecoy>(app, |p| push(p, PilotAction::Decoy));
+        on_press::<ScopeRangeSwitch>(app, |p| push(p, PilotAction::ScopeRange));
         on_press::<TrimUp>(app, |p| lever(p, |l| l.trim = trim_up(l.trim)));
         on_press::<TrimDown>(app, |p| lever(p, |l| l.trim = trim_down(l.trim)));
         on_press::<SilentRunning>(app, |p| {
@@ -795,6 +802,7 @@ fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, a
     button::<DiveControls, ToggleThrusters>(c, ctx, k("thrusters"), &[G::Select], None);
     button::<DiveControls, Manipulator>(c, ctx, k("manipulator"), &[G::South], None);
     button::<DiveControls, ThrowDecoy>(c, ctx, k("decoy"), &[G::RightTrigger2], None);
+    button::<DiveControls, ScopeRangeSwitch>(c, ctx, k("scope_range"), &[G::LeftTrigger2], None);
     button::<DiveControls, ToggleBearingRing>(c, ctx, k("bearing_ring"), &[], None);
     button::<DiveControls, PauseGame>(c, ctx, &[KeyCode::Escape], &[G::Start], Some(needs_reset()));
 }

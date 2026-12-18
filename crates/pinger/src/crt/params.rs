@@ -14,7 +14,7 @@ use crate::palette;
 /// WGSL twin: `struct CrtParams` in `assets/shaders/crt_composite.wgsl`
 /// (keep in sync; `tests/crt.rs` compares the layouts with naga). Every
 /// field sits at its natural WGSL uniform alignment, so `#[repr(C)]`, encase
-/// (`ShaderType`) and WGSL agree: 160 bytes.
+/// (`ShaderType`) and WGSL agree: 192 bytes.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, ShaderType)]
 pub struct CrtParams {
@@ -78,6 +78,32 @@ pub struct CrtParams {
     /// Blend weight of the [`CrtOverlay`](super::CrtOverlay) texture
     /// (0 = hidden). Not a tunable: the overlay's owner sets it.
     pub overlay_alpha: f32,
+    /// The way the sub's bow points, a unit vector (`x` east, `y` north);
+    /// zero when there is no sub to draw (Q256).
+    pub sub_forward: Vec2,
+    /// Half the hull's length, cells.
+    pub sub_half_length_cells: f32,
+    /// Half the hull's beam, cells.
+    pub sub_half_beam_cells: f32,
+    /// Brightness of the drawn sub.
+    pub sub_intensity: f32,
+    /// A bearing tick every this many degrees (0 = none).
+    pub tick_step_deg: f32,
+    /// A long tick every this many degrees.
+    pub tick_major_deg: f32,
+    /// The short tick's length as a share of the PPI radius.
+    pub tick_length: f32,
+}
+
+/// The sub as the scope draws it at its centre (Q256).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubMark {
+    /// The way the bow points (`x` east, `y` north; any length).
+    pub forward: Vec2,
+    /// Hull length, metres.
+    pub length_m: f32,
+    /// Hull beam, metres.
+    pub beam_m: f32,
 }
 
 /// Per-frame, non-tunable inputs of [`CrtParams::build`].
@@ -97,6 +123,8 @@ pub struct CrtFrameInputs {
     pub frame: u32,
     /// Noise seed.
     pub seed: u32,
+    /// The sub to draw at the PPI centre; `None`: none (the sandbox).
+    pub sub: Option<SubMark>,
 }
 
 /// Logical cell position of the PPI centre: the focus (world metres) if there
@@ -146,6 +174,13 @@ impl CrtParams {
             ring_spacing_cells: t.ring_spacing_m / CELL_SIZE_M,
             seed: f.seed,
             overlay_alpha: 0.0,
+            sub_forward: f.sub.map_or(Vec2::ZERO, |s| s.forward.normalize_or_zero()),
+            sub_half_length_cells: f.sub.map_or(0.0, |s| 0.5 * s.length_m / CELL_SIZE_M),
+            sub_half_beam_cells: f.sub.map_or(0.0, |s| 0.5 * s.beam_m / CELL_SIZE_M),
+            sub_intensity: t.sub_intensity,
+            tick_step_deg: t.tick_step_deg,
+            tick_major_deg: t.tick_major_deg,
+            tick_length: t.tick_length,
         }
     }
 
@@ -164,9 +199,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_is_160_bytes_and_matches_encase() {
-        assert_eq!(size_of::<CrtParams>(), 160);
-        assert_eq!(CrtParams::min_size().get(), 160);
+    fn layout_is_192_bytes_and_matches_encase() {
+        assert_eq!(size_of::<CrtParams>(), 192);
+        assert_eq!(CrtParams::min_size().get(), 192);
+        assert_eq!(offset_of!(CrtParams, sub_forward), 160);
+        assert_eq!(offset_of!(CrtParams, sub_intensity), 176);
+        assert_eq!(offset_of!(CrtParams, tick_length), 188);
         assert_eq!(offset_of!(CrtParams, origin_wrapped), 48);
         assert_eq!(offset_of!(CrtParams, view_centre), 64);
         assert_eq!(offset_of!(CrtParams, resolution), 80);
@@ -189,6 +227,7 @@ mod tests {
                 resolution: Vec2::new(1600.0, 900.0),
                 frame: 7,
                 seed: 42,
+                sub: None,
             },
         );
         assert_eq!(p.origin_wrapped, IVec2::new(509, 6));

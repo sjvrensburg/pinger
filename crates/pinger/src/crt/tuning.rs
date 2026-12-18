@@ -53,6 +53,22 @@ pub struct CrtTuning {
     pub graticule_intensity: f32,
     /// Range-ring spacing in metres.
     pub ring_spacing_m: f32,
+    // ---- the close range (Q256) ----
+    /// World cells across the PPI on the close range (the range switch,
+    /// [`ScopeRange`](crate::perception::ScopeRange)).
+    pub close_view_cells: f32,
+    /// Range-ring spacing on the close range, metres.
+    pub close_ring_spacing_m: f32,
+    // ---- bearing ticks and the sub (Q256) ----
+    /// A tick at the rim every this many degrees of bearing (0 = none) ...
+    pub tick_step_deg: f32,
+    /// ... a longer one every this many (twice as long) ...
+    pub tick_major_deg: f32,
+    /// ... the short tick's length as a share of the PPI radius.
+    pub tick_length: f32,
+    /// Brightness of the sub's hull outline and heading line at the centre
+    /// of the scope: 0 = not drawn.
+    pub sub_intensity: f32,
 }
 
 impl Default for CrtTuning {
@@ -75,6 +91,12 @@ impl Default for CrtTuning {
             flicker_intensity: 0.03,
             graticule_intensity: 0.06,
             ring_spacing_m: 50.0,
+            close_view_cells: 160.0,
+            close_ring_spacing_m: 20.0,
+            tick_step_deg: 10.0,
+            tick_major_deg: 30.0,
+            tick_length: 0.02,
+            sub_intensity: 0.45,
         }
     }
 }
@@ -90,8 +112,28 @@ impl CrtTuning {
             noise_intensity: 0.0,
             flicker_intensity: 0.0,
             graticule_intensity: 0.0,
+            sub_intensity: 0.0,
             ..*self
         }
+    }
+
+    /// The same look on the range the switch is at: `close` shows
+    /// `close_view_cells` across with rings every `close_ring_spacing_m`.
+    pub fn for_range(&self, close: bool) -> Self {
+        if close {
+            Self {
+                view_cells: self.close_view_cells,
+                ring_spacing_m: self.close_ring_spacing_m,
+                ..*self
+            }
+        } else {
+            *self
+        }
+    }
+
+    /// Radius the scope shows, metres.
+    pub fn range_m(&self) -> f32 {
+        self.view_cells * 0.5 * pinger_core::units::CELL_SIZE_M
     }
 
     /// The look for the player's video settings (P6-04, review B6):
@@ -121,7 +163,7 @@ impl CrtTuning {
 
     /// Reject values the composite cannot draw with.
     pub fn validate(&self) -> Result<(), String> {
-        let ranges: [(&str, f32, f32, f32); 17] = [
+        let ranges: [(&str, f32, f32, f32); 23] = [
             ("scope_fraction", self.scope_fraction, 0.1, 1.0),
             ("ppi_radius", self.ppi_radius, 0.05, 1.5),
             ("view_cells", self.view_cells, 1.0, 4096.0),
@@ -139,6 +181,17 @@ impl CrtTuning {
             ("flicker_intensity", self.flicker_intensity, 0.0, 1.0),
             ("graticule_intensity", self.graticule_intensity, 0.0, 1.0),
             ("ring_spacing_m", self.ring_spacing_m, 1.0, 10_000.0),
+            ("close_view_cells", self.close_view_cells, 1.0, 4096.0),
+            (
+                "close_ring_spacing_m",
+                self.close_ring_spacing_m,
+                1.0,
+                10_000.0,
+            ),
+            ("tick_step_deg", self.tick_step_deg, 0.0, 180.0),
+            ("tick_major_deg", self.tick_major_deg, 0.0, 360.0),
+            ("tick_length", self.tick_length, 0.0, 0.25),
+            ("sub_intensity", self.sub_intensity, 0.0, 1.0),
         ];
         for (name, value, lo, hi) in ranges {
             // `contains` is false for NaN.

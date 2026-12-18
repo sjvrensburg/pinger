@@ -90,6 +90,7 @@ pub mod presentation;
 pub mod recorders;
 pub mod runtime;
 pub mod sandbox;
+pub mod scope_marks;
 pub mod settings;
 pub mod sim;
 pub mod state;

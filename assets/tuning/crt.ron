@@ -40,4 +40,19 @@
     // PPI rim, range rings and centre cross.
     graticule_intensity: 0.06,
     ring_spacing_m: 50.0,
+
+    // ---- the close range (Q256): the range switch flips to it ----
+    // World cells (1 m) across the PPI, and its ring spacing in metres.
+    close_view_cells: 160.0,
+    close_ring_spacing_m: 20.0,
+
+    // ---- bearing ticks and the sub (Q256) ----
+    // A tick at the rim every tick_step_deg of bearing (0 = none), a longer one
+    // (twice as long) every tick_major_deg; the short tick's length as a share
+    // of the PPI radius. Their brightness is graticule_intensity.
+    tick_step_deg: 10.0,
+    tick_major_deg: 30.0,
+    tick_length: 0.02,
+    // The sub's hull outline and heading line at the centre, to scale (0 = off).
+    sub_intensity: 0.45,
 )

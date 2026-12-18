@@ -248,6 +248,10 @@ pub struct HudFrame {
     /// `PilotAction::Decoy` can still throw. Absent outside a dive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decoys: Option<u8>,
+    /// The scope's range switch (Q256): the radius the scope shows now,
+    /// whole metres. `PilotAction::ScopeRange` flips it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope_range_m: Option<u16>,
     /// The recorders aboard, the manipulator arm and the buoy dock (P6-02).
     /// Absent outside a dive.
     #[serde(skip_serializing_if = "Option::is_none")]

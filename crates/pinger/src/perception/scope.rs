@@ -84,15 +84,17 @@ use bevy::prelude::*;
 use image::ImageEncoder;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_acoustics::phosphor::PhosphorTexel;
-use pinger_agent_protocol::{ScopeFrame, ScopeOrientation};
+use pinger_agent_protocol::{PilotAction, ScopeFrame, ScopeOrientation};
 use pinger_core::CellCoord;
 use pinger_core::units::CELL_SIZE_M;
 use serde::{Deserialize, Serialize};
 
 use super::bearing::{BearingRingTuning, SweepSmear};
 use super::passive::{AmbientSweep, PassiveRaster, SweepLine};
+use crate::command::CurrentCommands;
 use crate::crt::CrtTuning;
 use crate::crt::mapping::tone;
+use crate::determinism::StateHash;
 use crate::palette::{AMBER, PHOSPHOR};
 use crate::tuning::Tuned;
 use crate::wave::{PhosphorField, WaveFocus};
@@ -600,6 +602,55 @@ pub enum ScopeCapture {
 #[derive(Resource, Debug, Clone, Default, PartialEq, Deref)]
 pub struct LatestScope(pub Option<ScopeObservation>);
 
+/// The scope's range switch (Q256): the long range (`view_cells`) or the
+/// close view (`close_view_cells`, [`CrtTuning::for_range`]).
+///
+/// A cockpit switch: `PilotAction::ScopeRange` flips it, it starts every
+/// dive on the long range, and it is hashed (what the pilot sees and what
+/// the `scope` observation covers follow from it). It changes nothing in
+/// the water.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ScopeRange {
+    /// The close view is on.
+    pub close: bool,
+}
+
+impl ScopeRange {
+    /// The scope's tunables on this range.
+    pub fn of(self, crt: &CrtTuning) -> CrtTuning {
+        crt.for_range(self.close)
+    }
+}
+
+/// `FixedUpdate` ([`PerceptionSystems::Range`](super::PerceptionSystems::Range)):
+/// each `ScopeRange` action of this tick flips the switch.
+pub(super) fn switch_range(cmds: Res<CurrentCommands>, mut range: ResMut<ScopeRange>) {
+    let flips = cmds
+        .pilot
+        .actions
+        .iter()
+        .filter(|a| matches!(a, PilotAction::ScopeRange))
+        .count();
+    if flips % 2 == 1 {
+        range.close = !range.close;
+    }
+}
+
+/// `OnEnter(Dive)`: the long range.
+pub(super) fn reset_range(mut range: ResMut<ScopeRange>) {
+    *range = ScopeRange::default();
+}
+
+/// `FixedLast`: the switch, when it is off its default (so runs that never
+/// touch it keep their checksums).
+pub(super) fn hash_range(range: Res<ScopeRange>, mut hash: ResMut<StateHash>) {
+    if range.close {
+        hash.add("scope_range", |h| {
+            h.write_u64(1);
+        });
+    }
+}
+
 /// Run condition: [`ScopeCapture`] is not off.
 pub(super) fn capture_requested(capture: Res<ScopeCapture>) -> bool {
     *capture != ScopeCapture::Off
@@ -610,6 +661,7 @@ pub(super) fn capture_requested(capture: Res<ScopeCapture>) -> bool {
 pub(super) fn capture_scope(
     tuning: Res<Tuned<ScopeTuning>>,
     crt: Res<Tuned<CrtTuning>>,
+    range: Res<ScopeRange>,
     field: Res<PhosphorField>,
     focus: Query<&WaveFocus>,
     sweep: Option<Res<AmbientSweep>>,
@@ -624,6 +676,7 @@ pub(super) fn capture_scope(
     }
     // On the CPU backend the field is this tick's (`PhosphorField::tick`).
     let focus = focus.single().ok();
+    let crt = range.of(&crt);
     latest.0 =
         ScopeObservation::from_field(&field, focus, crt.view_cells, &tuning).map(|obs| {
             match (sweep.as_deref(), focus) {
