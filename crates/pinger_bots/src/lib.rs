@@ -16,6 +16,9 @@
 //! * [`quiet`] and [`stealthy`]: two more ways to fly the route (Q241, Q243):
 //!   silent at the crawl without listening, and at speed, dark only while
 //!   the Listener is heard and leaving on its warning call;
+//! * [`navigator`]: flies the contract with no briefing, on Moss's calls,
+//!   the scope and the fathometer, as a player must since Q259 (Q260), with
+//!   the `stealthy` bot's reactions to the Listener;
 //! * [`completionist`]: the phase-4 playability bot (P4-11), an
 //!   [`OraclePolicy`] that plans over the oracle's nav graph and recovers
 //!   every recorder, then extracts; [`playability`] runs it against a
@@ -46,6 +49,7 @@ pub mod completionist;
 pub mod geom;
 pub mod map;
 pub mod nav;
+pub mod navigator;
 pub mod playability;
 pub mod policy;
 pub mod quiet;
@@ -60,6 +64,7 @@ pub use cautious::{Cautious, CautiousConfig, CautiousStats, ThreatEars};
 pub use completionist::{Completionist, CompletionistConfig, CompletionistStats};
 pub use geom::Xy;
 pub use map::{MapConfig, Occupancy, OccupancyMap};
+pub use navigator::{Cadence, Navigator, NavigatorConfig, NavigatorStats};
 pub use policy::{OraclePolicy, Policy, PolicyStatus};
 pub use quiet::{Quiet, QuietConfig};
 pub use reckless::{Reckless, reckless_config};

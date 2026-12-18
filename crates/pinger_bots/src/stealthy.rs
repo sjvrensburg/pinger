@@ -39,6 +39,10 @@
 //!
 //! Every change of mind is a replay note.
 //!
+//! The reactions are one piece of code (`Reactions`) over whichever pilot
+//! flies: here a [`WaypointPilot`] on a briefing, in the
+//! [`Navigator`](crate::Navigator) a helm on Moss's calls (Q260).
+//!
 //! Measured (diagnosis sections 18 and 19): the contract in 39 of 50
 //! generated sectors, against 2 of 10 with both reactions off
 //! ([`StealthyConfig::dark_on_presence`], [`StealthyConfig::leave_on_warning`]);
@@ -120,7 +124,7 @@ impl Default for StealthyConfig {
 
 /// What it is doing about the Listener.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Mode {
+pub(crate) enum Mode {
     /// Flying the route.
     Fly,
     /// Dark since this game time.
@@ -142,30 +146,8 @@ pub struct StealthyStats {
     pub gave_up: u32,
 }
 
-/// The stealthy bot. See the [module docs](self).
-#[derive(Debug, Clone)]
-pub struct Stealthy {
-    pilot: WaypointPilot,
-    cfg: StealthyConfig,
-    mode: Mode,
-    /// Game time the presence was last heard.
-    presence_s: Option<f64>,
-    /// Game time it was last heard catching prey.
-    kill_s: Option<f64>,
-    /// Kills heard before this game time are not acted on.
-    kill_rest_until_s: f64,
-    /// Game time the warning call was last heard.
-    warning_s: Option<f64>,
-    /// The presence is ignored until this game time.
-    deaf_until_s: f64,
-    scrubbing: bool,
-    last_t: f64,
-    stats: StealthyStats,
-    notes: Vec<Request>,
-}
-
 /// The game time `sig` was last heard in `obs` (now, if it is sounding).
-fn last_heard(obs: &Observation, sig: &str) -> Option<f64> {
+pub(crate) fn last_heard(obs: &Observation, sig: &str) -> Option<f64> {
     let heard = obs.heard.as_ref()?;
     let is = |c: &&pinger_agent_protocol::HeardCue| !c.is_self && c.signature_id == sig;
     if heard.active.iter().any(|c| is(&c)) {
@@ -179,16 +161,33 @@ fn last_heard(obs: &Observation, sig: &str) -> Option<f64> {
         .reduce(f64::max)
 }
 
-impl Stealthy {
-    /// A stealthy bot for `briefing` with default settings.
-    pub fn new(briefing: Briefing) -> Self {
-        Self::with_config(briefing, StealthyConfig::default())
-    }
+/// The reactions to the Listener's three sounds (the [module docs](self)),
+/// over whichever pilot flies: the `stealthy` bot's [`WaypointPilot`] or the
+/// [`Navigator`](crate::Navigator)'s helm. It hears, keeps the mode and its
+/// counters, and leaves replay notes; the bot asks it what to do.
+#[derive(Debug, Clone)]
+pub(crate) struct Reactions {
+    cfg: StealthyConfig,
+    mode: Mode,
+    /// Game time the presence was last heard.
+    presence_s: Option<f64>,
+    /// Game time it was last heard catching prey.
+    kill_s: Option<f64>,
+    /// Kills heard before this game time are not acted on.
+    kill_rest_until_s: f64,
+    /// Game time the warning call was last heard.
+    warning_s: Option<f64>,
+    /// The presence is ignored until this game time.
+    deaf_until_s: f64,
+    scrubbing: bool,
+    last_t: Option<f64>,
+    stats: StealthyStats,
+    notes: Vec<Request>,
+}
 
-    /// A stealthy bot for `briefing` with `cfg`.
-    pub fn with_config(briefing: Briefing, cfg: StealthyConfig) -> Self {
+impl Reactions {
+    pub(crate) fn new(cfg: StealthyConfig) -> Self {
         Self {
-            pilot: WaypointPilot::with_config(briefing, cfg.pilot.clone()),
             cfg,
             mode: Mode::Fly,
             presence_s: None,
@@ -197,32 +196,24 @@ impl Stealthy {
             warning_s: None,
             deaf_until_s: 0.0,
             scrubbing: false,
-            last_t: 0.0,
+            last_t: None,
             stats: StealthyStats::default(),
             notes: Vec::new(),
         }
     }
 
-    /// The run settings: the pilot's, with time for the waits (the game
-    /// judges the hull).
-    pub fn run_config(seed: u64) -> RunConfig {
-        let mut cfg = WaypointPilot::run_config(seed);
-        cfg.limits = RunLimits {
-            max_game_s: 2400.0,
-            stall_s: 300.0,
-            max_hull_loss_pct: 101.0,
-            max_idle_batches: 50,
-        };
-        cfg
+    /// The settings.
+    pub(crate) fn config(&self) -> &StealthyConfig {
+        &self.cfg
     }
 
-    /// The inner pilot.
-    pub fn pilot(&self) -> &WaypointPilot {
-        &self.pilot
+    /// What it is doing now.
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
     }
 
     /// The counters.
-    pub fn stats(&self) -> StealthyStats {
+    pub(crate) fn stats(&self) -> StealthyStats {
         self.stats
     }
 
@@ -232,9 +223,27 @@ impl Stealthy {
         });
     }
 
+    /// The notes not yet sent.
+    pub(crate) fn drain_notes(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.notes)
+    }
+
     /// Seconds since `at` (infinite: never).
     fn since(t: f64, at: Option<f64>) -> f64 {
         at.map_or(f64::INFINITY, |a| t - a)
+    }
+
+    /// One decision at game time `t`: count the time dark and, while the
+    /// pilot is still `running`, hear and change mode.
+    pub(crate) fn hear(&mut self, obs: &Observation, t: f64, running: bool) {
+        let dt = self.last_t.map_or(0.0, |l| (t - l).max(0.0));
+        self.last_t = Some(t);
+        if matches!(self.mode, Mode::Dark { .. }) {
+            self.stats.dark_s += dt;
+        }
+        if running {
+            self.decide(obs);
+        }
     }
 
     /// Hear, and change mode.
@@ -308,7 +317,8 @@ impl Stealthy {
         }
     }
 
-    fn dark() -> PilotCommand {
+    /// Everything off and still: the dark command.
+    pub(crate) fn dark() -> PilotCommand {
         PilotCommand {
             throttle: 0.0,
             yaw: 0.0,
@@ -319,6 +329,67 @@ impl Stealthy {
             silent_running: true,
             actions: Vec::new(),
         }
+    }
+
+    /// The pilot's command as the mode allows it: no pings while leaving,
+    /// and air before silence (the scrubber above
+    /// [`StealthyConfig::scrub_above_pct`] cabin CO2).
+    pub(crate) fn finish(&mut self, cmd: &mut PilotCommand, co2_pct: f32) {
+        if matches!(self.mode, Mode::Flee { .. }) {
+            cmd.actions
+                .retain(|a| !matches!(a, PilotAction::Ping { .. }));
+        }
+        if self.scrubbing {
+            self.scrubbing = co2_pct > self.cfg.scrub_until_pct;
+        } else {
+            self.scrubbing = co2_pct >= self.cfg.scrub_above_pct;
+        }
+        cmd.scrubber |= self.scrubbing;
+    }
+}
+
+/// The stealthy bot. See the [module docs](self).
+#[derive(Debug, Clone)]
+pub struct Stealthy {
+    pilot: WaypointPilot,
+    react: Reactions,
+}
+
+impl Stealthy {
+    /// A stealthy bot for `briefing` with default settings.
+    pub fn new(briefing: Briefing) -> Self {
+        Self::with_config(briefing, StealthyConfig::default())
+    }
+
+    /// A stealthy bot for `briefing` with `cfg`.
+    pub fn with_config(briefing: Briefing, cfg: StealthyConfig) -> Self {
+        Self {
+            pilot: WaypointPilot::with_config(briefing, cfg.pilot.clone()),
+            react: Reactions::new(cfg),
+        }
+    }
+
+    /// The run settings: the pilot's, with time for the waits (the game
+    /// judges the hull).
+    pub fn run_config(seed: u64) -> RunConfig {
+        let mut cfg = WaypointPilot::run_config(seed);
+        cfg.limits = RunLimits {
+            max_game_s: 2400.0,
+            stall_s: 300.0,
+            max_hull_loss_pct: 101.0,
+            max_idle_batches: 50,
+        };
+        cfg
+    }
+
+    /// The inner pilot.
+    pub fn pilot(&self) -> &WaypointPilot {
+        &self.pilot
+    }
+
+    /// The counters.
+    pub fn stats(&self) -> StealthyStats {
+        self.react.stats()
     }
 }
 
@@ -334,35 +405,19 @@ impl Policy for Stealthy {
         if let Some(why) = dive_over(obs) {
             self.pilot.fail(why);
         }
-        let dt = (g.t - self.last_t).max(0.0);
-        self.last_t = g.t;
-        if matches!(self.mode, Mode::Dark { .. }) {
-            self.stats.dark_s += dt;
-        }
-        if self.pilot.status() == PolicyStatus::Running {
-            self.decide(obs);
-        }
-        let (mut pilot, hold_s) = match self.mode {
-            Mode::Dark { .. } => (Self::dark(), self.cfg.pilot.step_s),
+        self.react
+            .hear(obs, g.t, self.pilot.status() == PolicyStatus::Running);
+        let (mut pilot, hold_s) = match self.react.mode() {
+            Mode::Dark { .. } => (Reactions::dark(), self.react.config().pilot.step_s),
             Mode::Fly | Mode::Flee { .. } => {
                 let plan = self.pilot.plan(obs, &g);
                 let hold_s = plan.hold_s;
-                let mut cmd = self.pilot.command(plan, &g);
-                if matches!(self.mode, Mode::Flee { .. }) {
-                    cmd.actions
-                        .retain(|a| !matches!(a, PilotAction::Ping { .. }));
-                }
-                (cmd, hold_s)
+                (self.pilot.command(plan, &g), hold_s)
             }
         };
-        if self.scrubbing {
-            self.scrubbing = g.co2 > self.cfg.scrub_until_pct;
-        } else {
-            self.scrubbing = g.co2 >= self.cfg.scrub_above_pct;
-        }
-        pilot.scrubber |= self.scrubbing;
+        self.react.finish(&mut pilot, g.co2);
         let mut out = self.pilot.drain_notes();
-        out.append(&mut self.notes);
+        out.append(&mut self.react.drain_notes());
         out.push(Request::Macro {
             action: MacroAction::Hold {
                 pilot,

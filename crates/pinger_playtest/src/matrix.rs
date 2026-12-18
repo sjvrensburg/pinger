@@ -22,6 +22,14 @@ pub enum Agent {
     /// Listener, and it leaves on the warning call. The play the game means
     /// to reward.
     Stealthy,
+    /// `navigator` (Q260): no briefing; it flies on Moss's calls, the
+    /// scope and the fathometer, as a player must, with the `stealthy`
+    /// reactions to the Listener.
+    Navigator,
+    /// `navigator_sparing` (Q260): the same, pinging only for fixes
+    /// ([`Cadence::sparing`](pinger_bots::Cadence::sparing)): no pings just
+    /// to look, a fix at three quarters of the called distance.
+    NavigatorSparing,
     /// `completionist` (P4-11): an **oracle** bot that recovers every
     /// recorder and extracts (a playability reference, not a fair player).
     Completionist,
@@ -29,12 +37,14 @@ pub enum Agent {
 
 impl Agent {
     /// Every agent, in report order.
-    pub const ALL: [Agent; 6] = [
+    pub const ALL: [Agent; 8] = [
         Agent::Cautious,
         Agent::Reckless,
         Agent::WaypointPilot,
         Agent::Quiet,
         Agent::Stealthy,
+        Agent::Navigator,
+        Agent::NavigatorSparing,
         Agent::Completionist,
     ];
 
@@ -46,6 +56,8 @@ impl Agent {
             Self::WaypointPilot => "waypoint_pilot",
             Self::Quiet => "quiet",
             Self::Stealthy => "stealthy",
+            Self::Navigator => "navigator",
+            Self::NavigatorSparing => "navigator_sparing",
             Self::Completionist => "completionist",
         }
     }
@@ -71,9 +83,10 @@ impl Agent {
     /// It flies a briefing (a route on paper): its goal is the route's end.
     /// In the test sector that is the ring route; in a generated sector the
     /// chart is the contract's tour, which ends in extraction (open
-    /// question Q180).
+    /// question Q180). The `navigator` gets no briefing: Moss's calls lead
+    /// it to the contract.
     pub fn flies_route(self) -> bool {
-        self.is_fair()
+        self.is_fair() && !matches!(self, Self::Navigator | Self::NavigatorSparing)
     }
 
     /// Whether it can play `sector`. Every agent plays both: the fair bots
@@ -296,6 +309,8 @@ mod tests {
             [Agent::Cautious, Agent::Reckless, Agent::WaypointPilot]
         );
         assert!(parse_agents("cautious,nobody").is_err());
+        assert_eq!(parse_agents("navigator").expect("one"), [Agent::Navigator]);
+        assert!(Agent::Navigator.is_fair() && !Agent::Navigator.flies_route());
         assert!(parse_agents("").is_err());
         assert!(Agent::Completionist.plays(SectorKind::Generated));
         assert!(Agent::Cautious.plays(SectorKind::Generated));

@@ -277,6 +277,9 @@ pub struct WaypointPilot {
     notes: Vec<String>,
     stats: PilotStats,
     started: bool,
+    /// A helm for another bot ([`helm`](Self::helm)): no briefing, one leg
+    /// at a time from [`set_leg`](Self::set_leg), no looks of its own.
+    helm: bool,
 }
 
 impl WaypointPilot {
@@ -315,7 +318,67 @@ impl WaypointPilot {
             notes: Vec::new(),
             stats: PilotStats::default(),
             started: false,
+            helm: false,
         }
+    }
+
+    /// A helm for a bot that works out its own legs (the
+    /// [`Navigator`](crate::Navigator)): no briefing, no route until
+    /// [`set_leg`](Self::set_leg) gives it one, and no pings of its own (the
+    /// bot decides those). It flies a leg as the pilot flies a briefing's
+    /// (the plot, the map, depth, the arm and the dock) and, at the leg's
+    /// end, reports [`PolicyStatus::Done`] and holds still until it is given
+    /// the next.
+    pub(crate) fn helm(cfg: PilotConfig) -> Self {
+        let mut p = Self::with_config(
+            Briefing {
+                name: "helm".into(),
+                start: String::new(),
+                start_depth_m: 0.0,
+                thermoclines_m: Vec::new(),
+                legs: Vec::new(),
+            },
+            cfg,
+        );
+        p.started = true;
+        p.helm = true;
+        p
+    }
+
+    /// Fly `wp` next, from where the sub is (a helm's new leg, or a better
+    /// guess at the same one). The pilot runs again if it was done or had
+    /// given up. A leg with the same task as one being worked keeps the
+    /// work going (the search starts again round the new point).
+    pub(crate) fn set_leg(&mut self, wp: Waypoint, g: &Gauges) {
+        let same_work = matches!(self.mode, Mode::Work { .. })
+            && self.status == PolicyStatus::Running
+            && self.route.get(self.leg).map(|w| w.leg.task) == Some(wp.leg.task);
+        if !same_work {
+            self.mode = Mode::Cruise;
+            self.aboard_at_leg = self.stats.recorders_aboard;
+        } else if let Mode::Work { waited_since_s, .. } = &mut self.mode {
+            *waited_since_s = None;
+        }
+        self.leg_initial = g.pos.distance(wp.to).max(1.0);
+        self.route = vec![wp];
+        self.leg = 0;
+        self.status = PolicyStatus::Running;
+    }
+
+    /// The command this decision is the arm's or the dock's: the levers at
+    /// rest and no action but the arm (any other cancels the arm).
+    pub(crate) fn holding_still(&self) -> bool {
+        self.still.is_some()
+    }
+
+    /// Working at a leg's end (the arm or the dock), not flying to it.
+    pub(crate) fn working(&self) -> bool {
+        matches!(self.mode, Mode::Work { .. })
+    }
+
+    /// The dock is counting down with the route not at its end.
+    pub(crate) fn leaving_dock(&self) -> bool {
+        self.leave_dock
     }
 
     /// The run settings this pilot is made for: scope and fathometer trace
@@ -410,7 +473,9 @@ impl WaypointPilot {
         let Some(wp) = self.route.get(i) else {
             self.status = PolicyStatus::Done;
             self.progress = self.route.len() as f64;
-            self.note("route complete");
+            if !self.helm {
+                self.note("route complete");
+            }
             return;
         };
         let leg = wp.leg.clone();
@@ -670,7 +735,7 @@ impl WaypointPilot {
             PingKind::Tick => g.ready_tick,
             PingKind::Sweep => g.ready_sweep,
         };
-        if uncertain && gap_ok && ready {
+        if uncertain && gap_ok && ready && !self.helm {
             self.last_sweep = Some((g.t, g.pos, band));
             if self.cfg.look_ping != PingKind::Sweep {
                 return Some((self.cfg.look_ping, None));
@@ -726,7 +791,10 @@ impl WaypointPilot {
             }
         }
 
-        let goal = if passage && len - along > 10.0 {
+        // A helm's leg is a guess at where the way goes, not a charted
+        // line: no line keeping, and room to turn round rock.
+        let keep_line = passage && !self.helm;
+        let goal = if keep_line && len - along > 10.0 {
             let cross = track.cross(g.pos);
             let corr = (cross * self.cfg.line_gain_deg_per_m)
                 .clamp(-self.cfg.line_max_deg, self.cfg.line_max_deg);
@@ -741,7 +809,19 @@ impl WaypointPilot {
         } else {
             1.0
         };
-        let want_depth = if passage {
+        let ahead = self.map.clearance(
+            g.pos,
+            g.heading,
+            g.depth,
+            g.t as f32,
+            20.0,
+            self.cfg.inflate_m - 0.5,
+        );
+        // A helm's guessed line is no chart: with rock close ahead on a leg
+        // that climbs or drops, the way on is likely up or down (a
+        // chimney), so it goes for the leg's depth first.
+        let blocked = self.helm && ahead.free_m < 6.0;
+        let want_depth = if passage && !blocked {
             wp.from_depth_m + (wp.leg.depth_m - wp.from_depth_m) * frac
         } else {
             wp.leg.depth_m
@@ -749,7 +829,7 @@ impl WaypointPilot {
         let depth = self.clamp_depth(want_depth, g);
 
         let look = dist.clamp(8.0, 30.0);
-        let max_dev = if passage { 20.0 } else { 60.0 };
+        let max_dev = if keep_line { 20.0 } else { 60.0 };
         let heading = self.avoid(goal, g, look, max_dev);
 
         let mut throttle = self.cfg.cruise_throttle;
@@ -759,14 +839,6 @@ impl WaypointPilot {
         } else if herr > 25.0 {
             throttle = throttle.min(0.3);
         }
-        let ahead = self.map.clearance(
-            g.pos,
-            g.heading,
-            g.depth,
-            g.t as f32,
-            20.0,
-            self.cfg.inflate_m - 0.5,
-        );
         if ahead.free_m < 5.0 {
             throttle = throttle.min(0.1);
         } else if ahead.free_m < 10.0 {
@@ -793,8 +865,16 @@ impl WaypointPilot {
             } else {
                 (0.2 * v_want + 0.4 * (v_want - g.speed)).clamp(-0.4, throttle)
             };
+            // A helm comes in round rock the map shows (its end is a guess,
+            // and may lie behind a corner): straight at it only at the
+            // last few metres. (The briefed pilot's way in is charted.)
+            let heading = if self.helm && dist >= 6.0 {
+                Some(heading)
+            } else {
+                h.or(Some(heading))
+            };
             return Plan {
-                heading: h.or(Some(heading)),
+                heading,
                 throttle: power,
                 depth,
                 ping,
@@ -1303,10 +1383,16 @@ impl WaypointPilot {
         if let Some(cargo) = hud.cargo {
             self.stats.recorders_aboard = cargo.recorders_aboard;
             self.stats.recorders_total = cargo.recorders_total;
-            let at_end = self
-                .route
-                .get(self.leg)
-                .is_none_or(|w| w.leg.task == Some(LegTask::Extract));
+            let at_end = if self.helm {
+                // A helm's route is one leg: at its end is not the dive's.
+                self.route
+                    .get(self.leg)
+                    .is_some_and(|w| w.leg.task == Some(LegTask::Extract))
+            } else {
+                self.route
+                    .get(self.leg)
+                    .is_none_or(|w| w.leg.task == Some(LegTask::Extract))
+            };
             let leave = cargo.docking_pct.is_some() && !at_end;
             if leave && !self.leave_dock {
                 self.stats.dock_escapes += 1;
@@ -1323,12 +1409,14 @@ impl WaypointPilot {
         self.still = None;
         match self.route.get(self.leg).cloned() {
             Some(wp) if self.status == PolicyStatus::Running => {
-                // Stop dead on the mouth of a shaft and at the end of the route.
+                // Stop dead on the mouth of a shaft and at the end of the
+                // route (a helm's leg ends where the next is called: on).
                 let stop_at_end = wp.leg.task.is_some()
-                    || self
-                        .route
-                        .get(self.leg + 1)
-                        .is_none_or(|w| w.leg.kind == LegKind::Shaft);
+                    || (!self.helm
+                        && self
+                            .route
+                            .get(self.leg + 1)
+                            .is_none_or(|w| w.leg.kind == LegKind::Shaft));
                 match (wp.leg.kind, wp.leg.task, &self.mode) {
                     (_, Some(task), Mode::Work { .. }) => self.work(&wp, task, obs, g),
                     (LegKind::Shaft, ..) => self.shaft(&wp, obs, g),

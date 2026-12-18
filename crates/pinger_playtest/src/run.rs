@@ -20,8 +20,9 @@ use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::telemetry::TelemetrySummary;
 use pinger_bots::playability::agent_command;
 use pinger_bots::{
-    Briefing, Cautious, Completionist, CompletionistConfig, Quiet, Reckless, RunConfig, RunLimits,
-    RunOutcome, RunReport, Stealthy, WaypointPilot, run, run_oracle,
+    Briefing, Cadence, Cautious, Completionist, CompletionistConfig, Navigator, NavigatorConfig,
+    Quiet, Reckless, RunConfig, RunLimits, RunOutcome, RunReport, Stealthy, WaypointPilot, run,
+    run_oracle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -381,6 +382,48 @@ fn play_bot(
                 "dark_s": st.dark_s,
                 "flees": st.flees,
                 "gave_up": st.gave_up,
+            });
+            (r, done, stats)
+        }
+        Agent::Navigator | Agent::NavigatorSparing => {
+            let mut bot = if spec.agent == Agent::NavigatorSparing {
+                Navigator::with_config(NavigatorConfig {
+                    cadence: Cadence::sparing(),
+                    ..NavigatorConfig::default()
+                })
+            } else {
+                Navigator::new()
+            };
+            let r = run(
+                &mut game,
+                &mut bot,
+                &config(Navigator::run_config(spec.seed)),
+            );
+            let done = r.outcome == RunOutcome::Completed && bot.goal_met();
+            let st = bot.stats();
+            let react = bot.stealth_stats();
+            let stats = serde_json::json!({
+                "recorders_aboard": st.recorders_aboard,
+                "recorders_total": st.recorders_total,
+                "extracted": st.extracted,
+                "lost": st.lost,
+                "ticks": st.ticks,
+                "sweeps": st.sweeps,
+                "pings_run": st.by_reason[0],
+                "pings_age": st.by_reason[1],
+                "pings_at_end": st.by_reason[2],
+                "pings_stuck": st.by_reason[3],
+                "pings_look": st.by_reason[4],
+                "fixes": st.fixes,
+                "legs": st.legs,
+                "beacon_sightings": st.beacon_sightings,
+                "arrivals": st.arrivals,
+                "stuck": st.stuck,
+                "dock_escapes": bot.helm().stats().dock_escapes,
+                "darks": react.darks,
+                "dark_s": react.dark_s,
+                "flees": react.flees,
+                "gave_up": react.gave_up,
             });
             (r, done, stats)
         }

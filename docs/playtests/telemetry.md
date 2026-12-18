@@ -134,7 +134,10 @@ target/release/pinger-playtest --from-recordings out/playtests --out playtest_lo
   ```
 * **Agents:** `cautious`, `reckless`, `waypoint_pilot`, `quiet` (silent at the crawl, never listens: Q241),
   `stealthy` (at speed, dark while it hears the Listener, leaves on its warning call: the intended play,
-  Q243) and the oracle `completionist`.
+  Q243), `navigator` (no briefing: Moss's calls, the scope and the fathometer, as a player must since
+  Q259, with the `stealthy` reactions: Q260), `navigator_sparing` (the same, pinging for fixes only)
+  and the oracle `completionist`. The navigators need no chart in any sector: Moss leads them to the
+  contract, and their goal is extraction with every recorder.
 * **Sector:** `--sector test` (default) or `generated` (sector 0 of campaign SEED, with the game's
   usual retries). In the test sector the fair bots fly the ring route briefing; with `--contract`
   they fly the contract there (the ring with a stop at each recorder, ending at the buoy). In a

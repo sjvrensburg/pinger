@@ -651,3 +651,89 @@ warning), sectors 0, 1 and 2 of campaigns 1 to 24 (`pinger-playtest --sector gen
   how deadly; in sector 2 the map changes with them. Every seed was accepted at both later indices.
 * **Limits.** 24 dives a sector, one bot. Nothing in the game advances the sector index yet, so a player
   only meets sectors 1 and 2 through `--sector generated:N`.
+
+## 21. Flying on Moss's calls: the `navigator` bot (Q260, 2026-12-18)
+
+Every fair bot so far has flown a briefing, a route chart worked out from the generator. A player gets no
+chart: since Q255/Q259 the way is Moss's calls (a compass point, a distance to the nearest 10 m and the
+leg's charted depth, all from the sub's last fix), the scope, the fathometer, the compass and depth gauge,
+the cargo panel and the hydrophone. The `navigator` bot (`pinger_bots::navigator`) flies the contract with
+that and nothing else — no briefing, no oracle data — so it is the first honest measure of how hard the
+game is for a player who has to *find* the way, and of what each ping costs (a ping is both a look and a
+fix, and it tells creatures where the sub is). How it reads a call and when it pings are open questions
+Q260 and Q261; the `stealthy` bot's Listener reactions run over its helm (the same code, `stealthy::Reactions`).
+
+**Setup.** Both bots, same seeds, same binary and shipped tunables, creatures on, contract = extraction
+with every recorder: generated sectors 0, 1 and 2 of campaigns 1 to 24 (as in §20) and 10 seeds of the
+test sector (`stealthy` flies its contract chart there with `--contract`; the navigator needs no chart
+anywhere). Outputs: `playtest_logs/2026-12-18-navigator/`. Metrics as open question Q264: an *approach* is
+the Listener turning to the sub from anything else; a *strike* an impact taking at least 20 % of the hull;
+the *warning* before a strike is `listener.presence` heard in its run-up, chained back with gaps of at most
+30 s.
+
+| Cell (24 dives, 10 in the test sector) | Contract | Struck ≥ once | Strikes per dive | Lost: Listener / stall / docked short | Dive time, s (median) | Pings (Tick / Sweep) | Fixes |
+|---|---|---|---|---|---|---|---|
+| `navigator`, sector 0 | 22 | 8 | 0.42 | 1 / 1 / 0 | 709 | 26 / 35 | 64 |
+| `navigator`, sector 1 | 22 | 7 | 0.38 | 0 / 2 / 0 | 759 | 25 / 35 | 63 |
+| `navigator`, sector 2 | 19 | 14 | 1.00 | 4 / 1 / 0 | 902 | 24 / 38 | 65 |
+| `navigator`, test sector | **2 of 10** | 10 | 2.6 | 8 / 0 / 0 | 703 | 20 / 21 | 45 |
+| `stealthy`, sector 0 | 21 | 13 | 0.83 | 0 / 3 / 0 | 860 | 131 / 0 | 135 |
+| `stealthy`, sector 1 | 20 | 7 | 0.46 | 0 / 3† / 0 | 842 | 136 / 0 | 140 |
+| `stealthy`, sector 2 | 18 | 19 | 1.46 | 4 / 2 / 0 | 905 | 137 / 0 | 140 |
+| `stealthy`, test sector | 7 of 10 | 6 | 1.1 | 2 / 1 / 0 | 634 | 95 / 0 | 99 |
+
+† besides the three stalls, one `stealthy` sector-1 miss was the pilot not finding the buoy at its charted point.
+
+No dive of either bot was lost to collision/hull alone, to air or power, or to the time limit, and the
+`navigator`'s own "lost its way" verdict never fired; every miss is a Listener kill, a runner stall (no
+headway for 3 minutes), or (once) the pilot not finding the buoy. These numbers are from the build with
+Q242 (a partial haul docks only when the arm hooks the buoy's line). A first run on the build before Q242
+had three dives "docked short" (the automatic dock extracting a dark sub at the buoy with a partial haul:
+`navigator` sector 2 seed 19, `stealthy` sector 0 seed 4 and sector 1 seed 22); with Q242 none is, and all
+three go on to fulfil the contract (open question Q262). One more `stealthy` dive (sector 2, seed 9), lost
+to the Listener before, now fulfils it too. The
+earlier run is kept in `final/`, this one in `final-main/`; everything else is the same to within a dive.
+
+* **Navigation on Moss's calls works.** The navigator clears 22, 22 and 19 of 24 generated sectors at
+  indices 0, 1 and 2 with no chart, as good as `stealthy` on the same seeds (21, 20, 18). Q259's calls are
+  not too little information: a call is a wedge (±22.5°, ±5 m) from where the plot was at its fix, two
+  fixes from different places pin the leg's end to a few metres, the recorder and buoy beacons narrow the
+  last stretch (a bearing to 5°), and the scope + fathometer find the way round rock. The Q259 pilot that
+  read only Moss and the gauges got lost in a generated sector; reading the scope is what makes this work.
+* **The test sector is the honest "late game", and it is hard.** There the navigator clears 2 of 10 (against
+  7 of 10 for `stealthy`, which has the chart) and dies to the Listener in the other 8 — five of them with
+  the full 3 of 3 contract already aboard. The navigation still works there; the Listener does not. Its
+  exposure (118 s) puts it in the late span of the Q245 dial, and the navigator is struck 2.6 times a dive
+  against 1.1 for `stealthy`: it pings with aimed Sweeps (130 dB, the Mid band) rather than Ticks (110 dB,
+  High), and it spends more time near recorder sites working the arm and waiting on Moss. For a
+  "player's-eye" difficulty number, the test sector is the map to use, not generated sector 0.
+* **What a fix costs.** How often a Listener approach follows one of the bot's pings within 20 s: 51 of
+  1 468 navigator pings in sector 0, 49 of 1 432 in sector 1, 94 of 1 492 in sector 2, and 50 of 413 in the
+  test sector (3.5 %, 3.4 %, 6.3 %, 12.1 %); for `stealthy`'s Ticks, 6.7 %, 5.6 %, 9.0 % and 4.9 %. The
+  game's own trigger attribution says the Listener is rarely drawn by a ping as such: at each approach it
+  mostly heard the sub's continuous noise (thrusters, the trim pump) or prey clicks. So a ping's cost is
+  real and grows with the sector, but it is not the main thing that brings the Listener; running quiet
+  (and choosing *when* to be loud) matters more than the ping count.
+* **There is warning, but often not much at cruise.** Before a strike the presence was heard a median
+  3.2 s ahead in sector 0, 2.4 s in sector 1, 17.9 s in sector 2 and 11.7 s in the test sector for the
+  navigator (unheard before only 1 of 25 strikes in the test sector); `stealthy`'s medians are 4.1, 10.6,
+  5.9 and 26.1 s. Q244 made detection near-certain — the presence almost always precedes a strike — but
+  not necessarily in time to act at cruise in the early sectors, where a few seconds is all there is.
+  Reacting on the first presence is the only reliable play, and it costs time.
+* **Both bots still stall a few metres from a site.** The waypoint pilot (the navigator flies on a helm of
+  it) steers at the point and throttles by the map's clearest heading; when rock lies between it and the
+  site it sits at zero throttle a few metres off (navigator, generated seeds 12, 8, 16 and 14). The helm
+  now comes in on the clearest heading until 6 m out, which fixed several of these in the measure-and-fix
+  rounds, but not all. The briefed bots are left as they are so §17–§20 stay comparable (Q263).
+
+**What the bot cannot do.** It cannot survive the test sector's Listener (2 of 10): it navigates there, is
+struck, and its reactions are not enough once the Listener is already coming — the same wall §19 hit. It
+stalls off a few recorder sites with a corner between it and the site. It does not attempt a shaft it has
+no chart for (none appear between its fixes in these sectors; the Q255/Q259 calls never ask it to go
+through one). And it cannot tell a strike from a hard hit on rock until the warning call is heard, so it
+holds its pings 8 s after any hit that hurts (a ping the Listener hears ends its warning, Q240).
+
+**Limits.** One bot each, one dive per seed; 24 seeds per generated sector index (10 in the test sector),
+one tuning. Both bots know the Listener's three sounds by name, as a player will only after the tutorial.
+The `stealthy` baseline here differs slightly from §20's table (which ran before Q256–Q259): same code,
+same seeds, but a strike is counted at 20 % of the hull here, and Q258 dropped the Pulse.
