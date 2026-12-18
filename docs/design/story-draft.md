@@ -55,10 +55,14 @@ act 2, the Mimics (they copy sounds: echoes, the scrubber, the *Tern*'s pinger, 
 
 ## What the player hears, and where (GDD 8)
 
+**Picture rule (lead, 2026-12-18):** the story unfolds through the recordings the pilot retrieves, heard as
+audio with an oscilloscope trace while they play. No video carries story. The only moving picture is Moss
+talking to the pilot on the comms screen (the talking-head clips, EchoMimicV3 trials).
+
 | Channel | Where | Carries |
 |---|---|---|
 | Moss on comms | the dive (comms screen, voice + transcript) | the job, the tutorial, warnings, the relationship, act 3's unreliable voice |
-| Recorders | the *Ostrander*'s playback console between dives | the trench's history: biology, the airgun surveys, the *Tern*'s last dives |
+| Recorders | the *Ostrander*'s playback console between dives: audio only, drawn as an oscilloscope trace | the trench's history: biology, the airgun surveys, the *Tern*'s last dives |
 | The *Tern*'s pinger | the dive (hydrophone, a fixed bearing) | the long goal; from act 2 a second one answers it out of phase |
 | The ship | between dives (short exchanges, two to four lines) | crew morale, the company, the clock |
 

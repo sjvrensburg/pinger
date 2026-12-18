@@ -1,6 +1,7 @@
 # PINGER storyboard: first draft (2026-12-18)
 
-Companion to `docs/design/story-draft.md`. One panel per key beat: what is on screen, what is heard,
+Companion to `docs/design/story-draft.md`. **A working aid for the team only, not a plan for in-game pictures**:
+the story is told by recordings (audio with an oscilloscope trace) and Moss on comms. One panel per key beat: what is on screen, what is heard,
 and the line. The game has no cutscenes (GDD 8): the dive panels are the console as the player sees it;
 the ship panels are the lit space between dives (the playback console and short crew scenes). The
 pictures are mood frames generated locally (baidu/ERNIE-Image-Turbo, Apache-2.0) from the prompts below;
