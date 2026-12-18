@@ -162,6 +162,24 @@ Notes:
   of the bow; on the close view it is big enough to judge a gap by. The
   switch is only an instrument: it makes no sound and does not stop the
   arm. Tunables in `assets/tuning/crt.ron`.
+* **The fathometer's readouts and look-ahead** (Q257): the depth strip on
+  the right reads left to right as past, now, ahead. Left, the trace of
+  the last minute (rock above and below, hatched). In the middle, the
+  caret at the sub's depth; beside it two numbers, the metres of water
+  above and below the hull, each amber while its warning is on. The scale
+  carries a depth label every 10 m. A bright bar across the caret column,
+  dashed on to the right edge and marked `LEG`, is the depth of Moss's
+  current leg (a chevron on the top or bottom edge when it is off the
+  scale; gone while the link is down). Right, the look-ahead: every own
+  ping also draws the ceiling and floor ahead, along the bow (a sweep:
+  along its aim) at the sub's depth, filling in outward as the returns
+  come back. A tick sees 30 m, a pulse 60 m, a sweep 90 m; the area is
+  90 m wide. `AHEAD 045` is the bearing it looked along, a bright
+  vertical line with `WALL 24 M` is rock closing the way at that depth.
+  The picture slides left as the sub advances, dims with age and goes
+  after 12 s; the next ping replaces it. It is a slice along one bearing
+  at one depth, as old as the ping. Tunables in
+  `assets/tuning/fathometer.ron`.
 * **Moss's directions** (Q255): the surface calls the dive one leg at a
   time. The hollow square on the scope is the end of the current leg, with
   its range under it and `UP` / `DN` when it is well above or below the

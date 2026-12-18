@@ -22,4 +22,20 @@
     // A thermocline off the strip is marked on the strip's edge (an amber arrow and its
     // distance) while it is within this many metres of the sub (0 = no markers).
     layer_marker_range_m: 200.0,
+    // The look-ahead (Q257): an own ping also paints the ceiling and floor ahead,
+    // along its bearing at its depth, this far (metres; 0 = that ping paints none).
+    // The Sweep is the forward cone, so it sees farthest.
+    ahead_tick_m: 30.0,
+    ahead_sweep_m: 90.0,
+    ahead_pulse_m: 60.0,
+    // Metres between its samples (the longest reach / this: at most 48 samples).
+    ahead_step_m: 2.0,
+    // Seconds it stays on the strip after its ping; the next ping replaces it.
+    ahead_lifetime_s: 12.0,
+    // Drawing: metres between the depth labels on the scale (0 = top and bottom only).
+    label_step_m: 10.0,
+    // Drawing: the strip's width is shared left to right between the trace (the past),
+    // the caret column (now) and the look-ahead. Where the trace ends and the look-ahead begins:
+    strip_trace_share: 0.45,
+    strip_ahead_share: 0.58,
 )

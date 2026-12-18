@@ -258,6 +258,27 @@ pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
             .collect(),
         ceiling_warning: f.ceiling_warning,
         floor_warning: f.floor_warning,
+        clearance_up_m: f.clearance_up_m,
+        clearance_down_m: f.clearance_down_m,
+        ahead: f
+            .ahead
+            .as_ref()
+            .map(|a| pinger_agent_protocol::FathometerAhead {
+                ping_t_s: a.ping_t_s,
+                bearing_deg: a.bearing_deg,
+                reach_m: a.reach_m,
+                advanced_m: a.advanced_m,
+                blocked_m: a.blocked_m,
+                samples: a
+                    .samples
+                    .iter()
+                    .map(|s| pinger_agent_protocol::FathometerAheadSample {
+                        range_m: s.range_m,
+                        ceiling_m: s.ceiling_m,
+                        floor_m: s.floor_m,
+                    })
+                    .collect(),
+            }),
     }
 }
 

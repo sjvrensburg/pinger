@@ -487,6 +487,15 @@ Settings (`ui` `set_setting`, applied on the tick that latches them, recorded in
 the scope's rim in the 30° sectors of the contacts the hydrophone hears. It is drawn from the same `heard`
 cues an agent already gets, so it adds nothing to the observation; it shows in `screenshot` frames. Unknown
 keys are ignored. The heard-bearing smear on the passive sweep (always on) also shows in the `scope` PNG.
+The fathometer's clearances and look-ahead (Q257): `fathometer.clearance_up_m` / `clearance_down_m` are the metres
+of water between the hull and the ceiling / floor of the newest sounding (absent with no rock in the sounder's range).
+`fathometer.ahead` is what the last own ping saw ahead (absent before the first ping and 12 s after the last):
+`bearing_deg` (the bow's, or a sweep's aim), `reach_m` (tick 30, pulse 60, sweep 90), `samples` nearest first, each
+`{range_m, ceiling_m, floor_m}` for the column at that range from where the ping was sent, at the ping's depth
+(`ceiling_m` / `floor_m` absent: open within the sounder's range), `blocked_m` when rock closes the way at that depth,
+and `advanced_m`, how far the sub has come along the bearing since. Samples appear in order of range as their returns
+come back (`2·range / c`), so a fresh look-ahead is short. It is a slice along one bearing at one depth, and it does
+not update until the next ping. The strip draws exactly this.
 The scope's range switch (Q256): the pilot action `{"type":"scope_range"}` flips the scope between the long range
 (220 m to the edge) and the close view (80 m); `hud.scope_range_m` is the radius in force, and every dive starts on
 the long range. The `scope` observation covers the range in force at the same `size`, so `metres_per_px` changes

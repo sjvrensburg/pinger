@@ -46,6 +46,25 @@
 //!    the centre) within [`warning_lead_s`](FathometerTuning::warning_lead_s);
 //!    `floor_warning` likewise when sinking.
 //!
+//! 5. **Clearances** (Q257): metres of water between the hull and the
+//!    newest sounding's ceiling and floor (`None` when open), the numbers
+//!    the strip prints beside the caret.
+//! 6. **The look-ahead** ([`AheadProfile`], Q257): an own ping also paints
+//!    the ceiling and floor **ahead**, along the ping's bearing (the sub's
+//!    heading; the Sweep's own aim), at the ping's depth, every
+//!    [`ahead_step_m`](FathometerTuning::ahead_step_m) out to a reach that
+//!    depends on the ping: the Sweep, a forward cone, sees farthest. Each
+//!    sample appears when its return is back (`2·range / c`, the sound
+//!    speed read every tick), so the profile grows outwards. Where rock
+//!    closes the way at the ping's depth the profile ends (`blocked_m`):
+//!    nothing behind a wall is seen. It is the picture of **one ping**: the
+//!    next ping replaces it, and it is dropped after
+//!    [`ahead_lifetime_s`](FathometerTuning::ahead_lifetime_s). The sub
+//!    does not stay where it pinged, so the profile carries how far the sub
+//!    has come along it since (`advanced_m`, from the sub's own track).
+//!    Without a ping there is no look-ahead: sight ahead is paid for in
+//!    noise, like the scope's.
+//!
 //! Times are simulation seconds: the state after tick `n` is at
 //! `now_s = n / FIXED_TICK_HZ`; a ping's sound starts at its `Emission::t`.
 //!
@@ -61,7 +80,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::units::FIXED_TICK_HZ;
-use pinger_core::{Emission, EmissionKind, StableHasher, TrenchPos};
+use pinger_core::{Emission, EmissionKind, PingKind, StableHasher, TrenchPos};
 use pinger_trench::{TrenchSectorVolume, column};
 use pinger_vessel::{MotionTuning, ResourceTuning};
 use serde::{Deserialize, Serialize};
@@ -75,6 +94,9 @@ use crate::vessel::Vessel;
 
 /// Most trace samples the strip can draw (`history_s · sample_hz` must fit).
 pub const MAX_TRACE_SAMPLES: usize = 1024;
+
+/// Most samples of a look-ahead profile (`reach / ahead_step_m` must fit).
+pub const MAX_AHEAD_SAMPLES: usize = 48;
 
 /// Most thermocline bands reported at once (the nearest to the sub win).
 pub const MAX_THERMOCLINES: usize = 4;
@@ -109,6 +131,26 @@ pub struct FathometerTuning {
     /// A thermocline off the strip is marked on the strip's edge while it is
     /// within this many metres of the sub (0: no markers).
     pub layer_marker_range_m: f32,
+    /// The look-ahead (Q257): how far ahead a Tick paints the ceiling and
+    /// floor, metres (0: that ping paints none).
+    pub ahead_tick_m: f32,
+    /// ... a Sweep (the forward cone: the farthest).
+    pub ahead_sweep_m: f32,
+    /// ... a Pulse.
+    pub ahead_pulse_m: f32,
+    /// Metres between the look-ahead's samples.
+    pub ahead_step_m: f32,
+    /// Seconds a look-ahead stays on the strip after its ping.
+    pub ahead_lifetime_s: f32,
+    /// Metres between the depth labels on the strip's scale (10; 0 = only
+    /// the top and bottom ones). Drawing only.
+    pub label_step_m: f32,
+    /// Share of the strip's width the trace takes, from its left edge
+    /// (0.45). Drawing only.
+    pub strip_trace_share: f32,
+    /// Share of the strip's width at which the look-ahead begins (0.58); the
+    /// caret column lies between the two. Drawing only.
+    pub strip_ahead_share: f32,
 }
 
 impl Default for FathometerTuning {
@@ -124,6 +166,14 @@ impl Default for FathometerTuning {
             warning_min_speed_mps: 0.1,
             vz_vector_s: 5.0,
             layer_marker_range_m: 200.0,
+            ahead_tick_m: 30.0,
+            ahead_sweep_m: 90.0,
+            ahead_pulse_m: 60.0,
+            ahead_step_m: 2.0,
+            ahead_lifetime_s: 12.0,
+            label_step_m: 10.0,
+            strip_trace_share: 0.45,
+            strip_ahead_share: 0.58,
         }
     }
 }
@@ -138,6 +188,8 @@ impl FathometerTuning {
             ("sounder_range_m", self.sounder_range_m),
             ("blip_lifetime_s", self.blip_lifetime_s),
             ("warning_lead_s", self.warning_lead_s),
+            ("ahead_step_m", self.ahead_step_m),
+            ("ahead_lifetime_s", self.ahead_lifetime_s),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -149,7 +201,17 @@ impl FathometerTuning {
             ("warning_min_speed_mps", self.warning_min_speed_mps),
             ("vz_vector_s", self.vz_vector_s),
             ("layer_marker_range_m", self.layer_marker_range_m),
+            ("ahead_tick_m", self.ahead_tick_m),
+            ("ahead_sweep_m", self.ahead_sweep_m),
+            ("ahead_pulse_m", self.ahead_pulse_m),
+            ("label_step_m", self.label_step_m),
         ];
+        let shares = (self.strip_trace_share, self.strip_ahead_share);
+        if !(shares.0 > 0.0 && shares.0 <= shares.1 && shares.1 <= 1.0) {
+            return Err(format!(
+                "strip shares {shares:?} must satisfy 0 < trace <= ahead <= 1"
+            ));
+        }
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} {v} must be >= 0"));
@@ -167,7 +229,30 @@ impl FathometerTuning {
                 self.capacity()
             ));
         }
+        if self.ahead_scale_m() / self.ahead_step_m > MAX_AHEAD_SAMPLES as f32 {
+            return Err(format!(
+                "the longest look-ahead / ahead_step_m = {} samples, more than {MAX_AHEAD_SAMPLES}",
+                self.ahead_scale_m() / self.ahead_step_m
+            ));
+        }
         Ok(())
+    }
+
+    /// How far ahead a ping of `kind` paints the look-ahead, metres.
+    pub fn ahead_reach_m(&self, kind: PingKind) -> f32 {
+        match kind {
+            PingKind::Tick => self.ahead_tick_m,
+            PingKind::Sweep => self.ahead_sweep_m,
+            PingKind::Pulse => self.ahead_pulse_m,
+        }
+    }
+
+    /// The longest look-ahead of any ping, metres: the scale the strip
+    /// draws every look-ahead on.
+    pub fn ahead_scale_m(&self) -> f32 {
+        self.ahead_tick_m
+            .max(self.ahead_sweep_m)
+            .max(self.ahead_pulse_m)
     }
 
     /// Trace samples the history holds when full.
@@ -227,6 +312,38 @@ pub struct EchoBlip {
     pub heard_t_s: f64,
 }
 
+/// One sample of a look-ahead: the rock over and under a point ahead.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AheadSample {
+    /// How far along the profile's bearing from where the ping was made, metres.
+    pub range_m: f32,
+    /// Depth of the ceiling there, metres; `None` if open (or beyond the
+    /// sounder's range of the ping's depth).
+    pub ceiling_m: Option<f32>,
+    /// Depth of the floor there, likewise.
+    pub floor_m: Option<f32>,
+}
+
+/// The ceiling and floor ahead, as one ping saw them (see the
+/// [module docs](self)).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AheadProfile {
+    /// When the ping started, seconds.
+    pub ping_t_s: f64,
+    /// The compass bearing the profile runs along, degrees `[0, 360)`.
+    pub bearing_deg: f32,
+    /// How far this ping's profile reaches, metres.
+    pub reach_m: f32,
+    /// How far the sub has come along the bearing since the ping, metres
+    /// (negative: it has backed away).
+    pub advanced_m: f32,
+    /// The samples whose returns are back, nearest first.
+    pub samples: Vec<AheadSample>,
+    /// Rock closes the way at the ping's depth this far along, metres
+    /// (`None`: open to the reach, or that return is not back yet).
+    pub blocked_m: Option<f32>,
+}
+
 /// The depth scale the strip shows, metres (`top_m < bottom_m`).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct DepthRange {
@@ -282,6 +399,13 @@ pub struct FathometerState {
     pub ceiling_warning: bool,
     /// Sinking into the floor within the warning lead time.
     pub floor_warning: bool,
+    /// Water between the hull's top and the ceiling of the newest sounding,
+    /// metres (0 when touching); `None` when open above.
+    pub clearance_up_m: Option<f32>,
+    /// Water between the hull's bottom and the floor, likewise.
+    pub clearance_down_m: Option<f32>,
+    /// The look-ahead of the last own ping; `None` without one.
+    pub ahead: Option<AheadProfile>,
 }
 
 impl FathometerState {
@@ -303,6 +427,21 @@ struct PendingEcho {
     travelled_m: f32,
 }
 
+/// The whole look-ahead of the last ping and how far its sound has gone
+/// (hidden: the state shows only the samples whose returns are back).
+#[derive(Debug, Clone, PartialEq)]
+struct AheadSource {
+    ping_t_s: f64,
+    origin: TrenchPos,
+    /// Unit vector of the bearing (`x` east, `y` north).
+    dir: (f32, f32),
+    bearing_deg: f32,
+    reach_m: f32,
+    samples: Vec<AheadSample>,
+    blocked_m: Option<f32>,
+    travelled_m: f32,
+}
+
 /// What [`Fathometer::step`] reads in one tick.
 #[derive(Debug, Clone, Copy)]
 pub struct FathometerInput<'a> {
@@ -310,6 +449,8 @@ pub struct FathometerInput<'a> {
     pub tick: u64,
     /// The sub's position after this tick's step.
     pub pos: TrenchPos,
+    /// Its compass heading, radians (the bearing an omni ping looks along).
+    pub heading: f32,
     /// Its vertical speed, m/s, positive down.
     pub v_z: f32,
     /// The sector being dived.
@@ -331,6 +472,7 @@ pub struct Fathometer {
     state: FathometerState,
     pending: Vec<PendingEcho>,
     last_sample: Option<u64>,
+    ahead: Option<AheadSource>,
 }
 
 impl Fathometer {
@@ -400,6 +542,9 @@ impl Fathometer {
             if !matches!(ping.kind, EmissionKind::Ping(_)) {
                 continue;
             }
+            if let EmissionKind::Ping(kind) = ping.kind {
+                self.ahead = look_ahead(input, ping, kind, tuning);
+            }
             let col = column(input.volume, ping.pos.cell());
             let pz = ping.pos.z;
             let returns = [
@@ -445,6 +590,34 @@ impl Fathometer {
         s.blips.extend(heard);
         let lifetime = f64::from(tuning.blip_lifetime_s);
         s.blips.retain(|b| now_s - b.heard_t_s <= lifetime);
+
+        // The look-ahead: its sound travels, its returns come back.
+        let lifetime = f64::from(tuning.ahead_lifetime_s);
+        self.ahead = self
+            .ahead
+            .take()
+            .filter(|src| now_s - src.ping_t_s <= lifetime)
+            .map(|mut src| {
+                src.travelled_m += step_m;
+                src
+            });
+        s.ahead = self.ahead.as_ref().map(|src| {
+            let back = |range_m: f32| 2.0 * range_m <= src.travelled_m;
+            AheadProfile {
+                ping_t_s: src.ping_t_s,
+                bearing_deg: src.bearing_deg,
+                reach_m: src.reach_m,
+                advanced_m: (input.pos.x - src.origin.x) * src.dir.0
+                    + (input.pos.y - src.origin.y) * src.dir.1,
+                samples: src
+                    .samples
+                    .iter()
+                    .copied()
+                    .take_while(|a| back(a.range_m))
+                    .collect(),
+                blocked_m: src.blocked_m.filter(|b| back(*b)),
+            }
+        });
 
         // 3. Caret, scale, crush line, thermoclines.
         s.depth_m = z;
@@ -501,6 +674,12 @@ impl Fathometer {
         s.floor_warning = latest
             .and_then(|l| l.floor_m)
             .is_some_and(|f| closing(f - z - half, input.v_z));
+        s.clearance_up_m = latest
+            .and_then(|l| l.ceiling_m)
+            .map(|c| (z - c - half).max(0.0));
+        s.clearance_down_m = latest
+            .and_then(|l| l.floor_m)
+            .map(|f| (f - z - half).max(0.0));
     }
 
     /// Feed the whole fathometer (state and returns in flight) into a
@@ -549,7 +728,85 @@ impl Fathometer {
                 .write_u64(e.ping_t_s.to_bits());
         }
         h.write_u64(self.last_sample.unwrap_or(u64::MAX));
+        // The clearances follow from the trace. The look-ahead: its source
+        // (the state's part follows from it and the sub's position).
+        if let Some(a) = &self.ahead {
+            h.write_u64(a.ping_t_s.to_bits())
+                .write_f32s(&[
+                    a.origin.x,
+                    a.origin.y,
+                    a.origin.z,
+                    a.dir.0,
+                    a.dir.1,
+                    a.reach_m,
+                    a.travelled_m,
+                    a.blocked_m.unwrap_or(f32::NAN),
+                ])
+                .write_u64(a.samples.len() as u64);
+            for sample in &a.samples {
+                h.write_f32(sample.range_m);
+                opt(h, sample.ceiling_m);
+                opt(h, sample.floor_m);
+            }
+        }
     }
+}
+
+/// The look-ahead a ping of `kind` paints: the columns along its bearing at
+/// its depth, up to the first one where rock closes the way. `None` when
+/// that ping paints none.
+fn look_ahead(
+    input: &FathometerInput,
+    ping: &Emission,
+    kind: PingKind,
+    tuning: &FathometerTuning,
+) -> Option<AheadSource> {
+    let reach_m = tuning.ahead_reach_m(kind);
+    if reach_m < tuning.ahead_step_m {
+        return None;
+    }
+    // A directional ping looks along its own axis, any other along the bow.
+    let bearing = ping
+        .directivity
+        .map_or(input.heading, |cone| cone.heading)
+        .rem_euclid(std::f32::consts::TAU);
+    let dir = (bearing.sin(), bearing.cos());
+    let pz = ping.pos.z;
+    let mut samples = Vec::new();
+    let mut blocked_m = None;
+    let count = ((reach_m / tuning.ahead_step_m).floor() as usize).min(MAX_AHEAD_SAMPLES);
+    for i in 1..=count {
+        let range_m = i as f32 * tuning.ahead_step_m;
+        let at = TrenchPos::new(
+            ping.pos.x + dir.0 * range_m,
+            ping.pos.y + dir.1 * range_m,
+            pz,
+        );
+        let col = column(input.volume, at.cell());
+        if col.is_solid_at(pz) {
+            blocked_m = Some(range_m);
+            break;
+        }
+        samples.push(AheadSample {
+            range_m,
+            ceiling_m: col
+                .ceiling_depth(pz)
+                .filter(|c| pz - c <= tuning.sounder_range_m),
+            floor_m: col
+                .floor_depth(pz)
+                .filter(|f| f - pz <= tuning.sounder_range_m),
+        });
+    }
+    Some(AheadSource {
+        ping_t_s: ping.t,
+        origin: ping.pos,
+        dir,
+        bearing_deg: bearing.to_degrees(),
+        reach_m,
+        samples,
+        blocked_m,
+        travelled_m: 0.0,
+    })
 }
 
 /// `OnEnter(Dive)`: a fresh fathometer.
@@ -590,6 +847,7 @@ pub(super) fn update_fathometer(
         &FathometerInput {
             tick: tick.0,
             pos: sub.state.pos,
+            heading: sub.state.heading,
             v_z: sub.state.vel.z,
             volume: &sector.volume,
             pings: &pings,
@@ -649,6 +907,7 @@ mod tests {
         tuning: FathometerTuning,
         tick: u64,
         pos: TrenchPos,
+        heading: f32,
         v_z: f32,
     }
 
@@ -661,6 +920,7 @@ mod tests {
                 tuning: FathometerTuning::default(),
                 tick: 0,
                 pos: TrenchPos::new(8.5, 8.5, z),
+                heading: 0.0,
                 v_z: 0.0,
             }
         }
@@ -671,6 +931,7 @@ mod tests {
                 &FathometerInput {
                     tick: self.tick,
                     pos: self.pos,
+                    heading: self.heading,
                     v_z: self.v_z,
                     volume: self.volume,
                     pings,
@@ -692,6 +953,137 @@ mod tests {
             let p = ping_at(self.pos, self.tick + 1);
             self.tick(&[p]);
         }
+    }
+
+    /// A tunnel running north, 16 wide and 64 long: rock above 3040 m and
+    /// below 3160 m; from y = 30 the floor steps up to 3100 m; from y = 50
+    /// it is all rock.
+    fn tunnel() -> TrenchSectorVolume {
+        let mut v = TrenchSectorVolume::solid(16, 64, 40, 3000.0);
+        v.fill_box(IVec3::new(0, 0, 8), IVec3::new(16, 30, 32), Cell::WATER);
+        v.fill_box(IVec3::new(0, 30, 8), IVec3::new(16, 50, 20), Cell::WATER);
+        v
+    }
+
+    fn kind_ping(run: &mut Run, kind: PingKind, cone: Option<pinger_core::Cone>) {
+        let p = Emission {
+            kind: EmissionKind::Ping(kind),
+            directivity: cone,
+            ..ping_at(run.pos, run.tick + 1)
+        };
+        run.tick(&[p]);
+    }
+
+    #[test]
+    fn clearances_are_the_water_round_the_hull() {
+        let v = chamber();
+        let mut run = Run::new(&v, 3070.0);
+        run.ticks(1);
+        let s = run.f.state();
+        // Rock at 3037.5 and 3157.5, the hull 1.5 m either way of 3070.
+        assert_eq!(s.clearance_up_m, Some(31.0));
+        assert_eq!(s.clearance_down_m, Some(86.0));
+        assert_eq!(s.ahead, None, "no ping, no look-ahead");
+        let o = open();
+        let mut run = Run::new(&o, 3070.0);
+        run.ticks(1);
+        assert_eq!(run.f.state().clearance_up_m, None);
+        assert_eq!(run.f.state().clearance_down_m, None);
+    }
+
+    #[test]
+    fn a_ping_paints_the_way_ahead_as_its_returns_come_back() {
+        let v = tunnel();
+        let mut run = Run::new(&v, 3070.0);
+        run.pos = TrenchPos::new(8.5, 4.5, 3070.0);
+        run.ticks(5);
+        kind_ping(&mut run, PingKind::Sweep, None);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!((a.bearing_deg, a.reach_m), (0.0, 90.0));
+        assert!(a.samples.is_empty(), "nothing is back on the ping's tick");
+        assert_eq!(a.blocked_m, None);
+        // Half a second: the sound has gone 45 m, so 22 m out and back.
+        run.ticks(29);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!(a.samples.len(), 11);
+        assert_eq!(a.samples.last().map(|s| s.range_m), Some(22.0));
+        assert!(
+            a.samples
+                .iter()
+                .all(|s| s.ceiling_m == Some(3037.5) && s.floor_m == Some(3157.5))
+        );
+        // Two seconds: everything up to the wall, and the wall.
+        run.ticks(90);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!(a.blocked_m, Some(46.0), "rock closes the way at y = 50");
+        assert_eq!(a.samples.len(), 22, "2 m to 44 m; nothing behind the wall");
+        let step = a.samples.iter().find(|s| s.floor_m != Some(3157.5));
+        assert_eq!(
+            step.map(|s| (s.range_m, s.floor_m)),
+            Some((26.0, Some(3097.5))),
+            "the floor steps up from y = 30"
+        );
+        assert!(a.samples.iter().all(|s| s.ceiling_m == Some(3037.5)));
+        // The sub moves on: the profile says how far.
+        run.pos.y += 10.0;
+        run.pos.x += 3.0;
+        run.ticks(1);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!(a.advanced_m, 10.0);
+        // It is one ping's picture: gone after its lifetime.
+        run.ticks(12 * 60);
+        assert_eq!(run.f.state().ahead, None);
+    }
+
+    #[test]
+    fn each_ping_reaches_its_own_distance_along_its_own_bearing() {
+        let v = tunnel();
+        let mut run = Run::new(&v, 3070.0);
+        run.pos = TrenchPos::new(8.5, 4.5, 3070.0);
+        kind_ping(&mut run, PingKind::Tick, None);
+        run.ticks(180);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!((a.reach_m, a.samples.len(), a.blocked_m), (30.0, 15, None));
+        // A Sweep aimed east replaces it: the side wall is 8 m away.
+        let east = pinger_core::Cone::new(std::f32::consts::FRAC_PI_2, 0.5);
+        kind_ping(&mut run, PingKind::Sweep, Some(east));
+        run.ticks(60);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!(a.bearing_deg, 90.0);
+        assert_eq!(a.blocked_m, Some(8.0));
+        assert_eq!(a.samples.len(), 3);
+        // The sub's own heading is the bearing of an omni ping.
+        run.heading = std::f32::consts::PI;
+        kind_ping(&mut run, PingKind::Pulse, None);
+        run.ticks(60);
+        let a = run.f.state().ahead.clone().expect("a look-ahead");
+        assert_eq!((a.bearing_deg, a.reach_m), (180.0, 60.0));
+        assert_eq!(a.blocked_m, Some(6.0), "the tunnel's south end");
+        // A ping that paints none leaves none.
+        run.tuning.ahead_tick_m = 0.0;
+        kind_ping(&mut run, PingKind::Tick, None);
+        assert_eq!(run.f.state().ahead, None);
+    }
+
+    #[test]
+    fn the_look_ahead_is_hashed() {
+        let v = tunnel();
+        let sum = |ping: bool| {
+            let mut run = Run::new(&v, 3070.0);
+            run.pos = TrenchPos::new(8.5, 4.5, 3070.0);
+            run.tuning.sounder_range_m = 1.0; // no vertical echoes to differ by
+            if ping {
+                kind_ping(&mut run, PingKind::Sweep, None);
+            } else {
+                run.ticks(1);
+            }
+            run.ticks(30);
+            let mut h = StableHasher::new();
+            run.f.hash_into(&mut h);
+            h.finish()
+        };
+        assert_eq!(sum(true), sum(true));
+        assert_ne!(sum(true), sum(false));
     }
 
     #[test]

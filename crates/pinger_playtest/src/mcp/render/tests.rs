@@ -1,8 +1,8 @@
 use super::*;
 use pinger_agent_protocol::{
-    DebriefReport, DiveEnd, DiveOutcome, FathometerBlip, FathometerSample, HudSystems, HudWarning,
-    ImpactReadout, PassiveDot, ScreenshotFrame, SonarGauge, SonarReadout, SonarReady, SoundBand,
-    TrimSetting, UiItem,
+    DebriefReport, DiveEnd, DiveOutcome, FathometerAhead, FathometerAheadSample, FathometerBlip,
+    FathometerSample, HudSystems, HudWarning, ImpactReadout, PassiveDot, ScreenshotFrame,
+    SonarGauge, SonarReadout, SonarReady, SoundBand, TrimSetting, UiItem,
 };
 
 fn opts(after: Option<u64>) -> RenderOpts<'static> {
@@ -100,6 +100,28 @@ fn dive_obs() -> Observation {
                 ping_t_s: 60.0,
                 heard_t_s: 60.5,
             }],
+            clearance_up_m: Some(18.7),
+            clearance_down_m: Some(17.9),
+            ahead: Some(FathometerAhead {
+                ping_t_s: 60.0,
+                bearing_deg: 44.6,
+                reach_m: 60.0,
+                advanced_m: 4.0,
+                blocked_m: Some(30.0),
+                samples: [
+                    (2.0, Some(3020.5), Some(3059.5)),
+                    (10.0, Some(3028.0), Some(3059.5)),
+                    (20.0, Some(3031.2), Some(3052.0)),
+                    (28.0, Some(3030.0), None),
+                ]
+                .into_iter()
+                .map(|(range_m, ceiling_m, floor_m)| FathometerAheadSample {
+                    range_m,
+                    ceiling_m,
+                    floor_m,
+                })
+                .collect(),
+            }),
             ..Default::default()
         }),
         impact: Some(ImpactReadout::default()),
@@ -180,7 +202,7 @@ SYSTEMS scrubber on, heater on, thrusters on | silent running off
 SONAR charge 3/5, ready: tick sweep | decoys 3
 RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH
-FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago)
+FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago) | water round the hull: 18 m above, 17 m below | ahead on 045 (pinged 2.0 s ago): rock closes the way 26 m ahead, lowest ceiling 3031 m at 16 m, highest floor 3052 m at 16 m
 HEARD
   low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, dashed on the scope in the strip's cold tint, for 2.0 s
   own: scrubber 55 dB

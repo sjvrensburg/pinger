@@ -19,10 +19,10 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use pinger_agent_protocol::{
-    ArmLamp, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerFrame, GameEvent,
-    GameEventKind, HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult,
-    MacroStop, Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity,
-    SwitchLamp, UiScreen, WarningKind,
+    ArmLamp, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerAhead, FathometerFrame,
+    GameEvent, GameEventKind, HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity,
+    MacroResult, MacroStop, Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue,
+    Severity, SwitchLamp, UiScreen, WarningKind,
 };
 
 use super::params::TICKS_PER_S;
@@ -471,11 +471,65 @@ fn fathometer_line(f: &FathometerFrame) -> String {
     if !echoes.is_empty() {
         let _ = write!(s, " | echoes: {}", echoes.join(", "));
     }
+    let clear =
+        |m: Option<f32>| m.map_or("-".to_string(), |m| format!("{:.0} m", m.max(0.0).floor()));
+    if f.clearance_up_m.is_some() || f.clearance_down_m.is_some() {
+        let _ = write!(
+            s,
+            " | water round the hull: {} above, {} below",
+            clear(f.clearance_up_m),
+            clear(f.clearance_down_m)
+        );
+    }
+    if let Some(a) = &f.ahead {
+        s.push_str(" | ");
+        s.push_str(&ahead_text(a, f.now_s));
+    }
     if f.ceiling_warning {
         s.push_str(" | CEILING WARNING");
     }
     if f.floor_warning {
         s.push_str(" | FLOOR WARNING");
+    }
+    s
+}
+
+/// The look-ahead in words (Q257): the bearing its ping looked along, how
+/// far the way is known from the sub now and what ends it, and the lowest
+/// ceiling and highest floor still ahead with their ranges.
+fn ahead_text(a: &FathometerAhead, now_s: f64) -> String {
+    let bearing = (a.bearing_deg.round() as i32).rem_euclid(360);
+    let mut s = format!(
+        "ahead on {bearing:03} (pinged {:.1} s ago): ",
+        (now_s - a.ping_t_s).max(0.0)
+    );
+    let from_here = |range_m: f32| (range_m - a.advanced_m).max(0.0).floor();
+    let seen = a.samples.last().map_or(0.0, |x| x.range_m);
+    let step = a.samples.first().map_or(0.0, |x| x.range_m);
+    match a.blocked_m {
+        Some(wall) => {
+            let _ = write!(s, "rock closes the way {:.0} m ahead", from_here(wall));
+        }
+        // The returns from farther out are still on their way.
+        None if seen + step < a.reach_m => {
+            let _ = write!(s, "seen to {:.0} m so far", from_here(seen));
+        }
+        None => {
+            let _ = write!(s, "open to {:.0} m", from_here(seen));
+        }
+    }
+    let still_ahead = || a.samples.iter().filter(|x| x.range_m >= a.advanced_m);
+    let lowest_ceiling = still_ahead()
+        .filter_map(|x| x.ceiling_m.map(|c| (c, x.range_m)))
+        .max_by(|p, q| p.0.total_cmp(&q.0));
+    let highest_floor = still_ahead()
+        .filter_map(|x| x.floor_m.map(|c| (c, x.range_m)))
+        .min_by(|p, q| p.0.total_cmp(&q.0));
+    if let Some((c, r)) = lowest_ceiling {
+        let _ = write!(s, ", lowest ceiling {c:.0} m at {:.0} m", from_here(r));
+    }
+    if let Some((fl, r)) = highest_floor {
+        let _ = write!(s, ", highest floor {fl:.0} m at {:.0} m", from_here(r));
     }
     s
 }

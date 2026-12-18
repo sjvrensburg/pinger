@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::palette;
 use crate::perception::fathometer::{
-    EchoSurface, FathometerState, FathometerTuning, MAX_THERMOCLINES,
+    EchoSurface, FathometerState, FathometerTuning, MAX_AHEAD_SAMPLES, MAX_THERMOCLINES,
 };
 
 /// Most echo blips the strip draws (the newest win).
@@ -27,9 +27,9 @@ pub const WARN_FLOOR: u32 = 2;
 ///
 /// WGSL twin: `struct FathometerParams` in `assets/shaders/fathometer.wgsl`
 /// (keep in sync; `tests/fathometer_render.rs` compares the layouts with
-/// naga). Every field sits at its natural WGSL uniform alignment: 448 bytes.
+/// naga). Every field sits at its natural WGSL uniform alignment: 1248 bytes.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, ShaderType)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, ShaderType)]
 pub struct FathometerParams {
     /// Linear RGB of the green phosphor (`palette::PHOSPHOR`).
     pub green: Vec4,
@@ -84,10 +84,48 @@ pub struct FathometerParams {
     pub marker_above: u32,
     /// 1: a thermocline lies below the strip's bottom.
     pub marker_below: u32,
-    /// Padding.
-    pub _pad0: u32,
+    /// 1: Moss's current leg has a depth to mark (`leg_depth_m`).
+    pub leg_on: u32,
     /// Echo blips: `(depth_m, age_s since heard, surface (0 ceiling, 1 floor), 0)`.
     pub blips: [Vec4; MAX_BLIPS],
+    /// The look-ahead's samples, nearest first: `(range_m, ceiling_m,
+    /// floor_m, 0)`; an open ceiling or floor is [`NO_CEILING`] / [`NO_FLOOR`].
+    pub ahead: [Vec4; MAX_AHEAD_SAMPLES],
+    /// Entries of `ahead` in use.
+    pub ahead_count: u32,
+    /// Seconds since the look-ahead's ping.
+    pub ahead_age_s: f32,
+    /// Seconds a look-ahead stays on the strip.
+    pub ahead_lifetime_s: f32,
+    /// Metres the look-ahead area spans, left (the sub) to right.
+    pub ahead_scale_m: f32,
+    /// Metres the sub has come along the look-ahead since its ping.
+    pub ahead_advanced_m: f32,
+    /// Range at which rock closes the way, metres; negative: none.
+    pub ahead_blocked_m: f32,
+    /// Share of the strip's width at which the look-ahead area begins (it
+    /// runs to the right edge); the caret column is between the trace and it.
+    pub ahead_fraction: f32,
+    /// The depth of Moss's current leg, metres (with `leg_on`).
+    pub leg_depth_m: f32,
+}
+
+impl Default for FathometerParams {
+    /// All zero: an empty strip.
+    fn default() -> Self {
+        Self::zeroed()
+    }
+}
+
+/// How the strip's width is shared: the trace from the left edge to
+/// `trace`, the caret column from there to `ahead`, the look-ahead from
+/// there to the right edge (shares of the width).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripShares {
+    /// Where the trace ends.
+    pub trace: f32,
+    /// Where the look-ahead begins.
+    pub ahead: f32,
 }
 
 impl FathometerParams {
@@ -96,7 +134,8 @@ impl FathometerParams {
         state: &FathometerState,
         tuning: &FathometerTuning,
         frame: u32,
-        trace_fraction: f32,
+        shares: StripShares,
+        leg_depth_m: Option<f32>,
     ) -> Self {
         let linear = |c: bevy::color::Color| {
             let l = c.to_linear();
@@ -114,6 +153,19 @@ impl FathometerParams {
                 EchoSurface::Floor => 1.0,
             };
             *slot = Vec4::new(b.depth_m, (state.now_s - b.heard_t_s) as f32, surface, 0.0);
+        }
+        let mut ahead = [Vec4::ZERO; MAX_AHEAD_SAMPLES];
+        let profile = state.ahead.as_ref();
+        let ahead_count = profile.map_or(0, |a| a.samples.len().min(MAX_AHEAD_SAMPLES));
+        if let Some(a) = profile {
+            for (slot, s) in ahead.iter_mut().zip(&a.samples) {
+                *slot = Vec4::new(
+                    s.range_m,
+                    s.ceiling_m.unwrap_or(NO_CEILING),
+                    s.floor_m.unwrap_or(NO_FLOOR),
+                    0.0,
+                );
+            }
         }
         let mut warnings = 0;
         if state.ceiling_warning {
@@ -145,12 +197,21 @@ impl FathometerParams {
             thermocline_count: bands as u32,
             blip_count: shown as u32,
             warnings,
-            trace_fraction,
+            trace_fraction: shares.trace,
             water_layer: u32::from(state.water_layer),
             marker_above: u32::from(state.layer_above_m.is_some()),
             marker_below: u32::from(state.layer_below_m.is_some()),
-            _pad0: 0,
+            leg_on: u32::from(leg_depth_m.is_some()),
             blips,
+            ahead,
+            ahead_count: ahead_count as u32,
+            ahead_age_s: profile.map_or(0.0, |a| (state.now_s - a.ping_t_s) as f32),
+            ahead_lifetime_s: tuning.ahead_lifetime_s,
+            ahead_scale_m: tuning.ahead_scale_m(),
+            ahead_advanced_m: profile.map_or(0.0, |a| a.advanced_m),
+            ahead_blocked_m: profile.and_then(|a| a.blocked_m).unwrap_or(-1.0),
+            ahead_fraction: shares.ahead,
+            leg_depth_m: leg_depth_m.unwrap_or(0.0),
         }
     }
 }
@@ -176,11 +237,13 @@ mod tests {
     use std::mem::size_of;
 
     use super::*;
-    use crate::perception::fathometer::{DepthRange, EchoBlip, TraceSample};
+    use crate::perception::fathometer::{
+        AheadProfile, AheadSample, DepthRange, EchoBlip, TraceSample,
+    };
 
     #[test]
-    fn layout_is_448_bytes_and_matches_encase() {
-        assert_eq!(size_of::<FathometerParams>(), 448);
+    fn layout_is_1248_bytes_and_matches_encase() {
+        assert_eq!(size_of::<FathometerParams>(), 1248);
         assert_eq!(
             <FathometerParams as ShaderType>::min_size().get() as usize,
             size_of::<FathometerParams>()
@@ -226,12 +289,38 @@ mod tests {
                 .collect(),
             ceiling_warning: true,
             floor_warning: false,
+            clearance_up_m: Some(18.5),
+            clearance_down_m: Some(38.5),
+            ahead: Some(AheadProfile {
+                ping_t_s: 7.0,
+                bearing_deg: 40.0,
+                reach_m: 90.0,
+                advanced_m: 6.0,
+                samples: vec![
+                    AheadSample {
+                        range_m: 2.0,
+                        ceiling_m: Some(3031.0),
+                        floor_m: None,
+                    },
+                    AheadSample {
+                        range_m: 4.0,
+                        ceiling_m: None,
+                        floor_m: Some(3088.0),
+                    },
+                ],
+                blocked_m: Some(6.0),
+            }),
         }
     }
 
+    const SHARES: StripShares = StripShares {
+        trace: 0.5,
+        ahead: 0.7,
+    };
+
     #[test]
     fn params_carry_the_state() {
-        let p = FathometerParams::build(&state(), &FathometerTuning::default(), 7, 0.8);
+        let p = FathometerParams::build(&state(), &FathometerTuning::default(), 7, SHARES, None);
         assert_eq!((p.range_top_m, p.range_bottom_m), (3000.0, 3100.0));
         assert_eq!(p.sample_count, 2);
         assert!((p.newest_age_s - 0.1).abs() < 1e-6);
@@ -245,6 +334,28 @@ mod tests {
         assert_eq!(p.frame, 7);
         assert_eq!((p.water_layer, p.marker_above, p.marker_below), (1, 1, 0));
         assert_ne!(p.warm, p.cold);
+        assert_eq!((p.trace_fraction, p.ahead_fraction), (0.5, 0.7));
+        assert_eq!(p.leg_on, 0);
+    }
+
+    #[test]
+    fn params_carry_the_look_ahead_and_the_legs_depth() {
+        let t = FathometerTuning::default();
+        let p = FathometerParams::build(&state(), &t, 7, SHARES, Some(3070.0));
+        assert_eq!((p.leg_on, p.leg_depth_m), (1, 3070.0));
+        assert_eq!(p.ahead_count, 2);
+        assert_eq!(p.ahead[0], Vec4::new(2.0, 3031.0, NO_FLOOR, 0.0));
+        assert_eq!(p.ahead[1], Vec4::new(4.0, NO_CEILING, 3088.0, 0.0));
+        assert_eq!((p.ahead_age_s, p.ahead_advanced_m), (3.0, 6.0));
+        assert_eq!(p.ahead_blocked_m, 6.0);
+        assert_eq!((p.ahead_scale_m, p.ahead_lifetime_s), (90.0, 12.0));
+        // Without a look-ahead: nothing to draw.
+        let bare = FathometerState {
+            ahead: None,
+            ..state()
+        };
+        let p = FathometerParams::build(&bare, &t, 7, SHARES, None);
+        assert_eq!((p.ahead_count, p.ahead_blocked_m), (0, -1.0));
     }
 
     #[test]

@@ -428,6 +428,56 @@ pub struct FathometerFrame {
     pub ceiling_warning: bool,
     /// Sinking into the floor soon.
     pub floor_warning: bool,
+    /// Water between the hull's top and the ceiling over the sub, metres
+    /// (Q257); absent when open above.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clearance_up_m: Option<f32>,
+    /// Water between the hull's bottom and the floor under the sub, likewise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clearance_down_m: Option<f32>,
+    /// The look-ahead of the last own ping (Q257): the ceiling and floor
+    /// along its bearing. Absent without a recent ping.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<FathometerAhead>,
+}
+
+/// The ceiling and floor ahead, as the last own ping saw them (Q257). A
+/// ping paints it along its bearing (the heading; a Sweep's own aim) at the
+/// ping's depth; samples appear as their returns come back, the next ping
+/// replaces it and it is dropped after about 12 s. Mirrors
+/// `pinger::perception::fathometer::AheadProfile`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FathometerAhead {
+    /// When the ping started, simulation seconds.
+    pub ping_t_s: f64,
+    /// The compass bearing the profile runs along, degrees `[0, 360)`.
+    pub bearing_deg: f32,
+    /// How far this ping's profile reaches, metres (a Sweep reaches farthest).
+    pub reach_m: f32,
+    /// How far the sub has come along the bearing since the ping, metres:
+    /// the sample at `range_m` is `range_m - advanced_m` ahead now.
+    pub advanced_m: f32,
+    /// Rock closes the way at the ping's depth this far along, metres:
+    /// nothing beyond is seen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_m: Option<f32>,
+    /// The samples whose returns are back, nearest first.
+    pub samples: Vec<FathometerAheadSample>,
+}
+
+/// One sample of a [`FathometerAhead`].
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FathometerAheadSample {
+    /// Metres along the bearing from where the ping was made.
+    pub range_m: f32,
+    /// Depth of the ceiling there, metres; absent if open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ceiling_m: Option<f32>,
+    /// Depth of the floor there, metres; absent if open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floor_m: Option<f32>,
 }
 
 /// Whether a hit hurt.

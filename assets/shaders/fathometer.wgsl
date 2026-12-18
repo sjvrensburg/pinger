@@ -10,12 +10,18 @@
 //
 // Layout: depth runs down from `range_top_m` to `range_bottom_m`. The left
 // `trace_fraction` of the strip is the trace: time runs right (now) to left
-// (`history_s` ago). The rest is the caret column. Trace texels, newest
-// first: (ceiling, floor, sub depth, age_s); open = -1e9 / +1e9.
+// (`history_s` ago). Then the caret column, up to `ahead_fraction`, with the
+// caret, the v_z vector and the mark at the depth of Moss's leg. The rest,
+// to the right edge, is the look-ahead (Q257): the ceiling and floor ahead
+// of the bow as the last ping saw them, range running right from the sub
+// (`ahead_scale_m` across), shifted by how far the sub has come since.
+// So the strip reads left to right: where the sub was, where it is, what
+// is ahead. Trace texels, newest first: (ceiling, floor, sub depth, age_s);
+// open = -1e9 / +1e9. Look-ahead samples: (range, ceiling, floor, 0).
 //
 // Nothing reads the wall clock: shimmer and noise use `frame` (the fixed tick).
 
-// keep in sync with pinger::fathometer::params::FathometerParams (448 bytes)
+// keep in sync with pinger::fathometer::params::FathometerParams (1248 bytes)
 struct FathometerParams {
     green: vec4<f32>,
     dim: vec4<f32>,
@@ -43,8 +49,17 @@ struct FathometerParams {
     water_layer: u32,
     marker_above: u32,
     marker_below: u32,
-    _pad0: u32,
+    leg_on: u32,
     blips: array<vec4<f32>, 16>,
+    ahead: array<vec4<f32>, 48>,
+    ahead_count: u32,
+    ahead_age_s: f32,
+    ahead_lifetime_s: f32,
+    ahead_scale_m: f32,
+    ahead_advanced_m: f32,
+    ahead_blocked_m: f32,
+    ahead_fraction: f32,
+    leg_depth_m: f32,
 };
 
 // Bevy's `UiVertexOutput` (bevy_ui_render 0.20, ui_vertex_output.wesl).
@@ -126,6 +141,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let px_per_m = size.y / span;
     let depth = params.range_top_m + in.uv.y * span;
     let trace_w = size.x * params.trace_fraction;
+    let ahead_x0 = max(size.x * params.ahead_fraction, trace_w);
     let flicker = 0.6 + 0.4 * step(0.5, fract(f32(params.frame) / 16.0));
     let ceiling_warn = (params.warnings & WARN_CEILING) != 0u;
     let floor_warn = (params.warnings & WARN_FLOOR) != 0u;
@@ -256,7 +272,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Caret column: separator, caret, v_z vector.
-    if px.x >= trace_w {
+    if px.x >= trace_w && px.x < ahead_x0 {
         let caret_y = (params.depth_m - params.range_top_m) * px_per_m;
         let warn = ceiling_warn || floor_warn;
         // The caret takes the tint of the water it is in.
@@ -275,7 +291,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
             col += tint;
         }
         // The v_z vector: from the caret to where it will be in `vz_vector_s`.
-        let vx = trace_w + 0.5 * (size.x - trace_w) + 3.0;
+        let vx = trace_w + 0.5 * (ahead_x0 - trace_w) + 3.0;
         let end_y = caret_y + params.v_z_mps * params.vz_vector_s * px_per_m;
         let vd = band_dist(px.y, min(caret_y, end_y), max(caret_y, end_y));
         let along = line(abs(px.x - vx), 0.6) * (1.0 - smoothstep(0.0, 1.0, vd));
@@ -286,9 +302,83 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
             col += tint * head * 0.9;
         }
     }
-    // Separators: the strip's left edge and the trace / caret border.
+    // The depth of Moss's leg: a bright bar across the caret column, with
+    // notched ends; off the scale, a chevron at the edge it lies beyond.
+    if params.leg_on != 0u && px.x >= trace_w && px.x < ahead_x0 {
+        let leg_y = (params.leg_depth_m - params.range_top_m) * px_per_m;
+        let mid = 0.5 * (trace_w + ahead_x0);
+        if leg_y < 0.0 {
+            col += params.green.rgb * chevron(px.x - mid, px.y);
+        } else if leg_y > size.y {
+            col += params.green.rgb * chevron(px.x - mid, size.y - px.y);
+        } else {
+            let bar = line(abs(px.y - leg_y), 0.8);
+            let edge = min(px.x - trace_w, ahead_x0 - px.x);
+            let notch = (1.0 - smoothstep(2.0, 3.0, edge)) * (1.0 - smoothstep(3.0, 4.0, abs(px.y - leg_y)));
+            col += params.green.rgb * max(bar, notch);
+        }
+    }
+
+    // The look-ahead: the ceiling and floor ahead of the bow, as the last
+    // ping saw them. Dimmer as it ages; blank where no return has come back.
+    if px.x >= ahead_x0 {
+        if params.leg_on != 0u {
+            // The leg's depth carried across, dashed: where Moss wants the
+            // sub against what is ahead.
+            let leg_d = abs(depth - params.leg_depth_m) * px_per_m;
+            col += params.green.rgb * 0.45 * line(leg_d, 0.6) * step(fract(px.x / 8.0), 0.5);
+        }
+        let ahead_w = max(size.x - ahead_x0, 1.0);
+        let m_per_px = max(params.ahead_scale_m, 1.0e-3) / ahead_w;
+        let r = (px.x - ahead_x0) * m_per_px + params.ahead_advanced_m;
+        let fade = clamp(1.0 - params.ahead_age_s / max(params.ahead_lifetime_s, 1.0e-3), 0.0, 1.0);
+        let bright = 0.3 + 0.7 * fade;
+        let hatch = step(fract((px.x + px.y) / 5.0), 0.25);
+        let blocked = params.ahead_blocked_m >= 0.0;
+        if blocked && r >= params.ahead_blocked_m {
+            // Rock across the way: a wall, and nothing known behind it.
+            col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+            col += params.green.rgb * line(abs(r - params.ahead_blocked_m) / m_per_px, 0.9) * bright;
+        } else if params.ahead_count > 0u && r > 0.0 {
+            let spacing = max(params.ahead[0].x, 1.0e-3);
+            let last = i32(params.ahead_count) - 1;
+            let i = i32(round(r / spacing)) - 1;
+            if i >= 0 && i <= last {
+                let a = params.ahead[i];
+                let b = params.ahead[min(i + 1, last)];
+                if a.y > OPEN {
+                    var hi = a.y;
+                    var lo = a.y;
+                    if b.y > OPEN {
+                        lo = min(a.y, b.y);
+                        hi = max(a.y, b.y);
+                    }
+                    if depth < lo {
+                        col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+                    }
+                    col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
+                }
+                if a.z < -OPEN {
+                    var hi = a.z;
+                    var lo = a.z;
+                    if b.z < -OPEN {
+                        lo = min(a.z, b.z);
+                        hi = max(a.z, b.z);
+                    }
+                    if depth > hi {
+                        col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+                    }
+                    col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
+                }
+            }
+        }
+    }
+
+    // Separators: the strip's left edge, the trace / caret border and the
+    // caret / look-ahead border.
     col += params.dim.rgb * 0.8 * line(px.x, 0.5);
     col += params.dim.rgb * 0.3 * line(abs(px.x - trace_w), 0.3);
+    col += params.dim.rgb * 0.3 * line(abs(px.x - ahead_x0), 0.3);
 
     // Scanlines and a little noise, like the scope.
     let scan = 0.88 + 0.12 * cos(px.y * 3.14159265);

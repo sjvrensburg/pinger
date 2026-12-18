@@ -526,6 +526,80 @@
         }
       ]
     },
+    "FathometerAhead": {
+      "description": "The ceiling and floor ahead, as the last own ping saw them (Q257). A\nping paints it along its bearing (the heading; a Sweep's own aim) at the\nping's depth; samples appear as their returns come back, the next ping\nreplaces it and it is dropped after about 12 s. Mirrors\n`pinger::perception::fathometer::AheadProfile`.",
+      "type": "object",
+      "properties": {
+        "advanced_m": {
+          "description": "How far the sub has come along the bearing since the ping, metres:\nthe sample at `range_m` is `range_m - advanced_m` ahead now.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "bearing_deg": {
+          "description": "The compass bearing the profile runs along, degrees `[0, 360)`.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "blocked_m": {
+          "description": "Rock closes the way at the ping's depth this far along, metres:\nnothing beyond is seen.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "ping_t_s": {
+          "description": "When the ping started, simulation seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "reach_m": {
+          "description": "How far this ping's profile reaches, metres (a Sweep reaches farthest).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "samples": {
+          "description": "The samples whose returns are back, nearest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FathometerAheadSample"
+          }
+        }
+      }
+    },
+    "FathometerAheadSample": {
+      "description": "One sample of a [`FathometerAhead`].",
+      "type": "object",
+      "properties": {
+        "ceiling_m": {
+          "description": "Depth of the ceiling there, metres; absent if open.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "floor_m": {
+          "description": "Depth of the floor there, metres; absent if open.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "range_m": {
+          "description": "Metres along the bearing from where the ping was made.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
     "FathometerBlip": {
       "description": "A heard vertical echo of an own ping. Mirrors `pinger::perception::EchoBlip`.",
       "type": "object",
@@ -561,6 +635,17 @@
       "description": "The fathometer strip (P2-11), during a dive. Mirrors\n`pinger::perception::FathometerState`.",
       "type": "object",
       "properties": {
+        "ahead": {
+          "description": "The look-ahead of the last own ping (Q257): the ceiling and floor\nalong its bearing. Absent without a recent ping.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FathometerAhead"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "blips": {
           "description": "Heard echoes still shown, oldest first.",
           "type": "array",
@@ -572,6 +657,22 @@
           "description": "Rising into the ceiling soon.",
           "type": "boolean",
           "default": false
+        },
+        "clearance_down_m": {
+          "description": "Water between the hull's bottom and the floor under the sub, likewise.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "clearance_up_m": {
+          "description": "Water between the hull's top and the ceiling over the sub, metres\n(Q257); absent when open above.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
         },
         "crush_depth_m": {
           "description": "The crush line (the hull's depth rating), metres.",

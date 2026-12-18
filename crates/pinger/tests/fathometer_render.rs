@@ -73,8 +73,29 @@ fn fathometer_params_match_the_wgsl_struct() {
         ("water_layer", offset_of!(FathometerParams, water_layer)),
         ("marker_above", offset_of!(FathometerParams, marker_above)),
         ("marker_below", offset_of!(FathometerParams, marker_below)),
-        ("_pad0", offset_of!(FathometerParams, _pad0)),
+        ("leg_on", offset_of!(FathometerParams, leg_on)),
         ("blips", offset_of!(FathometerParams, blips)),
+        ("ahead", offset_of!(FathometerParams, ahead)),
+        ("ahead_count", offset_of!(FathometerParams, ahead_count)),
+        ("ahead_age_s", offset_of!(FathometerParams, ahead_age_s)),
+        (
+            "ahead_lifetime_s",
+            offset_of!(FathometerParams, ahead_lifetime_s),
+        ),
+        ("ahead_scale_m", offset_of!(FathometerParams, ahead_scale_m)),
+        (
+            "ahead_advanced_m",
+            offset_of!(FathometerParams, ahead_advanced_m),
+        ),
+        (
+            "ahead_blocked_m",
+            offset_of!(FathometerParams, ahead_blocked_m),
+        ),
+        (
+            "ahead_fraction",
+            offset_of!(FathometerParams, ahead_fraction),
+        ),
+        ("leg_depth_m", offset_of!(FathometerParams, leg_depth_m)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
     for (m, (name, offset)) in members.iter().zip(rust) {
