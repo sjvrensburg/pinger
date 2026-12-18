@@ -348,6 +348,18 @@ pub enum GameEventKind {
         /// The layer's depth, metres (as `FathometerFrame.thermoclines_m`).
         depth_m: f32,
     },
+    /// Moss began a voiced line on the comms link (2026-12-18): the words a
+    /// player hears and reads as the subtitle. He speaks only while the link
+    /// is up; a line can be cut short when it drops. Lines come from things
+    /// the pilot perceives (the dive starting, a recorder aboard, the link
+    /// back, the Listener's warning heard, a strike after it, a Latcher's
+    /// scrape); ids are those of `assets/text/moss_lines.ron`.
+    MossSaid {
+        /// The line's id (`dive_start`, `listener_warning`, `strike`, ...).
+        line: String,
+        /// What he says.
+        text: String,
+    },
     /// The dive ended (P3-06): the sub takes no more commands; a few seconds
     /// of death sequence follow, then the debrief (P6-01). Details in
     /// `Observation.dive_end`.

@@ -37,7 +37,7 @@ Moss only knows what the surface knows (Q259): the chart and the last acoustic f
 where you were, not where you are." The fiction for the comms screen is a slow-scan picture over the
 acoustic modem, which is why it builds line by line and dies across a layer.
 
-**The *Ostrander*'s crew** (heard between dives, never on the dive):
+**The *Ostrander*'s crew** (no scenes of their own: heard only through recordings and Moss):
 - **Ines Varga**, sonar technician, thirties. Runs the recorder playback console. Curious, then frightened,
   then the first to say out loud what the recordings mean. Her mood is the clearest read on crew morale.
 - **Pell**, winch operator, sixties. Jokes, superstitions, hates the company. Launches and recovers the sub,
@@ -59,12 +59,16 @@ act 2, the Mimics (they copy sounds: echoes, the scrubber, the *Tern*'s pinger, 
 audio with an oscilloscope trace while they play. No video carries story. The only moving picture is Moss
 talking to the pilot on the comms screen (the talking-head clips, EchoMimicV3 trials).
 
+**No crew scenes (lead, 2026-12-18):** the story comes only from the recordings and Moss. The crew below are heard
+only where a recording or Moss carries them (Moss mentioning Pell, Ines's voice on a recorder she annotated, Lund's
+memo read into a log). The "Ship" column in the act tables is to be folded into recordings or Moss's lines; until
+that rewrite, read it as what the next recording or Moss's next line conveys.
+
 | Channel | Where | Carries |
 |---|---|---|
 | Moss on comms | the dive (comms screen, voice + transcript) | the job, the tutorial, warnings, the relationship, act 3's unreliable voice |
 | Recorders | the *Ostrander*'s playback console between dives: audio only, drawn as an oscilloscope trace | the trench's history: biology, the airgun surveys, the *Tern*'s last dives |
 | The *Tern*'s pinger | the dive (hydrophone, a fixed bearing) | the long goal; from act 2 a second one answers it out of phase |
-| The ship | between dives (short exchanges, two to four lines) | crew morale, the company, the clock |
 
 Agents get every line as transcript (ADR 0008), with the same dropouts.
 

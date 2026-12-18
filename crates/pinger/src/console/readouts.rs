@@ -112,6 +112,8 @@ pub struct CommsReadout {
     pub speaker: String,
     /// The last call; `None` before the first fix.
     pub call: Option<String>,
+    /// The voiced line Moss is saying now, shown in place of the call.
+    pub said: Option<String>,
     /// The fix's age, or the no-link text.
     pub fix: String,
     /// The link is up.
@@ -682,8 +684,12 @@ pub fn comms(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
         c.dim,
         Align::Left,
     ));
-    if let Some(call) = &cm.call {
-        let tone = if cm.fresh { c.contact } else { c.screen };
+    if let Some(call) = cm.said.as_ref().or(cm.call.as_ref()) {
+        let tone = if cm.fresh || cm.said.is_some() {
+            c.contact
+        } else {
+            c.screen
+        };
         let body = Rect::new(
             r.min.x,
             r.min.y + 1.2 * lh,
@@ -1072,6 +1078,7 @@ mod tests {
             comms: CommsReadout {
                 speaker: "MOSS".into(),
                 call: Some("Head north-east, 130 metres, depth 3040.".into()),
+                said: None,
                 fix: "FIX 12 S OLD".into(),
                 link: true,
                 fresh: true,
@@ -1273,6 +1280,15 @@ mod tests {
             assert!(t.iter().any(|s| s == want), "{want} in {t:?}");
         }
         assert!(t.iter().any(|s| s.starts_with("Head north-east")));
+        // While Moss says a voiced line, it is the subtitle in place of the call.
+        let mut d = data(&hud);
+        d.comms.said = Some("THAT'S ONE ABOARD. GOOD WORK.".into());
+        let t = texts(&comms(l.slot(Instrument::Comms), &d, &c));
+        assert!(
+            t.iter().any(|s| s == "THAT'S ONE ABOARD. GOOD WORK."),
+            "{t:?}"
+        );
+        assert!(!t.iter().any(|s| s.starts_with("Head north-east")));
     }
 
     #[test]

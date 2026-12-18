@@ -8,6 +8,7 @@
 //! * [`readouts`]: what the panels say (pure, tested), drawn by [`draw`]'s
 //!   pool of UI nodes.
 //! * [`slowscan`]: Moss's slow-scan picture on the comms screen.
+//! * [`clips`]: Moss's talking-head clips in that picture while he speaks.
 //!
 //! The other instruments draw themselves into their slot's screen: the CRT
 //! composite into the sonar's (its camera's viewport, `crt::update_crt`),
@@ -29,6 +30,7 @@
 
 pub mod axes;
 pub mod backdrop;
+pub mod clips;
 pub mod draw;
 pub mod layout;
 pub mod readouts;
@@ -53,7 +55,7 @@ use crate::flow::GameText;
 use crate::palette::{self, Palette};
 use crate::perception::fathometer::{Fathometer, FathometerTuning};
 use crate::perception::waterfall::{BearingWaterfall, WaterfallTuning};
-use crate::perception::{ConsoleFocus, Guidance, GuidanceTuning, HudState};
+use crate::perception::{ConsoleFocus, Guidance, GuidanceTuning, HudState, MossComms};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -182,7 +184,7 @@ impl Plugin for ConsolePlugin {
                 .chain()
                 .before(CameraUpdateSystems),
         )
-        .add_systems(Startup, load_still)
+        .add_systems(Startup, (load_still, clips::load_clips))
         .add_systems(OnEnter(AppState::Dive), spawn_console)
         .add_systems(OnExit(AppState::Dive), leave_console)
         .add_systems(
@@ -374,6 +376,7 @@ fn update_backdrop(
 
 /// `PostUpdate` (dive): the comms picture in its screen, the receiver
 /// stepped with the link.
+#[allow(clippy::too_many_arguments)]
 fn update_picture(
     screen: Option<Res<ConsoleScreen>>,
     tuned: Option<Res<Tuned<Palette>>>,
@@ -382,6 +385,13 @@ fn update_picture(
     mut scan: ResMut<SlowScanState>,
     mut nodes: Query<(&mut Node, &MaterialNode<SlowScanMaterial>), With<CommsPicture>>,
     mut materials: ResMut<Assets<SlowScanMaterial>>,
+    (moss, sheets, live, still, mut images): (
+        Option<Res<MossComms>>,
+        Option<Res<clips::ClipSheets>>,
+        Option<ResMut<clips::ClipPicture>>,
+        Option<Res<CommsStill>>,
+        ResMut<Assets<Image>>,
+    ),
 ) {
     let Some(screen) = screen else {
         return;
@@ -390,7 +400,27 @@ fn update_picture(
         .as_deref()
         .and_then(|g| g.fix.as_ref())
         .is_none_or(|f| f.link);
-    let frame = scan.0.step(tick.0, link);
+    let mut frame = scan.0.step(tick.0, link);
+    // A talking-head clip while Moss says a line that has one.
+    let clip = moss
+        .as_deref()
+        .and_then(|m| m.speaking.as_ref())
+        .and_then(|s| Some((s, sheets.as_deref()?.0.get(&s.id)?)));
+    let mut picture = still.as_deref().map(|s| s.0.clone());
+    if let (Some((said, frames)), Some(mut live)) = (clip, live) {
+        let n = clips::frame_at(said.elapsed_s(tick.0), frames.0.len() as u32);
+        let want = Some((said.id.clone(), n));
+        if live.shown != want
+            && let Some(mut img) = images.get_mut(&live.image)
+            && let Some(px) = frames.0.get(n as usize)
+        {
+            img.data = Some(px.clone());
+            live.shown = want;
+        }
+        picture = Some(live.image.clone());
+        // Live video, not a scan being built.
+        frame.progress = 1.0;
+    }
     let palette = palette::in_force(tuned.as_deref());
     let r = screen.layout.slot(Instrument::Comms).screen;
     for (mut node, material) in &mut nodes {
@@ -413,6 +443,12 @@ fn update_picture(
         {
             m.params = params;
         }
+        if let Some(p) = &picture
+            && materials.get(&material.0).is_some_and(|m| &m.picture != p)
+            && let Some(mut m) = materials.get_mut(&material.0)
+        {
+            m.picture = p.clone();
+        }
     }
 }
 
@@ -431,10 +467,11 @@ fn fill_readouts(
     scan: Res<SlowScanState>,
     tick: Res<SimTick>,
     mut draws: ResMut<Draws>,
-    (fath_tuning, waterfall_tuning, waterfall): (
+    (fath_tuning, waterfall_tuning, waterfall, moss): (
         Option<Res<Tuned<FathometerTuning>>>,
         Option<Res<Tuned<WaterfallTuning>>>,
         Option<Res<BearingWaterfall>>,
+        Option<Res<MossComms>>,
     ),
 ) {
     let Some(screen) = screen else {
@@ -450,6 +487,10 @@ fn fill_readouts(
     let comms = readouts::CommsReadout {
         speaker: comms_text.speaker.clone(),
         call: fix.map(|f| f.call.clone()),
+        said: moss
+            .as_deref()
+            .and_then(|m| m.speaking.as_ref())
+            .map(|s| s.text.clone()),
         fix: fix.map_or_else(String::new, |f| {
             crate::guidance::fix_line(f, tick.0, comms_text)
         }),

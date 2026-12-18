@@ -21,6 +21,8 @@ const BRIEFING_RON: &str = include_str!("../../../../assets/text/briefing.ron");
 const DEBRIEF_RON: &str = include_str!("../../../../assets/text/debrief.ron");
 /// The shipped comms lines, built in as the fallback.
 const COMMS_RON: &str = include_str!("../../../../assets/text/comms.ron");
+/// Moss's shipped voiced lines, built in as the fallback.
+const MOSS_RON: &str = include_str!("../../../../assets/text/moss_lines.ron");
 /// The shipped credits, built in as the fallback.
 const CREDITS_RON: &str = include_str!("../../../../assets/text/credits.ron");
 
@@ -210,6 +212,8 @@ pub struct GameText {
     pub credits: CreditsText,
     /// `comms.ron`.
     pub comms: CommsText,
+    /// `moss_lines.ron`: Moss's voiced lines.
+    pub moss: crate::perception::MossLines,
 }
 
 impl Default for GameText {
@@ -220,6 +224,7 @@ impl Default for GameText {
             debrief: parse_or_builtin("debrief", None, DEBRIEF_RON),
             credits: parse_or_builtin("credits", None, CREDITS_RON),
             comms: parse_or_builtin("comms", None, COMMS_RON),
+            moss: parse_or_builtin("moss_lines", None, MOSS_RON),
         }
     }
 }
@@ -239,6 +244,7 @@ impl GameText {
             debrief: parse_or_builtin("debrief", read("debrief").as_deref(), DEBRIEF_RON),
             credits: parse_or_builtin("credits", read("credits").as_deref(), CREDITS_RON),
             comms: parse_or_builtin("comms", read("comms").as_deref(), COMMS_RON),
+            moss: parse_or_builtin("moss_lines", read("moss_lines").as_deref(), MOSS_RON),
         }
     }
 }

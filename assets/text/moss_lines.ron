@@ -1,0 +1,78 @@
+// What Moss says on the comms screen, in his own voice, when something the
+// pilot can perceive happens (pinger::perception::moss, 2026-12-18).
+// Each line is a baked voice take (assets/audio/comms/<id>.wav) and, when
+// present, a talking-head clip (assets/art/comms/clips/<id>.png: a sheet of
+// 160 x 120 frames, 10 to a row, at 10 frames a second). Both are optional:
+// without them the line is still said as text (the subtitle and the agents'
+// transcript). Re-bake with scripts/bake-moss-clips.sh.
+//
+// trigger: DiveStart (after_s into the dive), RecorderAboard (the cargo
+// count rises), LinkBack (the comms link returns after a layer crossing),
+// ListenerWarning (its warning call heard, not from above), Strike (a hit
+// that hurt within strike_after_warning_s of a heard warning), Latcher (a
+// Latcher's scrape heard: it scrapes only while attached).
+// ms: the take's length. frames: the clip's frames (0: no clip).
+// priority: a higher one cuts in on a lower one; otherwise it waits up to
+// pending_max_s. cooldown_s: least time before the same line again.
+(
+    strike_after_warning_s: 40,
+    pending_max_s: 6,
+    // The voice on the cabin speaker (hull bus), dB.
+    voice_db: 4,
+    lines: [
+        (
+            id: "dive_start",
+            trigger: DiveStart,
+            after_s: 3,
+            text: "PILOT, THIS IS MOSS ON THE OSTRANDER. COMMS CHECK. GOOD. EASE THE THROTTLE FORWARD, AND HOLD YOUR DEPTH. YOU'RE DOING FINE.",
+            ms: 9272,
+            frames: 92,
+            priority: 1,
+            once_per_dive: true,
+        ),
+        (
+            id: "listener_warning",
+            trigger: ListenerWarning,
+            text: "THAT'S ITS WARNING. BACK AWAY, QUIETLY. DON'T PING.",
+            ms: 4780,
+            frames: 47,
+            priority: 3,
+            cooldown_s: 60,
+        ),
+        (
+            id: "strike",
+            trigger: Strike,
+            text: "GET OUT OF THERE. NOW. BACK THE WAY YOU CAME, AND KEEP QUIET.",
+            ms: 4218,
+            frames: 42,
+            priority: 4,
+            cooldown_s: 30,
+        ),
+        (
+            id: "latcher",
+            trigger: Latcher,
+            text: "SOMETHING'S ON YOUR HULL. GO DEAD STILL. LET IT LOSE INTEREST.",
+            ms: 4268,
+            frames: 42,
+            priority: 2,
+            cooldown_s: 90,
+        ),
+        (
+            id: "recorder_aboard",
+            trigger: RecorderAboard,
+            text: "THAT'S ONE ABOARD. GOOD WORK.",
+            ms: 2381,
+            frames: 23,
+            priority: 1,
+        ),
+        (
+            id: "link_back",
+            trigger: LinkBack,
+            text: "THERE YOU ARE. I HAD NOTHING BUT STATIC.",
+            ms: 3051,
+            frames: 30,
+            priority: 1,
+            cooldown_s: 45,
+        ),
+    ],
+)

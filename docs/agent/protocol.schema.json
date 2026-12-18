@@ -994,6 +994,29 @@
           ]
         },
         {
+          "description": "Moss began a voiced line on the comms link (2026-12-18): the words a\nplayer hears and reads as the subtitle. He speaks only while the link\nis up; a line can be cut short when it drops. Lines come from things\nthe pilot perceives (the dive starting, a recorder aboard, the link\nback, the Listener's warning heard, a strike after it, a Latcher's\nscrape); ids are those of `assets/text/moss_lines.ron`.",
+          "type": "object",
+          "properties": {
+            "line": {
+              "description": "The line's id (`dive_start`, `listener_warning`, `strike`, ...).",
+              "type": "string"
+            },
+            "text": {
+              "description": "What he says.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "moss_said"
+            }
+          },
+          "required": [
+            "type",
+            "line",
+            "text"
+          ]
+        },
+        {
           "description": "The dive ended (P3-06): the sub takes no more commands; a few seconds\nof death sequence follow, then the debrief (P6-01). Details in\n`Observation.dive_end`.",
           "type": "object",
           "properties": {

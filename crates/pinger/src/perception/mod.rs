@@ -21,6 +21,7 @@
 //! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
 //! | [`console`] | [`ConsoleFocus`]: which view of the cockpit console is up (the whole console or one instrument), from `PilotAction::Focus` | Q270 |
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
+//! | [`moss`] | [`MossComms`]: the voiced line Moss is saying (id, text, start), from perceived triggers and `moss_lines.ron` | 2026-12-18 |
 
 pub mod bearing;
 pub mod console;
@@ -29,6 +30,7 @@ pub mod guidance;
 pub mod hearing;
 pub mod hud;
 pub mod impact;
+pub mod moss;
 pub mod passive;
 pub mod scope;
 pub mod screen;
@@ -49,6 +51,7 @@ pub use guidance::{Guidance, GuidanceFix, GuidanceTuning, Leg};
 pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
+pub use moss::{MossComms, MossLine, MossLines, MossTrigger, Speaking};
 pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
 pub use scope::{
     LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeRange, ScopeTuning,
@@ -117,6 +120,11 @@ pub enum PerceptionSystems {
     /// [`PerceptionSystems::Thermocline`] (this tick's position, pings,
     /// recoveries and comms dropout).
     Guidance,
+    /// [`moss::derive_moss`]: what Moss says ([`MossComms`]), in a dive,
+    /// after [`PerceptionSystems::Guidance`] and
+    /// [`PerceptionSystems::Hearing`] (this tick's cues, impacts, cargo and
+    /// dropout).
+    Moss,
 }
 
 /// Perception data. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -321,6 +329,22 @@ impl Plugin for PerceptionPlugin {
                 FixedUpdate,
                 guidance::derive_guidance
                     .in_set(PerceptionSystems::Guidance)
+                    .run_if(in_state(AppState::Dive)),
+            )
+            .init_resource::<MossComms>()
+            .configure_sets(
+                FixedUpdate,
+                PerceptionSystems::Moss
+                    .after(PerceptionSystems::Guidance)
+                    .after(PerceptionSystems::Hearing)
+                    .after(PerceptionSystems::Impact),
+            )
+            .add_systems(OnEnter(AppState::Dive), moss::reset_moss)
+            .add_systems(OnExit(AppState::Dive), moss::clear_moss)
+            .add_systems(
+                FixedUpdate,
+                moss::derive_moss
+                    .in_set(PerceptionSystems::Moss)
                     .run_if(in_state(AppState::Dive)),
             );
     }

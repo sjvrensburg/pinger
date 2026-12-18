@@ -535,6 +535,13 @@ it shows in `screenshot` frames only and adds nothing to the observation.
 it shows only in `screenshot` frames). `haptics.enabled` (P5-07, bool, default on) and `haptics.intensity`
 (number 0–1, default 1) switch and scale a human's gamepad rumble; they change nothing an agent observes.
 
+Moss's voice (2026-12-18): besides the leg calls, Moss says short voiced lines when something the pilot perceives
+happens, and each one raises a `moss_said` event `{line, text}` on the tick it starts: the same words the comms
+panel shows as the subtitle. Lines (`assets/text/moss_lines.ron`): `dive_start` (a few seconds in), `recorder_aboard`,
+`link_back` (the link returns after a layer), `listener_warning` (its warning call heard, not from above),
+`strike` (a hit that hurt soon after a heard warning) and `latcher` (a Latcher's scrape heard). He speaks only while
+the link is up; nothing in them is beyond what the observation already holds.
+
 Thermocline crossings (P5-04): when the sub passes through a thermocline (a little past the layer,
 `thermocline_fx.ron` `hysteresis_m`), a `thermocline_crossed` event fires with `direction` (`down` / `up`) and
 the layer's `depth_m` (the depth `fathometer.thermoclines_m` shows). It is what a pilot feels: for about half

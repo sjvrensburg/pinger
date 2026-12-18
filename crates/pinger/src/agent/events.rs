@@ -163,6 +163,7 @@ pub fn collect_events(
     subs: Query<&Vessel>,
     resources: Res<Tuned<ResourceTuning>>,
     ended: Option<Res<DiveEnded>>,
+    moss: Option<Res<crate::perception::MossComms>>,
     mut events: ResMut<AgentEvents>,
 ) {
     let t = tick.0;
@@ -264,6 +265,16 @@ pub fn collect_events(
             GameEventKind::ThermoclineCrossed {
                 direction: crossing_direction(c.direction),
                 depth_m: c.depth_m,
+            },
+        );
+    }
+
+    if let Some(said) = moss.as_deref().and_then(|m| m.started_on(t)) {
+        events.push(
+            t,
+            GameEventKind::MossSaid {
+                line: said.id.clone(),
+                text: said.text.clone(),
             },
         );
     }

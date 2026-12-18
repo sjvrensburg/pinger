@@ -21,6 +21,8 @@
 //!   cues are the hull foley's (P5-02).
 //! * [`thermocline`]: the hydrophone bus's low-pass sweep as the sub crosses
 //!   a thermocline (P5-04), from the crossing as felt.
+//! * [`comms`]: Moss's voiced lines on the hull bus (the cabin speaker),
+//!   from `assets/audio/comms/<line id>.wav`, as `MossComms` says them.
 //! * [`bearing_test`]: `--audio-bearing-test`, the blindfold bearing test
 //!   (P5-03 acceptance, `docs/playtests/p5-bearing-test.md`).
 //!
@@ -42,6 +44,7 @@ pub mod backend;
 pub mod bank;
 pub mod bearing_test;
 pub mod buses;
+pub mod comms;
 pub mod cue_voice;
 pub mod foley;
 pub mod hydrophone;
@@ -136,6 +139,7 @@ impl Plugin for PingerAudioPlugin {
             // the SVF node only with its `effects` feature, which is off).
             .register_node::<SvfNode>()
             .add_systems(FixedPostUpdate, thermocline::sweep_hydrophone)
+            .add_systems(FixedPostUpdate, comms::voice_moss)
             .add_systems(
                 Last,
                 (
@@ -147,7 +151,9 @@ impl Plugin for PingerAudioPlugin {
                     .after(SeedlingSystems::Flush),
             )
             .add_observer(bank::on_stream_start)
-            .add_observer(bank::on_stream_restart);
+            .add_observer(bank::on_stream_restart)
+            .add_observer(comms::on_stream_start)
+            .add_observer(comms::on_stream_restart);
         if self.audio_test {
             app.init_resource::<test_tone::AudioTestRun>()
                 .add_systems(Update, test_tone::run_audio_test);

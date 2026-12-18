@@ -169,3 +169,12 @@ Round 2 (the user's and the lead's critique of the first pictures, 2026-12-18):
 Still open (for the user's eye): the proportions and colours by play, the Moss portrait's other expressions, Moss's
 voice on the comms panel, and whether the slow-scan picture should fade with depth (Q259's open door).
 
+
+
+## Moss speaks (2026-12-18)
+
+The user asked for the Moss clips in the game; the story comes only from the recordings and Moss
+(`docs/design/story-draft.md`). Built: six voiced lines on perceived triggers (Q280-Q283;
+`assets/text/moss_lines.ron`, `perception::moss`), each a baked Qwen3-TTS take on the cabin speaker, a
+subtitle in place of the leg call, and, where baked, an EchoMimicV3 talking-head clip in the slow-scan picture
+(`console::clips`). Tools and licences: `scripts/moss/README.md`.

@@ -837,6 +837,7 @@ pub fn event_text(e: &GameEvent) -> String {
             "passed the amber band at {depth_m:.0} m going {}: static on the scope, the hydrophone dulled",
             name(direction)
         ),
+        GameEventKind::MossSaid { text, .. } => format!("Moss on comms: \"{text}\""),
         GameEventKind::DiveEnded { cause } => format!("DIVE OVER: {}", dive_over_text(*cause)),
     }
 }

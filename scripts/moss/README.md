@@ -1,0 +1,19 @@
+# Moss's voiced lines and talking-head clips (build-time tools)
+
+The game plays baked files only (`assets/audio/comms/<id>.wav`, `assets/art/comms/clips/<id>.png`, listed in
+`assets/text/moss_lines.ron`); nothing here runs at game time. All models run locally on the EVO-X3. See
+`docs/design/cockpit-and-comms.md` ("Moss's voice") for the voice server's rules.
+
+1. **Voice** (`render-voice.py`): Qwen3-TTS (`qwen3-clone`, voices `moss_*`) on the local `audiocpp-qwen3tts` server.
+   One request per sentence, joined with chosen pauses, normalised to -20 LUFS; it writes `<group>/<name>.wav` and a
+   `manifest.json` (each sentence's voice, text and pause) beside its output. Start the server first
+   (`systemctl --user start audiocpp-qwen3tts`) and stop it after. Needs numpy + pyloudnorm.
+2. **Clip** (`echomimic-run.sh`, `echomimic-batch.sh`): EchoMimicV3 flash-pro (8 steps) on the ROCm GPU, from the
+   Moss portrait and the take. About 42 GB of RAM; stop resident model servers first. Clips longer than ~6.7 s run
+   the GPU out of memory (one attention block wants 44 GiB), so the batch splits each take at its pauses into pieces
+   of at most 6.5 s and joins the pieces. At 256 px a 5 s piece takes about 4-6 minutes. The paths in these copies
+   point at the working directory of the first bake (`out/moss-video-2026-12-18/`, git-ignored).
+3. **Bake** (`bake.sh ID TAKE.wav [CLIP.mp4]`): copies the take, turns the clip into the frame sheet (10 fps,
+   greyscale, 160 x 120, 10 to a row) and writes the line's `ms` and `frames` into `moss_lines.ron`.
+
+Licence rows: `assets/LICENSES.md` (generated locally; models Apache-2.0, wav2vec2 MIT; no NC audio).
