@@ -59,6 +59,10 @@ pub struct Colours {
     pub ink: Color,
     /// Empty bar track on glass.
     pub track: Color,
+    /// The fathometer's warm and cold water tints (its key).
+    pub warm: Color,
+    /// See `warm`.
+    pub cold: Color,
 }
 
 impl Colours {
@@ -75,6 +79,8 @@ impl Colours {
             label: p.label.color(),
             ink: p.console_shadow.color(),
             track: p.screen_dim.color().with_alpha(0.22),
+            warm: p.layer_warm.color(),
+            cold: p.layer_cold.color(),
         }
     }
 
@@ -118,8 +124,9 @@ pub struct CommsReadout {
     pub signal: f32,
 }
 
-/// The fathometer's readouts, as the plugin reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+/// The fathometer's readouts and the strip's scale, as the plugin reads
+/// them.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FathometerReadout {
     /// Water above the hull, metres (`None`: no rock in range).
     pub above_m: Option<f32>,
@@ -135,6 +142,35 @@ pub struct FathometerReadout {
     pub layer_above_m: Option<f32>,
     /// A thermocline below, at this depth.
     pub layer_below_m: Option<f32>,
+    /// The strip's depth scale, top and bottom, metres.
+    pub range_m: (f32, f32),
+    /// The red line: the depth rating, metres.
+    pub crush_depth_m: f32,
+    /// Every thermocline the strip knows of, metres.
+    pub thermoclines_m: Vec<f32>,
+    /// A depth label every this many metres.
+    pub label_step_m: f32,
+    /// Seconds the past part spans.
+    pub history_s: f32,
+    /// Where the past part ends and the look-ahead begins, shares of the
+    /// strip's width (the now column between).
+    pub shares: (f32, f32),
+    /// Metres the look-ahead spans from the sub.
+    pub ahead_scale_m: f32,
+    /// The bearing the look-ahead's ping looked along (`None`: no
+    /// look-ahead).
+    pub ahead_bearing_deg: Option<u16>,
+    /// Range from the sub now at which rock closes the way ahead, metres.
+    pub wall_m: Option<f32>,
+}
+
+/// The BTR display's axes, as the plugin reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct BtrReadout {
+    /// Seconds of history the record spans, top (now) to bottom.
+    pub history_s: f32,
+    /// The sub's heading, degrees (the mark above the record).
+    pub heading_deg: f32,
 }
 
 /// One gauge of the systems panel.
@@ -159,8 +195,10 @@ pub struct ConsoleData<'a> {
     pub hud: &'a HudState,
     /// The comms panel.
     pub comms: CommsReadout,
-    /// The fathometer's readouts.
+    /// The fathometer's readouts and scale.
     pub fathometer: FathometerReadout,
+    /// The BTR's axes.
+    pub btr: BtrReadout,
     /// The systems panel's bars.
     pub gauges: Vec<Gauge>,
     /// The scope's two ranges, metres: far, close.
@@ -171,12 +209,18 @@ fn cols(n: f32, font: f32) -> f32 {
     n * GLYPH_EM * font
 }
 
-fn line_h(font: f32) -> f32 {
+pub(super) fn line_h(font: f32) -> f32 {
     (font * LINE).round()
 }
 
 /// A one-line text of size `px` centred vertically in `r`.
-fn text_in(r: Rect, text: impl Into<String>, px: f32, color: Color, align: Align) -> Draw {
+pub(super) fn text_in(
+    r: Rect,
+    text: impl Into<String>,
+    px: f32,
+    color: Color,
+    align: Align,
+) -> Draw {
     let h = (px * 1.05).round();
     let y = (r.center().y - 0.5 * h).round();
     Draw::text(
@@ -189,29 +233,45 @@ fn text_in(r: Rect, text: impl Into<String>, px: f32, color: Color, align: Align
 }
 
 /// Row `i` (from 0) of height `lh` from the top of `r`.
-fn row(r: Rect, i: f32, lh: f32) -> Rect {
+pub(super) fn row(r: Rect, i: f32, lh: f32) -> Rect {
     let y = r.min.y + i * lh;
     Rect::new(r.min.x, y, r.max.x, y + lh)
 }
 
-/// A lamp: a pill with `text` inside, lit in `tone` (`Dim`: unlit).
-fn lamp(r: Rect, text: &str, font: f32, tone: Tone, c: &Colours) -> [Draw; 2] {
+/// A lamp: a pill with `text` (`text_px` high) inside, lit in `tone`
+/// (`Dim`: unlit), with a lens highlight along its top (bright when lit,
+/// a faint glint when not).
+fn lamp(r: Rect, text: &str, text_px: f32, tone: Tone, c: &Colours) -> Vec<Draw> {
     let lit = tone != Tone::Dim;
-    [
-        Draw::Box {
-            rect: r,
-            fill: c.lamp(tone),
-            border: Some(((0.08 * font).max(1.0), c.ink)),
+    let rim = (0.08 * r.height()).round().max(1.0);
+    let glint = Rect::new(
+        r.min.x + 0.5 * r.height(),
+        r.min.y + 2.0 * rim,
+        r.max.x - 0.5 * r.height(),
+        r.min.y + (0.38 * r.height()).round().max(2.0 * rim + 1.0),
+    );
+    let mut out = vec![Draw::Box {
+        rect: r,
+        fill: c.lamp(tone),
+        border: Some((rim, c.ink)),
+        round: true,
+    }];
+    if glint.width() > 2.0 {
+        out.push(Draw::Box {
+            rect: glint,
+            fill: Color::WHITE.with_alpha(if lit { 0.30 } else { 0.06 }),
+            border: None,
             round: true,
-        },
-        text_in(
-            r,
-            text,
-            (0.8 * font).round(),
-            if lit { c.ink } else { c.label.with_alpha(0.55) },
-            Align::Centre,
-        ),
-    ]
+        });
+    }
+    out.push(text_in(
+        r,
+        text,
+        text_px.min(r.height()),
+        if lit { c.ink } else { c.label.with_alpha(0.6) },
+        Align::Centre,
+    ));
+    out
 }
 
 /// A label and a value on one row, as the HUD prints them.
@@ -239,17 +299,15 @@ fn hud_row(r: Rect, line: &HudLine, font: f32, c: &Colours) -> Vec<Draw> {
 }
 
 /// The glass of a slot's readout area (the backdrop draws it, the readouts
-/// write on it): the sonar's and the fathometer's whole aside; the comms
-/// aside under its row of lamps. `None` for the others.
-pub fn readout_glass(instrument: Instrument, aside: Rect, font: f32) -> Option<Rect> {
-    match instrument {
-        Instrument::Sonar | Instrument::Fathometer => Some(aside),
-        Instrument::Comms => {
-            let top = aside.min.y + comms_lamp_row(font) + (0.5 * font).round();
-            (top < aside.max.y).then(|| Rect::new(aside.min.x, top, aside.max.x, aside.max.y))
-        }
-        Instrument::Btr | Instrument::Systems => None,
+/// write on it): every aside, except that a full comms panel keeps its
+/// lamp row on the metal above the glass. `None` without an aside.
+pub fn readout_glass(slot: &Slot) -> Option<Rect> {
+    let aside = slot.aside?;
+    if slot.instrument == Instrument::Comms && !slot.tile {
+        let top = aside.min.y + comms_lamp_row(slot.font_px) + (0.5 * slot.font_px).round();
+        return (top < aside.max.y).then(|| Rect::new(aside.min.x, top, aside.max.x, aside.max.y));
     }
+    Some(aside)
 }
 
 /// Height of the comms panel's lamp row.
@@ -316,7 +374,7 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
 }
 
 /// The annunciator strip: cargo and prompt, the alarms in words, the lamps.
-pub fn annunciator(rect: Rect, font: f32, hud: &HudState, c: &Colours) -> Vec<Draw> {
+pub fn annunciator(rect: Rect, font: f32, floor: f32, hud: &HudState, c: &Colours) -> Vec<Draw> {
     let mut out = Vec::new();
     let pad = (0.6 * font).round();
     let inner = Rect::new(rect.min.x + pad, rect.min.y, rect.max.x - pad, rect.max.y);
@@ -328,7 +386,7 @@ pub fn annunciator(rect: Rect, font: f32, hud: &HudState, c: &Colours) -> Vec<Dr
         let w = cols(text.len() as f32 + 2.5, font).round();
         let y = (rect.center().y - 0.5 * lamp_h).round();
         let r = Rect::new(x - w, y, x, y + lamp_h);
-        out.extend(lamp(r, text, font, tone, c));
+        out.extend(lamp(r, text, (0.8 * font).round().max(floor), tone, c));
         x -= w + gap;
     }
     let lamps_left = x;
@@ -372,10 +430,18 @@ pub fn annunciator(rect: Rect, font: f32, hud: &HudState, c: &Colours) -> Vec<Dr
 
 /// The sonar's readouts in its aside (nothing on a tile).
 pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
-    let Some(aside) = slot.aside else {
+    let Some(aside) = slot.aside.filter(|_| !slot.tile) else {
         return Vec::new();
     };
-    let f = slot.font_px;
+    // Larger where the readouts have the room (a focused sonar): up to
+    // half as large again, as long as the widest row (the range lamps,
+    // 19 columns) and 10 rows fit inside the padding.
+    let inner = (aside.width() - 2.0 * (0.6 * slot.font_px).round()).max(1.0);
+    let f = (slot.font_px * 1.5)
+        .min(inner / (19.0 * GLYPH_EM))
+        .min(aside.height() / (10.0 * LINE))
+        .max(slot.font_px)
+        .floor();
     let lh = line_h(f);
     let pad = (0.6 * f).round();
     let r = Rect::new(
@@ -450,7 +516,7 @@ pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
             out.extend(lamp(
                 lr,
                 text,
-                f,
+                (0.85 * f).round().max(slot.floor_px),
                 if on { Tone::Normal } else { Tone::Dim },
                 c,
             ));
@@ -460,13 +526,18 @@ pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
     if let Some(decoys) = systems.get(4) {
         out.extend(hud_row(row(r, 8.0, lh), decoys, f, c));
     }
+    // Where the column has room (a focused sonar, a tall console), what
+    // the scope's colours mean.
+    if r.height() > 16.0 * lh && r.width() >= 19.0 * GLYPH_EM * f {
+        out.extend(super::axes::sonar_key(r, 10.0, f, c));
+    }
     out.retain(|d| d.rect().max.y <= aside.max.y + 0.5);
     out
 }
 
 /// The fathometer's readouts in its aside (nothing on a tile).
-pub fn fathometer(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
-    let Some(aside) = slot.aside else {
+pub fn fathometer(slot: &Slot, data: &ConsoleData, c: &Colours, focus: bool) -> Vec<Draw> {
+    let Some(aside) = slot.aside.filter(|_| !slot.tile) else {
         return Vec::new();
     };
     let f = slot.font_px;
@@ -521,6 +592,14 @@ pub fn fathometer(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
     for (i, l) in rows.iter().enumerate() {
         out.extend(hud_row(row(r, base + i as f32, lh), l, f, c));
     }
+    if focus {
+        out.extend(super::axes::fathometer_key(
+            r,
+            base + rows.len() as f32 + 0.5,
+            f,
+            c,
+        ));
+    }
     out.retain(|d| d.rect().max.y <= aside.max.y + 0.5);
     out
 }
@@ -542,7 +621,7 @@ fn layer_line(label: &str, layer_m: Option<f32>, depth_m: f32) -> HudLine {
 
 /// The comms panel's lamps and text (nothing on a tile).
 pub fn comms(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
-    let Some(aside) = slot.aside else {
+    let Some(aside) = slot.aside.filter(|_| !slot.tile) else {
         return Vec::new();
     };
     let f = slot.font_px;
@@ -585,7 +664,7 @@ pub fn comms(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
         ));
         x += lamp_d + 0.4 * f + w + f;
     }
-    let Some(glass) = readout_glass(Instrument::Comms, aside, f) else {
+    let Some(glass) = readout_glass(slot) else {
         return out;
     };
     let pad = (0.6 * f).round();
@@ -649,7 +728,7 @@ pub fn systems(slot: &Slot, data: &ConsoleData, c: &Colours, focused: bool) -> V
     // apart, the block centred.
     let f = (slot.font_px * if focused { 1.4 } else { 1.0 })
         .min((room / (rows * LINE)).floor())
-        .max(6.0)
+        .max(slot.floor_px)
         .round();
     let lh = (room / rows)
         .min(MAX_ROW * f)
@@ -665,7 +744,7 @@ pub fn systems(slot: &Slot, data: &ConsoleData, c: &Colours, focused: bool) -> V
         out.extend(systems_left(
             Rect::new(r.min.x, r.min.y, r.min.x + left_w, r.max.y),
             hud,
-            f,
+            (f, slot.floor_px),
             lh,
             c,
         ));
@@ -717,7 +796,14 @@ pub fn systems(slot: &Slot, data: &ConsoleData, c: &Colours, focused: bool) -> V
 }
 
 /// Trim lamps, pumps and the switch lamps, in `r`.
-fn systems_left(r: Rect, hud: &HudState, f: f32, lh: f32, c: &Colours) -> Vec<Draw> {
+fn systems_left(
+    r: Rect,
+    hud: &HudState,
+    (f, floor): (f32, f32),
+    lh: f32,
+    c: &Colours,
+) -> Vec<Draw> {
+    let small = (0.85 * f).round().max(floor);
     let mut out = vec![text_in(row(r, 0.0, lh), "TRIM", f, c.dim, Align::Left)];
     let lamp_h = (0.95 * f).round().min(lh - 2.0).max(4.0);
     let gap = (0.3 * f).round();
@@ -739,7 +825,7 @@ fn systems_left(r: Rect, hud: &HudState, f: f32, lh: f32, c: &Colours) -> Vec<Dr
         out.push(text_in(
             lr,
             text,
-            (0.85 * f).round(),
+            small,
             if on { c.ink } else { c.dim },
             Align::Centre,
         ));
@@ -782,9 +868,40 @@ fn systems_left(r: Rect, hud: &HudState, f: f32, lh: f32, c: &Colours) -> Vec<Dr
         let rr = row(r, 3.5 + (k / 2) as f32 * 1.2, lh);
         let x = r.min.x + (k % 2) as f32 * (w2 + gap);
         let y = (rr.center().y - 0.5 * lamp_h).round();
-        out.extend(lamp(Rect::new(x, y, x + w2, y + lamp_h), text, f, tone, c));
+        out.extend(lamp(
+            Rect::new(x, y, x + w2, y + lamp_h),
+            text,
+            small,
+            tone,
+            c,
+        ));
     }
     out
+}
+
+/// What one panel shows round its instrument (`focus`: it is the focused
+/// one): its readouts, axes and key, or its tile form.
+pub fn slot_draws(slot: &Slot, focus: bool, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
+    if slot.tile {
+        return super::axes::tile(slot, data, c);
+    }
+    match slot.instrument {
+        Instrument::Sonar => sonar(slot, data, c),
+        Instrument::Fathometer => {
+            let mut out = fathometer(slot, data, c, focus);
+            out.extend(super::axes::fathometer(slot, data, c));
+            out
+        }
+        Instrument::Comms => comms(slot, data, c),
+        Instrument::Systems => systems(slot, data, c, focus),
+        Instrument::Btr => {
+            let mut out = super::axes::btr(slot, data, c, focus);
+            if focus {
+                out.extend(super::axes::btr_key(slot, data, c));
+            }
+            out
+        }
+    }
 }
 
 /// Every readout of `layout` for `data`.
@@ -793,19 +910,22 @@ pub fn all(layout: &ConsoleLayout, data: &ConsoleData, c: &Colours) -> Vec<Draw>
     out.extend(annunciator(
         layout.annunciator,
         layout.annunciator_font_px,
+        layout.text_floor_px,
         data.hud,
         c,
     ));
+    let focused = layout.focused();
     for slot in &layout.slots {
-        out.extend(match slot.instrument {
-            Instrument::Sonar => sonar(slot, data, c),
-            Instrument::Fathometer => fathometer(slot, data, c),
-            Instrument::Comms => comms(slot, data, c),
-            Instrument::Systems => {
-                systems(slot, data, c, layout.focused() == Some(Instrument::Systems))
-            }
-            Instrument::Btr => Vec::new(),
-        });
+        out.extend(slot_draws(slot, focused == Some(slot.instrument), data, c));
+    }
+    if let (Some((area, caption)), Some(focused)) = (layout.console_tile_parts(), focused) {
+        let map = ConsoleLayout::new(layout.viewport, pinger_agent_protocol::ConsoleView::Console);
+        let here = Instrument::ALL
+            .iter()
+            .position(|i| *i == focused)
+            .and_then(|k| super::backdrop::console_map(area, &map).get(k).copied());
+        let px = (caption.height() / 1.4).round().max(layout.text_floor_px);
+        out.extend(super::axes::console_tile(caption, here, px, c));
     }
     out
 }
@@ -964,7 +1084,20 @@ mod tests {
                 ceiling_warning: true,
                 leg_m: Some(3040.0),
                 layer_below_m: Some(3100.0),
+                range_m: (2992.5, 3092.5),
+                crush_depth_m: 3050.0,
+                thermoclines_m: vec![3060.0, 3200.0],
+                label_step_m: 10.0,
+                history_s: 60.0,
+                shares: (0.45, 0.58),
+                ahead_scale_m: 90.0,
+                ahead_bearing_deg: Some(45),
+                wall_m: Some(24.0),
                 ..FathometerReadout::default()
+            },
+            btr: BtrReadout {
+                history_s: 60.0,
+                heading_deg: 45.0,
             },
             gauges: gauges(hud, &ResourceTuning::default()),
             ranges_m: [220, 80],
@@ -994,16 +1127,46 @@ mod tests {
                 let l = ConsoleLayout::new(size, view);
                 let d = data(&hud);
                 for slot in &l.slots {
-                    let draws = match slot.instrument {
-                        Instrument::Sonar => sonar(slot, &d, &c),
-                        Instrument::Fathometer => fathometer(slot, &d, &c),
-                        Instrument::Comms => comms(slot, &d, &c),
-                        Instrument::Systems => {
-                            systems(slot, &d, &c, l.focused() == Some(Instrument::Systems))
-                        }
-                        Instrument::Btr => Vec::new(),
-                    };
+                    let draws = slot_draws(slot, l.focused() == Some(slot.instrument), &d, &c);
                     for draw in draws {
+                        // The sonar's readouts (lamps and key) stay in their
+                        // column, whole.
+                        if let (Instrument::Sonar, Some(a), false) =
+                            (slot.instrument, slot.aside, slot.tile)
+                        {
+                            let r = draw.rect();
+                            assert!(
+                                r.min.x >= a.min.x - 0.5 && r.max.x <= a.max.x + 0.5,
+                                "{size} {view:?}: {draw:?} out of the sonar's column {a:?}"
+                            );
+                            if let Draw::Text { text, px, .. } = &draw {
+                                let w = text.chars().count() as f32 * GLYPH_EM * px;
+                                assert!(
+                                    r.min.x + w <= a.max.x + 1.0,
+                                    "{size} {view:?}: {text:?} runs out of the column"
+                                );
+                            }
+                        }
+                        // Nothing written over the instrument's own picture
+                        // (axes and ticks stop at its edge).
+                        if matches!(slot.instrument, Instrument::Btr | Instrument::Fathometer)
+                            && !slot.tile
+                        {
+                            let (r, p) = (draw.rect(), slot.plot);
+                            let inside = r.min.x > p.min.x + 0.5
+                                && r.max.x < p.max.x - 0.5
+                                && r.min.y > p.min.y + 0.5
+                                && r.max.y < p.max.y - 0.5;
+                            let crosses = r.min.x < p.max.x - 0.5
+                                && r.max.x > p.min.x + 0.5
+                                && r.min.y < p.max.y - 0.5
+                                && r.max.y > p.min.y + 0.5;
+                            assert!(
+                                !inside && !crosses,
+                                "{size} {view:?} {:?}: {draw:?} over the plot {p:?}",
+                                slot.instrument
+                            );
+                        }
                         let r = draw.rect();
                         assert!(on_target(&l, r), "{size} {view:?}: {draw:?}");
                         let p = slot.panel;
@@ -1017,7 +1180,13 @@ mod tests {
                         );
                     }
                 }
-                for draw in annunciator(l.annunciator, l.annunciator_font_px, &hud, &c) {
+                for draw in annunciator(
+                    l.annunciator,
+                    l.annunciator_font_px,
+                    l.text_floor_px,
+                    &hud,
+                    &c,
+                ) {
                     let r = draw.rect();
                     let a = l.annunciator;
                     assert!(
@@ -1034,7 +1203,13 @@ mod tests {
         let hud = busy();
         let c = Colours::new(&Palette::default());
         let l = ConsoleLayout::new(Vec2::new(1280.0, 720.0), ConsoleView::Btr);
-        let d = annunciator(l.annunciator, l.annunciator_font_px, &hud, &c);
+        let d = annunciator(
+            l.annunciator,
+            l.annunciator_font_px,
+            l.text_floor_px,
+            &hud,
+            &c,
+        );
         let t = texts(&d).join("|");
         assert!(t.contains("RECORD") && t.contains("1/3"), "{t}");
         assert!(t.contains("RECORDER IN REACH"), "{t}");
@@ -1070,8 +1245,10 @@ mod tests {
             .iter()
             .filter(|d| matches!(d, Draw::Box { fill, .. } if *fill == c.screen))
             .count();
-        // 5 lit capacitor segments and the lit range lamp.
-        assert_eq!(lit, 6);
+        // 5 lit capacitor segments and the lit range lamp (and the key's
+        // ECHO swatch, where the column is tall enough for the key).
+        let key = usize::from(t.iter().any(|s| s == "KEY"));
+        assert_eq!(lit, 6 + key);
         // A tile has no readouts.
         let tiles = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), ConsoleView::Btr);
         assert!(sonar(tiles.slot(Instrument::Sonar), &data(&hud), &c).is_empty());
@@ -1082,7 +1259,12 @@ mod tests {
         let hud = busy();
         let c = Colours::new(&Palette::default());
         let l = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), ConsoleView::Console);
-        let t = texts(&fathometer(l.slot(Instrument::Fathometer), &data(&hud), &c));
+        let t = texts(&fathometer(
+            l.slot(Instrument::Fathometer),
+            &data(&hud),
+            &c,
+            false,
+        ));
         for want in ["3042.5", "3150 m", "18 M", "---", "3040 m", "58 m"] {
             assert!(t.iter().any(|s| s == want), "{want} in {t:?}");
         }
@@ -1124,5 +1306,156 @@ mod tests {
                 assert!((d.rect().center().y - s.title.center().y).abs() < 1.0);
             }
         }
+    }
+    /// Every text of every view at 1080 and 720 lines is at least the
+    /// floor: 14 px and 11 px.
+    #[test]
+    fn no_text_is_under_the_floor() {
+        let hud = busy();
+        let c = Colours::new(&Palette::default());
+        for (size, floor) in [
+            (Vec2::new(1920.0, 1080.0), 14.0),
+            (Vec2::new(1280.0, 720.0), 11.0),
+        ] {
+            for view in ConsoleView::ALL {
+                let l = ConsoleLayout::new(size, view);
+                for d in all(&l, &data(&hud), &c) {
+                    if let Draw::Text { px, text, .. } = &d {
+                        assert!(*px >= floor, "{size} {view:?}: {text:?} at {px} px");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_btr_names_its_axes_and_says_which_end_is_now() {
+        let hud = busy();
+        let c = Colours::new(&Palette::default());
+        for view in [ConsoleView::Console, ConsoleView::Btr] {
+            let l = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), view);
+            let slot = l.slot(Instrument::Btr);
+            let d = slot_draws(slot, view == ConsoleView::Btr, &data(&hud), &c);
+            let t = texts(&d);
+            for want in ["NOW", "60 S", "TIME", "180", "270", "000", "090"] {
+                assert!(t.iter().any(|s| s == want), "{view:?}: {want} in {t:?}");
+            }
+            assert!(
+                t.iter()
+                    .any(|s| s.starts_with("BEARING") || s.contains("BEARING,"))
+            );
+            // Both 180s, at the record's two ends, whole.
+            let ends: Vec<Rect> = d
+                .iter()
+                .filter(|d| matches!(d, Draw::Text { text, .. } if text == "180"))
+                .map(Draw::rect)
+                .collect();
+            assert_eq!(ends.len(), 2);
+            for r in ends {
+                assert!(r.min.x >= slot.screen.min.x && r.max.x <= slot.screen.max.x);
+            }
+            // NOW at the top of the record, 60 S at its bottom.
+            let at = |want: &str| {
+                d.iter()
+                    .find(|d| matches!(d, Draw::Text { text, .. } if text == want))
+                    .map(|d| d.rect().center().y)
+                    .expect("label")
+            };
+            assert!((at("NOW") - slot.plot.min.y).abs() < 2.0);
+            assert!((at("60 S") - slot.plot.max.y).abs() < 2.0);
+        }
+        let l = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), ConsoleView::Btr);
+        let key = texts(&slot_draws(l.slot(Instrument::Btr), true, &data(&hud), &c));
+        for want in ["STRENGTH", "FAINT", "LOUD", "045\u{b0}"] {
+            assert!(key.iter().any(|s| s == want), "{want} in {key:?}");
+        }
+    }
+
+    #[test]
+    fn the_fathometer_names_its_parts_and_marks_its_lines_without_crowding() {
+        let hud = busy();
+        let c = Colours::new(&Palette::default());
+        for (size, view) in [
+            (Vec2::new(1920.0, 1080.0), ConsoleView::Console),
+            (Vec2::new(1280.0, 720.0), ConsoleView::Console),
+            (Vec2::new(1920.0, 1080.0), ConsoleView::Fathometer),
+        ] {
+            let l = ConsoleLayout::new(size, view);
+            let slot = l.slot(Instrument::Fathometer);
+            let d = crate::console::axes::fathometer(slot, &data(&hud), &c);
+            let t = texts(&d);
+            for want in [
+                "PAST",
+                "NOW",
+                "AHEAD 045°",
+                "RATED",
+                "LEG",
+                "LAYER",
+                "WALL 24 M",
+                "60 S",
+                "3000",
+                "3090",
+            ] {
+                assert!(
+                    t.iter().any(|s| s == want),
+                    "{size} {view:?}: {want} in {t:?}"
+                );
+            }
+            // No two labels touch.
+            let labels: Vec<Rect> = d
+                .iter()
+                .filter(|d| matches!(d, Draw::Text { .. }))
+                .map(Draw::rect)
+                .collect();
+            for (i, a) in labels.iter().enumerate() {
+                for b in &labels[i + 1..] {
+                    let touch = a.min.x < b.max.x
+                        && b.min.x < a.max.x
+                        && a.min.y < b.max.y
+                        && b.min.y < a.max.y;
+                    assert!(!touch, "{size} {view:?}: {a:?} and {b:?}");
+                }
+            }
+            // RATED sits at the red line, beside the strip.
+            let rated = d
+                .iter()
+                .find(|d| matches!(d, Draw::Text { text, .. } if text == "RATED"))
+                .map(Draw::rect)
+                .expect("RATED");
+            let y = slot.plot.min.y + (3050.0 - 2992.5) / 100.0 * slot.plot.height();
+            assert!((rated.center().y - y).abs() < 2.0 && rated.min.x > slot.plot.max.x);
+        }
+        let l = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), ConsoleView::Fathometer);
+        let key = texts(&slot_draws(
+            l.slot(Instrument::Fathometer),
+            true,
+            &data(&hud),
+            &c,
+        ));
+        for want in ["KEY", "COLD WATER", "RATED DEPTH", "MOSS'S LEG DEPTH"] {
+            assert!(key.iter().any(|s| s == want), "{want} in {key:?}");
+        }
+    }
+
+    #[test]
+    fn tiles_show_a_form_that_reads_at_tile_size() {
+        let hud = busy();
+        let c = Colours::new(&Palette::default());
+        let l = ConsoleLayout::new(Vec2::new(1920.0, 1080.0), ConsoleView::Btr);
+        let d = data(&hud);
+        let tile = |i| texts(&slot_draws(l.slot(i), false, &d, &c));
+        let systems = tile(Instrument::Systems);
+        for g in ["O2", "CO2", "TEMP", "BATT", "LOAD", "HULL"] {
+            assert!(systems.iter().any(|s| s == g), "{g} in {systems:?}");
+        }
+        assert!(tile(Instrument::Sonar).iter().any(|s| s == "HDG"));
+        assert!(tile(Instrument::Fathometer).iter().any(|s| s == "3042"));
+        assert!(
+            tile(Instrument::Comms)
+                .iter()
+                .any(|s| s.starts_with("Head north-east"))
+        );
+        let everything = texts(&all(&l, &d, &c));
+        assert!(everything.iter().any(|s| s == "< BACK TO CONSOLE"));
     }
 }

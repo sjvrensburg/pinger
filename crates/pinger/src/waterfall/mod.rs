@@ -8,8 +8,10 @@
 //! `assets/shaders/waterfall.wgsl`), absolutely positioned at
 //! [`waterfall_rect`]: beside the round scope, between the life-support and
 //! the systems readouts, right-aligned with them. On the cockpit console
-//! (Q270) it fills the BTR DISPLAY's screen instead (the title plate names
-//! it, so its own heading goes). It exists only in a dive.
+//! (Q270) it draws the record into the BTR's plot instead, with the own
+//! heading mark in a band above it; the console letters the axes round it
+//! (`console::axes::btr`), so its own heading and letters go. It exists
+//! only in a dive.
 //!
 //! Per frame (`PostUpdate`), [`update_waterfall`] places the node, rebuilds
 //! the uniform ([`WaterfallParams`]) and, when a row closed, rewrites the
@@ -78,9 +80,10 @@ impl UiMaterial for WaterfallMaterial {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct WaterfallDisplay;
 
-/// The display's lettering: the bearing letters, and (`true`) its heading.
+/// The display's lettering: the bearing letters and its heading (off the
+/// console only).
 #[derive(Component, Debug, Clone, Copy)]
-struct WaterfallText(bool);
+struct WaterfallText;
 
 /// Where the instrument sits on the screen `crt` describes (pixels, `y`
 /// down): in the scope tube's right margin, right-aligned with the HUD's
@@ -182,7 +185,7 @@ fn spawn_display(
         for (letter, share) in BEARING_LETTERS {
             // Each letter is centred on its bearing: a 20 px box around it.
             parent.spawn((
-                WaterfallText(false),
+                WaterfallText,
                 text(
                     letter,
                     Node {
@@ -198,7 +201,7 @@ fn spawn_display(
             ));
         }
         parent.spawn((
-            WaterfallText(true),
+            WaterfallText,
             text(
                 "PASSIVE  BEARING / TIME",
                 Node {
@@ -230,18 +233,22 @@ fn update_waterfall(
     (console, palette, mut letters): (
         Option<Res<crate::console::ConsoleScreen>>,
         Option<Res<Tuned<Palette>>>,
-        Query<(&WaterfallText, &mut Node, &mut TextFont), Without<WaterfallDisplay>>,
+        Query<
+            (&mut Node, &mut TextFont, &mut TextColor),
+            (With<WaterfallText>, Without<WaterfallDisplay>),
+        >,
     ),
 ) {
     let palette = crate::palette::in_force(palette.as_deref());
-    // On the console (Q270): the BTR's screen; its title plate names it, so
-    // the heading goes; the letters scale with the panel.
+    // On the console (Q270): the BTR's record in its slot's plot, the own
+    // heading mark in a band above it; the console draws the axes, so the
+    // instrument's own letters go.
     let slot = console
         .as_deref()
         .map(|c| *c.layout.slot(crate::console::Instrument::Btr));
-    let letter_px = slot.map_or(12.0, |s| (0.8 * s.font_px).round().max(10.0));
-    for (which, mut node, mut font) in &mut letters {
-        let display = if which.0 && slot.is_some() {
+    let head_px = slot.map(|s| crate::console::layout::btr_head_px(s.label_px));
+    for (mut node, mut font, mut colour) in &mut letters {
+        let display = if slot.is_some() {
             Display::None
         } else {
             Display::Flex
@@ -249,15 +256,13 @@ fn update_waterfall(
         if node.display != display {
             node.display = display;
         }
-        if !which.0 {
-            let w = Val::Px(2.0 * letter_px);
-            if node.width != w {
-                node.width = w;
-                node.margin = UiRect::left(Val::Px(-letter_px));
-            }
+        if font.font_size != FontSize::Px(12.0) {
+            font.font_size = FontSize::Px(12.0);
         }
-        if font.font_size != FontSize::Px(letter_px) {
-            font.font_size = FontSize::Px(letter_px);
+        // Follows a live retint (palette.ron).
+        let want = palette.screen_dim.color();
+        if colour.0 != want {
+            colour.0 = want;
         }
     }
     // The size of what the UI camera draws into: the window, or the replay
@@ -276,9 +281,14 @@ fn update_waterfall(
         Vec2::ZERO,
         0.0,
     );
-    let rect = match slot {
-        Some(s) => Some(s.screen),
-        None => waterfall_rect(&tuning, &hud, &screen),
+    let rect = match (slot, head_px) {
+        (Some(s), Some(head)) => Some(Rect::new(
+            s.plot.min.x,
+            s.plot.min.y - if s.tile { 0.0 } else { head },
+            s.plot.max.x,
+            s.plot.max.y,
+        )),
+        _ => waterfall_rect(&tuning, &hud, &screen),
     };
     let newest = (record.newest().map_or(0, |r| r.tick), record.rows().len());
     for (mut node, material) in &mut displays {
@@ -300,6 +310,10 @@ fn update_waterfall(
         };
         // Wraps after ~2 years at 60 Hz; only feeds the hiss.
         m.params = WaterfallParams::build(&record, &tuning, tick.0 as u32).with_palette(&palette);
+        if let (Some(s), Some(head)) = (slot, head_px) {
+            m.params.head_px = if s.tile { 0.0 } else { head };
+            m.params.foot_px = 0.0;
+        }
         if *drawn != Some(newest)
             && let Some(mut image) = images.get_mut(&m.record)
         {

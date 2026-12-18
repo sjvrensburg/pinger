@@ -6,7 +6,8 @@
 //!
 //! * **Bearings:** a number every `tick_major_deg` (`000`, `030`, …) just
 //!   inside the long ticks. True bearings: the scope is north-up.
-//! * **Rings:** each ring's range in metres, beside the north line.
+//! * **Rings:** each ring's range with its unit (`50 M`), beside the north
+//!   line.
 //! * **Range:** `RNG 220 M` at the top-left corner of the scope's square,
 //!   the radius the rim stands for. The range switch
 //!   ([`ScopeRange`], `PilotAction::ScopeRange`) changes all three.
@@ -15,6 +16,7 @@
 //! on lines whose geometry the `scope` observation already fixes (north-up,
 //! centred on the sub, `scope_range_m` to the edge).
 
+use bevy::color::Alpha;
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use bevy::window::PrimaryWindow;
@@ -151,8 +153,15 @@ fn draw_marks(
     scope: Option<Res<CrtLayout>>,
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut marks: Query<(&ScopeMark, &mut Node, &mut Text, &mut TextFont)>,
+    mut marks: Query<(
+        &ScopeMark,
+        &mut Node,
+        &mut Text,
+        &mut TextFont,
+        &mut TextColor,
+    )>,
     console: Option<Res<crate::console::ConsoleScreen>>,
+    palette: Option<Res<Tuned<Palette>>>,
 ) {
     // On the console (Q270) the lettering follows the sonar's panel, and a
     // tile is too small for it.
@@ -160,7 +169,7 @@ fn draw_marks(
         .as_deref()
         .map(|c| *c.layout.slot(crate::console::Instrument::Sonar));
     if slot.is_some_and(|s| s.tile) {
-        for (_, mut node, _, _) in &mut marks {
+        for (_, mut node, _, _, _) in &mut marks {
             if node.display != Display::None {
                 node.display = Display::None;
             }
@@ -178,17 +187,28 @@ fn draw_marks(
         return;
     };
     let crt = range.of(&crt);
+    // On the console: the panel's own text size, never under the floor,
+    // so the numbers read at 1280 x 720.
     let font_px = match slot {
-        Some(s) => (0.8 * s.font_px).round().max(10.0),
+        Some(s) => s.font_px.max(s.floor_px).round(),
         None => (0.85 * HudLayout::new(&hud, &layout).font_px).max(8.0),
     };
+    // Bright enough to read over the glass, a little under the traces;
+    // follows a live retint (palette.ron).
+    let colour = crate::palette::in_force(palette.as_deref())
+        .screen
+        .color()
+        .with_alpha(0.85);
     // The glyph box of the HUD font: about half an em wide.
     let (glyph_w, glyph_h) = (0.5 * font_px, font_px);
     let bearings = labelled_bearings(&crt);
     let rings = labelled_rings(&crt);
     let range_m = crt.range_m();
     let rim_m = range_m * (1.0 - bearing_label_inset(&crt));
-    for (mark, mut node, mut text, mut font) in &mut marks {
+    for (mark, mut node, mut text, mut font, mut tint) in &mut marks {
+        if tint.0 != colour {
+            tint.0 = colour;
+        }
         // (text, top-left pixel).
         let shown: Option<(String, Vec2)> = match *mark {
             ScopeMark::Bearing(i) => bearings.get(i).and_then(|&b| {
@@ -197,8 +217,12 @@ fn draw_marks(
                 scope_px(&layout, f32::from(b), rim_m).map(|px| (label, px - half))
             }),
             ScopeMark::Ring(i) => rings.get(i).and_then(|&r| {
-                scope_px(&layout, 0.0, f32::from(r))
-                    .map(|px| (r.to_string(), px + Vec2::new(0.6 * glyph_w, 0.15 * glyph_h)))
+                scope_px(&layout, 0.0, f32::from(r)).map(|px| {
+                    (
+                        format!("{r} M"),
+                        px + Vec2::new(0.6 * glyph_w, 0.15 * glyph_h),
+                    )
+                })
             }),
             ScopeMark::Range => {
                 let r = layout.ppi_radius_px();

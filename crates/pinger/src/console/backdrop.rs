@@ -133,12 +133,11 @@ impl ConsoleParams {
             plates.push(s.title);
             let bezel = bezel_px(s.font_px);
             screens.push((s.screen, bezel));
-            if let Some(a) = s.aside {
-                screens
-                    .extend(super::readout_glass(s.instrument, a, s.font_px).map(|g| (g, bezel)));
-            }
+            screens.extend(super::readout_glass(s).map(|g| (g, bezel)));
         }
-        if let Some((panel, title)) = layout.console_tile {
+        if let (Some((panel, title)), Some((area, _))) =
+            (layout.console_tile, layout.console_tile_parts())
+        {
             let font = layout
                 .slots
                 .iter()
@@ -148,12 +147,6 @@ impl ConsoleParams {
                 .unwrap_or(10.0);
             panels.push((panel, font));
             plates.push(title);
-            let area = Rect::new(
-                panel.min.x + font,
-                title.max.y + 0.6 * font,
-                panel.max.x - font,
-                panel.max.y - font,
-            );
             // Apart, so the map reads as five panels.
             let gap = (0.15 * font).max(1.0);
             for r in console_map(area, map) {

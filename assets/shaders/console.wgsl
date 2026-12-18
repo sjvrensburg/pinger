@@ -119,7 +119,8 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         col = mix(col, params.shadow.rgb * 0.4, (1.0 - smoothstep(0.0, 6.0 * s, ds)) * 0.6 * step(0.0, d));
         if d < 1.0 {
             let h = clamp((p.y - r.y) / max(r.w - r.y, 1.0), 0.0, 1.0);
-            var plate = params.console.rgb * brushed(p, s) * (1.06 - 0.12 * h);
+            // Lit from above: brighter at the top, falling off down the panel.
+            var plate = params.console.rgb * brushed(p, s) * (1.12 - 0.24 * h);
             // Bevel: lit along the top and left edges, shaded along the
             // bottom and right.
             let to_left = p.x - r.x;
@@ -135,6 +136,11 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
                     plate = mix(plate, params.shadow.rgb, 0.55 * w);
                 }
             }
+            // An engraved groove inside the edge: a dark cut with a lit
+            // lower lip.
+            let g = edge - 2.2 * k.y;
+            plate = mix(plate, params.shadow.rgb, 0.45 * (1.0 - smoothstep(0.0, 0.9 * s, abs(g))));
+            plate = mix(plate, params.edge.rgb, 0.22 * (1.0 - smoothstep(0.0, 0.9 * s, abs(g - 1.2 * s))));
             // Screws in the corners.
             let inset = 2.4 * k.z + k.y;
             let corners = array<vec2<f32>, 4>(
@@ -167,7 +173,16 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
             let c = 0.5 * (r.xy + r.zw);
             let half = max(0.5 * (r.zw - r.xy), vec2<f32>(1.0));
             let q = (p - c) / half;
-            let glass = params.face.rgb * (1.15 - 0.3 * dot(q, q) * 0.5);
+            var glass = params.face.rgb * (1.15 - 0.3 * dot(q, q) * 0.5);
+            // Recessed: the bezel's shadow falls on the glass along its top
+            // and left edges.
+            let from_top = p.y - r.y;
+            let from_left = p.x - r.x;
+            let shade = max(
+                1.0 - smoothstep(0.0, 1.6 * b, from_top),
+                0.6 * (1.0 - smoothstep(0.0, 1.1 * b, from_left)),
+            );
+            glass = glass * (1.0 - 0.55 * shade);
             col = mix(col, glass, cover(d));
         }
     }

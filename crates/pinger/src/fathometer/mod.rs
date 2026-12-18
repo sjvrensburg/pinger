@@ -10,8 +10,10 @@
 //! CRT composite leaves black: the right `1 − scope_fraction` of the screen
 //! (`crt.ron`; [`CrtLayout::fathometer_rect`](crate::crt::CrtLayout::fathometer_rect)),
 //! full height, so the scope is never covered. On the cockpit console
-//! (Q270) it sits in the fathometer's screen instead, its lettering scaled
-//! with the panel and hidden on a tile. It exists only in a dive.
+//! (Q270) it draws into the fathometer's plot instead, and the console
+//! letters its axes and marks in the gutters round it
+//! (`console::axes::fathometer`), so its own labels go. It exists only in a
+//! dive. Its labels follow a live retint of `palette.ron`.
 //!
 //! Per frame (`PostUpdate`), [`update_strip`] rebuilds the uniform
 //! ([`FathometerParams`]: scale, caret, `v_z`, crush line, thermoclines,
@@ -376,6 +378,13 @@ fn set_text(text: &mut Mut<Text>, want: String) {
     }
 }
 
+/// Sets a label's colour, only when it changed.
+fn recolour(colour: &mut Mut<TextColor>, want: Color) {
+    if colour.0 != want {
+        colour.0 = want;
+    }
+}
+
 /// The strip's moving labels.
 type MovingLabels<'w, 's> = Query<
     'w,
@@ -403,8 +412,14 @@ fn update_strip(
     crt: Res<Tuned<CrtTuning>>,
     tick: Res<SimTick>,
     mut strips: Query<(&mut Node, &MaterialNode<FathometerMaterial>), With<FathometerStrip>>,
-    mut labels: Query<(&mut Text, &ScaleLabel), (Without<LayerLabel>, Without<StripLabel>)>,
-    mut layer_labels: Query<(&mut Text, &LayerLabel), (Without<ScaleLabel>, Without<StripLabel>)>,
+    mut labels: Query<
+        (&mut Text, &mut TextColor, &ScaleLabel),
+        (Without<LayerLabel>, Without<StripLabel>),
+    >,
+    mut layer_labels: Query<
+        (&mut Text, &mut TextColor, &LayerLabel),
+        (Without<ScaleLabel>, Without<StripLabel>),
+    >,
     mut moving: MovingLabels,
     mut materials: ResMut<Assets<FathometerMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -418,18 +433,19 @@ fn update_strip(
         return;
     };
     let palette = crate::palette::in_force(palette.as_deref());
-    // On the console (Q270): the strip in the fathometer's screen, its
-    // lettering scaled with the panel, none on a tile.
+    // On the console (Q270): the strip in the fathometer's plot; the
+    // console letters its axes and marks round it (`console::axes`), so
+    // its own lettering goes.
     let slot = console
         .as_deref()
         .map(|c| *c.layout.slot(crate::console::Instrument::Fathometer));
-    let show = slot.is_none_or(|s| !s.tile);
-    let label_px = slot.map_or(12.0, |s| (0.8 * s.font_px).round().max(10.0));
+    let show = slot.is_none();
     for mut font in &mut fonts {
-        if font.font_size != FontSize::Px(label_px) {
-            font.font_size = FontSize::Px(label_px);
+        if font.font_size != FontSize::Px(12.0) {
+            font.font_size = FontSize::Px(12.0);
         }
     }
+    // Every label follows a live retint (palette.ron): `recolour`.
     let shown = |s: String| if show { s } else { String::new() };
     let state = fathometer.state();
     let shares = strip_shares(&tuning);
@@ -438,10 +454,10 @@ fn update_strip(
     for (mut node, material) in &mut strips {
         let want = match slot {
             Some(s) => (
-                Val::Px(s.screen.min.x),
-                Val::Px(s.screen.min.y),
-                Val::Px(s.screen.width()),
-                Val::Px(s.screen.height()),
+                Val::Px(s.plot.min.x),
+                Val::Px(s.plot.min.y),
+                Val::Px(s.plot.width()),
+                Val::Px(s.plot.height()),
             ),
             None => (
                 Val::Percent(left),
@@ -464,7 +480,8 @@ fn update_strip(
             image.data = Some(bytemuck::cast_slice(&texels).to_vec());
         }
     }
-    for (mut text, which) in &mut labels {
+    for (mut text, mut colour, which) in &mut labels {
+        recolour(&mut colour, palette.screen_dim.color());
         let depth = match which {
             ScaleLabel::Top => state.range.top_m,
             ScaleLabel::Bottom => state.range.bottom_m,
@@ -474,7 +491,8 @@ fn update_strip(
             text.0 = want;
         }
     }
-    for (mut text, which) in &mut layer_labels {
+    for (mut text, mut colour, which) in &mut layer_labels {
+        recolour(&mut colour, palette.caution.color());
         let layer = match which {
             LayerLabel::Above => state.layer_above_m,
             LayerLabel::Below => state.layer_below_m,
@@ -495,6 +513,7 @@ fn update_strip(
         let want = match *which {
             // Between the scale's ends, at the left edge.
             StripLabel::Depth(n) => depths.get(n).map_or_else(String::new, |depth| {
+                tint = Some(palette.screen_dim.color());
                 node.left = Val::Px(4.0);
                 node.top = Val::Percent(depth_percent(state.range, *depth));
                 format!("{depth:.0}")
@@ -520,6 +539,7 @@ fn update_strip(
             }
             // At the look-ahead's top left.
             StripLabel::Ahead => {
+                tint = Some(palette.screen.color());
                 node.left = Val::Percent(shares.ahead * 100.0);
                 node.top = Val::Px(2.0);
                 node.margin = UiRect::left(Val::Px(4.0));
@@ -527,6 +547,7 @@ fn update_strip(
             }
             // At the right edge, just above the leg's dashed line.
             StripLabel::Leg => leg_percent.map_or_else(String::new, |p| {
+                tint = Some(palette.screen.color());
                 node.right = Val::Px(4.0);
                 node.top = Val::Percent(p);
                 node.margin = UiRect::top(Val::Px(-16.0));

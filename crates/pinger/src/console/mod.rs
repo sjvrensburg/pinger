@@ -27,6 +27,7 @@
 //! full-screen scope; headless cpu builds none of this. The sandbox keeps
 //! its own full-screen scope (the console exists only in a dive).
 
+pub mod axes;
 pub mod backdrop;
 pub mod draw;
 pub mod layout;
@@ -50,7 +51,8 @@ pub use slowscan::{SlowScan, SlowScanMaterial, SlowScanParams};
 use crate::crt::{CrtCamera, CrtPrimaryView, CrtTuning};
 use crate::flow::GameText;
 use crate::palette::{self, Palette};
-use crate::perception::fathometer::Fathometer;
+use crate::perception::fathometer::{Fathometer, FathometerTuning};
+use crate::perception::waterfall::{BearingWaterfall, WaterfallTuning};
 use crate::perception::{ConsoleFocus, Guidance, GuidanceTuning, HudState};
 use crate::sim::SimTick;
 use crate::state::AppState;
@@ -429,6 +431,11 @@ fn fill_readouts(
     scan: Res<SlowScanState>,
     tick: Res<SimTick>,
     mut draws: ResMut<Draws>,
+    (fath_tuning, waterfall_tuning, waterfall): (
+        Option<Res<Tuned<FathometerTuning>>>,
+        Option<Res<Tuned<WaterfallTuning>>>,
+        Option<Res<BearingWaterfall>>,
+    ),
 ) {
     let Some(screen) = screen else {
         return;
@@ -453,10 +460,12 @@ fn fill_readouts(
         stale: fix.is_some_and(|f| f.fix_age_s(tick.0) > gt.stale_s),
         signal: if frame.link { frame.quality_now } else { 0.0 },
     };
+    let ft = fath_tuning.as_deref().map(|t| t.0).unwrap_or_default();
     let fathometer = fathometer
         .as_deref()
         .map_or_else(readouts::FathometerReadout::default, |f| {
             let s = f.state();
+            let shares = crate::fathometer::strip_shares(&ft);
             readouts::FathometerReadout {
                 above_m: s.clearance_up_m,
                 below_m: s.clearance_down_m,
@@ -465,8 +474,31 @@ fn fill_readouts(
                 leg_m: guidance.as_deref().and_then(crate::fathometer::leg_depth_m),
                 layer_above_m: s.layer_above_m,
                 layer_below_m: s.layer_below_m,
+                range_m: (s.range.top_m, s.range.bottom_m),
+                crush_depth_m: s.crush_depth_m,
+                thermoclines_m: s.thermoclines_m.clone(),
+                label_step_m: ft.label_step_m,
+                history_s: s.history_s,
+                shares: (shares.trace, shares.ahead),
+                ahead_scale_m: ft.ahead_scale_m(),
+                ahead_bearing_deg: s
+                    .ahead
+                    .as_ref()
+                    .map(|a| (a.bearing_deg.round() as i32).rem_euclid(360) as u16),
+                wall_m: s
+                    .ahead
+                    .as_ref()
+                    .and_then(|a| a.blocked_m.map(|w| (w - a.advanced_m).max(0.0).floor())),
             }
         });
+    let btr = readouts::BtrReadout {
+        history_s: waterfall_tuning
+            .as_deref()
+            .map_or(WaterfallTuning::default().history_s, |t| t.history_s),
+        heading_deg: waterfall
+            .as_deref()
+            .map_or(0.0, BearingWaterfall::heading_deg),
+    };
     let resources = resources
         .as_deref()
         .map(|t| t.0.clone())
@@ -476,6 +508,7 @@ fn fill_readouts(
         hud: &hud,
         comms,
         fathometer,
+        btr,
         gauges: readouts::gauges(&hud, &resources),
         ranges_m: [range(false), range(true)],
     };

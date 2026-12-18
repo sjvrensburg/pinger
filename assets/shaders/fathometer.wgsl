@@ -153,13 +153,14 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     // Water layers: the layer's tint over the whole strip, a hard edge at
     // each thermocline. Cold layers are also hatched with short dashes, so
     // the two differ by more than hue.
+    // Kept calm (Q270 round 2): the tints sit well under the traces.
     let cold_here = is_cold(layer_at(depth));
     if cold_here {
-        let row = floor(px.y / 7.0);
-        let dash = step(fract(px.y / 7.0), 0.16) * step(fract((px.x + 5.0 * row) / 14.0), 0.32);
-        col += params.cold.rgb * (0.075 + 0.16 * dash);
+        let row = floor(px.y / 10.0);
+        let dash = step(fract(px.y / 10.0), 0.12) * step(fract((px.x + 6.0 * row) / 20.0), 0.3);
+        col += params.cold.rgb * (0.035 + 0.07 * dash);
     } else {
-        col += params.warm.rgb * 0.06;
+        col += params.warm.rgb * 0.035;
     }
 
     // Graticule: every 10 m, brighter every 50 m.
@@ -170,7 +171,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
 
     // Over-depth zone tint and the crush line.
     if depth > params.crush_depth_m {
-        col += params.danger.rgb * 0.05;
+        col += params.danger.rgb * 0.03;
     }
     let crush = abs(depth - params.crush_depth_m) * px_per_m;
     col += params.danger.rgb * line(crush, 0.8);
@@ -231,7 +232,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                 s_lo = min(s_lo, t.z);
                 s_hi = max(s_hi, t.z);
             }
-            let hatch = step(fract((px.x + px.y) / 5.0), 0.25);
+            let hatch = step(fract((px.x + px.y) / 6.0), 0.2);
             let newest_part = px.x > trace_w * 0.85;
             // The sub's own depth history.
             let sd = band_dist(depth, s_lo, s_hi) * px_per_m;
@@ -242,7 +243,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                     tint = params.amber.rgb * flicker;
                 }
                 if depth < c_lo {
-                    col += params.dim.rgb * (0.12 + 0.45 * hatch);
+                    col += params.dim.rgb * (0.08 + 0.24 * hatch);
                 }
                 col += tint * line(band_dist(depth, c_lo, c_hi) * px_per_m, 0.9);
             }
@@ -252,7 +253,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                     tint = params.amber.rgb * flicker;
                 }
                 if depth > f_hi {
-                    col += params.dim.rgb * (0.12 + 0.45 * hatch);
+                    col += params.dim.rgb * (0.08 + 0.24 * hatch);
                 }
                 col += tint * line(band_dist(depth, f_lo, f_hi) * px_per_m, 0.9);
             }
@@ -334,11 +335,11 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let r = (px.x - ahead_x0) * m_per_px + params.ahead_advanced_m;
         let fade = clamp(1.0 - params.ahead_age_s / max(params.ahead_lifetime_s, 1.0e-3), 0.0, 1.0);
         let bright = 0.3 + 0.7 * fade;
-        let hatch = step(fract((px.x + px.y) / 5.0), 0.25);
+        let hatch = step(fract((px.x + px.y) / 6.0), 0.2);
         let blocked = params.ahead_blocked_m >= 0.0;
         if blocked && r >= params.ahead_blocked_m {
             // Rock across the way: a wall, and nothing known behind it.
-            col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+            col += params.dim.rgb * (0.08 + 0.24 * hatch) * bright;
             col += params.green.rgb * line(abs(r - params.ahead_blocked_m) / m_per_px, 0.9) * bright;
         } else if params.ahead_count > 0u && r > 0.0 {
             let spacing = max(params.ahead[0].x, 1.0e-3);
@@ -355,7 +356,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                         hi = max(a.y, b.y);
                     }
                     if depth < lo {
-                        col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+                        col += params.dim.rgb * (0.08 + 0.24 * hatch) * bright;
                     }
                     col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
                 }
@@ -367,7 +368,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                         hi = max(a.z, b.z);
                     }
                     if depth > hi {
-                        col += params.dim.rgb * (0.12 + 0.45 * hatch) * bright;
+                        col += params.dim.rgb * (0.08 + 0.24 * hatch) * bright;
                     }
                     col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
                 }

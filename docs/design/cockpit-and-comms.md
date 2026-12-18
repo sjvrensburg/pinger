@@ -149,6 +149,23 @@ that show real state are drawn: the mockup's knobs, frequency, volume, encrypt l
 depth-history chart are left out. Where it is drawn: the window and replay exports (Q277);
 `--export-player-view` exports the player's screen (Q278).
 
+Round 2 (the user's and the lead's critique of the first pictures, 2026-12-18):
+
+- **Axes**: the BTR names its axes (TIME down the left, `NOW` at the top, then `10 S`, `20 S`, ... over the
+  record's real span; BEARING along the bottom, 180 at both edges, a label and tick every 45 degrees). The
+  fathometer has its depths and ticks in a gutter of their own, names its parts (`PAST`, `NOW`, `AHEAD 156°`),
+  gives the past seconds ago and the ahead part metres ahead, and labels the rated depth, Moss's leg depth and
+  the layers on the right, with ticks and without overlaps (`console::axes`). The sonar's bearing numerals,
+  ring labels (now `50 M`, ...) and range are larger and follow the palette.
+- **Proportions**: the BTR is narrower (20-28 % of the bottom row); the sonar takes the width.
+- **Focus views** are laid out for their size: the scope square at the left with a key beside it; the BTR and
+  fathometer with larger lettering, finer ticks and a key. The tiles show each instrument filling its tile in a
+  simple form (scope or strip or portrait with three readouts, the six gauges with labels); the CONSOLE tile is
+  a map of the console with the focused instrument's place lit and `< BACK TO CONSOLE`.
+- **Panels**: an engraved groove and a lit top bevel, an inner shadow on the glass, a glint on lit lamps.
+- **Text floor**: nothing smaller than 14 px at 1080p or 11 px at 720p (tested for every drawn text).
+- **Calmer fathometer**: fainter layer tints and rock hatching.
+
 Still open (for the user's eye): the proportions and colours by play, the Moss portrait's other expressions, Moss's
 voice on the comms panel, and whether the slow-scan picture should fade with depth (Q259's open door).
 

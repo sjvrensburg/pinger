@@ -21,10 +21,23 @@
 //! ```
 //!
 //! # A focus view
-//! The focused instrument fills the left [`FOCUS_SHARE`] of the width; the
-//! other four and a CONSOLE tile are live tiles in a column on the right,
-//! each screen keeping its console aspect. The annunciator stays where it
-//! is, so the cargo line and every warning are visible in every view.
+//! The focused instrument fills the left [`FOCUS_SHARE`] of the width,
+//! laid out for that size, not stretched: the scope square at the left
+//! with its readouts and a key filling the rest; the BTR's record and the
+//! fathometer's strip (at most [`FATHOMETER_ASPECT`]`.2` wide for its
+//! height) with a [`KEY_COLS`] key beside them; larger text, axis
+//! lettering as large as the readouts, finer ticks. The other four and a
+//! CONSOLE tile are live tiles in a column on the right; each instrument
+//! fills its tile in a simplified form ([`Slot::tile`]: the scope, the
+//! portrait or the strip with a few readouts beside it, the record or the
+//! six gauges across the tile). The annunciator stays where it is, so the
+//! cargo line and every warning are visible in every view.
+//!
+//! # Plots and gutters
+//! The BTR's and the fathometer's screens keep gutters for their axes
+//! ([`btr_gutters`], [`fathometer_gutters`]); the record or strip itself
+//! is drawn in [`Slot::plot`], the labels and ticks around it
+//! (`console::axes`).
 //!
 //! # Clicks ([`ConsoleLayout::hit`])
 //! On the console, a click on an instrument's panel focuses it. In a focus
@@ -33,11 +46,12 @@
 //!
 //! # Sizes
 //! Everything scales with the target's height (the font with a floor of
-//! [`MIN_FONT_PX`], so text stays legible at 1280 × 720); widths follow the
-//! aspect ratio, so 16:9, 16:10 and 21:9 all fit without overlaps. Rects
-//! never overlap and never leave the target (tested). Below
-//! [`MIN_SIZE`] the margins shrink and text is clipped to its rect, never
-//! drawn over another.
+//! [`MIN_FONT_PX`]); widths follow the aspect ratio, so 16:9, 16:10 and
+//! 21:9 all fit without overlaps. No text is smaller than
+//! [`text_floor_px`] (14 px at 1080p, 11 px at 720p; tested for every
+//! drawn text). Rects never overlap and never leave the target (tested).
+//! Below [`MIN_SIZE`] the margins shrink and text is clipped to its rect,
+//! never drawn over another.
 
 use bevy::math::{Rect, Vec2};
 use pinger_agent_protocol::ConsoleView;
@@ -49,25 +63,40 @@ pub const FONT_SHARE: f32 = 0.0195;
 /// The smallest panel text, pixels (VT323 stays legible at 1280 × 720).
 pub const MIN_FONT_PX: f32 = 13.0;
 /// The smallest text on a tile, pixels.
-pub const MIN_TILE_FONT_PX: f32 = 10.0;
+pub const MIN_TILE_FONT_PX: f32 = 11.0;
 /// Below this target size the layout degrades (thin margins, clipped text).
 pub const MIN_SIZE: Vec2 = Vec2::new(960.0, 540.0);
 /// Advance of one VT323 glyph as a share of the font size.
 pub const GLYPH_EM: f32 = 0.4;
 /// Share of the body's height the top row (comms, systems) takes.
-pub const TOP_SHARE: f32 = 0.34;
+pub const TOP_SHARE: f32 = 0.30;
 /// Share of the body's width the comms panel takes in the top row.
 pub const COMMS_SHARE: f32 = 0.42;
+/// The BTR display's width on the console, shares of the bottom row: at
+/// least, and at most (the rest goes to the fathometer).
+pub const BTR_SHARE: (f32, f32) = (0.2, 0.28);
 /// Columns of the sonar's readouts beside the scope.
-pub const SONAR_ASIDE_COLS: f32 = 15.0;
+pub const SONAR_ASIDE_COLS: f32 = 18.0;
 /// Columns of the fathometer's readouts beside the strip.
 pub const FATHOMETER_ASIDE_COLS: f32 = 14.0;
+/// Columns of the key beside a focused BTR or fathometer.
+pub const KEY_COLS: f32 = 20.0;
 /// Columns the comms panel keeps beside the portrait for the calls.
 pub const COMMS_ASIDE_COLS: f32 = 26.0;
 /// The portrait's aspect (width / height).
 pub const PORTRAIT_ASPECT: f32 = 4.0 / 3.0;
-/// The fathometer strip's console aspect (width / height).
-pub const FATHOMETER_ASPECT: f32 = 0.5;
+/// The fathometer's screen on the console, width / height (with its
+/// axes); the narrowest it is squeezed to when the row runs short; and
+/// the widest it grows to in a focus view.
+pub const FATHOMETER_ASPECT: (f32, f32, f32) = (0.62, 0.42, 1.15);
+/// Axis lettering as a share of the panel's text height.
+pub const LABEL_SHARE: f32 = 0.85;
+
+/// The smallest text drawn anywhere on the console for a target `h`
+/// pixels high: 14 px at 1080 lines, 11 px at 720 and below.
+pub fn text_floor_px(h: f32) -> f32 {
+    (0.013 * h).round().max(11.0)
+}
 
 /// One instrument of the console.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -138,17 +167,6 @@ impl Instrument {
             .position(|i| *i == self)
             .expect("every instrument is in ALL")
     }
-
-    /// Width / height of its screen on the console, which its tile keeps.
-    /// `None`: it takes whatever its panel leaves (comms text, systems).
-    fn screen_aspect(self) -> Option<f32> {
-        match self {
-            Instrument::Sonar => Some(1.0),
-            Instrument::Comms => Some(PORTRAIT_ASPECT),
-            Instrument::Fathometer => Some(FATHOMETER_ASPECT),
-            Instrument::Btr | Instrument::Systems => None,
-        }
-    }
 }
 
 /// Where one instrument is drawn.
@@ -163,12 +181,19 @@ pub struct Slot {
     /// The glass it draws on: the scope, the waterfall, the strip, the
     /// portrait, the systems display.
     pub screen: Rect,
-    /// A second area beside the screen for readouts, lamps and the call
-    /// text (sonar, fathometer, comms); `None` on a tile and for the BTR
-    /// and systems.
+    /// Where the instrument's own picture goes inside `screen`: the BTR's
+    /// record and the fathometer's strip leave gutters for their axes
+    /// ([`btr_gutters`], [`fathometer_gutters`]); the rest fill `screen`.
+    pub plot: Rect,
+    /// A second area beside the screen for readouts, lamps, the call text
+    /// or a key (`None` for the systems display and a BTR on the console).
     pub aside: Option<Rect>,
     /// Text height on this panel, pixels.
     pub font_px: f32,
+    /// Axis lettering and small labels, pixels (never under the floor).
+    pub label_px: f32,
+    /// The smallest text drawn on it ([`text_floor_px`]).
+    pub floor_px: f32,
     /// Drawn small as a tile (a focus view's column).
     pub tile: bool,
 }
@@ -188,6 +213,8 @@ pub struct ConsoleLayout {
     pub annunciator_font_px: f32,
     /// Title plate text height on full-size panels, pixels.
     pub title_px: f32,
+    /// The smallest text drawn ([`text_floor_px`]).
+    pub text_floor_px: f32,
     /// One slot per instrument, in [`Instrument::ALL`] order.
     pub slots: [Slot; 5],
     /// In a focus view, the CONSOLE tile (its panel and title plate).
@@ -207,23 +234,6 @@ fn inset(r: Rect, d: f32) -> Rect {
     Rect::new(r.min.x + d, r.min.y + d, r.max.x - d, r.max.y - d)
 }
 
-/// The largest rect of aspect `aspect` centred in `r`.
-fn fit(r: Rect, aspect: f32) -> Rect {
-    let (w, h) = (r.width(), r.height());
-    let (fw, fh) = if w > h * aspect {
-        (h * aspect, h)
-    } else {
-        (w, w / aspect)
-    };
-    let c = r.center();
-    Rect::new(
-        c.x - 0.5 * fw,
-        c.y - 0.5 * fh,
-        c.x + 0.5 * fw,
-        c.y + 0.5 * fh,
-    )
-}
-
 /// Round every edge to whole pixels (crisp lines, no shimmer).
 fn snap(r: Rect) -> Rect {
     Rect::new(
@@ -234,24 +244,85 @@ fn snap(r: Rect) -> Rect {
     )
 }
 
+/// `r` less `[left, top, right, bottom]` (never inside out).
+fn shrink(r: Rect, g: [f32; 4]) -> Rect {
+    let x0 = (r.min.x + g[0]).min(r.max.x);
+    let y0 = (r.min.y + g[1]).min(r.max.y);
+    Rect::new(x0, y0, (r.max.x - g[2]).max(x0), (r.max.y - g[3]).max(y0))
+}
+
+/// `screen` less `gutters`, or the whole screen when that would leave
+/// too little picture (a target below the minimum size: no axes then).
+fn plot_in(screen: Rect, gutters: [f32; 4]) -> Rect {
+    let plot = shrink(screen, gutters);
+    if plot.width() < 0.4 * screen.width() || plot.height() < 0.4 * screen.height() {
+        screen
+    } else {
+        plot
+    }
+}
+
+/// The gutters `[left, top, right, bottom]` round the BTR's record for
+/// lettering `label` px high: time labels on the left (`NOW`, `20 S`, …,
+/// the axis name above them), room for the own-heading mark on top,
+/// half a bearing number on the right, the bearing numbers and the axis
+/// name below.
+pub fn btr_gutters(label: f32) -> [f32; 4] {
+    let l = label;
+    [
+        (5.0 * GLYPH_EM * l + 1.2 * l).round(),
+        (1.9 * l).round(),
+        (1.5 * GLYPH_EM * l + 0.5 * l).round(),
+        (3.1 * l).round(),
+    ]
+}
+
+/// Height of the BTR's own-heading mark above its record, pixels.
+pub fn btr_head_px(label: f32) -> f32 {
+    (0.75 * label).round().max(4.0)
+}
+
+/// The gutters `[left, top, right, bottom]` round the fathometer's strip
+/// for lettering `label` px high: depths on the left, the three parts'
+/// names on top, the marked depths (`RATED`, `LEG`, `LAYER`) on the
+/// right, the time and range axes below.
+pub fn fathometer_gutters(label: f32) -> [f32; 4] {
+    let l = label;
+    [
+        (4.0 * GLYPH_EM * l + 1.1 * l).round(),
+        (1.6 * l).round(),
+        (5.0 * GLYPH_EM * l + 1.0 * l).round(),
+        (2.1 * l).round(),
+    ]
+}
+
 /// The geometry shared by every panel at one font size.
 #[derive(Debug, Clone, Copy)]
 struct PanelMetrics {
     font: f32,
     title_font: f32,
+    label: f32,
+    floor: f32,
     pad: f32,
     plate_h: f32,
 }
 
 impl PanelMetrics {
-    fn new(font: f32) -> Self {
+    fn new(font: f32, floor: f32) -> Self {
         let title_font = (font * 1.1).round();
         Self {
             font,
             title_font,
+            label: (LABEL_SHARE * font).round().max(floor),
+            floor,
             pad: (font * 0.6).round().max(3.0),
             plate_h: (title_font * 1.45).round(),
         }
+    }
+
+    /// The width of `n` columns of panel text plus its padding.
+    fn cols(&self, n: f32) -> f32 {
+        n * GLYPH_EM * self.font + 2.0 * self.pad
     }
 
     /// The title plate centred at the top of `panel`, sized to `title`.
@@ -272,95 +343,148 @@ impl PanelMetrics {
             (panel.max.y - 1.5 * self.pad).max(top.min(panel.max.y)),
         )
     }
+
+    /// The gap between a screen and the glass beside it (two bezels).
+    fn gap(&self) -> f32 {
+        (1.7 * self.pad).round()
+    }
 }
 
-/// Lay out `instrument` full size on `panel` (console or focus).
-fn full_slot(instrument: Instrument, panel: Rect, m: PanelMetrics) -> Slot {
+/// A screen on the left of `content` `w` wide (full height), and the rest
+/// of the width as an aside (`None` when under `min_aside` wide).
+fn split_left(content: Rect, w: f32, gap: f32, min_aside: f32) -> (Rect, Option<Rect>) {
+    let w = w.clamp(0.0, content.width());
+    let screen = rect(content.min.x, content.min.y, w, content.height());
+    let x = screen.max.x + gap;
+    let aside = (content.max.x - x >= min_aside)
+        .then(|| Rect::new(x, content.min.y, content.max.x, content.max.y));
+    (screen, aside)
+}
+
+/// Lay out `instrument` full size on `panel`: on the console, or focused
+/// (`focus`: the screens use the room, and the BTR and fathometer get a
+/// key beside them).
+fn full_slot(instrument: Instrument, panel: Rect, m: PanelMetrics, focus: bool) -> Slot {
     let title = m.plate(panel, instrument.title());
     let content = m.content(panel);
-    // Room for two bezels between a screen and its readouts.
-    let gap = (1.7 * m.pad).round();
-    let cols = |n: f32| n * GLYPH_EM * m.font + 2.0 * m.pad;
-    let (screen, aside) = match instrument {
+    let gap = m.gap();
+    let (screen, aside, plot) = match instrument {
+        // The square scope as large as the panel allows, at the left; the
+        // readouts fill the rest of the width.
         Instrument::Sonar => {
-            let aside_w = cols(SONAR_ASIDE_COLS).min(0.4 * content.width());
+            let aside_w = m.cols(SONAR_ASIDE_COLS).min(0.4 * content.width());
             let side = content
                 .height()
                 .min(content.width() - aside_w - gap)
                 .max(0.0);
-            // The scope and its readouts as one group, centred.
-            let group_w = side + gap + aside_w;
-            let x0 = content.center().x - 0.5 * group_w;
             let y0 = content.center().y - 0.5 * side;
-            (
-                rect(x0, y0, side, side),
-                Some(rect(
-                    x0 + side + gap,
-                    content.min.y,
-                    aside_w,
-                    content.height(),
-                )),
-            )
+            let screen = rect(content.min.x, y0, side, side);
+            let aside = Rect::new(
+                screen.max.x + gap,
+                content.min.y,
+                content.max.x,
+                content.max.y,
+            );
+            (screen, Some(aside), screen)
         }
         Instrument::Fathometer => {
-            let aside_w = cols(FATHOMETER_ASIDE_COLS).min(0.5 * content.width());
-            let strip_w = (content.width() - aside_w - gap).max(0.0);
-            (
-                rect(content.min.x, content.min.y, strip_w, content.height()),
-                Some(rect(
-                    content.max.x - aside_w,
-                    content.min.y,
-                    aside_w,
-                    content.height(),
-                )),
-            )
+            let cols = if focus {
+                KEY_COLS
+            } else {
+                FATHOMETER_ASIDE_COLS
+            };
+            let aside_min = m.cols(cols).min(0.5 * content.width());
+            let mut w = content.width() - aside_min - gap;
+            if focus {
+                w = w.min(content.height() * FATHOMETER_ASPECT.2);
+            }
+            let (screen, aside) = split_left(content, w, gap, 0.0);
+            let plot = plot_in(screen, fathometer_gutters(m.label));
+            (screen, aside, plot)
         }
         Instrument::Comms => {
-            let aside_min = cols(COMMS_ASIDE_COLS).min(0.6 * content.width());
+            let aside_min = m.cols(COMMS_ASIDE_COLS).min(0.6 * content.width());
             let h = content
                 .height()
                 .min((content.width() - aside_min - gap) / PORTRAIT_ASPECT)
                 .max(0.0);
             let w = h * PORTRAIT_ASPECT;
             let y0 = content.center().y - 0.5 * h;
-            (
-                rect(content.min.x, y0, w, h),
-                Some(Rect::new(
-                    content.min.x + w + gap,
-                    content.min.y,
-                    content.max.x,
-                    content.max.y,
-                )),
-            )
+            let screen = rect(content.min.x, y0, w, h);
+            let aside = Rect::new(
+                content.min.x + w + gap,
+                content.min.y,
+                content.max.x,
+                content.max.y,
+            );
+            (screen, Some(aside), screen)
         }
-        Instrument::Btr | Instrument::Systems => (content, None),
+        Instrument::Btr => {
+            let (screen, aside) = if focus {
+                let key = m.cols(KEY_COLS).min(0.35 * content.width());
+                split_left(content, content.width() - key - gap, gap, 0.0)
+            } else {
+                (content, None)
+            };
+            (screen, aside, plot_in(screen, btr_gutters(m.label)))
+        }
+        Instrument::Systems => (content, None, content),
     };
     Slot {
         instrument,
         panel: snap(panel),
         title,
         screen: snap(screen),
+        plot: snap(plot),
         aside: aside.map(snap),
         font_px: m.font,
+        label_px: m.label,
+        floor_px: m.floor,
         tile: false,
     }
 }
 
-/// Lay out `instrument` as a tile on `panel`: a small title, the screen
-/// only, at its console aspect.
-fn tile_slot(instrument: Instrument, panel: Rect, m: PanelMetrics, console: &Slot) -> Slot {
+/// Lay out `instrument` as a tile on `panel`: a small title and the
+/// instrument filling the tile, in a form that reads at that size (the
+/// scope, portrait and strip with a few readouts beside them; the record
+/// and the six gauges across the whole tile).
+fn tile_slot(instrument: Instrument, panel: Rect, m: PanelMetrics) -> Slot {
     let title = m.plate(panel, instrument.tile_title());
     let content = m.content(panel);
-    let aspect = instrument
-        .screen_aspect()
-        .unwrap_or(console.screen.width() / console.screen.height().max(1.0));
+    let gap = m.gap();
+    let min_aside = m.cols(7.0);
+    let h = content.height();
+    let (screen, aside) = match instrument {
+        Instrument::Sonar => split_left(content, h.min(0.6 * content.width()), gap, min_aside),
+        Instrument::Comms => split_left(
+            content,
+            (h * PORTRAIT_ASPECT).min(0.55 * content.width()),
+            gap,
+            min_aside,
+        ),
+        Instrument::Fathometer => split_left(
+            content,
+            (h * FATHOMETER_ASPECT.1).min(0.4 * content.width()),
+            gap,
+            min_aside,
+        ),
+        Instrument::Btr | Instrument::Systems => (content, None),
+    };
+    // A screen too narrow for its aside takes the whole tile.
+    let (screen, aside) = match aside {
+        Some(a) => (screen, Some(a)),
+        None => (content, None),
+    };
     Slot {
         instrument,
         panel: snap(panel),
         title,
-        screen: snap(fit(content, aspect)),
-        aside: None,
+        screen: snap(screen),
+        plot: snap(screen),
+        aside: aside.map(snap),
         font_px: m.font,
+        label_px: m.label,
+        floor_px: m.floor,
         tile: true,
     }
 }
@@ -377,8 +501,9 @@ impl ConsoleLayout {
             (0.010 * h).round()
         };
         let gap = margin;
-        let font = (FONT_SHARE * h).max(MIN_FONT_PX).round();
-        let panel = PanelMetrics::new(font);
+        let floor = text_floor_px(h);
+        let font = (FONT_SHARE * h).max(MIN_FONT_PX).max(floor).round();
+        let panel = PanelMetrics::new(font, floor);
 
         let annunciator_font_px = font;
         let ann_h = (annunciator_font_px * 1.8).round();
@@ -393,9 +518,12 @@ impl ConsoleLayout {
                 let main = Rect::new(body.min.x, body.min.y, body.min.x + left_w, body.max.y);
                 let column = Rect::new(main.max.x + gap, body.min.y, body.max.x, body.max.y);
                 // The focus view's own text is larger, with the panel.
-                let big = PanelMetrics::new(font.max((0.022 * h).round()));
-                let tile_font = (font * 0.72).max(MIN_TILE_FONT_PX).round();
-                let tile = PanelMetrics::new(tile_font);
+                // Its axis lettering is as large as its readouts, not
+                // the console's smaller labels (`LABEL_SHARE`).
+                let mut big = PanelMetrics::new(font.max((0.022 * h).round()), floor);
+                big.label = big.font;
+                let tile_font = (font * 0.72).max(MIN_TILE_FONT_PX).max(floor).round();
+                let tile = PanelMetrics::new(tile_font, floor);
                 let n = Instrument::ALL.len() as f32; // four tiles + CONSOLE
                 let tile_h = ((column.height() - (n - 1.0) * gap) / n).floor();
                 let mut slots = console_slots;
@@ -403,7 +531,7 @@ impl ConsoleLayout {
                 for i in Instrument::ALL {
                     let k = i.index();
                     if i == focused {
-                        slots[k] = full_slot(i, main, big);
+                        slots[k] = full_slot(i, main, big, true);
                     } else {
                         let p = rect(
                             column.min.x,
@@ -411,7 +539,7 @@ impl ConsoleLayout {
                             column.width(),
                             tile_h,
                         );
-                        slots[k] = tile_slot(i, p, tile, &console_slots[k]);
+                        slots[k] = tile_slot(i, p, tile);
                         row += 1.0;
                     }
                 }
@@ -430,6 +558,7 @@ impl ConsoleLayout {
             annunciator,
             annunciator_font_px,
             title_px: panel.title_font,
+            text_floor_px: floor,
             slots,
             console_tile,
         }
@@ -444,30 +573,41 @@ impl ConsoleLayout {
         let comms = rect(top.min.x, top.min.y, comms_w, top.height());
         let systems = Rect::new(comms.max.x + gap, top.min.y, top.max.x, top.max.y);
 
-        // The sonar takes what its square scope and readouts need (the
-        // scope as tall as the row allows, at most 45 % of the width), the
-        // fathometer a strip, and the BTR the rest.
+        // The sonar takes what its square scope (as tall as the row
+        // allows) and readouts need, at most half the row; the fathometer
+        // a strip with its axes and readouts; the BTR what is left, within
+        // `BTR_SHARE` of the row (squeezing the strip, then the scope, to
+        // keep its least; giving its excess to the strip).
+        let row_w = bottom.width() - 2.0 * gap;
         let content_h = bottom.height() - 3.5 * m.pad - m.plate_h;
-        let cols = |n: f32| n * GLYPH_EM * m.font + 2.0 * m.pad;
-        let sonar_aside = cols(SONAR_ASIDE_COLS);
-        let sonar_w = (content_h + sonar_aside + 4.7 * m.pad)
-            .min(0.45 * bottom.width())
-            .round();
-        let rest = bottom.width() - sonar_w - 2.0 * gap;
-        let fath_aside = cols(FATHOMETER_ASIDE_COLS);
-        let fath_w = (content_h * FATHOMETER_ASPECT + fath_aside + 4.7 * m.pad)
-            .min(0.45 * rest)
-            .round();
-        let btr_w = rest - fath_w;
-        let btr = rect(bottom.min.x, bottom.min.y, btr_w, bottom.height());
-        let sonar = rect(btr.max.x + gap, bottom.min.y, sonar_w, bottom.height());
+        let frame = 3.0 * m.pad + m.gap();
+        let mut sonar_w = (content_h + m.cols(SONAR_ASIDE_COLS) + frame).min(0.5 * row_w);
+        let fath = |aspect: f32| content_h * aspect + m.cols(FATHOMETER_ASIDE_COLS) + frame;
+        let fath_w = fath(FATHOMETER_ASPECT.0);
+        let (btr_min, btr_max) = (BTR_SHARE.0 * row_w, BTR_SHARE.1 * row_w);
+        let mut btr_w = row_w - sonar_w - fath_w;
+        if btr_w < btr_min {
+            let short = btr_min - btr_w;
+            let from_fath = short.min((fath_w - fath(FATHOMETER_ASPECT.1)).max(0.0));
+            sonar_w -= short - from_fath;
+            btr_w = btr_min;
+        }
+        // The fathometer takes the rest of the row.
+        let btr_w = btr_w.min(btr_max);
+        let btr = rect(bottom.min.x, bottom.min.y, btr_w.round(), bottom.height());
+        let sonar = rect(
+            btr.max.x + gap,
+            bottom.min.y,
+            sonar_w.round(),
+            bottom.height(),
+        );
         let fath = Rect::new(sonar.max.x + gap, bottom.min.y, bottom.max.x, bottom.max.y);
         [
-            full_slot(Instrument::Comms, comms, m),
-            full_slot(Instrument::Systems, systems, m),
-            full_slot(Instrument::Btr, btr, m),
-            full_slot(Instrument::Sonar, sonar, m),
-            full_slot(Instrument::Fathometer, fath, m),
+            full_slot(Instrument::Comms, comms, m, false),
+            full_slot(Instrument::Systems, systems, m, false),
+            full_slot(Instrument::Btr, btr, m, false),
+            full_slot(Instrument::Sonar, sonar, m, false),
+            full_slot(Instrument::Fathometer, fath, m, false),
         ]
     }
 
@@ -507,8 +647,35 @@ impl ConsoleLayout {
         wanted.filter(|v| *v != self.view)
     }
 
+    /// In a focus view, the CONSOLE tile's map area (the console in
+    /// miniature) and the caption row under it.
+    pub fn console_tile_parts(&self) -> Option<(Rect, Rect)> {
+        let (panel, title) = self.console_tile?;
+        let font = self
+            .slots
+            .iter()
+            .find(|s| s.tile)
+            .map_or(MIN_TILE_FONT_PX, |s| s.font_px);
+        let pad = (0.6 * font).round();
+        let cap_h = (1.9 * font).round();
+        let caption = Rect::new(
+            panel.min.x + pad,
+            (panel.max.y - pad - cap_h).max(title.max.y),
+            panel.max.x - pad,
+            (panel.max.y - pad).max(title.max.y),
+        );
+        let area = Rect::new(
+            panel.min.x + font,
+            title.max.y + 0.5 * font,
+            panel.max.x - font,
+            (caption.min.y - 0.3 * font).max(title.max.y + 0.5 * font),
+        );
+        Some((area, caption))
+    }
+
     /// Every rect drawn, labelled, for tests and debugging: panels, title
-    /// plates, screens, readout areas, the annunciator and the CONSOLE tile.
+    /// plates, screens, plots, readout areas, the annunciator and the
+    /// CONSOLE tile.
     pub fn all_rects(&self) -> Vec<(String, Rect)> {
         let mut out = vec![("annunciator".to_string(), self.annunciator)];
         for s in &self.slots {
@@ -516,6 +683,7 @@ impl ConsoleLayout {
             out.push((format!("{name} panel"), s.panel));
             out.push((format!("{name} title"), s.title));
             out.push((format!("{name} screen"), s.screen));
+            out.push((format!("{name} plot"), s.plot));
             if let Some(a) = s.aside {
                 out.push((format!("{name} aside"), a));
             }
@@ -541,6 +709,7 @@ impl ConsoleLayout {
             o.panel = mix(p.panel, q.panel);
             o.title = mix(p.title, q.title);
             o.screen = mix(p.screen, q.screen);
+            o.plot = mix(p.plot, q.plot);
             o.aside = match (p.aside, q.aside) {
                 (Some(x), Some(y)) => Some(mix(x, y)),
                 _ => q.aside,
@@ -679,6 +848,16 @@ mod tests {
                 s.font_px >= MIN_TILE_FONT_PX,
                 "{label}: {name} text too small"
             );
+            // The picture sits inside its glass; the lettering is never
+            // under the floor.
+            assert!(
+                inside(s.screen, s.plot),
+                "{label}: {name} plot off its screen"
+            );
+            assert!(
+                s.label_px >= l.text_floor_px && s.font_px >= l.text_floor_px,
+                "{label}: {name} lettering under the floor"
+            );
         }
     }
 
@@ -714,10 +893,12 @@ mod tests {
                 scope.height() > share * h,
                 "{w}x{h}: scope {scope:?} too small"
             );
-            let btr = l.slot(Instrument::Btr).screen;
+            // Narrower than the sonar, but never squeezed out.
+            let btr = l.slot(Instrument::Btr);
             assert!(
-                btr.width() > 0.18 * w && btr.height() > 0.4 * h,
-                "{w}x{h}: btr {btr:?}"
+                btr.panel.width() > 0.19 * w && btr.screen.height() > 0.4 * h,
+                "{w}x{h}: btr {:?}",
+                btr.panel
             );
             assert!(l.console_tile.is_none());
             assert!(l.slots.iter().all(|s| !s.tile));
@@ -741,18 +922,14 @@ mod tests {
                         "{w}x{h}: tiles on the right"
                     );
                     assert!((t.panel.width() - console.width()).abs() < 0.5);
-                    // Each tile's screen keeps the console screen's aspect.
-                    let c = ConsoleLayout::new(Vec2::new(w, h), ConsoleView::Console);
-                    let a = c.slot(t.instrument).screen;
-                    let want = match t.instrument.screen_aspect() {
-                        Some(x) => x,
-                        None => a.width() / a.height(),
-                    };
-                    let got = t.screen.width() / t.screen.height();
+                    // Each instrument fills its tile: its screen and the
+                    // readouts beside it span the tile.
+                    let used = t.screen.width() + t.aside.map_or(0.0, |a| a.width());
                     assert!(
-                        (got - want).abs() / want < 0.05,
-                        "{w}x{h} {:?}",
-                        t.instrument
+                        used > 0.8 * t.panel.width(),
+                        "{w}x{h} {:?}: {used} of {}",
+                        t.instrument,
+                        t.panel.width()
                     );
                 }
                 // The focused screen is larger than on the console.
@@ -762,6 +939,46 @@ mod tests {
                 // The annunciator stays put.
                 assert_eq!(l.annunciator, c.annunciator);
             }
+        }
+    }
+
+    #[test]
+    fn the_btr_gives_way_to_the_sonar_and_the_axes_keep_their_gutters() {
+        for (w, h) in SIZES {
+            let l = ConsoleLayout::new(Vec2::new(w, h), ConsoleView::Console);
+            let btr = l.slot(Instrument::Btr);
+            let sonar = l.slot(Instrument::Sonar);
+            assert!(btr.panel.width() < sonar.panel.width(), "{w}x{h}");
+            assert!(btr.panel.width() <= BTR_SHARE.1 * w, "{w}x{h}");
+            // The record and the strip leave room round them for their
+            // axes, and still fill most of their glass.
+            for s in [btr, l.slot(Instrument::Fathometer)] {
+                let area = |r: Rect| r.width() * r.height();
+                assert!(s.plot.min.x > s.screen.min.x && s.plot.max.y < s.screen.max.y);
+                assert!(
+                    area(s.plot) > 0.5 * area(s.screen),
+                    "{w}x{h} {:?}",
+                    s.instrument
+                );
+            }
+        }
+        // 14 px at 1080 lines, 11 at 720.
+        assert_eq!(text_floor_px(1080.0), 14.0);
+        assert_eq!(text_floor_px(720.0), 11.0);
+    }
+
+    #[test]
+    fn a_focused_sonar_leaves_no_dead_margin() {
+        for (w, h) in SIZES {
+            let l = ConsoleLayout::new(Vec2::new(w, h), ConsoleView::Sonar);
+            let s = l.slot(Instrument::Sonar);
+            let aside = s.aside.expect("readouts");
+            let content_w = aside.max.x - s.screen.min.x;
+            // The scope starts at the panel's left and the readouts run to
+            // its right: nothing but the gap between them.
+            assert!(s.screen.min.x - s.panel.min.x < 0.05 * s.panel.width());
+            assert!(s.panel.max.x - aside.max.x < 0.05 * s.panel.width());
+            assert!(s.screen.width() + aside.width() > 0.9 * content_w);
         }
     }
 
