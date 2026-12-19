@@ -430,5 +430,14 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     }
     colour = mix(colour, params.face.rgb, condensation_mask * 0.85);
 
-    return vec4<f32>(colour * (scan * vignette * flicker * face), 1.0);
+    // Reflections live on the curved glass in front of the phosphor, so
+    // scanlines do not cut them. Keep the central field clear. Scaling by
+    // curvature also removes them with the player's CRT-effects setting.
+    let edge_glass = smoothstep(0.55, 1.0, max(abs(c.x), abs(c.y)));
+    let overhead = exp(-28.0 * pow(c.y - 0.83 + 0.12 * c.x, 2.0));
+    let side = exp(-90.0 * pow(c.x + 0.91 + 0.07 * c.y, 2.0))
+        * (1.0 - smoothstep(0.25, 0.95, abs(c.y)));
+    let glass_light = mix(params.face.rgb, vec3<f32>(0.16), 0.35);
+    let reflection = glass_light * (params.curvature * 3.5 * (overhead + 0.25 * side) * edge_glass);
+    return vec4<f32>((colour * (scan * vignette * flicker) + reflection) * face, 1.0);
 }

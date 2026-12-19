@@ -34,9 +34,9 @@
     co2_baseline_pct: 0.5,
     // CO2 the crew breathes out, percent per minute.
     co2_production_pct_per_min: 0.8,
-    // Most CO2 the scrubber removes, percent per minute. Below the production (Q284): the scrubber
-    // can't keep up, so CO2 creeps up 0.1 %/min with it on and 0.8 %/min with it off.
-    scrubber_removal_pct_per_min: 0.7,
+    // Most CO2 the scrubber removes, percent per minute (P6-13). Net recovery
+    // is 0.4 %/min: every minute dark needs two minutes of noisy scrubbing.
+    scrubber_removal_pct_per_min: 1.2,
     // Water temperature when the input does not give one, °C.
     water_temp_c: 2.0,
     // Cabin start temperature and heater thermostat setpoint, °C.

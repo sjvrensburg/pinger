@@ -4,7 +4,7 @@
 // present, a talking-head clip (assets/art/comms/clips/<id>.png: a sheet of
 // 160 x 120 frames, 10 to a row, at 10 frames a second). Both are optional:
 // without them the line is still said as text (the subtitle and the agents'
-// transcript). Re-bake with scripts/bake-moss-clips.sh.
+// transcript). Re-bake with scripts/moss/bake.sh.
 //
 // trigger: DiveStart (after_s into the dive), RecorderAboard (the cargo
 // count rises), LinkBack (the comms link returns after a layer crossing),
@@ -12,7 +12,7 @@
 // that hurt within strike_after_warning_s of a heard warning), Latcher (a
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
 // impact felt), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
-// or CO2 alarm lighting / going critical), LowBattery (the battery alarm),
+// alarm lighting / going critical; CO2 has its own scrubber advice), LowBattery (the battery alarm),
 // NoProgress (the called leg no no_progress_m shorter for no_progress_s),
 // Extract (docked at the buoy), Knock (a fault lamp lit by a hard hit). Q285,
 // Q286, P6-03.
@@ -30,12 +30,30 @@
     no_progress_m: 8,
     lines: [
         (
+            id: "co2_critical",
+            trigger: Co2Critical,
+            text: "CARBON DIOXIDE IS CRITICAL. KEEP THE SCRUBBER ON AND RETURN TO THE BUOY.",
+            ms: 4516,
+            frames: 44,
+            priority: 3,
+            cooldown_s: 120,
+        ),
+        (
+            id: "co2_warning",
+            trigger: Co2Warning,
+            text: "CARBON DIOXIDE IS RISING. CHECK THE SCRUBBER.",
+            ms: 3256,
+            frames: 32,
+            priority: 2,
+            cooldown_s: 120,
+        ),
+        (
             id: "dive_start",
             trigger: DiveStart,
             after_s: 3,
-            text: "PILOT, THIS IS MOSS ON THE OSTRANDER. COMMS CHECK. GOOD. EASE THE THROTTLE FORWARD, AND HOLD YOUR DEPTH. YOU'RE DOING FINE.",
-            ms: 9272,
-            frames: 92,
+            text: "MOSS ON THE OSTRANDER. LINK IS GOOD. CHECK YOUR CLEARANCES BEFORE YOU MOVE.",
+            ms: 4780,
+            frames: 47,
             priority: 1,
             once_per_dive: true,
         ),
@@ -60,9 +78,9 @@
         (
             id: "latcher",
             trigger: Latcher,
-            text: "SOMETHING'S ON YOUR HULL. GO DEAD STILL. LET IT LOSE INTEREST.",
-            ms: 4268,
-            frames: 42,
+            text: "SOMETHING'S ON THE HULL. THRUSTERS, SCRUBBER, HEATER OFF. DRIFT UNTIL THE SCRAPING STOPS.",
+            ms: 5238,
+            frames: 52,
             priority: 2,
             cooldown_s: 90,
         ),
@@ -104,9 +122,9 @@
         (
             id: "air_critical",
             trigger: AirCritical,
-            text: "YOU'VE GOT MINUTES OF AIR LEFT. COME UP. NOW.",
-            ms: 3578,
-            frames: 36,
+            text: "OXYGEN IS CRITICAL. RETURN TO THE BUOY. FOLLOW THE PASSAGE.",
+            ms: 4065,
+            frames: 40,
             priority: 3,
             cooldown_s: 120,
         ),
@@ -122,9 +140,9 @@
         (
             id: "no_progress",
             trigger: NoProgress,
-            text: "YOU'RE GOING IN CIRCLES, PILOT. PICK A WAY AND COMMIT TO IT.",
-            ms: 4503,
-            frames: 44,
+            text: "CHECK YOUR APPROACH ON THE SCOPE AND FATHOMETER. DON'T FORCE HER THROUGH ROCK.",
+            ms: 4235,
+            frames: 42,
             priority: 1,
             cooldown_s: 150,
         ),

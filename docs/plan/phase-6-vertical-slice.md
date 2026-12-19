@@ -21,6 +21,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
+| P6-13 | Campaign balance, encounter and presentation polish | P6-03, P6-10, P6-12 | — | done (p6/P6-13-campaign-polish; [report](../playtests/campaign-polish-2026-12-19.md)) |
 
 
 **Next up (lead, 2026-12-19, after the first dive), in order:**
@@ -255,3 +256,18 @@ low battery, no progress, bump, knock, extract.
   same ledger as the sub (Listener ears, threshold 60 dB), so a full swarm is heard ~100 m off by both; a louder
   sub or a lower threshold shifts the balance back to the sub through the score, not through any prey-specific
   number. `prey_bias`, `stale_per_s`, `feed_s` and the swarm count are the levers (Q216).
+
+### P6-13 · Campaign balance and polish
+- **Requested:** unattended campaign playthrough and polish, 2026-12-19; backup before changes.
+- **Paths:** fauna/vessel tuning and their tests; `crates/pinger/src/{perception,audio,crt,console}`;
+  shaders and tuning under `assets/`; Moss text, recordings and generation scripts;
+  campaign playtest tooling/tests and `docs/playtests/`.
+- **Spec:** measure all three current campaign sectors, fix demonstrated balance and guidance problems,
+  preserve recoverable encounters, and add material depth to the existing cockpit without changing
+  layout or world scale. Audit shipped speech against its triggers; re-record misleading advice.
+- **Acceptance:** baseline and revised runs with replay checks recorded in a report; a campaign driven
+  through commands; deterministic encounter regressions; recorded speech and subtitles agree;
+  before/after GPU captures at unchanged dimensions; `scripts/check.sh` passes.
+- **Tests:** headless Moss hazard/priority tests, Listener progression behavior, campaign playthrough,
+  shader validation/layout checks and GPU render checks. Fear remains a human judgement; report
+  observable encounter timing and survival, not an invented fear score.

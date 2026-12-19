@@ -45,6 +45,16 @@
         heavy_db: -6.0,
         laboured_db: -4.0,
     ),
+    // Heard threats bring the pilot's breath into the quiet cabin. The
+    // response settles after the sound passes; it never reports hidden fauna
+    // or reaches the laboured suffocation loop by itself.
+    encounter_breath: (
+        max_stress: 0.42,
+        attack_s: 1.5,
+        release_s: 8.0,
+        start_snr_db: 6.0,
+        full_snr_db: 24.0,
+    ),
     // Condensation drips (P5-11, open question Q140): hull feel, not a cue.
     // Driven by the cabin thermometer and a leak only; presentation-side
     // randomness seeded from the run seed, never the simulation's.

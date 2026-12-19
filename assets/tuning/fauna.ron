@@ -221,8 +221,9 @@
     // the two `listener.brain` fields of the same name: how long a silent
     // hull takes to be rock to it, and how long it warns after a strike.
     // Empty: one Listener throughout.
+    // P6-13: a longer contact memory is less forgiving of late silence.
     listener_later_sectors: [
-        (contact_needs_sound_within_s: Some(2.0), post_strike_warning_s: 21.0),
-        (contact_needs_sound_within_s: Some(1.0), post_strike_warning_s: 18.0),
+        (contact_needs_sound_within_s: Some(4.0), post_strike_warning_s: 21.0),
+        (contact_needs_sound_within_s: Some(5.0), post_strike_warning_s: 18.0),
     ],
 )

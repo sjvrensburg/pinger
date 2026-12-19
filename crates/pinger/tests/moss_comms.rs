@@ -297,3 +297,119 @@ fn moss_remarks_on_a_bump_and_on_a_knock() {
     // Full speed: the bow hits, the sonar is knocked out.
     assert_eq!(hit_the_wall(1.0), ["dive_start", "knock"]);
 }
+
+#[test]
+fn co2_calls_for_the_scrubber_without_claiming_oxygen_is_low() {
+    let mut app = launch();
+    step_fixed(&mut app, 14 * HZ);
+    {
+        let mut q = app.world_mut().query::<&mut Vessel>();
+        q.single_mut(app.world_mut())
+            .expect("sub")
+            .resources
+            .co2_pct = 1.99;
+    }
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            scrubber: false,
+            ..Default::default()
+        });
+    step_fixed(&mut app, 2 * HZ);
+    assert!(lines_said(&app).contains(&"co2_warning".into()));
+    assert!(!lines_said(&app).contains(&"air_warning".into()));
+    {
+        let mut q = app.world_mut().query::<&mut Vessel>();
+        q.single_mut(app.world_mut())
+            .expect("sub")
+            .resources
+            .co2_pct = 3.49;
+    }
+    step_fixed(&mut app, 2 * HZ);
+    assert_eq!(speaking(&app).as_deref(), Some("co2_critical"));
+    assert!(!lines_said(&app).contains(&"air_critical".into()));
+}
+
+#[test]
+fn silent_running_on_an_old_fix_gets_no_navigation_nag() {
+    let mut app = launch();
+    step_fixed(&mut app, 14 * HZ);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            thrusters: false,
+            scrubber: false,
+            heater: false,
+            ..Default::default()
+        });
+    step_fixed(&mut app, 80 * HZ);
+    assert!(!lines_said(&app).contains(&"no_progress".into()));
+}
+
+/// Catch missing takes and stale durations whenever a line is re-recorded.
+#[test]
+fn every_shipped_moss_line_has_matching_audio_and_animation() {
+    let text = GameText::default();
+    let clips_dir = GameText::default_dir()
+        .parent()
+        .expect("assets directory")
+        .join(pinger::console::clips::CLIP_DIR);
+    let sheets = pinger::console::clips::load_sheets(&clips_dir, &text);
+    for line in &text.moss.lines {
+        let path = pinger::audio::comms::voice_dir().join(format!("{}.wav", line.id));
+        let reader = hound::WavReader::open(&path).expect("shipped take");
+        let duration_ms = 1000.0 * reader.duration() as f64 / reader.spec().sample_rate as f64;
+        assert!(
+            (duration_ms - f64::from(line.ms)).abs() <= 1.0,
+            "{}: duration {duration_ms} vs {}",
+            line.id,
+            line.ms
+        );
+        if line.frames > 0 {
+            assert_eq!(
+                sheets.0.get(&line.id).expect("shipped animation").0.len(),
+                line.frames as usize,
+                "{}: truncated animation sheet",
+                line.id
+            );
+            assert!(
+                (f64::from(line.frames) * 100.0 - duration_ms).abs() < 250.0,
+                "{}: stale mouth animation",
+                line.id
+            );
+        }
+    }
+}
+
+#[test]
+fn scrubber_commands_recover_from_silent_running_but_oxygen_keeps_falling() {
+    let mut app = launch();
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            thrusters: false,
+            scrubber: false,
+            heater: false,
+            ..Default::default()
+        });
+    step_fixed(&mut app, 60 * HZ);
+    let cabin = |app: &mut App| {
+        let mut q = app.world_mut().query::<&Vessel>();
+        let r = &q.single(app.world()).expect("sub").resources;
+        (r.co2_pct, r.o2_pct)
+    };
+    let (dark_co2, dark_o2) = cabin(&mut app);
+    assert!((dark_co2 - 1.3).abs() < 0.01);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            thrusters: false,
+            scrubber: true,
+            heater: false,
+            ..Default::default()
+        });
+    step_fixed(&mut app, 120 * HZ);
+    let (recovered_co2, recovered_o2) = cabin(&mut app);
+    assert!((recovered_co2 - 0.5).abs() < 0.01);
+    assert!((dark_o2 - recovered_o2 - 10.0).abs() < 0.01);
+}

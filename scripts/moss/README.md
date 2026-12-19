@@ -17,3 +17,9 @@ The game plays baked files only (`assets/audio/comms/<id>.wav`, `assets/art/comm
    greyscale, 160 x 120, 10 to a row) and writes the line's `ms` and `frames` into `moss_lines.ron`.
 
 Licence rows: `assets/LICENSES.md` (generated locally; models Apache-2.0, wav2vec2 MIT; no NC audio).
+
+P6-13 corrections: `render-polish.py` writes the six hazard-specific takes to
+`out/moss-polish/` with a sentence manifest; `render-polish-clips.sh` renders and
+bakes matching clips. Fixed-coordinate story/demo takes in the older script are
+prototypes only. The game loads voices exclusively from `moss_lines.ron`; dynamic
+navigation remains text calculated from the generated survey and the last fix.

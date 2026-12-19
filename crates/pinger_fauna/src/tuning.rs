@@ -239,11 +239,11 @@ impl Default for FaunaTuning {
             // forgiving and a shorter warning, in two steps.
             listener_later_sectors: vec![
                 ListenerTier {
-                    contact_needs_sound_within_s: Some(2.0),
+                    contact_needs_sound_within_s: Some(4.0),
                     post_strike_warning_s: 21.0,
                 },
                 ListenerTier {
-                    contact_needs_sound_within_s: Some(1.0),
+                    contact_needs_sound_within_s: Some(5.0),
                     post_strike_warning_s: 18.0,
                 },
             ],
@@ -303,7 +303,7 @@ mod tests {
         for index in 1..=2 {
             let b = t.listener_brain(index);
             let r = b.contact_needs_sound_within_s.expect("still on");
-            assert!(b.post_strike_warning_s < warning && r < rock, "{index}");
+            assert!(b.post_strike_warning_s < warning && r > rock, "{index}");
             (warning, rock) = (b.post_strike_warning_s, r);
             // Nothing else changes.
             let mut same = b.into_owned();

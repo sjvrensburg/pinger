@@ -419,3 +419,36 @@ fn headless_runs_have_no_foley() {
     assert!(world.get_resource::<FoleyTuning>().is_none());
     assert_eq!(world.query::<&FoleyVoice>().iter(world).count(), 0);
 }
+
+#[test]
+fn a_heard_encounter_brings_in_breath_and_silence_lets_it_settle() {
+    let mut app = launch();
+    pilot(&mut app, command(false, false, false));
+    let start = sim_tick(&app);
+    // An audible body passing to starboard; no creature position is handed
+    // to the presentation. The emission traverses the real hearing pipeline.
+    app.world_mut().resource_mut::<Inject>().0 = (1..=180)
+        .map(|k| (start + k, 10.0, EmissionKind::ListenerPresence))
+        .collect();
+    step_fixed(&mut app, 4 * 60);
+    assert!(starts_of(&app, Sound::BreathCalm) > 0);
+    let breath_count = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<&FoleyVoice>()
+            .iter(world)
+            .filter(|v| {
+                matches!(
+                    v.sound,
+                    Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured
+                )
+            })
+            .count()
+    };
+    assert!(breath_count(&mut app) > 0);
+    // Normal air throughout; the creature's departure, not a resource edit,
+    // settles the breath. No suffocation loop for an encounter alone.
+    step_fixed(&mut app, 10 * 60);
+    assert_eq!(breath_count(&mut app), 0);
+    assert_eq!(starts_of(&app, Sound::BreathLaboured), 0);
+}

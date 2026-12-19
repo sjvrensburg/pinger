@@ -963,3 +963,27 @@ fn without_a_prey_list_the_brain_is_unchanged() {
         run(EmissionKind::Ping(PingKind::Sweep))
     );
 }
+
+/// Later sectors remember a noisy hull longer, but early silence still works.
+#[test]
+fn campaign_contact_memory_gets_less_forgiving_not_more() {
+    let fauna = crate::FaunaTuning::default();
+    for (silence_s, expected) in [
+        (3.5, [false, true, true]),
+        (4.5, [false, false, true]),
+        (5.5, [false; 3]),
+    ] {
+        for (sector, strike) in expected.into_iter().enumerate() {
+            let mut sim = Sim::new(Territory::home(home()), home());
+            sim.tuning = fauna.listener_brain(sector as u32).into_owned();
+            let at = TrenchPos::new(5.0, 0.0, 3050.0);
+            sim.hear(ping_from(at, 30.0, sim.time()));
+            sim.run(silence_s);
+            let intent = sim.step(&[], Touch::Contact);
+            assert_eq!(
+                intent.actions.strike, strike,
+                "sector {sector}, silent {silence_s}s"
+            );
+        }
+    }
+}

@@ -54,9 +54,9 @@
 //! O2 falls at `o2_use_pct_per_min` whatever runs. CO2 is produced at
 //! `co2_production_pct_per_min`; the scrubber removes up to
 //! `scrubber_removal_pct_per_min` (times its powered fraction) but never
-//! below `co2_baseline_pct`. The scrubber cannot quite keep up (Q284): with it
-//! on CO2 still creeps up, with it off it climbs fast, and what a dark spell
-//! adds stays.
+//! below `co2_baseline_pct`. After a dark spell the scrubber recovers slowly:
+//! one minute off needs two minutes on. Oxygen still limits every dive
+//! to twenty minutes (P6-13).
 //!
 //! # Temperature
 //! The cabin loses heat toward the water temperature with time constant
@@ -116,8 +116,8 @@
 //!   14 min, critical (15 %) after 17 min.
 //! * CO2 (Q284): baseline 0.5 %, +0.8 %/min with the scrubber off: warning
 //!   (2 %) after ≈ 2 min, critical (3.5 %) after ≈ 4 min, failure (5 %) after
-//!   **≈ 5.6 min**. The scrubber removes 0.7 %/min, so with it on CO2 still
-//!   creeps up 0.1 %/min (warning after 15 min of a dive never run dark).
+//!   **≈ 5.6 min**. The scrubber removes 1.2 %/min, giving 0.4 %/min net
+//!   recovery while powered: two minutes of noisy recovery per minute dark.
 //! * Temperature: water 2 °C, heater setpoint 14 °C, τ = 300 s. Heater off:
 //!   10 °C (controls start to stiffen) after ≈ 2 min, warning (8 °C) after
 //!   ≈ 3.5 min, critical (4 °C) after ≈ 9 min. Heater on: back from 2 °C to
@@ -426,7 +426,7 @@ impl Default for ResourceTuning {
             co2_baseline_pct: 0.5,
             // 0.5 → 5.0 % in 6 min with the scrubber off (B4).
             co2_production_pct_per_min: 0.8,
-            scrubber_removal_pct_per_min: 0.7,
+            scrubber_removal_pct_per_min: 1.2,
 
             water_temp_c: 2.0,
             heater_setpoint_c: 14.0,
@@ -1402,13 +1402,9 @@ mod tests {
     }
 
     #[test]
-    fn co2_creeps_up_with_the_scrubber_and_climbs_without_it() {
+    fn a_minute_dark_needs_two_minutes_of_powered_recovery() {
         let tuning = t();
         let mut s = ResourceState::new(&tuning);
-        // Scrubber on: it can't keep up (Q284), CO2 creeps up 0.1 %/min.
-        run(&mut s, &ResourceInput::default(), &tuning, 300.0);
-        assert_abs_diff_eq!(s.co2_pct, 0.5 + 0.5, epsilon = 2e-3);
-        // Off: rises at 0.8 %/min.
         let no_scrub = ResourceInput {
             switches: SystemSwitches {
                 scrubber: false,
@@ -1416,19 +1412,15 @@ mod tests {
             },
             ..Default::default()
         };
-        run(&mut s, &no_scrub, &tuning, 120.0);
-        assert_abs_diff_eq!(s.co2_pct, 1.0 + 1.6, epsilon = 2e-3);
-        // On again: the dark spell's CO2 stays; it creeps on at 0.1 %/min.
+        run(&mut s, &no_scrub, &tuning, 60.0);
+        assert_abs_diff_eq!(s.co2_pct, 1.3, epsilon = 2e-3);
         run(&mut s, &ResourceInput::default(), &tuning, 60.0);
-        assert_abs_diff_eq!(s.co2_pct, 2.7, epsilon = 2e-3);
-        // A scrubber that out-removes the production still never goes
-        // below the baseline.
-        let strong = ResourceTuning {
-            scrubber_removal_pct_per_min: 2.0,
-            ..t()
-        };
-        run(&mut s, &ResourceInput::default(), &strong, 600.0);
-        assert_eq!(s.co2_pct, f64::from(strong.co2_baseline_pct));
+        assert_abs_diff_eq!(s.co2_pct, 0.9, epsilon = 2e-3);
+        run(&mut s, &ResourceInput::default(), &tuning, 60.0);
+        assert_abs_diff_eq!(s.co2_pct, 0.5, epsilon = 2e-3);
+        assert_abs_diff_eq!(s.o2_pct, 85.0, epsilon = 2e-3);
+        run(&mut s, &ResourceInput::default(), &tuning, 60.0);
+        assert_eq!(s.co2_pct, f64::from(tuning.co2_baseline_pct));
     }
 
     /// Review B4 / Q284: about 5.6 minutes of scrubber-off margin from the
@@ -1445,7 +1437,7 @@ mod tests {
             ..Default::default()
         };
         run(&mut s, &cruise, &tuning, 240.0);
-        assert_abs_diff_eq!(s.co2_pct, 0.9, epsilon = 2e-3);
+        assert_abs_diff_eq!(s.co2_pct, 0.5, epsilon = 2e-3);
         // Measure from a fresh cabin (the 20-minute O2 clock would otherwise
         // warn first, Q284).
         s.co2_pct = f64::from(tuning.co2_baseline_pct);
@@ -1929,14 +1921,14 @@ mod tests {
             "{sonar_wh} Wh vs {wh}"
         );
         // The documented budget (Q284): ≈ 71 % battery, 40 % O2 (the warning
-        // is at 30 %, two minutes on), CO2 crept up to 1.7 %.
+        // is at 30 %, two minutes on), CO2 held at the 0.5 % baseline.
         assert!(
             (64.0..=78.0).contains(&out.battery_pct),
             "{}",
             out.battery_pct
         );
         assert_abs_diff_eq!(out.o2_pct, 40.0, epsilon = 0.01);
-        assert_abs_diff_eq!(out.co2_pct, 1.7, epsilon = 0.01);
+        assert_abs_diff_eq!(out.co2_pct, 0.5, epsilon = 0.01);
         assert_eq!(out.temp_c, tuning.heater_setpoint_c);
         assert_eq!(out.hull_pct, 100.0);
         // It stayed above the depth rating (no hull stress) but did move.

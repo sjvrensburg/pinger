@@ -15,8 +15,10 @@
 //! | [`MossTrigger::Latcher`] | a heard `latcher.scrape` cue (a Latcher scrapes only while attached) |
 //! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike says more |
 //! | [`MossTrigger::AirHalf`] | the O2 gauge falling to `air_half_pct` (Q285) |
-//! | [`MossTrigger::AirWarning`] | an O2 or CO2 alarm lighting (warning or worse, Q285) |
-//! | [`MossTrigger::AirCritical`] | an O2 or CO2 alarm reaching critical (Q285) |
+//! | [`MossTrigger::AirWarning`] | an O2 alarm lighting (warning or worse, Q285) |
+//! | [`MossTrigger::AirCritical`] | an O2 alarm reaching critical (Q285) |
+//! | [`MossTrigger::Co2Warning`] | CO2 warning: check the scrubber |
+//! | [`MossTrigger::Co2Critical`] | critical CO2: scrubber on and return |
 //! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
 //! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
@@ -42,7 +44,7 @@ use pinger_vessel::Severity;
 
 use super::guidance::Guidance;
 use super::hearing::{Elevation, HearingState};
-use super::hud::{HudState, WarningKind};
+use super::hud::{HudState, SwitchLamp, WarningKind};
 use super::impact::{ImpactObservation, ImpactSeverity};
 use super::thermocline::CommsDropout;
 use crate::flow::GameText;
@@ -68,10 +70,14 @@ pub enum MossTrigger {
     Bump,
     /// The O2 gauge fell to `air_half_pct`.
     AirHalf,
-    /// An O2 or CO2 alarm lit.
+    /// An O2 alarm lit.
     AirWarning,
-    /// An O2 or CO2 alarm went critical.
+    /// An O2 alarm went critical.
     AirCritical,
+    /// The CO2 alarm lit: check the scrubber, not the oxygen supply.
+    Co2Warning,
+    /// The CO2 alarm went critical.
+    Co2Critical,
     /// The battery alarm lit.
     LowBattery,
     /// No headway toward the called leg for `no_progress_s`.
@@ -212,8 +218,12 @@ pub struct MossInputs {
     pub hit: bool,
     /// The O2 gauge, percent (`None`: no gauges).
     pub o2_pct: Option<f32>,
-    /// The worst O2 or CO2 alarm lit.
+    /// The O2 alarm lit.
     pub air: Option<Severity>,
+    /// The CO2 alarm, separate from the oxygen supply.
+    pub co2: Option<Severity>,
+    /// Keep routine chatter off the hydrophone while a threat is audible.
+    pub threat_heard: bool,
     /// The battery alarm lit.
     pub battery: Option<Severity>,
     /// The leg Moss has called and its distance from the fix, metres.
@@ -240,10 +250,10 @@ pub struct MossComms {
     /// Last tick's link and cargo count.
     last_link: Option<bool>,
     last_aboard: Option<u32>,
-    /// Last tick's gauges: O2, the worst air alarm, the battery alarm,
-    /// docked.
+    /// Last tick's oxygen, CO2 and battery alarms, plus docking.
     last_o2: Option<f32>,
     last_air: Option<Severity>,
+    last_co2: Option<Severity>,
     last_battery: Option<Severity>,
     last_docked: bool,
     last_faults: u8,
@@ -307,6 +317,9 @@ impl MossComms {
         let air_warning = self.last_air.is_none() && inp.air.is_some();
         let air_critical = self.last_air.is_none_or(|a| a < Severity::Critical)
             && inp.air.is_some_and(|a| a >= Severity::Critical);
+        let co2_warning = self.last_co2.is_none() && inp.co2.is_some();
+        let co2_critical = self.last_co2.is_none_or(|a| a < Severity::Critical)
+            && inp.co2.is_some_and(|a| a >= Severity::Critical);
         let low_battery = self.last_battery.is_none() && inp.battery.is_some();
         let extract = inp.docked && !self.last_docked;
         let knock = inp.faults > self.last_faults;
@@ -315,16 +328,19 @@ impl MossComms {
         self.last_aboard = Some(inp.aboard);
         self.last_o2 = inp.o2_pct;
         self.last_air = inp.air;
+        self.last_co2 = inp.co2;
         self.last_battery = inp.battery;
         self.last_docked = inp.docked;
         self.last_faults = inp.faults;
 
-        // The line ends, or the link cuts it.
-        if self
-            .speaking
-            .as_ref()
-            .is_some_and(|s| tick >= s.end_tick || !inp.link)
-        {
+        // Routine chatter yields to the hydrophone. Finish an already-started
+        // safety instruction across a gauge threshold, rather than cutting a
+        // word off as the scrubber starts to work. Pending alarms are rechecked.
+        if self.speaking.as_ref().is_some_and(|s| {
+            tick >= s.end_tick
+                || !inp.link
+                || (inp.threat_heard && routine(lines.lines[s.line].trigger))
+        }) {
             self.speaking = None;
         }
         if !inp.link {
@@ -343,6 +359,8 @@ impl MossComms {
             MossTrigger::AirHalf => air_half,
             MossTrigger::AirWarning => air_warning,
             MossTrigger::AirCritical => air_critical,
+            MossTrigger::Co2Warning => co2_warning,
+            MossTrigger::Co2Critical => co2_critical,
             MossTrigger::LowBattery => low_battery,
             MossTrigger::NoProgress => no_progress,
             MossTrigger::Extract => extract,
@@ -352,6 +370,7 @@ impl MossComms {
         let mut best: Option<usize> = None;
         for (i, l) in lines.lines.iter().enumerate() {
             if fired(l.trigger, l)
+                && relevant(l.trigger, &inp)
                 && self.allowed(i, l, tick)
                 && best.is_none_or(|b| l.priority > lines.lines[b].priority)
             {
@@ -378,6 +397,7 @@ impl MossComms {
         if self.speaking.is_none()
             && let Some((p, since)) = self.pending.take()
             && tick.saturating_sub(since) <= secs(lines.pending_max_s)
+            && relevant(lines.lines[p].trigger, &inp)
             && self.allowed(p, &lines.lines[p], tick)
         {
             self.start(p, tick, lines);
@@ -391,7 +411,10 @@ impl MossComms {
     /// recovery or the link being down counts as headway: Moss judges only
     /// what he can see.
     fn headway(&mut self, tick: u64, inp: &MossInputs, recovered: bool, lines: &MossLines) -> bool {
-        let Some((leg, dist)) = inp.leg.filter(|_| inp.link && !inp.docked) else {
+        let Some((leg, dist)) = inp
+            .leg
+            .filter(|_| inp.link && !inp.docked && !inp.threat_heard)
+        else {
             self.headway = None;
             return false;
         };
@@ -432,6 +455,30 @@ impl MossComms {
     }
 }
 
+// Recheck queued advice: a restored scrubber must not get an old alarm,
+// and routine reassurance must not cover a newly audible creature.
+fn relevant(trigger: MossTrigger, inp: &MossInputs) -> bool {
+    match trigger {
+        MossTrigger::AirWarning => inp.air == Some(Severity::Warning),
+        MossTrigger::AirCritical => inp.air.is_some_and(|s| s >= Severity::Critical),
+        MossTrigger::Co2Warning => inp.co2 == Some(Severity::Warning),
+        MossTrigger::Co2Critical => inp.co2.is_some_and(|s| s >= Severity::Critical),
+        MossTrigger::NoProgress => inp.leg.is_some() && !inp.threat_heard,
+        _ => !routine(trigger) || !inp.threat_heard,
+    }
+}
+
+fn routine(trigger: MossTrigger) -> bool {
+    matches!(
+        trigger,
+        MossTrigger::DiveStart
+            | MossTrigger::RecorderAboard
+            | MossTrigger::LinkBack
+            | MossTrigger::AirHalf
+            | MossTrigger::NoProgress
+    )
+}
+
 fn secs(s: u32) -> u64 {
     u64::from(s) * FIXED_TICK_HZ as u64
 }
@@ -458,6 +505,7 @@ pub(super) fn derive_moss(
     hearing: Option<Res<HearingState>>,
     recorders: Option<Res<RecorderState>>,
     (hud, guidance): (Option<Res<HudState>>, Option<Res<Guidance>>),
+    guidance_tuning: Res<crate::tuning::Tuned<super::guidance::GuidanceTuning>>,
 ) {
     let t = tick.0;
     let started = |sig: &str, not_above: bool| {
@@ -479,14 +527,28 @@ pub(super) fn derive_moss(
         scrape_heard: started("latcher.scrape", false),
         hit: impacts.last.is_some_and(|f| f.tick == t),
         o2_pct: hud.as_deref().map(|h| h.o2_pct),
-        air: hud.as_deref().and_then(|h| {
-            h.warning(WarningKind::Oxygen)
-                .max(h.warning(WarningKind::Co2))
+        air: hud.as_deref().and_then(|h| h.warning(WarningKind::Oxygen)),
+        co2: hud.as_deref().and_then(|h| h.warning(WarningKind::Co2)),
+        threat_heard: hearing.as_deref().is_some_and(|h| {
+            h.active().any(|c| {
+                !c.is_self
+                    && matches!(
+                        c.signature_id,
+                        "listener.presence" | "listener.warning" | "latcher.scrape"
+                    )
+            })
         }),
         battery: hud.as_deref().and_then(|h| h.warning(WarningKind::Battery)),
         leg: guidance
             .as_deref()
             .and_then(|g| g.fix.as_ref())
+            // A stale fix says nothing about current progress. Nor is
+            // deliberately drifting with the thrusters off a failed approach.
+            .filter(|f| f.link && f.fix_age_s(t) < guidance_tuning.0.stale_s)
+            .filter(|_| {
+                hud.as_deref()
+                    .is_some_and(|h| h.systems.thrusters == SwitchLamp::On)
+            })
             .map(|f| (f.leg, f.called.distance_m as f32)),
         docked: recorders.as_deref().is_some_and(|r| r.dock_ticks > 0),
         faults: hud.as_deref().map_or(0, |h| {
@@ -546,6 +608,8 @@ mod tests {
             MossTrigger::AirHalf,
             MossTrigger::AirWarning,
             MossTrigger::AirCritical,
+            MossTrigger::Co2Warning,
+            MossTrigger::Co2Critical,
             MossTrigger::LowBattery,
             MossTrigger::NoProgress,
             MossTrigger::Extract,
@@ -559,9 +623,100 @@ mod tests {
     }
 
     #[test]
+    fn routine_lines_do_not_cover_audible_threats_and_stale_alarms_expire() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        m.step(1, up(), &l);
+        m.step(
+            2,
+            MossInputs {
+                warning_heard: true,
+                threat_heard: true,
+                ..up()
+            },
+            &l,
+        );
+        m.step(
+            3,
+            MossInputs {
+                co2: Some(Severity::Warning),
+                ..up()
+            },
+            &l,
+        );
+        // The warning queued behind the creature call, then the gauge recovered.
+        let end = m.speaking.as_ref().expect("warning").end_tick;
+        run(
+            &mut m,
+            4,
+            end + 1,
+            MossInputs {
+                threat_heard: true,
+                aboard: 1,
+                ..up()
+            },
+            &l,
+        );
+        assert_eq!(m.said.len(), 1, "neither stale alarm nor congratulations");
+        assert_eq!(id(&m), None);
+    }
+
+    #[test]
+    fn routine_speech_yields_but_a_started_safety_instruction_finishes() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        m.step(1, up(), &l);
+        m.step(2, MossInputs { aboard: 1, ..up() }, &l);
+        assert_eq!(id(&m), Some("recorder_aboard"));
+        m.step(
+            3,
+            MossInputs {
+                aboard: 1,
+                threat_heard: true,
+                ..up()
+            },
+            &l,
+        );
+        assert_eq!(id(&m), None);
+        m.step(
+            4,
+            MossInputs {
+                co2: Some(Severity::Critical),
+                ..up()
+            },
+            &l,
+        );
+        assert_eq!(id(&m), Some("co2_critical"));
+        let end = m.speaking.as_ref().expect("instruction").end_tick;
+        run(
+            &mut m,
+            5,
+            end - 1,
+            MossInputs {
+                co2: Some(Severity::Warning),
+                ..up()
+            },
+            &l,
+        );
+        assert_eq!(
+            id(&m),
+            Some("co2_critical"),
+            "finish the scrubber instruction"
+        );
+        m.step(end, up(), &l);
+        assert_eq!(id(&m), None);
+    }
+
+    #[test]
     fn moss_opens_the_dive_after_a_few_seconds_and_only_once() {
         let l = lines();
-        let after = secs(l.lines[0].after_s);
+        let after = secs(
+            l.lines
+                .iter()
+                .find(|l| l.trigger == MossTrigger::DiveStart)
+                .expect("opening line")
+                .after_s,
+        );
         let mut m = MossComms::new(100);
         for t in 100..100 + after {
             assert!(m.step(t, up(), &l).is_none());

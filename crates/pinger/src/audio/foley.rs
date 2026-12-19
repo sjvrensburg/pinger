@@ -300,6 +300,8 @@ pub struct FoleyTuning {
     /// Pilot's own breath (Q288): three recorded loops crossfaded as CO2
     /// rises.
     pub breath: BreathTuning,
+    /// Anticipation from audible creature cues, never creature positions.
+    pub encounter_breath: EncounterBreathTuning,
 }
 
 impl Default for FoleyTuning {
@@ -336,6 +338,7 @@ impl Default for FoleyTuning {
             },
             drip: DripTuning::default(),
             breath: BreathTuning::default(),
+            encounter_breath: EncounterBreathTuning::default(),
         }
     }
 }
@@ -393,6 +396,7 @@ impl FoleyTuning {
         self.creak.validate("creak")?;
         self.leak.validate("leak")?;
         self.breath.validate()?;
+        self.encounter_breath.validate()?;
         self.drip.validate()
     }
 }
@@ -429,6 +433,79 @@ impl Default for BreathTuning {
             heavy_db: -6.0,
             laboured_db: -4.0,
         }
+    }
+}
+
+/// A restrained breath response to a creature the pilot can actually hear.
+/// Uses cue timestamps, so pausing freezes it and render cadence cannot speed
+/// it up. It never changes the gauges or makes an emission creatures can hear.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncounterBreathTuning {
+    /// Greatest stress from an encounter (CO2 may still push it higher).
+    pub max_stress: f32,
+    /// Seconds to draw the breath in, and to settle after the cue ends.
+    pub attack_s: f32,
+    /// Settling time; at most the hydrophone's retained cue history.
+    pub release_s: f32,
+    /// Signal above background that starts the response, dB.
+    pub start_snr_db: f32,
+    /// Signal above background that reaches full intensity, dB.
+    pub full_snr_db: f32,
+}
+
+impl Default for EncounterBreathTuning {
+    fn default() -> Self {
+        Self {
+            max_stress: 0.42,
+            attack_s: 1.5,
+            release_s: 8.0,
+            start_snr_db: 6.0,
+            full_snr_db: 24.0,
+        }
+    }
+}
+
+impl EncounterBreathTuning {
+    fn validate(&self) -> Result<(), String> {
+        if ![
+            self.max_stress,
+            self.attack_s,
+            self.release_s,
+            self.start_snr_db,
+            self.full_snr_db,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+            || !(0.0..=1.0).contains(&self.max_stress)
+            || self.attack_s <= 0.0
+            || self.release_s <= 0.0
+            || self.full_snr_db <= self.start_snr_db
+        {
+            return Err("invalid encounter_breath envelope".into());
+        }
+        Ok(())
+    }
+
+    /// Stress due to this fair cue, zero for machinery, prey and beacons.
+    pub fn for_cue(&self, cue: &HeardCue, tick: u64, active: bool) -> f32 {
+        if cue.is_self
+            || !matches!(
+                cue.signature_id,
+                "listener.presence" | "listener.warning" | "latcher.scrape"
+            )
+        {
+            return 0.0;
+        }
+        let heard_until = if active { tick } else { cue.last_tick() };
+        let age = heard_until.saturating_sub(cue.onset_tick) as f32 / FIXED_TICK_HZ as f32;
+        let since = tick.saturating_sub(heard_until) as f32 / FIXED_TICK_HZ as f32;
+        let attack = (age / self.attack_s).clamp(0.0, 1.0);
+        let release = (1.0 - since / self.release_s).clamp(0.0, 1.0);
+        let strength = ((f32::from(cue.snr_db) - self.start_snr_db)
+            / (self.full_snr_db - self.start_snr_db))
+            .clamp(0.0, 1.0);
+        self.max_stress * strength * attack * release
     }
 }
 
@@ -916,10 +993,17 @@ fn run_foley(
         }
         _ => (0.0, 0.0),
     };
+    let now = tick.as_deref().map_or(0, |t| t.0);
+    let encounter = hearing
+        .active()
+        .map(|c| (c, true))
+        .chain(hearing.recent().map(|c| (c, false)))
+        .map(|(c, active)| tuning.encounter_breath.for_cue(c, now, active))
+        .fold(0.0, f32::max);
     let feel = hud
         .map(|h| {
             let mut f = HullFeel::from_hud(&h);
-            f.breath = tuning.breath.weights(sq_co2);
+            f.breath = tuning.breath.weights(sq_co2.max(encounter));
             f.damage_creak_rate_hz = sq_creak;
             f
         })
@@ -1088,6 +1172,27 @@ mod tests {
     use super::*;
     use crate::perception::Elevation;
     use pinger_core::Band;
+
+    #[test]
+    fn encounter_breath_uses_only_heard_threats_and_settles_in_silence() {
+        let t = EncounterBreathTuning::default();
+        let mut threat = cue(1, "listener.presence", false);
+        threat.onset_tick = 100;
+        threat.duration_ticks = 181;
+        threat.snr_db = 24;
+        assert_eq!(t.for_cue(&threat, 100, true), 0.0);
+        assert_eq!(t.for_cue(&threat, 280, true), t.max_stress);
+        assert!(t.for_cue(&threat, 400, false) < t.max_stress);
+        assert_eq!(t.for_cue(&threat, 800, false), 0.0);
+        threat.signature_id = "chatterer.click";
+        assert_eq!(t.for_cue(&threat, 280, true), 0.0);
+        threat.signature_id = "listener.presence";
+        threat.is_self = true;
+        assert_eq!(t.for_cue(&threat, 280, true), 0.0);
+        threat.is_self = false;
+        threat.snr_db = 6;
+        assert_eq!(t.for_cue(&threat, 280, true), 0.0);
+    }
 
     #[test]
     fn breath_goes_calm_then_heavy_then_laboured_with_equal_power() {
