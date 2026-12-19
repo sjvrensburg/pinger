@@ -31,11 +31,11 @@ screen to the debrief using only the fair channel. The automated playtest report
 2. **The lead's second dive** with everything from the first dive's feedback in: the air clock (Q284), Moss's
    hurry, bump and knock lines (Q285, Q286), crash damage and system knocks (Q286), Moss's idle loops (Q287), the
    close range first and the closing-in effects (Q288). Done with the first dive: the retrim fix.
-   **Flown 2026-12-19** (20:00, lost to oxygen, 0/3 recorders). Its three decisions are implemented on
-   `p6/Q289-Q291-second-dive`: breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
+   **Flown 2026-12-19** (20:00, lost to oxygen, 0/3 recorders). Its three decisions are merged
+   (1382d0e): breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
    (tone, Moss, a lit prompt naming the key: Q290), Moss calls a recorder's height relative to the fix (Q291).
-   The tone, the new take and the oxygen breath need the lead's ear. Two more from the same dive, on
-   `p6/Q292-Q293-nudge-depth-hold`: Moss's no-progress nudge names its cause (too high, too low, heading the
+   The tone, the new take and the oxygen breath need the lead's ear. Two more from the same dive, merged
+   (aadf91f; gate incl. GPU and the release agent suite 19/19 green): Moss's no-progress nudge names its cause (too high, too low, heading the
    wrong way: Q292), and the neutral trim lever brakes and holds the depth (Q293, a vessel rule change). Left
    as it is: the clock as the only pressure on a first dive (the lead: not an issue while learning the
    controls); a ping cost nothing in sector 0, which belongs to the ping-economy item below.
