@@ -31,6 +31,11 @@ screen to the debrief using only the fair channel. The automated playtest report
 2. **The lead's second dive** with everything from the first dive's feedback in: the air clock (Q284), Moss's
    hurry, bump and knock lines (Q285, Q286), crash damage and system knocks (Q286), Moss's idle loops (Q287), the
    close range first and the closing-in effects (Q288). Done with the first dive: the retrim fix.
+   **Flown 2026-12-19** (20:00, lost to oxygen, 0/3 recorders). Its three decisions are implemented on
+   `p6/Q289-Q291-second-dive`: breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
+   (tone, Moss, a lit prompt naming the key: Q290), Moss calls a recorder's height relative to the fix (Q291).
+   The tone, the new take and the oxygen breath need the lead's ear. Open from the same dive: the no-progress
+   nudge's wording, depth holding near the floor, pressure other than the clock.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
