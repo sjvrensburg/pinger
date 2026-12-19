@@ -32,6 +32,11 @@
     clatter_launch_db: -10.0,
     // By leak severity 0..1. A hook: there is no leak model yet.
     leak: (level_db: -22.0, full_db: -8.0, speed: 0.9, full_speed: 1.2),
+    // Pilot's own breath (Q288): rate and level rise with CO2 (0 calm, 1
+    // laboured near failure). The loop's base speed is 0.25 (the rhythm of a
+    // calm 4 s inhale-exhale loop); at full stress it plays 1.5× faster and
+    // 22 dB louder (from barely there to clearly heard).
+    breath: (level_db: -30.0, full_db: -8.0, speed: 0.25, full_speed: 1.5),
     // Condensation drips (P5-11, open question Q140): hull feel, not a cue.
     // Driven by the cabin thermometer and a leak only; presentation-side
     // randomness seeded from the run seed, never the simulation's.

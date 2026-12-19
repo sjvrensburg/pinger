@@ -94,6 +94,7 @@ use crate::runtime::RunSeed;
 use crate::sim::SimTick;
 use crate::tuning::Tuned;
 use crate::wave::{WaveFocus, WavePhosphorImage, WaveSimSettings, WaveWindow};
+use pinger_vessel::ResourceTuning;
 
 /// The composite shader.
 pub const CRT_SHADER: &str = "shaders/crt_composite.wgsl";
@@ -319,7 +320,22 @@ fn update_crt(
     bearings: Option<Res<CrtBearings>>,
     mut layout: ResMut<CrtLayout>,
     mut materials: ResMut<Assets<CrtMaterial>>,
-    (death, flow, crossings, fx, player, range, hull, subs, console, palette): (
+    (
+        death,
+        flow,
+        crossings,
+        fx,
+        player,
+        range,
+        hull,
+        subs,
+        console,
+        palette,
+        hud,
+        squeeze_tuning,
+        resources,
+        flow_tuning,
+    ): (
         Option<Res<crate::flow::DeathSequence>>,
         Option<Res<Tuned<crate::flow::FlowTuning>>>,
         Option<Res<crate::perception::ThermoclineObservation>>,
@@ -330,15 +346,33 @@ fn update_crt(
         Query<(), With<crate::vessel::Vessel>>,
         Option<Res<crate::console::ConsoleScreen>>,
         Option<Res<Tuned<crate::palette::Palette>>>,
+        Option<Res<crate::perception::HudState>>,
+        Option<Res<Tuned<crate::squeeze::SqueezeTuning>>>,
+        Option<Res<Tuned<ResourceTuning>>>,
+        Option<Res<Tuned<crate::flow::FlowTuning>>>,
     ),
 ) {
     // The range switch (Q256) picks the scale; the player's video settings
     // (P6-04) only ever take effects away
     // (review B6): the layout follows them (curvature), the rest is drawn.
     let ranged = shipped.for_range(range.as_deref().is_some_and(|r| r.close));
-    let tuning = match player.as_deref() {
+    let tuned_for_player = match player.as_deref() {
         Some(p) => ranged.for_player(p.crt_effects, p.flicker),
         None => ranged,
+    };
+    // Closing-in effects (Q288): vignette and dimming from the cockpit gauges.
+    // Computed inline (no Squeeze resource) to avoid GPU uniform layout issues.
+    let tuning = match (
+        hud.as_deref(),
+        squeeze_tuning.as_deref(),
+        resources.as_deref(),
+        flow_tuning.as_deref(),
+    ) {
+        (Some(h), Some(st), Some(rt), Some(ft)) if h.depth_m > 0.0 || h.battery_pct > 0.0 => {
+            let sq = crate::squeeze::Squeeze::from_gauges(h, st, rt, &shipped, ft);
+            sq.apply_crt(&tuned_for_player)
+        }
+        _ => tuned_for_player,
     };
     let crt_static = player.as_deref().map_or(1.0, |p| p.crt_static);
     // A thermocline's static burst (P5-04) and the death sequence (P6-01)
@@ -396,6 +430,12 @@ fn update_crt(
             Some(r) if on_console => (r.size(), Some(r)),
             _ => (target, None),
         };
+        let cond_strength = match (hud.as_deref(), squeeze_tuning.as_deref()) {
+            (Some(h), Some(st)) if h.depth_m > 0.0 || h.battery_pct > 0.0 => {
+                st.condensation_for_temp(h.cabin_temp_c)
+            }
+            _ => 0.0,
+        };
         let build = |t: &CrtTuning| {
             let p = CrtParams::build(
                 t,
@@ -408,6 +448,7 @@ fn update_crt(
             CrtParams {
                 overlay_alpha: overlay.as_ref().map_or(0.0, |o| o.alpha),
                 scope_fraction: if on_console { 1.0 } else { p.scope_fraction },
+                condensation_strength: cond_strength,
                 ..p
             }
         };

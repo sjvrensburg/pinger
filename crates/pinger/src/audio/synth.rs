@@ -106,6 +106,10 @@ pub enum Sound {
     /// The Listener's warning call (Q240): four slow, hollow knocks. Synth
     /// placeholder until the user approves a take.
     ListenerWarning,
+    /// Pilot's own breath (Q288): a breathing loop on the hull bus; rate and
+    /// level rise with CO2. Presentation only: no emission, creatures do not
+    /// hear it.
+    Breathing,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -120,7 +124,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 22] = [
+    pub const ALL: [Sound; 23] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -143,15 +147,17 @@ impl Sound {
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
+        Sound::Breathing,
     ];
 
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 3] = [
+    pub const SYNTH_ONLY: [Sound; 4] = [
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
+        Sound::Breathing,
     ];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
@@ -180,6 +186,7 @@ impl Sound {
             Sound::ChattererClick => "chatterer_click",
             Sound::ListenerKill => "listener_kill",
             Sound::ListenerWarning => "listener_warning",
+            Sound::Breathing => "breathing",
         }
     }
 
@@ -194,6 +201,7 @@ impl Sound {
             | Sound::ChattererClick
             | Sound::ListenerKill
             | Sound::ListenerWarning => BusKind::Hydrophone,
+            Sound::Breathing => BusKind::Hull,
             _ => BusKind::Hull,
         }
     }
@@ -211,6 +219,7 @@ impl Sound {
                 | Sound::LeakHiss
                 | Sound::LatcherScrape
                 | Sound::ListenerPresence
+                | Sound::Breathing
         )
     }
 
@@ -241,6 +250,7 @@ impl Sound {
             Sound::ChattererClick => (1200.0, 2400.0),
             Sound::ListenerKill => (500.0, 1600.0),
             Sound::ListenerWarning => (120.0, 400.0),
+            Sound::Breathing => (100.0, 600.0),
         }
     }
 
@@ -301,6 +311,7 @@ impl Sound {
             Sound::ChattererClick => chatterer_click(sr, &mut rng),
             Sound::ListenerKill => listener_kill(sr, &mut rng),
             Sound::ListenerWarning => listener_warning(sr, &mut rng),
+            Sound::Breathing => breathing(sr, &mut rng),
         };
         normalize(&mut out, PEAK);
         out
@@ -733,6 +744,38 @@ fn listener_warning(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             (knock + 1.5 * skin.process(noise(rng) * drive)) * fade(i, n, frames(sr, 0.02))
         })
         .collect()
+}
+
+fn breathing(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Q288: pilot's own breath through a respirator. A 4 s inhale-exhale loop
+    // of filtered noise envelopes. The foley adjusts playback speed with CO2.
+    let dur = 4.0;
+    let n = frames(sr, dur);
+    // Breath: a bandpass chain around 300 Hz with a Q of 1.5, steep enough
+    // to keep the spectral centroid in the 100–600 Hz sheet band.
+    let mut breath_bp = Biquad::bandpass(320.0, 1.5, sr).then(Biquad::bandpass(320.0, 1.5, sr));
+    let mut body: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            // Inhale 0–1.6 s (rising), exhale 1.6–3.8 s (falling), pause 3.8–4.0 s.
+            let env = if t < 1.6 {
+                smooth_in_out(t / 1.6)
+            } else if t < 3.8 {
+                let p = (t - 1.6) / 2.2;
+                (1.0 - p).powf(1.3)
+            } else {
+                0.0
+            };
+            breath_bp.process(noise(rng)) * env
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.05));
+    body
+}
+
+fn smooth_in_out(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 fn clatter_launch(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {

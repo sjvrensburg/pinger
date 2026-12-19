@@ -13,7 +13,7 @@ use crate::palette::Palette;
 /// WGSL twin: `struct CrtParams` in `assets/shaders/crt_composite.wgsl`
 /// (keep in sync; `tests/crt.rs` compares the layouts with naga). Every
 /// field sits at its natural WGSL uniform alignment, so `#[repr(C)]`, encase
-/// (`ShaderType`) and WGSL agree: 208 bytes.
+/// (`ShaderType`) and WGSL agree: 224 bytes.
 ///
 /// The colours come from the [`Palette`] ([`CrtParams::with_palette`]).
 #[repr(C)]
@@ -100,6 +100,15 @@ pub struct CrtParams {
     pub tick_major_deg: f32,
     /// The short tick's length as a share of the PPI radius.
     pub tick_length: f32,
+    /// Condensation fog strength (Q288): 0 = none, 1 = full frost at the
+    /// screen edge.
+    pub condensation_strength: f32,
+    /// Scale of the noise pattern in the frost: cells per noise cell.
+    pub condensation_noise_scale: f32,
+    /// How far in the fog reaches, as a share of the scope.
+    pub condensation_reach: f32,
+    /// Padding to WGSL 16-byte alignment.
+    pub _pad_crt: f32,
 }
 
 /// The sub as the scope draws it at its centre (Q256).
@@ -200,6 +209,10 @@ impl CrtParams {
             tick_step_deg: t.tick_step_deg,
             tick_major_deg: t.tick_major_deg,
             tick_length: t.tick_length,
+            condensation_strength: 0.0,
+            condensation_noise_scale: 30.0,
+            condensation_reach: 0.25,
+            _pad_crt: 0.0,
         }
     }
 
@@ -218,13 +231,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_is_208_bytes_and_matches_encase() {
-        assert_eq!(size_of::<CrtParams>(), 208);
-        assert_eq!(CrtParams::min_size().get(), 208);
+    fn layout_is_224_bytes_and_matches_encase() {
+        assert_eq!(size_of::<CrtParams>(), 224);
+        assert_eq!(CrtParams::min_size().get(), 224);
         assert_eq!(offset_of!(CrtParams, face), 48);
         assert_eq!(offset_of!(CrtParams, sub_forward), 176);
         assert_eq!(offset_of!(CrtParams, sub_intensity), 192);
         assert_eq!(offset_of!(CrtParams, tick_length), 204);
+        assert_eq!(offset_of!(CrtParams, condensation_strength), 208);
+        assert_eq!(offset_of!(CrtParams, condensation_reach), 216);
         assert_eq!(offset_of!(CrtParams, origin_wrapped), 64);
         assert_eq!(offset_of!(CrtParams, view_centre), 80);
         assert_eq!(offset_of!(CrtParams, resolution), 96);

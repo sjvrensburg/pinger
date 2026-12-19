@@ -183,5 +183,28 @@ subtitle in place of the leg call, and, where baked, an EchoMimicV3 talking-head
 (Q285, Q286, P6-03): half air, the air alarm, the air going critical, the battery alarm, no headway toward the
 called leg for 75 s ("You're going in circles"), any bump into rock, a fault lamp lit by a hard hit (Q286), and docking at the buoy. All read only
 the gauges, the impact lamp, the called leg and the dock, as the pilot sees them. Between lines Moss is not a
-still: one of four silent idle loops (a glance aside, rubbing his eyes, a sip from a mug, the headset) plays
+still: one of four silent idle loops (breathing, small head moves and blinks: EchoMimic is audio-driven, so the
+prompted gestures did not come through) plays
 every 30-90 s (Q287, `moss_lines.ron` `idle`), picked from the dive's ticks, so a replay shows the same.
+
+## Closing in (Q288)
+
+As the dive worsens, the sub feels claustrophobic — the screen closes in, the picture dims, the glass
+frosts, the pilot's own breath grows loud, and the hull creaks from damage. Every effect is presentation
+only: it reads the cockpit gauges and never touches gameplay state or the checksum. Flicker is never
+raised (photosensitivity, review B6), and the effects follow the player's video settings the way the death
+look does.
+
+| Effect | Driven by | Tunable (`assets/tuning/squeeze.ron`) |
+|---|---|---|
+| Vignette closing | CO2 gauge | `co2_start_pct` 1.0 → the CO2 failure level (5 % by default); the vignette intensity ramps from the normal value toward the death fade's `fade_vignette` (6.0 in `flow.ron`), blending continuously so the death sequence never jumps |
+| Battery dimming | Battery gauge | Below `battery_dim_start_pct` 40 % the picture brightness drops smoothly, reaching `battery_dim_min` 0.6 of normal at 0 % (phosphor gains, graticule, glow and sub mark all dim together) |
+| Condensation mist | Cabin thermometer | Below `condensation_cold_temp_c` 8 °C (the temperature warning) a soft noisy fog creeps in from the screen border, at full strength `condensation_strength` 0.5 at `condensation_crit_temp_c` 4 °C (the critical alarm), the noise scale `condensation_noise_scale` 30 cells and the reach `condensation_reach` 0.25 of the screen; drawn in the CRT composite shader |
+| Pilot's breath | CO2 gauge | A synthesised breathing loop on the hull bus (calm at `breath_calm_rate_hz` 0.25 / `breath_calm_level_db` −30 dB at CO2 baseline, laboured at `breath_laboured_rate_hz` 0.6 / `breath_laboured_level_db` −8 dB at failure); the foley spins the loop faster and louder as CO2 rises — the pilot's own breath, never an emission creatures can hear |
+| Damage creaks | Hull gauge | Below `creak_damage_start_pct` 70 % hull integrity the existing hull creak foley also fires from structural damage, the rate rising from `creak_damage_slow_hz` 0.05 Hz at the threshold to `creak_damage_fast_hz` 0.6 Hz at 0 % hull; audio only, no water emission (creatures do not hear these extra creaks) |
+
+All calculations are in `crates/pinger/src/squeeze.rs` (`SqueezeTuning`, `Squeeze`). The CRT tuning is
+bent in `crt/mod.rs`'s `update_crt` (squeeze runs before the death sequence); the breathing loop and
+breath level/rate ramp is in `audio/foley.ron`; the damage creak clock is in `audio/foley.rs`
+(`DamageCreakClock`). The condensation shader is in `assets/shaders/crt_composite.wgsl`, driven by the
+`condensation_strength` uniform field in `CrtParams` (now 224 bytes).

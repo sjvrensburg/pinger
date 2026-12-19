@@ -95,6 +95,7 @@ pub mod sandbox;
 pub mod scope_marks;
 pub mod settings;
 pub mod sim;
+pub mod squeeze;
 pub mod state;
 pub mod telemetry;
 pub mod testing;

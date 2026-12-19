@@ -375,6 +375,15 @@ impl Tunable for GenConfig {
     }
 }
 
+impl Tunable for crate::squeeze::SqueezeTuning {
+    const NAME: &'static str = "squeeze";
+    const HASHED: bool = false;
+
+    fn validate(&self) -> Result<(), String> {
+        crate::squeeze::SqueezeTuning::validate(self)
+    }
+}
+
 /// The values of tunable `T` in force. Read it every frame.
 #[derive(Resource, Debug, Clone, Default, Deref, DerefMut)]
 pub struct Tuned<T: Tunable>(pub T);
@@ -692,6 +701,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::perception::ThermoclineFxTuning>::default(),
             TunablesPlugin::<crate::haptics::HapticsTuning>::default(),
             TunablesPlugin::<crate::palette::Palette>::default(),
+            TunablesPlugin::<crate::squeeze::SqueezeTuning>::default(),
         ));
     }
 }
