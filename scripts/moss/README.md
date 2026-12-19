@@ -23,3 +23,7 @@ P6-13 corrections: `render-polish.py` writes the six hazard-specific takes to
 bakes matching clips. Fixed-coordinate story/demo takes in the older script are
 prototypes only. The game loads voices exclusively from `moss_lines.ron`; dynamic
 navigation remains text calculated from the generated survey and the last fix.
+
+Q290 and Q292 (the second dive): `render-q290.py` and `render-q292.py` write the "in reach" take and the three
+no-progress nudges to `out/moss-q290/` and `out/moss-q292/`; `render-q290-q292-clips.sh` renders their clips and
+bakes takes and clips (`render` or `bake` runs one half).

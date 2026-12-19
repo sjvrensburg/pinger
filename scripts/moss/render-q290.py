@@ -3,8 +3,7 @@
 
 Run with ~/venvs/echomimic/bin/python; the on-demand Qwen3-TTS service must
 be running. The take and its per-sentence manifest go under out/moss-q290/.
-Bake with scripts/moss/bake.sh recorder_in_reach out/moss-q290/game/recorder_in_reach.wav
-(no clip yet: the line is voiced over the still portrait).
+Clip and baking: scripts/moss/render-q290-q292-clips.sh.
 """
 import importlib.util
 from pathlib import Path

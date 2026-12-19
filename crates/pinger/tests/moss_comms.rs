@@ -18,7 +18,7 @@ use pinger::trench::CurrentSector;
 use pinger::tuning::Tuned;
 use pinger::vessel::Vessel;
 use pinger::{AppState, LaunchOptions};
-use pinger_agent_protocol::{GameEventKind, PilotAction, PilotCommand, TrimSetting};
+use pinger_agent_protocol::{GameEventKind, PilotAction, PilotCommand, PingKind, TrimSetting};
 use pinger_core::TrenchPos;
 use pinger_trench::shared_test_sector;
 use pinger_vessel::{MotionTuning, ResourceTuning};
@@ -243,6 +243,13 @@ fn set_o2(app: &mut App, pct: f64) {
     v.resources.o2_pct = pct;
 }
 
+fn said_line(app: &App, id: &str) -> (u64, String, String) {
+    said(app)
+        .into_iter()
+        .find(|(_, l, _)| l == id)
+        .expect("the line was said")
+}
+
 fn lines_said(app: &App) -> Vec<String> {
     said(app).into_iter().map(|(_, l, _)| l).collect()
 }
@@ -344,6 +351,43 @@ fn silent_running_on_an_old_fix_gets_no_navigation_nag() {
         });
     step_fixed(&mut app, 80 * HZ);
     assert!(!lines_said(&app).contains(&"no_progress".into()));
+}
+
+/// Q292: hanging over a recorder but well above it, pinging without coming
+/// down: Moss's nudge names the height, not the rock.
+#[test]
+fn hanging_high_over_a_recorder_moss_says_to_take_her_down() {
+    let mut app = launch();
+    step_fixed(&mut app, 14 * HZ);
+    // 20 m above the test sector's recorder B, 5 m to its west.
+    place(&mut app, TrenchPos::new(295.0, 350.0, 3072.0));
+    for _ in 0..5 {
+        act(
+            &mut app,
+            TrimSetting::default(),
+            PilotAction::Ping {
+                kind: PingKind::Tick,
+                aim_deg: None,
+            },
+        );
+        step_fixed(&mut app, 1);
+        app.world_mut()
+            .resource_mut::<PendingCommands>()
+            .set_pilot(PilotCommand::default());
+        step_fixed(&mut app, 20 * HZ);
+    }
+    let fix = app
+        .world()
+        .resource::<pinger::perception::Guidance>()
+        .fix
+        .clone()
+        .expect("a fix");
+    assert_eq!(fix.called.down_m, Some(20), "{:?}", fix.called);
+    let said = lines_said(&app);
+    assert!(said.contains(&"no_progress_high".into()), "{said:?}");
+    assert!(!said.contains(&"no_progress".into()), "{said:?}");
+    let (_, _, text) = said_line(&app, "no_progress_high");
+    assert!(text.contains("TAKE HER DOWN"), "{text}");
 }
 
 /// Q290: with a recorder inside the arm's reach Moss says so, once for the

@@ -21,7 +21,9 @@
 //! | [`MossTrigger::Co2Warning`] | CO2 warning: check the scrubber |
 //! | [`MossTrigger::Co2Critical`] | critical CO2: scrubber on and return |
 //! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
-//! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285) |
+//! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285), and none of the causes below |
+//! | [`MossTrigger::NoProgressHigh`] / [`MossTrigger::NoProgressLow`] | the same, with the last fix over a recorder (within `no_progress_over_m` on the ground) but `no_progress_height_m` or more above / below it (Q292) |
+//! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
 //!
@@ -83,8 +85,15 @@ pub enum MossTrigger {
     Co2Critical,
     /// The battery alarm lit.
     LowBattery,
-    /// No headway toward the called leg for `no_progress_s`.
+    /// No headway toward the called leg for `no_progress_s`, for no
+    /// reason Moss can name: check the approach.
     NoProgress,
+    /// No headway: over the recorder, but well above it (Q292).
+    NoProgressHigh,
+    /// No headway: over the recorder, but well below it (Q292).
+    NoProgressLow,
+    /// No headway: the range to the leg's end is opening (Q292).
+    NoProgressAway,
     /// The hull docked at the buoy.
     Extract,
     /// A hard hit knocked out a system (a fault lamp lit).
@@ -140,6 +149,18 @@ pub struct MossLines {
     /// so far, metres.
     #[serde(default = "default_no_progress_m")]
     pub no_progress_m: u32,
+    /// Q292: "over the recorder" for the height nudges: the fix within
+    /// this of it on the ground, metres.
+    #[serde(default = "default_no_progress_over_m")]
+    pub no_progress_over_m: u32,
+    /// Q292: the height nudges need the recorder this far below or above
+    /// the fix, metres.
+    #[serde(default = "default_no_progress_height_m")]
+    pub no_progress_height_m: u32,
+    /// Q292: "heading away": the called distance this much longer than
+    /// its best so far, metres.
+    #[serde(default = "default_no_progress_away_m")]
+    pub no_progress_away_m: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
     /// Silent idle loops between lines (Q287; presentation only).
@@ -178,6 +199,32 @@ fn default_no_progress_s() -> u32 {
 
 fn default_no_progress_m() -> u32 {
     8
+}
+
+fn default_no_progress_over_m() -> u32 {
+    20
+}
+
+fn default_no_progress_height_m() -> u32 {
+    10
+}
+
+fn default_no_progress_away_m() -> u32 {
+    15
+}
+
+/// Why there is no headway on the called leg (Q292), from what the last
+/// fix shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stuck {
+    /// Over the recorder but well above it.
+    High,
+    /// Over the recorder but well below it.
+    Low,
+    /// The range is opening.
+    Away,
+    /// None of these: the approach itself.
+    Approach,
 }
 
 /// A line being said.
@@ -233,6 +280,9 @@ pub struct MossInputs {
     pub battery: Option<Severity>,
     /// The leg Moss has called and its distance from the fix, metres.
     pub leg: Option<(u32, f32)>,
+    /// On a recorder leg: how far the recorder lies below the fix, metres
+    /// (negative: above it), as called (Q291).
+    pub leg_down_m: Option<i32>,
     /// The hull is docked at the buoy.
     pub docked: bool,
     /// System fault lamps lit (sonar, thrusters, scrubber).
@@ -328,7 +378,7 @@ impl MossComms {
         let low_battery = self.last_battery.is_none() && inp.battery.is_some();
         let extract = inp.docked && !self.last_docked;
         let knock = inp.faults > self.last_faults;
-        let no_progress = self.headway(tick, &inp, more_aboard, lines);
+        let stuck = self.headway(tick, &inp, more_aboard, lines);
         self.last_link = Some(inp.link);
         self.last_aboard = Some(inp.aboard);
         self.last_o2 = inp.o2_pct;
@@ -370,7 +420,10 @@ impl MossComms {
             MossTrigger::Co2Warning => co2_warning,
             MossTrigger::Co2Critical => co2_critical,
             MossTrigger::LowBattery => low_battery,
-            MossTrigger::NoProgress => no_progress,
+            MossTrigger::NoProgress => stuck == Some(Stuck::Approach),
+            MossTrigger::NoProgressHigh => stuck == Some(Stuck::High),
+            MossTrigger::NoProgressLow => stuck == Some(Stuck::Low),
+            MossTrigger::NoProgressAway => stuck == Some(Stuck::Away),
             MossTrigger::Extract => extract,
             MossTrigger::Knock => knock,
         };
@@ -414,18 +467,27 @@ impl MossComms {
         None
     }
 
-    /// Track headway on the called leg; true when there has been none for
-    /// `no_progress_s` (the window then starts again). A new leg, a
+    /// Track headway on the called leg; the cause when there has been none
+    /// for `no_progress_s` (the window then starts again). A new leg, a
     /// recovery or the link being down counts as headway: Moss judges only
-    /// what he can see.
-    fn headway(&mut self, tick: u64, inp: &MossInputs, recovered: bool, lines: &MossLines) -> bool {
-        let Some((leg, dist)) = inp
+    /// what he can see. On a recorder leg the height counts (Q292): coming
+    /// down onto a recorder is headway, and hanging over it is not.
+    fn headway(
+        &mut self,
+        tick: u64,
+        inp: &MossInputs,
+        recovered: bool,
+        lines: &MossLines,
+    ) -> Option<Stuck> {
+        let Some((leg, ground)) = inp
             .leg
             .filter(|_| inp.link && !inp.docked && !inp.threat_heard)
         else {
             self.headway = None;
-            return false;
+            return None;
         };
+        let down = inp.leg_down_m.map(|d| d as f32);
+        let dist = down.map_or(ground, |d| ground.hypot(d));
         let fresh = match self.headway {
             Some((l, best, _)) if l == leg && !recovered => {
                 dist < best - lines.no_progress_m as f32
@@ -434,16 +496,21 @@ impl MossComms {
         };
         if fresh {
             self.headway = Some((leg, dist, tick));
-            return false;
+            return None;
         }
-        let Some((l, best, since)) = self.headway else {
-            return false;
-        };
-        if tick.saturating_sub(since) >= secs(lines.no_progress_s) {
-            self.headway = Some((l, best.min(dist), tick));
-            return true;
+        let (l, best, since) = self.headway?;
+        if tick.saturating_sub(since) < secs(lines.no_progress_s) {
+            return None;
         }
-        false
+        self.headway = Some((l, best.min(dist), tick));
+        let over = ground <= lines.no_progress_over_m as f32;
+        let height = lines.no_progress_height_m as f32;
+        Some(match down {
+            Some(d) if over && d >= height => Stuck::High,
+            Some(d) if over && d <= -height => Stuck::Low,
+            _ if dist >= best + lines.no_progress_away_m as f32 => Stuck::Away,
+            _ => Stuck::Approach,
+        })
     }
 
     fn start(&mut self, line: usize, tick: u64, lines: &MossLines) {
@@ -471,7 +538,10 @@ fn relevant(trigger: MossTrigger, inp: &MossInputs) -> bool {
         MossTrigger::AirCritical => inp.air.is_some_and(|s| s >= Severity::Critical),
         MossTrigger::Co2Warning => inp.co2 == Some(Severity::Warning),
         MossTrigger::Co2Critical => inp.co2.is_some_and(|s| s >= Severity::Critical),
-        MossTrigger::NoProgress => inp.leg.is_some() && !inp.threat_heard,
+        MossTrigger::NoProgress
+        | MossTrigger::NoProgressHigh
+        | MossTrigger::NoProgressLow
+        | MossTrigger::NoProgressAway => inp.leg.is_some() && !inp.threat_heard,
         MossTrigger::RecorderInReach => inp.in_reach && !inp.threat_heard,
         _ => !routine(trigger) || !inp.threat_heard,
     }
@@ -486,6 +556,9 @@ fn routine(trigger: MossTrigger) -> bool {
             | MossTrigger::LinkBack
             | MossTrigger::AirHalf
             | MossTrigger::NoProgress
+            | MossTrigger::NoProgressHigh
+            | MossTrigger::NoProgressLow
+            | MossTrigger::NoProgressAway
     )
 }
 
@@ -527,6 +600,16 @@ pub(super) fn derive_moss(
             })
         })
     };
+    let called = guidance
+        .as_deref()
+        .and_then(|g| g.fix.as_ref())
+        // A stale fix says nothing about current progress. Nor is
+        // deliberately drifting with the thrusters off a failed approach.
+        .filter(|f| f.link && f.fix_age_s(t) < guidance_tuning.0.stale_s)
+        .filter(|_| {
+            hud.as_deref()
+                .is_some_and(|h| h.systems.thrusters == SwitchLamp::On)
+        });
     let inp = MossInputs {
         link: !dropout.active(t),
         aboard: recorders.as_deref().map_or(0, RecorderState::aboard),
@@ -553,17 +636,8 @@ pub(super) fn derive_moss(
             })
         }),
         battery: hud.as_deref().and_then(|h| h.warning(WarningKind::Battery)),
-        leg: guidance
-            .as_deref()
-            .and_then(|g| g.fix.as_ref())
-            // A stale fix says nothing about current progress. Nor is
-            // deliberately drifting with the thrusters off a failed approach.
-            .filter(|f| f.link && f.fix_age_s(t) < guidance_tuning.0.stale_s)
-            .filter(|_| {
-                hud.as_deref()
-                    .is_some_and(|h| h.systems.thrusters == SwitchLamp::On)
-            })
-            .map(|f| (f.leg, f.called.distance_m as f32)),
+        leg: called.map(|f| (f.leg, f.called.distance_m as f32)),
+        leg_down_m: called.and_then(|f| f.called.down_m),
         docked: recorders.as_deref().is_some_and(|r| r.dock_ticks > 0),
         faults: hud.as_deref().map_or(0, |h| {
             [
@@ -627,6 +701,9 @@ mod tests {
             MossTrigger::Co2Critical,
             MossTrigger::LowBattery,
             MossTrigger::NoProgress,
+            MossTrigger::NoProgressHigh,
+            MossTrigger::NoProgressLow,
+            MossTrigger::NoProgressAway,
             MossTrigger::Extract,
             MossTrigger::Knock,
         ] {
@@ -1032,6 +1109,45 @@ mod tests {
             })
             .collect();
         assert!(said.is_empty(), "{said:?}");
+        // Q292: over a recorder but 20 m above it, pinging without coming
+        // down: he says so. The same from below.
+        for (down, want) in [(20, "no_progress_high"), (-15, "no_progress_low")] {
+            let mut m = MossComms::new(1_000_000);
+            let hanging = MossInputs {
+                leg_down_m: Some(down),
+                ..on_leg(1, 10.0)
+            };
+            assert_eq!(run(&mut m, 1, window + 1, hanging, &l), [want]);
+        }
+        // Coming down onto it is headway, though the ground distance holds.
+        let mut m = MossComms::new(1_000_000);
+        let said: Vec<_> = (1..=2 * window)
+            .filter_map(|t| {
+                let down = 60 - (t / (5 * HZ)) as i32;
+                let inp = MossInputs {
+                    leg_down_m: Some(down.max(0)),
+                    ..on_leg(1, 10.0)
+                };
+                m.step(t, inp, &l).map(|s| s.id.clone())
+            })
+            .collect();
+        assert!(said.is_empty(), "{said:?}");
+        // Level with it and close, but not closing: the approach itself.
+        let mut m = MossComms::new(1_000_000);
+        let level = MossInputs {
+            leg_down_m: Some(5),
+            ..on_leg(1, 15.0)
+        };
+        assert_eq!(run(&mut m, 1, window + 1, level, &l), ["no_progress"]);
+        // The range opening: he says the sub is heading the wrong way.
+        let mut m = MossComms::new(1_000_000);
+        let said: Vec<_> = (1..=window + 1)
+            .filter_map(|t| {
+                let d = 60.0 + 0.5 * (t / HZ) as f32;
+                m.step(t, on_leg(1, d), &l).map(|s| s.id.clone())
+            })
+            .collect();
+        assert_eq!(said, ["no_progress_away"]);
         // A new leg is headway too.
         let mut m = MossComms::new(1_000_000);
         let half = window / 2;

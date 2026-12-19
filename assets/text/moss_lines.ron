@@ -14,7 +14,11 @@
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
 // impact felt), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
 // alarm lighting / going critical; CO2 has its own scrubber advice), LowBattery (the battery alarm),
-// NoProgress (the called leg no no_progress_m shorter for no_progress_s),
+// NoProgress (the called leg no no_progress_m shorter for no_progress_s;
+// Q292: NoProgressHigh / NoProgressLow instead when the fix is within
+// no_progress_over_m of a recorder on the ground but no_progress_height_m
+// or more above / below it, NoProgressAway when the called distance is
+// no_progress_away_m or more longer than its best),
 // Extract (docked at the buoy), Knock (a fault lamp lit by a hard hit). Q285,
 // Q286, P6-03.
 // ms: the take's length. frames: the clip's frames (0: no clip).
@@ -29,6 +33,12 @@
     air_half_pct: 50,
     no_progress_s: 75,
     no_progress_m: 8,
+    // Q292: what the nudge says. Over a recorder (the fix within 20 m of it
+    // on the ground) but 10 m or more off in height; or heading away (the
+    // called distance 15 m or more longer than its best).
+    no_progress_over_m: 20,
+    no_progress_height_m: 10,
+    no_progress_away_m: 15,
     lines: [
         (
             id: "co2_critical",
@@ -92,7 +102,7 @@
             trigger: RecorderInReach,
             text: "YOU'RE ON IT. HOLD HER STILL AND USE THE ARM.",
             ms: 3034,
-            frames: 0,
+            frames: 29,
             priority: 1,
             cooldown_s: 90,
         ),
@@ -155,6 +165,36 @@
             text: "CHECK YOUR APPROACH ON THE SCOPE AND FATHOMETER. DON'T FORCE HER THROUGH ROCK.",
             ms: 4235,
             frames: 42,
+            priority: 1,
+            cooldown_s: 150,
+        ),
+        // Q292: the nudge names its cause when the last fix shows one. On
+        // the lead's second dive "DON'T FORCE HER THROUGH ROCK" came twice
+        // while the sub hung 15-20 m above the recorder.
+        (
+            id: "no_progress_high",
+            trigger: NoProgressHigh,
+            text: "YOU'RE OVER IT, BUT HIGH. TAKE HER DOWN.",
+            ms: 2863,
+            frames: 28,
+            priority: 1,
+            cooldown_s: 150,
+        ),
+        (
+            id: "no_progress_low",
+            trigger: NoProgressLow,
+            text: "YOU'RE UNDER IT. BRING HER UP.",
+            ms: 1922,
+            frames: 18,
+            priority: 1,
+            cooldown_s: 150,
+        ),
+        (
+            id: "no_progress_away",
+            trigger: NoProgressAway,
+            text: "YOU'RE HEADING THE WRONG WAY. COME ABOUT AND FOLLOW MY CALL.",
+            ms: 3376,
+            frames: 32,
             priority: 1,
             cooldown_s: 150,
         ),
