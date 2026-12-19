@@ -24,9 +24,8 @@ screen to the debrief using only the fair channel. The automated playtest report
 
 
 **Next up (lead, 2026-12-19, after the first dive), in order:**
-1. **Merge the closing-in branch** (`p6/Q288-closing-in`: vignette with CO2, dimming with the battery,
-   condensation in the cold, creaks with hull damage, and the recorded breath loops the lead picked and approved
-   by ear). Full gate incl. GPU tests is green; it merges when the release agent suite is.
+1. ~~Merge the closing-in branch~~ **done** (04d92c3): vignette, dimming, condensation, damage creaks and the
+   recorded breath loops (Q288). Gate incl. GPU and the release agent suite (19/19) green.
 2. **The lead's second dive** with everything from the first dive's feedback in: the air clock (Q284), Moss's
    hurry, bump and knock lines (Q285, Q286), crash damage and system knocks (Q286), Moss's idle loops (Q287), the
    close range first and the closing-in effects (Q288). Done with the first dive: the retrim fix.
