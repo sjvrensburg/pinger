@@ -147,8 +147,8 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
     let motion = MotionTuning::default();
     let resources = ResourceTuning::default();
 
-    // Silent running at full lever: a crawl into the wall. Crawl is above
-    // the new 0.5 m/s threshold, so it costs a little hull.
+    // Silent running at full lever: a crawl into the wall. Crawl is below
+    // the 0.9 m/s threshold (Q286): scrapes, no hull damage.
     let crawl = drive(
         PilotCommand {
             throttle: 1.0,
@@ -169,20 +169,16 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
             "{hit:?}"
         );
     }
-    // Crawl scrapes cost very little: at most 2 % per hit.
-    assert!(
-        (100.0 - crawl.hull_pct) < 2.0 * crawl.impacts.len() as f64,
-        "crawl scrapes cost very little"
-    );
+    assert_eq!(crawl.hull_pct, 100.0, "crawl scrapes are free");
     assert_thuds_match(&crawl);
     let first = crawl.impacts[0];
     assert!(first.normal.y < -0.9, "the north wall: {:?}", first.normal);
-    // Felt as a damaging hit on the bow (the new threshold makes crawl hurt).
+    // Felt as a scrape on the bow.
     let felt = crawl.first_obs.last.expect("felt");
     assert_eq!(crawl.first_obs.count, 1);
     assert_eq!(felt.tick, first.tick);
     assert_eq!(felt.speed_mps, first.speed);
-    assert_eq!(felt.severity, ImpactSeverity::Damaging);
+    assert_eq!(felt.severity, ImpactSeverity::Scrape);
     assert_eq!(felt.side, ImpactSide::Bow);
     assert_eq!(crawl.obs.count as usize, crawl.impacts.len());
     let last = crawl.impacts.last().expect("one");

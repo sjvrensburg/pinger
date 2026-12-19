@@ -45,13 +45,12 @@
     heat_loss_tau_s: 300.0,
     // Heater warming rate, °C per second (must beat the loss at the setpoint to hold it).
     heater_c_per_s: 0.1,
-    // Impacts at or below this normal speed do no damage, m/s. A scrape at
-    // crawl speed (≈ 0.86 m/s) costs nothing; a full-speed ram (3 m/s) costs
-    // about 17.5 % hull.
-    impact_threshold_mps: 0.5,
-    // Impact damage, percent per (m/s)² above the threshold. 2.0 · (3² − 0.5²)
-    // ≈ 17.5 % at the 3.0 m/s top speed.
-    impact_damage_pct_per_mps2: 2.0,
+    // Impacts at or below this normal speed do no damage, m/s (Q286). Just above the crawl
+    // (≈ 0.86 m/s), so a silent-running scrape stays free.
+    impact_threshold_mps: 0.9,
+    // Impact damage, percent per (m/s)²: `· (v² − threshold²)`. A full-speed ram (3 m/s) costs
+    // 1.6 · (9 − 0.81) ≈ 13 % hull; half speed (1.5 m/s) ≈ 2.3 %.
+    impact_damage_pct_per_mps2: 1.6,
     // Depth rating, m (upgrades raise it).
     depth_rating_m: 3150.0,
     // Hull loss per second at a depth 100 % beyond the rating, percent (scales linearly with `(z −

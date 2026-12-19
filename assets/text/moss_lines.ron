@@ -14,7 +14,8 @@
 // impact felt), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
 // or CO2 alarm lighting / going critical), LowBattery (the battery alarm),
 // NoProgress (the called leg no no_progress_m shorter for no_progress_s),
-// Extract (docked at the buoy). Q285, Q286, P6-03.
+// Extract (docked at the buoy), Knock (a fault lamp lit by a hard hit). Q285,
+// Q286, P6-03.
 // ms: the take's length. frames: the clip's frames (0: no clip).
 // priority: a higher one cuts in on a lower one; otherwise it waits up to
 // pending_max_s. cooldown_s: least time before the same line again.
@@ -144,6 +145,15 @@
             frames: 28,
             priority: 2,
             once_per_dive: true,
+        ),
+        (
+            id: "knock",
+            trigger: Knock,
+            text: "THAT KNOCKED SOMETHING LOOSE. CHECK YOUR BOARD.",
+            ms: 2536,
+            frames: 24,
+            priority: 3,
+            cooldown_s: 20,
         ),
     ],
     // Q287: silent idle loops between lines (presentation only), one every

@@ -432,10 +432,10 @@ impl Default for ResourceTuning {
             heater_setpoint_c: 14.0,
             heat_loss_tau_s: 300.0,
             heater_c_per_s: 0.1,
-
-            impact_threshold_mps: 0.5,
-            // 2.0 · (3² − 0.5²) ≈ 17.5 % at the 3.0 m/s top speed.
-            impact_damage_pct_per_mps2: 2.0,
+            // Just above the crawl, so a silent-running scrape stays free (Q286).
+            impact_threshold_mps: 0.9,
+            // 1.6 · (3² − 0.9²) ≈ 13.1 % at the 3.0 m/s top speed.
+            impact_damage_pct_per_mps2: 1.6,
             depth_rating_m: 3150.0,
             depth_stress_pct_per_s: 5.0,
             knock_min_mps: 1.5,
@@ -1557,16 +1557,21 @@ mod tests {
     fn impact_damage_has_a_threshold_and_grows_with_v_squared() {
         let tuning = t();
         let motion = MotionTuning::default();
-        // At or below the threshold (0.5 m/s) there is no damage.
-        assert_eq!(tuning.impact_damage(0.5), 0.0);
+        // At or below the threshold (0.9 m/s, above the crawl) there is no damage.
+        assert_eq!(tuning.impact_damage(0.9), 0.0);
+        assert_eq!(tuning.impact_damage(0.86), 0.0);
         assert_eq!(tuning.impact_damage(0.3), 0.0);
         assert_eq!(tuning.impact_damage(f32::NAN), 0.0);
         // A full-speed ram: 10–20 %.
         let ram = tuning.impact_damage(motion.top_speed());
         assert!((10.0..=20.0).contains(&ram), "{ram}");
-        assert_abs_diff_eq!(ram, 17.5, epsilon = 1e-3);
+        assert_abs_diff_eq!(ram, 13.104, epsilon = 1e-3);
         // ∝ v² above the threshold.
-        assert_abs_diff_eq!(tuning.impact_damage(2.0), 2.0 * 3.75, epsilon = 1e-4);
+        assert_abs_diff_eq!(
+            tuning.impact_damage(2.0),
+            1.6 * (4.0 - 0.81),
+            epsilon = 1e-4
+        );
         // Through step.
         let mut s = ResourceState::new(&tuning);
         let ev = step(
@@ -1578,7 +1583,7 @@ mod tests {
             &tuning,
             DT,
         );
-        assert_abs_diff_eq!(s.hull_pct, 82.5, epsilon = 1e-3);
+        assert_abs_diff_eq!(s.hull_pct, 86.896, epsilon = 1e-3);
         assert!(ev.is_empty());
     }
 

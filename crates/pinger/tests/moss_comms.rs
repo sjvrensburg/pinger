@@ -268,27 +268,32 @@ fn moss_calls_the_air_at_half_and_at_the_warning() {
     );
 }
 
-/// Q286: a bump into the chamber wall gets a word from Moss.
-#[test]
-fn moss_remarks_on_a_bump() {
+/// Into the chamber's north wall at `throttle`; the lines Moss said.
+fn hit_the_wall(throttle: f32) -> Vec<String> {
     let mut app = launch();
     step_fixed(&mut app, 14 * HZ);
     app.world_mut()
         .resource_mut::<PendingCommands>()
         .set_pilot(PilotCommand {
-            throttle: 1.0,
+            throttle,
             ..Default::default()
         });
     run_until(
         &mut app,
         |w| w.resource::<pinger::perception::ImpactObservation>().count > 0,
-        60 * HZ,
+        90 * HZ,
     )
     .expect("the sub reaches the wall");
     step_fixed(&mut app, 2);
-    assert!(
-        lines_said(&app).iter().any(|l| l == "bump"),
-        "{:?}",
-        lines_said(&app)
-    );
+    lines_said(&app)
+}
+
+/// Q286: a bump into the chamber wall gets a word from Moss; a ram that
+/// knocks out a system gets the knock line instead.
+#[test]
+fn moss_remarks_on_a_bump_and_on_a_knock() {
+    // About 1.3 m/s: below the 1.5 m/s knock.
+    assert_eq!(hit_the_wall(0.2), ["dive_start", "bump"]);
+    // Full speed: the bow hits, the sonar is knocked out.
+    assert_eq!(hit_the_wall(1.0), ["dive_start", "knock"]);
 }

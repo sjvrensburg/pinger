@@ -616,10 +616,12 @@ mod tests {
         assert_eq!(alerts[3].value, "! CO2 CRITICAL");
         assert_eq!(alerts[6].value, "! OVER DEPTH");
         assert_eq!(alerts[7].value, "IMPACT STBD");
-        assert!(alerts
-            .iter()
-            .filter(|l| !l.value.is_empty())
-            .all(|l| l.tone == Tone::Danger));
+        assert!(
+            alerts
+                .iter()
+                .filter(|l| !l.value.is_empty())
+                .all(|l| l.tone == Tone::Danger)
+        );
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
         assert_eq!(sys[3].value, "||... T S");

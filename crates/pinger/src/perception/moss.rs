@@ -20,6 +20,7 @@
 //! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
 //! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
+//! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
 //!
 //! Moss is heard only while the link is up: a line in progress is cut when
 //! the link drops, and lines that come up meanwhile are dropped (except
@@ -77,6 +78,8 @@ pub enum MossTrigger {
     NoProgress,
     /// The hull docked at the buoy.
     Extract,
+    /// A hard hit knocked out a system (a fault lamp lit).
+    Knock,
 }
 
 /// One line. See `assets/text/moss_lines.ron`.
@@ -217,6 +220,8 @@ pub struct MossInputs {
     pub leg: Option<(u32, f32)>,
     /// The hull is docked at the buoy.
     pub docked: bool,
+    /// System fault lamps lit (sonar, thrusters, scrubber).
+    pub faults: u8,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -241,6 +246,7 @@ pub struct MossComms {
     last_air: Option<Severity>,
     last_battery: Option<Severity>,
     last_docked: bool,
+    last_faults: u8,
     /// Headway on the called leg: (leg, best distance, tick of the last
     /// headway).
     headway: Option<(u32, f32, u64)>,
@@ -303,6 +309,7 @@ impl MossComms {
             && inp.air.is_some_and(|a| a >= Severity::Critical);
         let low_battery = self.last_battery.is_none() && inp.battery.is_some();
         let extract = inp.docked && !self.last_docked;
+        let knock = inp.faults > self.last_faults;
         let no_progress = self.headway(tick, &inp, more_aboard, lines);
         self.last_link = Some(inp.link);
         self.last_aboard = Some(inp.aboard);
@@ -310,6 +317,7 @@ impl MossComms {
         self.last_air = inp.air;
         self.last_battery = inp.battery;
         self.last_docked = inp.docked;
+        self.last_faults = inp.faults;
 
         // The line ends, or the link cuts it.
         if self
@@ -338,6 +346,7 @@ impl MossComms {
             MossTrigger::LowBattery => low_battery,
             MossTrigger::NoProgress => no_progress,
             MossTrigger::Extract => extract,
+            MossTrigger::Knock => knock,
         };
         // The highest-priority line that fired and may be said (first wins ties).
         let mut best: Option<usize> = None;
@@ -480,6 +489,16 @@ pub(super) fn derive_moss(
             .and_then(|g| g.fix.as_ref())
             .map(|f| (f.leg, f.called.distance_m as f32)),
         docked: recorders.as_deref().is_some_and(|r| r.dock_ticks > 0),
+        faults: hud.as_deref().map_or(0, |h| {
+            [
+                WarningKind::SonarFault,
+                WarningKind::ThrusterFault,
+                WarningKind::ScrubberFault,
+            ]
+            .into_iter()
+            .filter(|k| h.warning(*k).is_some())
+            .count() as u8
+        }),
     };
     let fallback;
     let lines = match text.as_deref() {
@@ -530,6 +549,7 @@ mod tests {
             MossTrigger::LowBattery,
             MossTrigger::NoProgress,
             MossTrigger::Extract,
+            MossTrigger::Knock,
         ] {
             assert!(l.lines.iter().any(|x| x.trigger == t), "{t:?}");
         }
@@ -781,5 +801,18 @@ mod tests {
         let mut said = run(&mut m, 1, window, down, &l);
         said.extend(run(&mut m, window + 1, window + 10, on_leg(1, 60.0), &l));
         assert_eq!(said, ["link_back"]);
+    }
+
+    #[test]
+    fn a_knock_beats_the_bump_it_came_with() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        run(&mut m, 1, 5, up(), &l);
+        let knocked = MossInputs {
+            hit: true,
+            faults: 1,
+            ..up()
+        };
+        assert_eq!(run(&mut m, 6, 6, knocked, &l), ["knock"]);
     }
 }
