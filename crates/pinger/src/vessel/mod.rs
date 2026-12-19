@@ -171,6 +171,7 @@ impl Vessel {
         ])
         .write_bool(s.cavitating)
         .write_bool(s.in_contact)
+        .write_bool(s.depth_hold)
         .write_u64(trim_code(s.trim));
         self.resources.hash_into(h);
         self.noise.hash_into(h);

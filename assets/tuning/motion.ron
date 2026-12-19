@@ -43,6 +43,14 @@
     trim_offset: 0.1,
     // Ballast pump rate, fill per second (multiplied by the cold factor).
     pump_rate: 0.08,
+    // Depth hold (Q293): with the trim lever at neutral the trim computer
+    // brakes vertical motion, the pumps' target this much fill against each
+    // m/s (at most trim_offset). From the lever's full vertical speed the
+    // sub stops in about 2 m and 3 s; coasting took over 5 m. 0: no brake.
+    hold_gain: 0.4,
+    // The hold rests within this vertical speed, m/s: a sub at rest runs
+    // no pumps (pump flow is noise).
+    hold_deadband_mps: 0.03,
     // Fill vented at once by a blow (compressed air: loud).
     blow_delta: 0.15,
     // Fill taken on at once by a flood (vents open: loud).

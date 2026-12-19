@@ -74,6 +74,13 @@ pub struct MotionTuning {
     pub trim_offset: f32,
     /// Ballast pump rate, fill per second (multiplied by the cold factor).
     pub pump_rate: f32,
+    /// Depth hold (Q293): with the trim lever at neutral, the pumps' target
+    /// is this much fill against each m/s of vertical speed (at most
+    /// `trim_offset`). 0: no brake, the sub coasts on drag alone.
+    pub hold_gain: f32,
+    /// The depth hold rests while the vertical speed is within this, m/s,
+    /// so a sub at rest runs no pumps (pump flow is noise).
+    pub hold_deadband_mps: f32,
     /// Fill vented at once by a blow (compressed air: loud).
     pub blow_delta: f32,
     /// Fill taken on at once by a flood (vents open: loud).
@@ -148,6 +155,8 @@ impl Default for MotionTuning {
             neutral_fill_per_m: 1.0e-4,
             trim_offset: 0.1,
             pump_rate: 0.08,
+            hold_gain: 0.4,
+            hold_deadband_mps: 0.03,
             blow_delta: 0.15,
             flood_delta: 0.15,
 
@@ -279,6 +288,8 @@ impl MotionTuning {
             ("max_yaw_rate_deg_s", self.max_yaw_rate_deg_s),
             ("yaw_response_s", self.yaw_response_s),
             ("neutral_fill_per_m", self.neutral_fill_per_m),
+            ("hold_gain", self.hold_gain),
+            ("hold_deadband_mps", self.hold_deadband_mps),
             ("impact_min_speed", self.impact_min_speed),
             ("contact_skin_m", self.contact_skin_m),
         ];

@@ -512,10 +512,18 @@ fn wrap_deg(d: f32) -> f32 {
 /// point, rough distance, depth), the compass, the depth gauge, the speed
 /// log and the cargo lamps. It Ticks whenever the fix is `ping_every_s`
 /// old, flies along the called point, works the arm at a recorder and holds
-/// still at the buoy. It never looks at the scope. Returns the legs it was
+/// still at the buoy. It never looks at the scope; jammed against rock it
+/// backs out and goes round a little to one side. Returns the legs it was
 /// called.
 fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<GuidanceFrame> {
     const STEP: u64 = 6;
+    // Full ahead and not moving for this long: jammed. Then astern for
+    // ESCAPE_BACK_S, and on for ESCAPE_AROUND_S steering ESCAPE_DEG to one
+    // side of the call.
+    const JAMMED_S: u64 = 3;
+    const ESCAPE_BACK_S: u64 = 3;
+    const ESCAPE_AROUND_S: u64 = 6;
+    const ESCAPE_DEG: f32 = 25.0;
     let levers = |throttle: f32, yaw: f32, trim: TrimSetting| PilotCommand {
         throttle,
         yaw,
@@ -530,6 +538,11 @@ fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<Guida
     let mut leg_start = (0.0f32, 1.0f32);
     // The depth gauge a second ago, for the rate of descent.
     let mut depths: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
+    // Jammed against rock (full ahead, the speed log at nothing): how long
+    // for, and the way out being flown: (until tick, heading offset).
+    let mut jammed_ticks = 0u64;
+    let mut escape: Option<(u64, f32)> = None;
+    let mut escape_side = 1.0f32;
     for _ in 0..max_s * HZ / STEP {
         let obs = s.observe();
         if obs.screen != "dive" {
@@ -609,7 +622,21 @@ fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<Guida
         } else {
             TrimSetting::Neutral
         };
-        let off = wrap_deg(f32::from(g.bearing_deg) - f32::from(hud.heading_deg));
+        // Blind, it sometimes noses into a pocket of the wall and sits
+        // there. As a pilot would: back out, then go round it a little to
+        // one side, the other side next time.
+        if escape.is_some_and(|(until, _)| obs.tick >= until) {
+            escape = None;
+        }
+        if let Some((until, _)) = escape
+            && until - obs.tick > ESCAPE_AROUND_S * HZ
+        {
+            s.act(levers(-0.6, 0.0, trim));
+            s.step(STEP);
+            continue;
+        }
+        let around = escape.map_or(0.0, |(_, side)| side * ESCAPE_DEG);
+        let off = wrap_deg(f32::from(g.bearing_deg) + around - f32::from(hud.heading_deg));
         let depth_off = (depth_goal - hud.depth_m).abs();
         let mut v_want = (0.3 * h).min(2.2);
         if depth_off > 2.0 {
@@ -628,6 +655,19 @@ fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<Guida
         } else {
             (off / 25.0).clamp(-1.0, 1.0)
         };
+        if throttle > 0.4 && hud.speed_mps.abs() < 0.15 {
+            jammed_ticks += STEP;
+        } else {
+            jammed_ticks = 0;
+        }
+        if jammed_ticks >= JAMMED_S * HZ && escape.is_none() {
+            escape = Some((
+                obs.tick + (ESCAPE_BACK_S + ESCAPE_AROUND_S) * HZ,
+                escape_side,
+            ));
+            escape_side = -escape_side;
+            jammed_ticks = 0;
+        }
         let mut cmd = levers(throttle, yaw, trim);
         cmd.actions = ping;
         s.act(cmd);

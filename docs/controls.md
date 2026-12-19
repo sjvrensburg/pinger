@@ -138,8 +138,11 @@ Notes:
 * **Trim** has three notches: positive, neutral, negative. Moving the lever
   re-calibrates "neutral" at the current depth; the `Retrim` action does that without
   moving it (open question Q15). The `T` key sends both: the lever back to neutral and `Retrim`, so it
-  holds the depth you are at whatever the lever was (2026-12-19). Blow and flood shift the calibration with
-  them, so a flooded sub keeps sinking quietly until you re-trim.
+  holds the depth you are at whatever the lever was (2026-12-19). **Neutral is "stop here"** (Q293): with the
+  lever at neutral the trim computer brakes any vertical motion with the pumps, so from a full climb or descent
+  the sub stops in about 2 m and 3 s and stays there (it used to coast 5 m and creep on). The braking is pump
+  work and is heard like any other; at rest the pumps are quiet. Blow and flood shift the calibration with
+  them and switch the brake off, so a flooded sub keeps sinking quietly until you re-trim.
 * **Silent running** caps the throttle at a crawl (`crawl_fraction` in
   `assets/tuning/motion.ron`), so the propeller never cavitates.
 * Toggles act on press; holding a button does not repeat it. A held ping key

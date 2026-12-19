@@ -44,11 +44,18 @@
 //!   [`MotionInput::retrim`] is set. The pumps' target is
 //!   `neutral_trim + offset` with offset `−trim_offset` / `0` / `+trim_offset`
 //!   for positive / neutral / negative trim.
-//! * **Drift and "corrected once".** A sub that enters neutral while still
-//!   moving coasts on a few metres past the calibration depth and then creeps
-//!   on, faster as it goes. One correction (a single `retrim` once it has
-//!   settled, or any lever change) re-calibrates at the depth it has reached,
-//!   and from there it holds within a metre for minutes.
+//! * **Depth hold (Q293).** With the lever at neutral the trim computer
+//!   brakes: while the sub moves vertically faster than `hold_deadband_mps`
+//!   it keeps calibrating to the depth it is passing and sets the pumps'
+//!   target `hold_gain · v_z` fill against the motion (at most
+//!   `trim_offset`). So neutral means "stop here": from the lever's full
+//!   vertical speed the sub stops in about 2 m and 3 s, where coasting on
+//!   drag alone took over 5 m and 18 s (the lead's second dive: 19 retrims
+//!   near a recorder whose reach is 6 m). The braking is pump work, so it is
+//!   heard like any other. Inside the deadband the pumps rest, and the sub
+//!   holds within a metre for minutes; over longer the unstable balance
+//!   still creeps and a `retrim` corrects it. `hold_gain` 0 switches the
+//!   brake off (the lever then only calibrates, as before Q293).
 //! * **Pumps** move `b` toward the target at `pump_rate · cold_factor` fill/s.
 //!   They are noisy while moving: [`VesselState::pump_flow`] is their signed
 //!   rate (fill/s, positive = taking water on) averaged over the last step.
@@ -56,7 +63,10 @@
 //!   loud burst, reported in [`StepEvents`]). They shift `neutral_trim` by the
 //!   same amount, so the pumps do not quietly undo them: after a flood the
 //!   sub stays heavy and sinks silently (the GDD's thermocline drop) until
-//!   the pilot re-trims, which runs the (loud) pumps back.
+//!   the pilot re-trims, which runs the (loud) pumps back. For the same
+//!   reason they switch the depth hold off
+//!   ([`depth_hold`](VesselState::depth_hold)) until the next calibration
+//!   (a lever change or a `retrim`).
 //!
 //! # Cold
 //! The hull temperature belongs to the resources model (P2-06). `step` takes
@@ -119,6 +129,9 @@ pub struct VesselState {
     pub neutral_trim: f32,
     /// The trim lever position seen last step (changes re-calibrate).
     pub trim: TrimState,
+    /// Whether the neutral lever brakes vertical motion (Q293, module
+    /// docs): on from every calibration, off from a blow or a flood.
+    pub depth_hold: bool,
     /// Pump flow over the last step, fill per second, positive = flooding.
     /// Non-zero means the pumps ran (noisy).
     pub pump_flow: f32,
@@ -147,6 +160,7 @@ impl VesselState {
             ballast: neutral,
             neutral_trim: neutral,
             trim: TrimState::Neutral,
+            depth_hold: true,
             pump_flow: 0.0,
             in_contact: false,
         }
@@ -163,9 +177,23 @@ impl VesselState {
         self.heading.to_degrees()
     }
 
+    /// Whether the depth hold is braking now (Q293): the lever at neutral,
+    /// the hold on, and the sub moving vertically faster than the deadband.
+    pub fn braking(&self, tuning: &MotionTuning) -> bool {
+        self.trim == TrimState::Neutral
+            && self.depth_hold
+            && tuning.hold_gain > 0.0
+            && self.vel.z.abs() > tuning.hold_deadband_mps
+    }
+
     /// The fill the pumps are driving toward.
     pub fn ballast_target(&self, tuning: &MotionTuning) -> f32 {
-        (self.neutral_trim + trim_offset(self.trim, tuning)).clamp(0.0, 1.0)
+        let brake = if self.braking(tuning) {
+            (-tuning.hold_gain * self.vel.z).clamp(-tuning.trim_offset, tuning.trim_offset)
+        } else {
+            0.0
+        };
+        (self.neutral_trim + trim_offset(self.trim, tuning) + brake).clamp(0.0, 1.0)
     }
 }
 
@@ -272,6 +300,7 @@ pub fn step(
     if input.trim != state.trim || input.retrim {
         state.trim = input.trim;
         state.neutral_trim = tuning.neutral_fill(state.pos.z);
+        state.depth_hold = true;
     }
 
     // --- impulses (before the pumps, so they act on this step) ----------
@@ -280,6 +309,7 @@ pub fn step(
         let vented = state.ballast - new;
         state.ballast = new;
         state.neutral_trim = (state.neutral_trim - vented).clamp(0.0, 1.0);
+        state.depth_hold = false;
         events.blow = Some(vented);
     }
     if input.flood {
@@ -287,6 +317,7 @@ pub fn step(
         let taken = new - state.ballast;
         state.ballast = new;
         state.neutral_trim = (state.neutral_trim + taken).clamp(0.0, 1.0);
+        state.depth_hold = false;
         events.flood = Some(taken);
     }
 
@@ -294,6 +325,10 @@ pub fn step(
     let hull = hull_samples(tuning);
     let yaw_target = yaw_demand * tuning.max_yaw_rate();
     let pump_max = tuning.pump_rate * cold;
+    // The depth hold (Q293) calibrates to the depth it is braking through.
+    if state.braking(tuning) {
+        state.neutral_trim = tuning.neutral_fill(state.pos.z);
+    }
     let target = state.ballast_target(tuning);
     let inv_mass = 1.0 / tuning.mass_kg;
     // Bounds for the substep size: the largest external acceleration and the
@@ -713,33 +748,76 @@ mod tests {
         assert!(up.vel.z <= -0.95 * v_t * 0.95, "rising at {}", up.vel.z);
     }
 
+    /// Q293: the neutral lever is "stop here". From the lever's full
+    /// vertical speed the sub stops in about 2 m and holds within a metre
+    /// for a minute with no correction, and at rest the pumps are silent.
     #[test]
-    fn neutral_holds_depth_within_a_metre_for_a_minute_after_one_correction() {
-        // Sink on negative trim, go neutral while still sinking at ~1 m/s:
-        // the sub coasts on and then creeps deeper (the neutral fill was
-        // calibrated above where it ends up). That is the drift.
+    fn the_neutral_lever_brakes_and_holds_the_depth() {
         let t = tuning();
+        for (lever, sign) in [(TrimState::Negative, 1.0), (TrimState::Positive, -1.0)] {
+            let mut s = sub_at(0.0, 0.0, Z0 + 50.0, 0.0);
+            let moving = MotionInput {
+                trim: lever,
+                ..Default::default()
+            };
+            run(&mut s, &moving, &OpenWater, 10.0, DT);
+            assert!(sign * s.vel.z > 0.9, "moving at {}", s.vel.z);
+            let z_neutral = s.pos.z;
+            let neutral = MotionInput::default();
+            // It brakes with the pumps: heard, like any pump work.
+            let ev = run(&mut s, &neutral, &OpenWater, 4.0, DT);
+            assert!(ev.iter().any(|e| e.pumped != 0.0));
+            assert!(s.vel.z.abs() < 0.05, "still moving at {}", s.vel.z);
+            let stop = sign * (s.pos.z - z_neutral);
+            assert!((0.5..2.5).contains(&stop), "{lever:?}: stopped in {stop} m");
+            // Then it stays: within a metre for a minute, the pumps at rest.
+            run(&mut s, &neutral, &OpenWater, 2.0, DT);
+            let z_held = s.pos.z;
+            let mut worst: f32 = 0.0;
+            for _ in 0..(60.0 / DT) as usize {
+                let ev = step(&mut s, &neutral, &OpenWater, &t, DT);
+                assert_eq!(ev.pumped, 0.0, "pumps at rest");
+                assert_eq!(s.pump_flow, 0.0);
+                worst = worst.max((s.pos.z - z_held).abs());
+            }
+            assert!(worst <= 1.0, "{lever:?}: strayed {worst} m in 60 s");
+        }
+    }
+
+    /// Without the brake (`hold_gain` 0, the rule before Q293) the sub
+    /// coasts on drag alone and then creeps on, until one `retrim`.
+    #[test]
+    fn without_the_brake_neutral_coasts_and_needs_one_correction() {
+        let t = MotionTuning {
+            hold_gain: 0.0,
+            ..tuning()
+        };
+        let go = |s: &mut VesselState, input: &MotionInput, seconds: f32| {
+            for _ in 0..(seconds / DT).round() as usize {
+                step(s, input, &OpenWater, &t, DT);
+            }
+        };
         let mut s = sub_at(0.0, 0.0, Z0 + 50.0, 0.0);
         let sink = MotionInput {
             trim: TrimState::Negative,
             ..Default::default()
         };
-        run(&mut s, &sink, &OpenWater, 10.0, DT);
+        go(&mut s, &sink, 10.0);
+        let z_neutral = s.pos.z;
         let neutral = MotionInput::default();
-        run(&mut s, &neutral, &OpenWater, 20.0, DT);
+        go(&mut s, &neutral, 20.0);
+        let coast = s.pos.z - z_neutral;
+        assert!(coast > 4.0, "coasted only {coast} m");
         let mut uncorrected = s;
         let z_settled = s.pos.z;
 
-        // "Corrected once": a single retrim command after the drift is
-        // noticed, i.e. one step with `retrim` set, then neutral held.
-        step(
+        // "Corrected once": one step with `retrim` set, then neutral held.
+        go(
             &mut s,
             &MotionInput {
                 retrim: true,
                 ..neutral
             },
-            &OpenWater,
-            &t,
             DT,
         );
         let z_c = s.pos.z;
@@ -751,10 +829,49 @@ mod tests {
         assert!(worst <= 1.0, "corrected: strayed {worst} m in 60 s");
 
         // Without the correction it creeps away by more than a metre.
-        run(&mut uncorrected, &neutral, &OpenWater, 60.0, DT);
+        go(&mut uncorrected, &neutral, 60.0);
         let drift = uncorrected.pos.z - z_settled;
         assert!(drift > 1.0, "uncorrected drift only {drift} m in 60 s");
         assert!(drift > 2.0 * worst);
+    }
+
+    /// A blow or a flood is not undone by the hold: the sub keeps rising or
+    /// sinking with the pumps quiet until the pilot calibrates again.
+    #[test]
+    fn a_flood_or_a_blow_switches_the_hold_off_until_a_retrim() {
+        let neutral = MotionInput::default();
+        for (flood, sign) in [(true, 1.0), (false, -1.0)] {
+            let mut s = sub_at(0.0, 0.0, Z0 + 50.0, 0.0);
+            run(
+                &mut s,
+                &MotionInput {
+                    flood,
+                    blow: !flood,
+                    ..neutral
+                },
+                &OpenWater,
+                DT,
+                DT,
+            );
+            assert!(!s.depth_hold);
+            let ev = run(&mut s, &neutral, &OpenWater, 10.0, DT);
+            assert!(ev.iter().all(|e| e.pumped == 0.0), "the pumps stay quiet");
+            assert!(sign * s.vel.z > 1.0, "still going at {}", s.vel.z);
+            // One retrim: the hold is back and stops her.
+            run(
+                &mut s,
+                &MotionInput {
+                    retrim: true,
+                    ..neutral
+                },
+                &OpenWater,
+                DT,
+                DT,
+            );
+            assert!(s.depth_hold);
+            run(&mut s, &neutral, &OpenWater, 8.0, DT);
+            assert!(s.vel.z.abs() < 0.05, "stopped: {}", s.vel.z);
+        }
     }
 
     #[test]
@@ -967,6 +1084,8 @@ mod tests {
             let mut s = sub_at(32.0, 32.0, 3030.0, 0.3);
             s.ballast = 1.0;
             s.neutral_trim = 1.0;
+            // As after floods: the hold does not pump them back out.
+            s.depth_hold = false;
             let v_t = t.terminal_vertical_speed(1.0 - t.neutral_fill(3030.0));
             for start in [v_t, 3.0 * v_t] {
                 let mut s = s;
