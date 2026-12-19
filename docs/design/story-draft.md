@@ -187,25 +187,17 @@ Dive 10, the Mimic (`moss_too_calm`): "Come down a little further. The buoy is j
 Dive 12, the true Moss (`moss_whisper`): "Pilot. It's me. Kittiwake. ... I can't see you. I can only see
 where you were. Come up."
 
-## Decisions for the lead (one at a time; each has a default used above)
+## Decisions (made by the lead, 2026-12-19)
 
-1. **Moss: loyal or complicit (Q3)?** Default loyal, with guilt (he signed the *Tern*'s plan). Alternatives:
-   complicit (he knew about the airgun events and kept them off the log); or loyal but he *goes down*
-   after Hanne in act 3 and it is his real voice that is lost, so the Mimic's copy is all that is left.
-2. **The ending (Q1).** Default: the two beacons, the player chooses by the "knows too much" tell.
-   Alternatives: the bleaker one (the *Ostrander* was ordered to recover the recorders and scuttle the
-   contract; Lund's last line reveals it); or both, as the right/wrong-bearing outcomes.
-3. **What the Listener is.** Default: a territorial animal the airguns provoked; never evil, never fed. The
-   alternative leans weirder: it guards something (the chimneys are a nursery; the second act's recordings
-   reveal the young are what the Mimics are).
-4. **Length.** Twelve dives plus the check-out dive. Shorter (8: act 1 two dives, act 2 three, act 3 two,
-   finale) or longer (15) are easy; the beats compress by merging the ship scenes.
-5. **The check word.** Default: the name of the ship where Moss trained Hanne ("Kittiwake"),
-   set up by Ines in dive 9.
-   It gives the player a rule to use in the finale. Alternative: no check word, the player has only the
-   "knows too much" tell.
-6. **Names.** Moss is fixed. Ines Varga, Pell, Carys Lund, Hanne Strand, Joel Achebe, the *Wren*: all
-   placeholders.
+1. **Moss: loyal, with guilt (Q3).** He signed off on the *Tern*'s plan and carries it; he is on the player's side.
+2. **The ending (Q1): both.** The right beacon brings the player home. The wrong one gives the bleak reveal:
+   the *Ostrander* was ordered to recover the recorders and scuttle the contract, and Lund's last line says so.
+3. **The Listener: a provoked, territorial animal.** The airguns provoked it. It is never evil and never feeds.
+4. **Length: 8 dives** plus the check-out dive: act 1 two, act 2 three, act 3 two, then the finale. The act
+   tables above still show 12 and need compressing (merge beats; recordings carry what the ship scenes did).
+5. **The check word is a trap.** Ines sets up "Kittiwake" as the check word, but the Mimic heard it on a
+   recording the player played aloud, so it can say it. In the finale only the "knows too much" tell works.
+6. **Names: kept.** Ines Varga, Pell, Carys Lund, Hanne Strand, Joel Achebe and the *Wren* are final.
 
 ## What this would need built (not scheduled)
 
