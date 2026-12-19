@@ -17,7 +17,7 @@ in its proxies block merges, like failing tests.
 - The **Ostrander hub**: the only lit, safe space. Use a different visual register (warm, readable UI) from the CRT.
 - Contracts per dive: depth target, recorder quota, pay. Halvorsen paperwork as UI flavour.
 - **Save/load** between dives (RON in the platform data dir, versioned with migrations).
-- Depth-band progression across 10–15 dives. The descent spine persists across dives (GDD section 9).
+- Depth-band progression across **8 dives plus the check-out dive** (story decision, 2026-12-19; GDD said 10–15). The descent spine persists across dives (GDD section 9).
 - Losing the sub: a replacement hull, fees and standing; the **old wreck persists** at its (x, y, z) with its pinger
   and cargo (open question Q2, hardcore mode).
 - Risks: save compatibility while the procgen is still changing. Mitigation: version the generator, and store the
@@ -32,12 +32,15 @@ in its proxies block merges, like failing tests.
 - Risks: Mimic phantoms undermining trust in the display. This needs focused playtesting.
 
 ## Phase 9: Narrative & story through sound
-- A **recorder playback console** on the Ostrander, with a waterfall/spectrogram view, scrubbing and bookmarks.
+- A **recorder playback console** on the Ostrander, with an oscilloscope trace (lead, 2026-12-18; a waterfall/spectrogram view, scrubbing and bookmarks are optional),
+  and Ines's spoken log note before each recorder.
   The recorders teach creature signatures (signature sheet, P5-05).
 - **Moss comms system:** degradation, delays, and later the wrong-bearing voice on the hydrophone (Q3).
 - The **Tern pinger** and the second, out-of-phase pinger past 3000 m.
-- Crew conversations between dives; crew morale as the narrative clock.
-- The three-act beats and the ending (Q1).
+- ~~Crew conversations between dives~~ dropped (lead, 2026-12-18): the story comes only from the recordings and
+  Moss. Crew morale is heard in Ines's log notes and in what Moss passes on.
+- The three-act beats and the ending (Q1): decided in `docs/design/story-draft.md` (2026-12-19): both endings,
+  the check word is a trap, Moss is loyal. Moss's talking-head clips: `scripts/moss/`.
 - Pipeline: script in `assets/text/`, then placeholder voice (local TTS is fine), then final VO. Subtitles for everything.
 
 ## Phase 10: World scale & procgen content

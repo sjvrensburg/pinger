@@ -11,7 +11,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 |---|---|---|---|---|
 | P6-01 | Dive flow + fail states | P4-10, P2-06, P3-06 | — | done (de1855a) |
 | P6-02 | Manipulator arm, recorders, cargo, extraction buoy | P6-01 | D | done (3b5312e) |
-| P6-03 | Moss comms (minimal) | P6-01, P5-04 | F | todo |
+| P6-03 | Moss comms (minimal) | P6-01, P5-04 | F | mostly done (f55ecb1): voiced lines with clips on dive start, recorder aboard, link back after a layer, Listener warning, strike, Latcher; left: extraction and low-battery lines |
 | P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (5c5dff9) |
 | P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | done (ae20f34) |
 | P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
@@ -21,6 +21,21 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
+
+
+**Next up (lead, 2026-12-19), in order:**
+1. **The lead's first hands-on dive** on the console (`cargo dev`, campaign). It is the first evidence for the
+   P6-08 gate. Moss's voice level and clips are approved (2026-12-19).
+2. **Finish P6-03:** the extraction line (voice take and clip already rendered: `g-extract`) and a low-battery
+   line (needs one Qwen3-TTS take and one clip), through `scripts/moss/bake.sh`.
+3. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
+4. The 2026-12-18 tuning list, reordered by what the first dive shows: ping economy, the sector ramp, the
+   Latcher shed, the cost of a lost dive (Q249).
+5. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
+   eight dives plus the check-out dive for phase 7's campaign; for phase 9 the playback console with an
+   oscilloscope trace and Ines's log notes (no crew scenes), scripted Moss lines by dive, the Mimic's voice,
+   the trap check word and both endings.
+6. Still pending from P6-07: the Windows smoke test.
 
 ---
 
