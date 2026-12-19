@@ -1,11 +1,14 @@
 // Closing-in effects (pinger::squeeze::SqueezeTuning, Q288): claustrophobia
 // as things get worse. Presentation only; never hashed. Hot-reloads under
-// `cargo dev`. The CO2 failure level and the temperature thresholds come from
+// `cargo dev`. The CO2 and oxygen alarm levels and the temperature thresholds come from
 // resources.ron; the death fade target is flow.ron's fade_vignette.
 (
-    // ---- vignette closing with CO2 ----
+    // ---- vignette closing with the air (CO2 up, or oxygen down) ----
     // CO2 percent where the vignette starts to close (normal below this).
     co2_start_pct: 1.0,
+    // O2 percent below which it starts to close as well (Q289; the worse of
+    // the two counts). 30 is the oxygen warning; it is fully closed at failure.
+    o2_start_pct: 30.0,
     // ---- dimming with battery ----
     // Battery percent below which the picture starts dimming.
     battery_dim_start_pct: 40.0,
@@ -27,6 +30,15 @@
     // From here to CO2 failure the breath goes calm -> heavy -> laboured; the
     // loops' levels and crossfade points are `breath` in assets/audio/foley.ron.
     breath_calm_co2_pct: 0.5,
+    // The same breath as the oxygen runs out (Q289), whichever is worse:
+    // nothing at and above this O2 percent (where Moss says "half your air") ...
+    breath_o2_start_pct: 50.0,
+    // ... this much stress (0..1) at the oxygen warning (the calm loop, plainly
+    // heard) ...
+    breath_o2_warning: 0.3,
+    // ... this much at the oxygen critical alarm (the heavy loop), and 1 at
+    // failure (laboured for about the last minute and a half).
+    breath_o2_critical: 0.6,
     // ---- creaks from hull damage ----
     // Hull integrity percent below which damage creaks start.
     creak_damage_start_pct: 70.0,

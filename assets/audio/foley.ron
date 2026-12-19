@@ -33,8 +33,9 @@
     // By leak severity 0..1. A hook: there is no leak model yet.
     leak: (level_db: -22.0, full_db: -8.0, speed: 0.9, full_speed: 1.2),
     // Pilot's own breath (Q288): three recorded loops (breath_calm/heavy/
-    // laboured.wav) crossfaded as stress rises, 0 at the CO2 baseline
-    // (`breath_calm_co2_pct` in squeeze.ron) to 1 at CO2 failure. Each
+    // laboured.wav) crossfaded as stress rises: 0 at the CO2 baseline with
+    // air to spare, 1 at CO2 or oxygen failure, whichever is worse (Q289;
+    // the points are in squeeze.ron). Each
     // (from, to) pair is where a fade starts and ends; levels are dB at full
     // weight. Played at their own speed.
     breath: (

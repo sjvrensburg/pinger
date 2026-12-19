@@ -404,7 +404,7 @@ impl FoleyTuning {
 /// The pilot's breath (Q288): three recorded loops, calm, heavy and
 /// laboured, played at their own speed (a breath sped up stops sounding
 /// like one) and crossfaded with equal power as the stress `x` (the squeeze
-/// module's CO2 factor, 0 calm to 1 at CO2 failure) rises. Each pair of
+/// module's breathing factor: 0 calm to 1 at CO2 or oxygen failure, Q289) rises. Each pair of
 /// `(from, to)` points is where one fade starts and ends.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -608,7 +608,7 @@ pub struct HullFeel {
     /// gauges), which counts as warm.
     pub cabin_temp_c: Option<f32>,
     /// Gains of the calm, heavy and laboured breath loops (Q288):
-    /// [`BreathTuning::weights`] of the squeeze module's CO2 factor.
+    /// [`BreathTuning::weights`] of the squeeze module's breathing factor.
     pub breath: [f32; 3],
     /// Hull integrity, whole percent (Q288): for damage creaks.
     pub hull_pct: f32,
@@ -986,8 +986,8 @@ fn run_foley(
         resource_tuning.as_deref(),
     ) {
         (Some(h), Some(st), Some(rt)) if h.depth_m > 0.0 || h.battery_pct > 0.0 => {
-            let co2_failure = rt.co2_alarms.failure.unwrap_or(100.0);
-            let q = st.breathing_co2(h.co2_pct, co2_failure);
+            // The worse of CO2 and the oxygen left (Q289).
+            let q = st.breathing(h, rt);
             let cr = st.damage_creak_rate(h.hull_pct);
             (q, cr)
         }

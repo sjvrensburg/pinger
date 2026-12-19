@@ -5,10 +5,11 @@
 //!
 //! Five effects, each with tunables in `assets/tuning/squeeze.ron`:
 //!
-//! 1. **Vignette closing with CO2:** from `co2_start_pct` to the CO2 failure
-//!    level, the CRT vignette intensity ramps from normal toward (but below) the
-//!    death fade's `fade_vignette` (`flow.ron`). It blends continuously into
-//!    the death fade, never jumps.
+//! 1. **Vignette closing with the air:** from `co2_start_pct` to the CO2
+//!    failure level, and from `o2_start_pct` down to the oxygen failure level
+//!    (Q289), the CRT vignette intensity ramps from normal toward (but below)
+//!    the death fade's `fade_vignette` (`flow.ron`); the worse of the two
+//!    counts. It blends continuously into the death fade, never jumps.
 //! 2. **Dimming with battery:** below `battery_dim_start_pct` the picture
 //!    brightness drops smoothly to `battery_dim_min` of normal at 0 %.
 //! 3. **Condensation in the cold:** below a cabin temperature (default the
@@ -16,9 +17,12 @@
 //!    screen border (a soft noisy mask in the CRT composite shader), ramping
 //!    to max at the critical 4 °C.
 //! 4. **Breathing:** the pilot's own breath on the hull bus, three recorded
-//!    loops (calm, heavy, laboured) crossfaded as CO2 rises from
-//!    `breath_calm_co2_pct` to failure; the levels and crossfade points are
-//!    the foley's `breath` (`assets/audio/foley.ron`). Creatures do not hear it.
+//!    loops (calm, heavy, laboured) crossfaded as the air gets worse: as CO2
+//!    rises from `breath_calm_co2_pct` to failure, or as the oxygen runs out
+//!    (Q289: nothing above `breath_o2_start_pct`, `breath_o2_warning` at the
+//!    oxygen warning, `breath_o2_critical` at critical, everything at
+//!    failure), whichever is worse. The levels and crossfade points are the
+//!    foley's `breath` (`assets/audio/foley.ron`). Creatures do not hear it.
 //! 5. **Creaks with hull damage:** the hull creak foley also fires, at a lower
 //!    rate, when hull integrity is below `creak_damage_start_pct`, more often
 //!    as it falls. Audio only; no water emission.
@@ -26,7 +30,7 @@
 //! Flicker is never raised (photosensitivity, review B6).
 
 use bevy::prelude::*;
-use pinger_vessel::ResourceTuning;
+use pinger_vessel::{ResourceTuning, Thresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::crt::CrtTuning;
@@ -45,6 +49,9 @@ pub struct SqueezeTuning {
     /// CO2 percent at which the vignette starts to close (normal vignette below
     /// this). Default 1.0: just above the baseline of 0.5 %.
     pub co2_start_pct: f32,
+    /// O2 percent below which the vignette starts to close (Q289; normal at
+    /// and above it). Default 30: the oxygen warning.
+    pub o2_start_pct: f32,
     // ---- dimming with battery ----
     /// Battery percent below which the picture starts dimming.
     pub battery_dim_start_pct: f32,
@@ -68,6 +75,15 @@ pub struct SqueezeTuning {
     // ---- breathing ----
     /// CO2 percent at which breathing is calmest (at and below baseline).
     pub breath_calm_co2_pct: f32,
+    /// O2 percent at and above which the oxygen adds nothing to the breath
+    /// (Q289). Default 50: where Moss says "half your air".
+    pub breath_o2_start_pct: f32,
+    /// Breath stress `[0, 1]` at the oxygen warning (`resources.ron`).
+    /// Default 0.3: the calm loop, plainly heard.
+    pub breath_o2_warning: f32,
+    /// Breath stress `[0, 1]` at the oxygen critical alarm. Default 0.6: the
+    /// heavy loop. At oxygen failure the stress is 1 (laboured).
+    pub breath_o2_critical: f32,
     // ---- creaks with hull damage ----
     /// Hull integrity percent below which damage creaks start.
     pub creak_damage_start_pct: f32,
@@ -82,6 +98,7 @@ impl Default for SqueezeTuning {
     fn default() -> Self {
         Self {
             co2_start_pct: 1.0,
+            o2_start_pct: 30.0,
             battery_dim_start_pct: 40.0,
             battery_dim_min: 0.6,
             condensation_cold_temp_c: 8.0,
@@ -90,6 +107,9 @@ impl Default for SqueezeTuning {
             condensation_noise_scale: 30.0,
             condensation_reach: 0.25,
             breath_calm_co2_pct: 0.5,
+            breath_o2_start_pct: 50.0,
+            breath_o2_warning: 0.3,
+            breath_o2_critical: 0.6,
             creak_damage_start_pct: 70.0,
             creak_damage_slow_hz: 0.05,
             creak_damage_fast_hz: 0.6,
@@ -102,6 +122,7 @@ impl SqueezeTuning {
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
             ("co2_start_pct", self.co2_start_pct),
+            ("o2_start_pct", self.o2_start_pct),
             ("battery_dim_start_pct", self.battery_dim_start_pct),
             ("battery_dim_min", self.battery_dim_min),
             ("condensation_cold_temp_c", self.condensation_cold_temp_c),
@@ -110,6 +131,9 @@ impl SqueezeTuning {
             ("condensation_noise_scale", self.condensation_noise_scale),
             ("condensation_reach", self.condensation_reach),
             ("breath_calm_co2_pct", self.breath_calm_co2_pct),
+            ("breath_o2_start_pct", self.breath_o2_start_pct),
+            ("breath_o2_warning", self.breath_o2_warning),
+            ("breath_o2_critical", self.breath_o2_critical),
             ("creak_damage_start_pct", self.creak_damage_start_pct),
             ("creak_damage_slow_hz", self.creak_damage_slow_hz),
             ("creak_damage_fast_hz", self.creak_damage_fast_hz),
@@ -151,6 +175,20 @@ impl SqueezeTuning {
         if self.creak_damage_fast_hz < self.creak_damage_slow_hz {
             return Err("creak_damage_fast_hz must be >= creak_damage_slow_hz".into());
         }
+        if !(0.0..=100.0).contains(&self.o2_start_pct) {
+            return Err("o2_start_pct must be in [0, 100]".into());
+        }
+        if !(0.0..=100.0).contains(&self.breath_o2_start_pct) {
+            return Err("breath_o2_start_pct must be in [0, 100]".into());
+        }
+        if !(0.0..=1.0).contains(&self.breath_o2_warning)
+            || !(0.0..=1.0).contains(&self.breath_o2_critical)
+        {
+            return Err("breath_o2_warning and breath_o2_critical must be in [0, 1]".into());
+        }
+        if self.breath_o2_critical < self.breath_o2_warning {
+            return Err("breath_o2_critical must be >= breath_o2_warning".into());
+        }
         Ok(())
     }
 
@@ -171,6 +209,28 @@ impl SqueezeTuning {
             .clamp(0.0, 1.0);
         let target = fade_vignette - base_vignette;
         if target <= 0.0 {
+            return 0.0;
+        }
+        target * x
+    }
+
+    /// How much vignette intensity to add as the oxygen runs out (Q289):
+    /// nothing at and above `o2_start_pct`, the same target as
+    /// [`Self::vignette_for_co2`] at the oxygen failure level.
+    pub fn vignette_for_o2(
+        &self,
+        o2_pct: f32,
+        o2_failure_pct: f32,
+        base_vignette: f32,
+        fade_vignette: f32,
+    ) -> f32 {
+        if o2_failure_pct >= self.o2_start_pct || o2_pct >= self.o2_start_pct {
+            return 0.0;
+        }
+        let x =
+            ((self.o2_start_pct - o2_pct) / (self.o2_start_pct - o2_failure_pct)).clamp(0.0, 1.0);
+        let target = fade_vignette - base_vignette;
+        if target <= 0.0 || !x.is_finite() {
             return 0.0;
         }
         target * x
@@ -206,6 +266,45 @@ impl SqueezeTuning {
             .clamp(0.0, 1.0)
     }
 
+    /// Breathing oxygen factor `[0, 1]` (Q289): 0 at and above
+    /// `breath_o2_start_pct`, `breath_o2_warning` at the oxygen warning,
+    /// `breath_o2_critical` at critical, 1 at failure, straight lines
+    /// between. `alarms` are the oxygen alarms of `resources.ron`.
+    pub fn breathing_o2(&self, o2_pct: f32, alarms: &Thresholds) -> f32 {
+        if !o2_pct.is_finite() {
+            return 0.0;
+        }
+        // From the most air to the least: (percent, stress).
+        let knots = [
+            (self.breath_o2_start_pct, 0.0),
+            (alarms.warning, self.breath_o2_warning),
+            (alarms.critical, self.breath_o2_critical),
+            (alarms.failure.unwrap_or(0.0), 1.0),
+        ];
+        if o2_pct >= knots[0].0 {
+            return 0.0;
+        }
+        for pair in knots.windows(2) {
+            let ((hi, at_hi), (lo, at_lo)) = (pair[0], pair[1]);
+            if o2_pct > lo {
+                if hi <= lo {
+                    // Alarm levels out of order: no slope to follow.
+                    return at_lo;
+                }
+                return (at_hi + (at_lo - at_hi) * (hi - o2_pct) / (hi - lo)).clamp(0.0, 1.0);
+            }
+        }
+        1.0
+    }
+
+    /// Breathing factor `[0, 1]` from the air gauges: the worse of
+    /// [`Self::breathing_co2`] and [`Self::breathing_o2`] (Q289).
+    pub fn breathing(&self, gauges: &HudState, resources: &ResourceTuning) -> f32 {
+        let co2_failure = resources.co2_alarms.failure.unwrap_or(100.0);
+        self.breathing_co2(gauges.co2_pct, co2_failure)
+            .max(self.breathing_o2(gauges.o2_pct, &resources.oxygen_alarms))
+    }
+
     /// Damage creak rate, Hz, for `hull_pct`. 0 at and above
     /// `creak_damage_start_pct`, up to `creak_damage_fast_hz` at 0 %.
     pub fn damage_creak_rate(&self, hull_pct: f32) -> f32 {
@@ -228,8 +327,8 @@ pub struct Squeeze {
     pub dim_scale: f32,
     /// Condensation fog strength `[0, 1]`.
     pub condensation: f32,
-    /// Breathing CO2 factor `[0, 1]`: 0 calm, 1 laboured.
-    pub breathing_co2: f32,
+    /// Breathing factor `[0, 1]` from CO2 and oxygen: 0 calm, 1 laboured.
+    pub breathing: f32,
     /// Damage creak rate, Hz, from hull damage alone (the noise model's depth
     /// creaks are separate).
     pub damage_creak_rate_hz: f32,
@@ -245,21 +344,28 @@ impl Squeeze {
         flow: &FlowTuning,
     ) -> Self {
         let co2_failure = resources.co2_alarms.failure.unwrap_or(100.0);
-        let vignette_add = squeeze.vignette_for_co2(
-            gauges.co2_pct,
-            co2_failure,
-            crt.vignette_intensity,
-            flow.death_look.fade_vignette,
-        );
+        let vignette_add = squeeze
+            .vignette_for_co2(
+                gauges.co2_pct,
+                co2_failure,
+                crt.vignette_intensity,
+                flow.death_look.fade_vignette,
+            )
+            .max(squeeze.vignette_for_o2(
+                gauges.o2_pct,
+                resources.oxygen_alarms.failure.unwrap_or(0.0),
+                crt.vignette_intensity,
+                flow.death_look.fade_vignette,
+            ));
         let dim_scale = squeeze.dim_for_battery(gauges.battery_pct);
         let condensation = squeeze.condensation_for_temp(gauges.cabin_temp_c);
-        let breathing_co2 = squeeze.breathing_co2(gauges.co2_pct, co2_failure);
+        let breathing = squeeze.breathing(gauges, resources);
         let damage_creak_rate_hz = squeeze.damage_creak_rate(gauges.hull_pct);
         Self {
             vignette_add,
             dim_scale,
             condensation,
-            breathing_co2,
+            breathing,
             damage_creak_rate_hz,
         }
     }
@@ -404,6 +510,65 @@ mod tests {
     }
 
     #[test]
+    fn breathing_follows_the_oxygen_through_its_alarms() {
+        let t = tuning();
+        let alarms = ResourceTuning::default().oxygen_alarms;
+        assert_eq!(t.breathing_o2(100.0, &alarms), 0.0);
+        assert_eq!(t.breathing_o2(t.breath_o2_start_pct, &alarms), 0.0);
+        assert!((t.breathing_o2(alarms.warning, &alarms) - t.breath_o2_warning).abs() < 1e-5);
+        assert!((t.breathing_o2(alarms.critical, &alarms) - t.breath_o2_critical).abs() < 1e-5);
+        assert_eq!(t.breathing_o2(0.0, &alarms), 1.0);
+        assert_eq!(t.breathing_o2(-1.0, &alarms), 1.0);
+        assert_eq!(t.breathing_o2(f32::NAN, &alarms), 0.0);
+        // Never easier as the air goes.
+        let mut last = 0.0;
+        for pct in (0..=100).rev() {
+            let x = t.breathing_o2(pct as f32, &alarms);
+            assert!(x >= last, "{pct} %: {x} < {last}");
+            last = x;
+        }
+    }
+
+    /// Q289: the lead's second dive. The scrubber held CO2 at its baseline
+    /// while the oxygen ran out, and the breath stayed silent.
+    #[test]
+    fn the_worse_of_co2_and_oxygen_drives_the_breath_and_the_vignette() {
+        let t = tuning();
+        let resources = ResourceTuning::default();
+        let crt = CrtTuning::default();
+        let flow = FlowTuning::default();
+        let at = |co2_pct: f32, o2_pct: f32| {
+            let gauges = HudState {
+                co2_pct,
+                o2_pct,
+                battery_pct: 100.0,
+                cabin_temp_c: 14.0,
+                hull_pct: 100.0,
+                ..Default::default()
+            };
+            Squeeze::from_gauges(&gauges, &t, &resources, &crt, &flow)
+        };
+        // Baseline CO2, oxygen at critical: heavy breathing, a closing vignette.
+        let thin = at(0.5, resources.oxygen_alarms.critical);
+        assert!((thin.breathing - t.breath_o2_critical).abs() < 1e-5);
+        assert!(thin.vignette_add > 0.0);
+        // The last of the air: laboured, the vignette at the death fade's.
+        let out = at(0.5, 0.0);
+        assert_eq!(out.breathing, 1.0);
+        let fade = flow.death_look.fade_vignette - crt.vignette_intensity;
+        assert!((out.vignette_add - fade).abs() < 1e-5);
+        // Plenty of oxygen, CO2 near failure: CO2 still drives both.
+        let foul = at(4.5, 100.0);
+        assert!(foul.breathing > 0.8 && foul.vignette_add > 0.0);
+        // Both bad: the worse one, not their sum.
+        let both = at(4.5, resources.oxygen_alarms.critical);
+        assert_eq!(both.breathing, foul.breathing);
+        assert_eq!(both.vignette_add, foul.vignette_add);
+        // The vignette waits for the oxygen warning.
+        assert_eq!(at(0.5, t.o2_start_pct).vignette_add, 0.0);
+    }
+
+    #[test]
     fn damage_creak_rate_ramps_from_threshold_down_to_zero() {
         let t = tuning();
 
@@ -423,6 +588,7 @@ mod tests {
         let t = tuning();
         let gauges = HudState {
             co2_pct: 0.5,
+            o2_pct: 100.0,
             battery_pct: 100.0,
             cabin_temp_c: 14.0,
             hull_pct: 100.0,
@@ -435,7 +601,7 @@ mod tests {
         assert_eq!(s.vignette_add, 0.0, "no CO2, no vignette");
         assert_eq!(s.dim_scale, 1.0, "full battery, no dim");
         assert_eq!(s.condensation, 0.0, "warm, no condensation");
-        assert_eq!(s.breathing_co2, 0.0, "baseline CO2, calm breathing");
+        assert_eq!(s.breathing, 0.0, "baseline CO2, full air, calm breathing");
         assert_eq!(s.damage_creak_rate_hz, 0.0, "full hull, no damage creaks");
     }
 
@@ -446,7 +612,7 @@ mod tests {
             vignette_add: 0.5,
             dim_scale: 0.7,
             condensation: 0.3,
-            breathing_co2: 0.0,
+            breathing: 0.0,
             damage_creak_rate_hz: 0.0,
         };
         let modified = s.apply_crt(&crt);
@@ -461,7 +627,13 @@ mod tests {
         let ok = SqueezeTuning::default();
         assert_eq!(ok.validate(), Ok(()));
 
-        let cases: [(fn(&mut SqueezeTuning), &str); 5] = [
+        let cases: [(fn(&mut SqueezeTuning), &str); 8] = [
+            (|t| t.o2_start_pct = 120.0, "o2 start > 100"),
+            (|t| t.breath_o2_warning = 1.5, "warning stress > 1"),
+            (
+                |t| t.breath_o2_critical = t.breath_o2_warning - 0.1,
+                "critical stress below warning",
+            ),
             (|t| t.battery_dim_start_pct = 0.0, "dim start 0"),
             (|t| t.battery_dim_min = 1.5, "dim min > 1"),
             (
