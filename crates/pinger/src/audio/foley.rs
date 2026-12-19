@@ -27,6 +27,7 @@
 //! | `clatter.launch` | [`Sound::ClatterLaunch`] | one-shot per launch | fixed level |
 //! | (none yet: leaks) | [`Sound::LeakHiss`] | loop while [`HullFeel::leak`] is `Some` | pitch and level rise with the leak |
 //! | (none: hull feel) | [`Sound::CondensationDrip`] | one-shot drops at irregular gaps | faster as the cabin cools, and with a leak |
+//! | (none: the cargo lamp) | [`Sound::ReachTone`] | one-shot, when `hud.cargo.in_reach` comes on (Q290) | no |
 //!
 //! **Creaks** come as fast as the noise model makes them (one every 8 s just
 //! past the rating, down to every 1.5 s at 25 % over: `noise.ron`, Q16): each
@@ -292,6 +293,12 @@ pub struct FoleyTuning {
     pub ping_sweep_db: f32,
     /// Clatter charge launch.
     pub clatter_launch_db: f32,
+    /// The "in reach" tone (Q290), when a recorder comes within the arm's
+    /// reach.
+    pub reach_tone_db: f32,
+    /// The least time between two "in reach" tones, seconds: a sub that
+    /// drifts across the edge of the reach does not chime each time.
+    pub reach_tone_gap_s: f32,
     /// Leak hiss, from a trickle (severity 0) to a burst seam (1). A hook:
     /// no leak model yet.
     pub leak: Ramp,
@@ -330,6 +337,8 @@ impl Default for FoleyTuning {
             ping_tick_db: -20.0,
             ping_sweep_db: -12.0,
             clatter_launch_db: -10.0,
+            reach_tone_db: -14.0,
+            reach_tone_gap_s: 6.0,
             leak: Ramp {
                 level_db: -22.0,
                 full_db: -8.0,
@@ -387,10 +396,15 @@ impl FoleyTuning {
             ("ping_tick_db", self.ping_tick_db),
             ("ping_sweep_db", self.ping_sweep_db),
             ("clatter_launch_db", self.clatter_launch_db),
+            ("reach_tone_db", self.reach_tone_db),
+            ("reach_tone_gap_s", self.reach_tone_gap_s),
         ] {
             if !v.is_finite() {
                 return Err(format!("{name}: {v} is not finite"));
             }
+        }
+        if self.reach_tone_gap_s < 0.0 {
+            return Err("reach_tone_gap_s must be >= 0".into());
         }
         self.thrusters.validate("thrusters")?;
         self.creak.validate("creak")?;
@@ -689,6 +703,7 @@ pub fn voice_params(
         Sound::LeakHiss => t.leak.at(feel.leak.unwrap_or(0.0)),
         // Each drop also varies around this ([`DripClock`]).
         Sound::CondensationDrip => VoiceParams::fixed(t.drip.level_db),
+        Sound::ReachTone => VoiceParams::fixed(t.reach_tone_db),
         Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
             let layer = BreathTuning::LAYERS
                 .iter()
@@ -863,6 +878,28 @@ pub struct DripState {
 pub struct FoleyState {
     /// The newest cue id already considered.
     pub last_id: u64,
+    /// Whether a recorder was in reach at the last frame (Q290).
+    pub in_reach: bool,
+    /// The sim tick of the last "in reach" tone.
+    pub reach_tone_tick: Option<u64>,
+}
+
+impl FoleyState {
+    /// Whether the "in reach" tone (Q290) sounds now: on the frame the
+    /// cargo lamp `in_reach` comes on, unless one sounded less than `gap_s`
+    /// ago. Follows the lamp the HUD shows, so the tone says nothing the
+    /// cockpit does not.
+    pub fn reach_tone_due(&mut self, in_reach: bool, tick: u64, gap_s: f32) -> bool {
+        let rising = in_reach && !self.in_reach;
+        self.in_reach = in_reach;
+        let rested = self.reach_tone_tick.is_none_or(|last| {
+            tick.saturating_sub(last) as f64 >= f64::from(gap_s) * FIXED_TICK_HZ
+        });
+        if rising && rested {
+            self.reach_tone_tick = Some(tick);
+        }
+        rising && rested
+    }
 }
 
 /// Damage creaks (Q288): the label the clock derives from the run seed.
@@ -967,14 +1004,14 @@ fn run_foley(
                 commands.entity(entity).despawn();
             }
         }
-        state.last_id = 0;
+        *state = FoleyState::default();
         *drip_state = DripState::default();
         *creak_state = DamageCreakState::default();
         return;
     };
     if hearing.is_added() {
         // A new dive: cue ids start again.
-        state.last_id = 0;
+        *state = FoleyState::default();
         *drip_state = DripState::default();
         *creak_state = DamageCreakState::default();
     }
@@ -994,6 +1031,11 @@ fn run_foley(
         _ => (0.0, 0.0),
     };
     let now = tick.as_deref().map_or(0, |t| t.0);
+    let in_reach = hud
+        .as_deref()
+        .and_then(|h| h.cargo)
+        .is_some_and(|c| c.in_reach);
+    let reach_tone = state.reach_tone_due(in_reach, now, tuning.reach_tone_gap_s);
     let encounter = hearing
         .active()
         .map(|c| (c, true))
@@ -1096,6 +1138,24 @@ fn run_foley(
                 ),
             );
         }
+    }
+    // The "in reach" tone (Q290): the cargo lamp coming on, made audible.
+    if reach_tone && let Some(handle) = bank.get(Sound::ReachTone) {
+        let p = voice_params(Sound::ReachTone, &feel, &tuning, creak_full);
+        spawn_on_bus(
+            &mut commands,
+            BusKind::Hull,
+            (
+                SamplePlayer::new(handle.clone()),
+                PlaybackSettings::default().with_speed(f64::from(p.speed)),
+                FoleyVoice {
+                    sound: Sound::ReachTone,
+                    cue_id: None,
+                },
+                sample_effects![sample_volume(p.level_db)],
+                Name::new("Foley: reach_tone"),
+            ),
+        );
     }
     // Damage creaks (Q288): extra hull creaks from structural damage.
     // Presentation only: no emission, creatures do not hear them.

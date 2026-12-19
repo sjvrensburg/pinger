@@ -7,7 +7,8 @@
 // transcript). Re-bake with scripts/moss/bake.sh.
 //
 // trigger: DiveStart (after_s into the dive), RecorderAboard (the cargo
-// count rises), LinkBack (the comms link returns after a layer crossing),
+// count rises), RecorderInReach (the cargo lamp "in reach" lit with the arm
+// stowed, Q290; its cooldown_s keeps it to once a visit), LinkBack (the comms link returns after a layer crossing),
 // ListenerWarning (its warning call heard, not from above), Strike (a hit
 // that hurt within strike_after_warning_s of a heard warning), Latcher (a
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
@@ -82,6 +83,17 @@
             ms: 5238,
             frames: 52,
             priority: 2,
+            cooldown_s: 90,
+        ),
+        // Q290: on the lead's second dive a recorder was in reach for 75 s
+        // without the arm being used.
+        (
+            id: "recorder_in_reach",
+            trigger: RecorderInReach,
+            text: "YOU'RE ON IT. HOLD HER STILL AND USE THE ARM.",
+            ms: 3034,
+            frames: 0,
+            priority: 1,
             cooldown_s: 90,
         ),
         (

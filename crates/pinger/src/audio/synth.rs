@@ -114,6 +114,11 @@ pub enum Sound {
     BreathHeavy,
     /// Pilot's own breath, laboured and panicked, near CO2 failure (Q288).
     BreathLaboured,
+    /// The cabin's "in reach" tone (Q290): two soft rising notes when a
+    /// recorder comes within the arm's reach. An instrument's own tone on
+    /// the hull bus: no emission, creatures do not hear it. Synth
+    /// placeholder until the user approves it by ear.
+    ReachTone,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -128,7 +133,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 25] = [
+    pub const ALL: [Sound; 26] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -154,15 +159,17 @@ impl Sound {
         Sound::BreathCalm,
         Sound::BreathHeavy,
         Sound::BreathLaboured,
+        Sound::ReachTone,
     ];
 
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 3] = [
+    pub const SYNTH_ONLY: [Sound; 4] = [
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
+        Sound::ReachTone,
     ];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
@@ -194,6 +201,7 @@ impl Sound {
             Sound::BreathCalm => "breath_calm",
             Sound::BreathHeavy => "breath_heavy",
             Sound::BreathLaboured => "breath_laboured",
+            Sound::ReachTone => "reach_tone",
         }
     }
 
@@ -261,6 +269,7 @@ impl Sound {
             // The synth placeholder's band; the recorded takes are broader
             // (the laboured one wheezes up to ~2.6 kHz).
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => (100.0, 600.0),
+            Sound::ReachTone => (850.0, 1400.0),
         }
     }
 
@@ -324,6 +333,7 @@ impl Sound {
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
                 breathing(sr, &mut rng)
             }
+            Sound::ReachTone => reach_tone(sr),
         };
         normalize(&mut out, PEAK);
         out
@@ -821,6 +831,26 @@ fn condensation_drip(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             let plink = phase.sin() * attack(t, 0.002) * (-t / 0.035).exp();
             let hit = tick.process(noise(rng)) * (-t / 0.003).exp();
             (plink + 0.5 * hit) * fade(i, n, frames(sr, 0.01))
+        })
+        .collect()
+}
+
+fn reach_tone(sr: f32) -> Vec<f32> {
+    // Sheet: Mid. An instrument's "ready" tone: two soft notes a fifth
+    // apart (880 Hz, then 1320 Hz), each with a quick attack and a short
+    // ring, 0.45 s in all. Rising, so it reads as "go", unlike the alarms.
+    let n = frames(sr, 0.45);
+    let note = |t: f32, f: f32| {
+        if t < 0.0 {
+            return 0.0;
+        }
+        let env = attack(t, 0.006) * (-t / 0.09).exp();
+        ((TAU * f * t).sin() + 0.2 * (TAU * 2.0 * f * t).sin()) * env
+    };
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            (note(t, 880.0) + note(t - 0.16, 1320.0)) * fade(i, n, frames(sr, 0.01))
         })
         .collect()
 }

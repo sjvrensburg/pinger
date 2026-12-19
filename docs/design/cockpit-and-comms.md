@@ -143,7 +143,9 @@ The user's decisions of 2026-12-18 (mockup `out/ui-mockup-2026-12-18/mockup.png`
 4. **Comms is a slow-scan portrait of Moss** (`assets/art/comms/moss.png`): built line by line every 6 s,
    torn by a weak link, frozen and rolling with static when the link is down (Q275).
 
-Layout (Q270): the annunciator strip across the top (cargo, prompt, every alarm in words, the warning lamps: Q274),
+Layout (Q270): the annunciator strip across the top (cargo, prompt, every alarm in words, the warning lamps: Q274;
+a prompt that asks for the arm is a lit lamp naming its key, `RECORDER IN REACH - PRESS E`, and the same words
+stand under the sub on the focused scope: Q290),
 COMMS - COMMAND SHIP and TRIM / CO2 / LIFE SUPPORT above, BTR DISPLAY, SONAR and FATHOMETER below. Only controls
 that show real state are drawn: the mockup's knobs, frequency, volume, encrypt lamp, preset buttons and
 depth-history chart are left out. Where it is drawn: the window and replay exports (Q277);

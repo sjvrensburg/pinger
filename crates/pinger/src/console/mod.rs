@@ -486,11 +486,12 @@ fn fill_readouts(
     scan: Res<SlowScanState>,
     tick: Res<SimTick>,
     mut draws: ResMut<Draws>,
-    (fath_tuning, waterfall_tuning, waterfall, moss): (
+    (fath_tuning, waterfall_tuning, waterfall, moss, bindings): (
         Option<Res<Tuned<FathometerTuning>>>,
         Option<Res<Tuned<WaterfallTuning>>>,
         Option<Res<BearingWaterfall>>,
         Option<Res<MossComms>>,
+        Option<Res<crate::settings::KeyBindings>>,
     ),
 ) {
     let Some(screen) = screen else {
@@ -571,6 +572,7 @@ fn fill_readouts(
         btr,
         gauges: readouts::gauges(&hud, &resources),
         ranges_m: [range(false), range(true)],
+        arm_key: bindings.as_deref().and_then(|b| b.label("manipulator")),
     };
     draws.0 = readouts::all(&screen.layout, &data, &colours);
 }

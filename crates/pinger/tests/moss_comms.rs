@@ -346,6 +346,38 @@ fn silent_running_on_an_old_fix_gets_no_navigation_nag() {
     assert!(!lines_said(&app).contains(&"no_progress".into()));
 }
 
+/// Q290: with a recorder inside the arm's reach Moss says so, once for the
+/// visit, and using the arm brings his next line instead.
+#[test]
+fn moss_says_when_a_recorder_is_in_reach() {
+    let mut app = launch();
+    // Past the opening line.
+    step_fixed(&mut app, 14 * HZ);
+    assert_eq!(lines_said(&app), ["dive_start"]);
+    // The test sector's recorder B (recorders.ron `test_sector`).
+    place(&mut app, TrenchPos::new(300.0, 350.0, 3090.0));
+    step_fixed(&mut app, 4);
+    let lamp = app
+        .world()
+        .resource::<pinger::perception::HudState>()
+        .cargo
+        .expect("cargo panel");
+    assert!(lamp.in_reach, "{lamp:?}");
+    assert_eq!(lines_said(&app), ["dive_start", "recorder_in_reach"]);
+    let (_, _, text) = said(&app).pop().expect("the line");
+    assert!(text.contains("USE THE ARM"), "{text}");
+    // Holding still there: he does not repeat himself.
+    step_fixed(&mut app, 20 * HZ);
+    assert_eq!(lines_said(&app), ["dive_start", "recorder_in_reach"]);
+    // The arm: 3 s of work, then the recorder is aboard.
+    act(&mut app, TrimSetting::default(), PilotAction::Manipulator);
+    step_fixed(&mut app, 5 * HZ);
+    assert_eq!(
+        lines_said(&app),
+        ["dive_start", "recorder_in_reach", "recorder_aboard"]
+    );
+}
+
 /// Catch missing takes and stale durations whenever a line is re-recorded.
 #[test]
 fn every_shipped_moss_line_has_matching_audio_and_animation() {

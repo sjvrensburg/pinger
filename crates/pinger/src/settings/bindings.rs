@@ -185,6 +185,15 @@ impl KeyBindings {
         action_index(id).map_or(&[], |i| &self.keys[i])
     }
 
+    /// The first key of action `id` as the screens show it ([`key_label`]):
+    /// `E` for the shipped `manipulator`. `None` for an unknown action.
+    pub fn label(&self, id: &str) -> Option<String> {
+        self.keys(id)
+            .first()
+            .and_then(|k| key_name(*k))
+            .map(key_label)
+    }
+
     /// Bind action `id` to `keys` (replacing its keys), unless that would
     /// conflict with another action or use a reserved key.
     pub fn set(&mut self, id: &str, keys: &[KeyCode]) -> Result<(), BindError> {
@@ -329,6 +338,15 @@ pub fn parse_keys(text: &str) -> Result<Vec<KeyCode>, BindError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_action_is_labelled_by_its_first_key() {
+        let mut b = KeyBindings::default();
+        assert_eq!(b.label("manipulator").as_deref(), Some("E"));
+        b.set("manipulator", &[KeyCode::KeyJ]).expect("free key");
+        assert_eq!(b.label("manipulator").as_deref(), Some("J"));
+        assert_eq!(b.label("no_such_action"), None);
+    }
 
     #[test]
     fn defaults_are_conflict_free_and_named() {

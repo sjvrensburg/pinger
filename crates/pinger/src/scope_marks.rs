@@ -11,6 +11,11 @@
 //! * **Range:** `RNG 220 M` at the top-left corner of the scope's square,
 //!   the radius the rim stands for. The range switch
 //!   ([`ScopeRange`], `PilotAction::ScopeRange`) changes all three.
+//! * **Arm prompt** (Q290): while the cockpit's prompt asks for the arm
+//!   (`RECORDER IN REACH - PRESS E`, [`crate::hud::cargo_prompt`]) the same
+//!   words stand under the sub, larger and lit, where the pilot is looking.
+//!   On the lead's second dive the annunciator's line was lit for 75 s
+//!   without being seen. The words are the fair `hud.cargo` prompt's.
 //!
 //! Agents get the range as `HudFrame.scope_range_m`; the rest is lettering
 //! on lines whose geometry the `scope` observation already fixes (north-up,
@@ -25,7 +30,8 @@ use pinger_core::units::CELL_SIZE_M;
 use crate::crt::{CrtLayout, CrtTuning};
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
 use crate::palette::Palette;
-use crate::perception::ScopeRange;
+use crate::perception::{HudState, ScopeRange};
+use crate::settings::KeyBindings;
 use crate::state::AppState;
 use crate::tuning::Tuned;
 
@@ -80,6 +86,22 @@ pub fn bearing_label_inset(crt: &CrtTuning) -> f32 {
     2.0 * crt.tick_length + 0.035
 }
 
+/// How far under the sub the arm prompt's top edge sits, as a share of the
+/// scope's radius: clear of the hull and of the leg mark's `HERE` label.
+pub const PROMPT_DROP: f32 = 0.16;
+/// The arm prompt's letters against the rest of the lettering.
+pub const PROMPT_SCALE: f32 = 1.4;
+
+/// The top-left pixel of the arm prompt: `chars` glyphs of `font_px`,
+/// centred under the scope's centre.
+pub fn prompt_px(layout: &CrtLayout, chars: usize, font_px: f32) -> Vec2 {
+    let c = layout.ppi_centre_px();
+    Vec2::new(
+        c.x - 0.25 * font_px * chars as f32,
+        c.y + PROMPT_DROP * layout.ppi_radius_px(),
+    )
+}
+
 /// Draws the lettering. Added by the presentation plugin; active where the
 /// HUD is (a real window, or a replay rendered offscreen).
 pub struct ScopeMarksPlugin;
@@ -113,6 +135,8 @@ pub enum ScopeMark {
     Ring(usize),
     /// The range in force.
     Range,
+    /// The arm prompt under the sub (Q290).
+    Prompt,
 }
 
 /// `OnEnter(Dive)`: every label, hidden until [`draw_marks`] places it.
@@ -121,7 +145,7 @@ fn spawn_marks(mut commands: Commands, assets: Res<AssetServer>) {
     let marks = (0..MAX_BEARING_LABELS)
         .map(ScopeMark::Bearing)
         .chain((0..MAX_RING_LABELS).map(ScopeMark::Ring))
-        .chain([ScopeMark::Range]);
+        .chain([ScopeMark::Range, ScopeMark::Prompt]);
     for mark in marks {
         commands.spawn((
             Name::new(format!("scope mark {mark:?}")),
@@ -162,6 +186,7 @@ fn draw_marks(
     )>,
     console: Option<Res<crate::console::ConsoleScreen>>,
     palette: Option<Res<Tuned<Palette>>>,
+    (gauges, bindings): (Option<Res<HudState>>, Option<Res<KeyBindings>>),
 ) {
     // On the console (Q270) the lettering follows the sonar's panel, and a
     // tile is too small for it.
@@ -205,7 +230,20 @@ fn draw_marks(
     let rings = labelled_rings(&crt);
     let range_m = crt.range_m();
     let rim_m = range_m * (1.0 - bearing_label_inset(&crt));
+    // The arm prompt, only while it asks for the arm.
+    let arm_key = bindings.as_deref().and_then(|b| b.label("manipulator"));
+    let prompt = gauges
+        .as_deref()
+        .and_then(|h| crate::hud::cargo_prompt(h, arm_key.as_deref()))
+        .filter(|(_, wants_arm)| *wants_arm)
+        .map(|(line, _)| line.value);
+    let prompt_font_px = (PROMPT_SCALE * font_px).round();
+    let lit = crate::palette::in_force(palette.as_deref()).ok.color();
     for (mark, mut node, mut text, mut font, mut tint) in &mut marks {
+        let (colour, font_px) = match mark {
+            ScopeMark::Prompt => (lit, prompt_font_px),
+            _ => (colour, font_px),
+        };
         if tint.0 != colour {
             tint.0 = colour;
         }
@@ -229,6 +267,10 @@ fn draw_marks(
                 let corner = layout.ppi_centre_px() - Vec2::splat(r);
                 Some((format!("RNG {} M", range_m.round() as u32), corner))
             }
+            ScopeMark::Prompt => prompt.clone().map(|label| {
+                let at = prompt_px(&layout, label.chars().count(), font_px);
+                (label, at)
+            }),
         };
         let want = match &shown {
             Some((_, at)) => (Display::Flex, Val::Px(at.x), Val::Px(at.y)),
@@ -312,6 +354,15 @@ mod tests {
             let inset = bearing_label_inset(&crt);
             assert!(1.0 - inset > 0.85 && inset > 2.0 * crt.tick_length);
             assert_eq!(scope_px(&l, 45.0, 1.01 * crt.range_m()), None);
+            // The arm prompt (Q290): centred under the sub, inside the
+            // first ring's label and well inside the rim.
+            let words = "RECORDER IN REACH - PRESS E";
+            let font_px = 20.0;
+            let at = prompt_px(&l, words.len(), font_px);
+            let width = 0.5 * font_px * words.len() as f32;
+            assert!((at.x + 0.5 * width - c.x).abs() < 0.5, "{at}");
+            assert!(at.y > c.y + 0.1 * r && at.y + font_px < c.y + 0.4 * r);
+            assert!(width < 1.2 * r, "{width} of {r}");
         }
     }
 }

@@ -15,7 +15,7 @@ pub mod loading;
 pub mod screens;
 pub mod tuning;
 
-pub use layout::{HudLayout, HudLine, HudPanel, Tone, panel_lines};
+pub use layout::{HudLayout, HudLine, HudPanel, Tone, cargo_prompt, panel_lines, prompt_wants_arm};
 pub use loading::{LOADING_TEXT, LoadingScreen, LoadingScreenPlugin};
 pub use screens::{MenuCard, MenuScreenPlugin};
 pub use tuning::HudTuning;

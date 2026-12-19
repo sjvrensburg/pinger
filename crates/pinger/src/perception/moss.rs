@@ -9,6 +9,7 @@
 //! |---|---|
 //! | [`MossTrigger::DiveStart`] | `after_s` seconds into the dive |
 //! | [`MossTrigger::RecorderAboard`] | the cargo count rising (`RecorderState::aboard`, on the cargo panel) |
+//! | [`MossTrigger::RecorderInReach`] | the cargo lamp `in_reach` lit with the arm stowed (`HudCargo`, Q290); the line's `cooldown_s` keeps it from repeating |
 //! | [`MossTrigger::LinkBack`] | the comms link returning ([`CommsDropout`] ending) |
 //! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue that is not from above |
 //! | [`MossTrigger::Strike`] | a damaging impact within `strike_after_warning_s` of a heard warning |
@@ -58,6 +59,8 @@ pub enum MossTrigger {
     DiveStart,
     /// A recorder came aboard.
     RecorderAboard,
+    /// A recorder is within the arm's reach and the arm is stowed (Q290).
+    RecorderInReach,
     /// The comms link came back after a thermocline crossing.
     LinkBack,
     /// The Listener's warning call was heard (not from above).
@@ -208,6 +211,8 @@ pub struct MossInputs {
     pub link: bool,
     /// Recorders aboard.
     pub aboard: u32,
+    /// The cargo lamp `in_reach` is lit and the arm is stowed.
+    pub in_reach: bool,
     /// A `listener.warning` cue not from above started this tick.
     pub warning_heard: bool,
     /// A damaging impact was felt this tick.
@@ -351,6 +356,9 @@ impl MossComms {
         let fired = |t: MossTrigger, l: &MossLine| match t {
             MossTrigger::DiveStart => tick == dive_tick + secs(l.after_s),
             MossTrigger::RecorderAboard => more_aboard,
+            // A state, not an edge: a line that could not be said on the
+            // tick the lamp lit is still said while it stays lit.
+            MossTrigger::RecorderInReach => inp.in_reach,
             MossTrigger::LinkBack => link_back,
             MossTrigger::ListenerWarning => inp.warning_heard,
             MossTrigger::Strike => strike,
@@ -464,6 +472,7 @@ fn relevant(trigger: MossTrigger, inp: &MossInputs) -> bool {
         MossTrigger::Co2Warning => inp.co2 == Some(Severity::Warning),
         MossTrigger::Co2Critical => inp.co2.is_some_and(|s| s >= Severity::Critical),
         MossTrigger::NoProgress => inp.leg.is_some() && !inp.threat_heard,
+        MossTrigger::RecorderInReach => inp.in_reach && !inp.threat_heard,
         _ => !routine(trigger) || !inp.threat_heard,
     }
 }
@@ -473,6 +482,7 @@ fn routine(trigger: MossTrigger) -> bool {
         trigger,
         MossTrigger::DiveStart
             | MossTrigger::RecorderAboard
+            | MossTrigger::RecorderInReach
             | MossTrigger::LinkBack
             | MossTrigger::AirHalf
             | MossTrigger::NoProgress
@@ -520,6 +530,10 @@ pub(super) fn derive_moss(
     let inp = MossInputs {
         link: !dropout.active(t),
         aboard: recorders.as_deref().map_or(0, RecorderState::aboard),
+        in_reach: hud
+            .as_deref()
+            .and_then(|h| h.cargo)
+            .is_some_and(|c| c.in_reach && c.arm == crate::recorders::ArmLamp::Idle),
         warning_heard: started("listener.warning", true),
         damaging_hit: impacts
             .last
@@ -600,6 +614,7 @@ mod tests {
         for t in [
             MossTrigger::DiveStart,
             MossTrigger::RecorderAboard,
+            MossTrigger::RecorderInReach,
             MossTrigger::LinkBack,
             MossTrigger::ListenerWarning,
             MossTrigger::Strike,
@@ -620,6 +635,82 @@ mod tests {
         for x in &l.lines {
             assert!(!x.text.is_empty() && x.ms > 0, "{}", x.id);
         }
+    }
+
+    /// Q290: Moss says the recorder is in reach when the lamp lights, not
+    /// again while it stays lit or soon after, never over a creature, and
+    /// still says it when the link was busy on the tick the lamp lit.
+    #[test]
+    fn a_recorder_in_reach_is_announced_once_per_visit() {
+        let l = lines();
+        let reach = MossInputs {
+            in_reach: true,
+            ..up()
+        };
+        let line = l
+            .lines
+            .iter()
+            .find(|x| x.trigger == MossTrigger::RecorderInReach)
+            .expect("the in-reach line");
+        assert!(
+            line.cooldown_s >= 30,
+            "it must not nag: {}",
+            line.cooldown_s
+        );
+        let mut m = MossComms::new(1_000_000);
+        m.step(1, up(), &l);
+        assert_eq!(id(&m), None);
+        m.step(2, reach, &l);
+        assert_eq!(id(&m), Some("recorder_in_reach"));
+        // Holding there past the line's end: said once.
+        let end = m.speaking.as_ref().expect("the line").end_tick;
+        run(&mut m, 3, end + 10 * HZ, reach, &l);
+        assert_eq!(m.said.len(), 1);
+        // Out and back in within the cooldown: silent. After it: said again.
+        run(&mut m, end + 10 * HZ + 1, end + 12 * HZ, up(), &l);
+        m.step(end + 12 * HZ + 1, reach, &l);
+        assert_eq!(m.said.len(), 1);
+        let later = end + secs(line.cooldown_s) + 1;
+        run(&mut m, end + 12 * HZ + 2, later, up(), &l);
+        m.step(later + 1, reach, &l);
+        assert_eq!(id(&m), Some("recorder_in_reach"));
+        assert_eq!(m.said.len(), 2);
+
+        // Never over an audible creature.
+        let mut m = MossComms::new(1_000_000);
+        m.step(1, up(), &l);
+        let hunted = MossInputs {
+            threat_heard: true,
+            ..reach
+        };
+        run(&mut m, 2, 5 * HZ, hunted, &l);
+        assert!(m.said.is_empty());
+        // The creature falls silent with the recorder still in reach.
+        m.step(5 * HZ + 1, reach, &l);
+        assert_eq!(id(&m), Some("recorder_in_reach"));
+
+        // The lamp lights while a more urgent line holds the link: the
+        // in-reach line follows it, however long that line runs.
+        let mut m = MossComms::new(1_000_000);
+        m.step(1, up(), &l);
+        m.step(
+            2,
+            MossInputs {
+                co2: Some(Severity::Critical),
+                ..up()
+            },
+            &l,
+        );
+        assert_eq!(id(&m), Some("co2_critical"));
+        let end = m.speaking.as_ref().expect("the alarm").end_tick;
+        let both = MossInputs {
+            co2: Some(Severity::Critical),
+            ..reach
+        };
+        run(&mut m, 3, end - 1, both, &l);
+        assert_eq!(id(&m), Some("co2_critical"));
+        run(&mut m, end, end + 2, both, &l);
+        assert_eq!(id(&m), Some("recorder_in_reach"));
     }
 
     #[test]

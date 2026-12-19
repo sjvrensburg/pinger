@@ -78,6 +78,7 @@ Levels and curves: `assets/audio/foley.ron` (Q120).
 | `impact` | `impact_thud` | `Low`, 40–400 Hz: a 70 → 45 Hz body, a thump, a faint 520 Hz ring | One 0.7 s thud per impact | Each impact |
 | (none yet) | `leak_hiss` | `High`, 3–10 kHz: a narrow, hard jet with a flutter | Steady loop | **Hook only**: no leak model yet (Q120) |
 | (none: hull feel) | `condensation_drip` | `Mid`, 0.8–2.5 kHz: one small resonant plink of a drop on steel | One 0.3 s drop at irregular gaps (each ×0.4–1.6 the mean), each with its own pitch (±12 %) and level (±4 dB). None at a cabin of 12 °C and warmer; a drop every ~25 s just below 12 °C, down to every ~3 s at 4 °C and colder; a leak adds more | The cabin thermometer and a leak, as the HUD shows them (P5-11, Q140). Never a cue: creatures and the hydrophone cannot hear it |
+| (none: the cargo lamp) | `reach_tone` | `Mid`, 0.85–1.4 kHz: two soft notes a fifth apart, 880 Hz then 1320 Hz | One 0.45 s rising pair, once when a recorder comes within the arm's reach, and not again within 6 s (`foley.ron`) | The cargo lamp `in_reach` coming on, as the HUD shows it (Q290). An instrument's own tone, never a cue: creatures and the hydrophone cannot hear it. **Synth placeholder** until the lead approves it by ear |
 
 ## Recorder lines (phase 9)
 

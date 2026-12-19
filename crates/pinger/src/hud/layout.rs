@@ -330,6 +330,35 @@ fn prompt_line(c: HudCargo) -> HudLine {
     HudLine::new("", text, tone)
 }
 
+/// Whether the prompt asks for the arm (Q290): a recorder in reach, or the
+/// buoy's line to hook with part of the contract aboard (Q242).
+pub fn prompt_wants_arm(c: HudCargo) -> bool {
+    c.arm == ArmLamp::Idle
+        && c.docking_pct.is_none()
+        && (c.in_reach || (c.at_buoy && c.recorders > 0 && !c.dock_ready))
+}
+
+/// The arm / buoy prompt as the cockpit shows it to a human (Q290: on the
+/// lead's second dive `RECORDER IN REACH` was lit for 75 s, unseen and
+/// unanswered). `None` with nothing to say. The flag is
+/// [`prompt_wants_arm`]: the cockpit then lights the prompt up, and with
+/// `arm_key` (the label of the key the arm is bound to) it names the key:
+/// `RECORDER IN REACH - PRESS E`. The words before the key are the fair
+/// prompt's own ([`panel_lines`]); the key is the player's binding, which
+/// an agent has no use for.
+pub fn cargo_prompt(hud: &HudState, arm_key: Option<&str>) -> Option<(HudLine, bool)> {
+    let c = hud.cargo?;
+    let mut line = prompt_line(c);
+    if line.value.is_empty() {
+        return None;
+    }
+    let wants_arm = prompt_wants_arm(c);
+    if let (true, Some(key)) = (wants_arm, arm_key.filter(|k| !k.is_empty())) {
+        line.value = format!("{} - PRESS {key}", line.value);
+    }
+    Some((line, wants_arm))
+}
+
 /// The clatter charge rack (P3-07): `DECOYS 3`, dim when empty.
 fn decoy_line(left: u8) -> HudLine {
     let tone = if left > 0 { Tone::Normal } else { Tone::Dim };
@@ -709,5 +738,53 @@ mod tests {
         hud.cargo = None;
         let (cargo, prompt) = rows(&hud);
         assert_eq!((cargo, prompt), (HudLine::blank(), HudLine::blank()));
+    }
+
+    /// Q290: the prompts that ask for the arm name its key and are flagged
+    /// to be lit; the others stay as they are.
+    #[test]
+    fn the_prompts_that_want_the_arm_name_its_key() {
+        let mut hud = busy_state();
+        let mut c = HudCargo {
+            arm: ArmLamp::Idle,
+            docking_pct: None,
+            ..hud.cargo.expect("cargo")
+        };
+        let mut prompt = |c: HudCargo, key: Option<&str>| {
+            hud.cargo = Some(c);
+            cargo_prompt(&hud, key).map(|(line, lit)| (line.value, lit))
+        };
+        assert!(c.in_reach && prompt_wants_arm(c));
+        assert_eq!(
+            prompt(c, Some("E")),
+            Some(("RECORDER IN REACH - PRESS E".into(), true))
+        );
+        // No key known (no bindings): lit all the same, the fair words.
+        assert_eq!(prompt(c, None), Some(("RECORDER IN REACH".into(), true)));
+        assert_eq!(
+            prompt(c, Some("")),
+            Some(("RECORDER IN REACH".into(), true))
+        );
+        // The buoy's line wants the arm too; holding still does not.
+        c.in_reach = false;
+        assert_eq!(
+            prompt(c, Some("E")),
+            Some(("AT BUOY: HOLD STILL".into(), false))
+        );
+        c.dock_ready = false;
+        assert_eq!(
+            prompt(c, Some("E")),
+            Some(("BUOY: ARM TO DOCK - PRESS E".into(), true))
+        );
+        // The arm already working, or nothing to say.
+        c.in_reach = true;
+        c.arm = ArmLamp::Working;
+        c.arm_pct = 40;
+        assert_eq!(
+            prompt(c, Some("E")),
+            Some(("ARM WORKING  40%".into(), false))
+        );
+        c = HudCargo::default();
+        assert_eq!(prompt(c, Some("E")), None);
     }
 }

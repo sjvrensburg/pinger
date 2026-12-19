@@ -205,6 +205,8 @@ pub struct ConsoleData<'a> {
     pub gauges: Vec<Gauge>,
     /// The scope's two ranges, metres: far, close.
     pub ranges_m: [u16; 2],
+    /// The key the arm is bound to, as the screens name it (Q290).
+    pub arm_key: Option<String>,
 }
 
 fn cols(n: f32, font: f32) -> f32 {
@@ -379,7 +381,16 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
 }
 
 /// The annunciator strip: cargo and prompt, the alarms in words, the lamps.
-pub fn annunciator(rect: Rect, font: f32, floor: f32, hud: &HudState, c: &Colours) -> Vec<Draw> {
+/// A prompt that asks for the arm (a recorder in reach, the buoy's line) is
+/// a lit lamp that names `arm_key` (Q290); the others are plain text.
+pub fn annunciator(
+    rect: Rect,
+    font: f32,
+    floor: f32,
+    hud: &HudState,
+    arm_key: Option<&str>,
+    c: &Colours,
+) -> Vec<Draw> {
     let mut out = Vec::new();
     let pad = (0.6 * font).round();
     let inner = Rect::new(rect.min.x + pad, rect.min.y, rect.max.x - pad, rect.max.y);
@@ -398,7 +409,8 @@ pub fn annunciator(rect: Rect, font: f32, floor: f32, hud: &HudState, c: &Colour
     // The cargo line and the prompt, from the left.
     let trim = panel_lines(HudPanel::Trim, hud);
     let mut left = inner.min.x;
-    for line in trim.iter().skip(2) {
+    // The cargo line only: the prompt follows, lit when it asks for the arm.
+    for line in trim.iter().skip(2).take(1) {
         let text = format!("{}{}", line.label, line.value);
         if text.trim().is_empty() {
             continue;
@@ -407,6 +419,22 @@ pub fn annunciator(rect: Rect, font: f32, floor: f32, hud: &HudState, c: &Colour
         let r = Rect::new(left, rect.min.y, (left + w).min(lamps_left), rect.max.y);
         out.extend(hud_row(r, line, font, c));
         left += w;
+    }
+    match crate::hud::cargo_prompt(hud, arm_key) {
+        Some((line, true)) => {
+            let w = cols(line.value.chars().count() as f32 + 2.5, font).round();
+            let y = (rect.center().y - 0.5 * lamp_h).round();
+            let r = Rect::new(left, y, (left + w).min(lamps_left - gap), y + lamp_h);
+            out.extend(lamp(r, &line.value, font.max(floor), Tone::Normal, c));
+            left += w + gap;
+        }
+        Some((line, false)) => {
+            let w = cols(line.value.chars().count() as f32 + 3.0, font);
+            let r = Rect::new(left, rect.min.y, (left + w).min(lamps_left), rect.max.y);
+            out.extend(hud_row(r, &line, font, c));
+            left += w;
+        }
+        None => {}
     }
     // The alarms in words, between.
     let alerts: Vec<HudLine> = panel_lines(HudPanel::Alerts, hud)
@@ -921,6 +949,7 @@ pub fn all(layout: &ConsoleLayout, data: &ConsoleData, c: &Colours) -> Vec<Draw>
         layout.annunciator_font_px,
         layout.text_floor_px,
         data.hud,
+        data.arm_key.as_deref(),
         c,
     ));
     let focused = layout.focused();
@@ -1111,6 +1140,7 @@ mod tests {
             },
             gauges: gauges(hud, &ResourceTuning::default()),
             ranges_m: [220, 80],
+            arm_key: Some("E".into()),
         }
     }
 
@@ -1195,6 +1225,7 @@ mod tests {
                     l.annunciator_font_px,
                     l.text_floor_px,
                     &hud,
+                    Some("E"),
                     &c,
                 ) {
                     let r = draw.rect();
@@ -1218,11 +1249,34 @@ mod tests {
             l.annunciator_font_px,
             l.text_floor_px,
             &hud,
+            Some("E"),
             &c,
         );
         let t = texts(&d).join("|");
         assert!(t.contains("RECORD") && t.contains("1/3"), "{t}");
-        assert!(t.contains("RECORDER IN REACH"), "{t}");
+        // Q290: the prompt names the arm's key, on a lit lamp.
+        assert!(t.contains("RECORDER IN REACH - PRESS E"), "{t}");
+        let lit = d.iter().any(|draw| {
+            matches!(draw, Draw::Box { fill, rect, .. }
+                if *fill == c.ok && rect.width() > 10.0 * l.annunciator_font_px)
+        });
+        assert!(lit, "the prompt is a lit lamp: {d:?}");
+        // Nothing to do with the arm: plain text, no key.
+        let mut busy_arm = hud.clone();
+        if let Some(cargo) = &mut busy_arm.cargo {
+            cargo.arm = crate::recorders::ArmLamp::Working;
+            cargo.arm_pct = 40;
+        }
+        let d2 = annunciator(
+            l.annunciator,
+            l.annunciator_font_px,
+            l.text_floor_px,
+            &busy_arm,
+            Some("E"),
+            &c,
+        );
+        let t2 = texts(&d2).join("|");
+        assert!(t2.contains("ARM WORKING") && !t2.contains("PRESS"), "{t2}");
         assert!(
             t.contains("BATTERY LOW") && t.contains("CO2 CRITICAL"),
             "{t}"

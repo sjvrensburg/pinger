@@ -452,3 +452,73 @@ fn a_heard_encounter_brings_in_breath_and_silence_lets_it_settle() {
     assert_eq!(breath_count(&mut app), 0);
     assert_eq!(starts_of(&app, Sound::BreathLaboured), 0);
 }
+
+fn move_sub(app: &mut App, at: [f32; 3]) {
+    let world = app.world_mut();
+    let mut subs = world.query::<&mut Vessel>();
+    let mut sub = subs.single_mut(world).expect("one sub");
+    sub.state.pos = TrenchPos::new(at[0], at[1], at[2]);
+    sub.state.vel = Default::default();
+}
+
+/// Q290: the cabin tone sounds once when a recorder comes within the arm's
+/// reach (the cargo lamp `in_reach`), not while it stays there, and not
+/// again at once when the sub drifts out and back.
+#[test]
+fn a_recorder_coming_into_reach_sounds_the_tone_once() {
+    // The test sector's recorder B (recorders.ron `test_sector`).
+    const REC_B: [f32; 3] = [300.0, 350.0, 3092.0];
+    let mut app = launch();
+    let home = {
+        let world = app.world_mut();
+        let p = world
+            .query::<&Vessel>()
+            .single(world)
+            .expect("one sub")
+            .state
+            .pos;
+        [p.x, p.y, p.z]
+    };
+    pilot(&mut app, command(false, false, false));
+    step_fixed(&mut app, 30);
+    assert_eq!(starts_of(&app, Sound::ReachTone), 0, "nothing in reach yet");
+
+    let in_reach = |app: &App| {
+        app.world()
+            .resource::<pinger::perception::HudState>()
+            .cargo
+            .is_some_and(|c| c.in_reach)
+    };
+    move_sub(&mut app, REC_B);
+    step_fixed(&mut app, 4);
+    assert!(in_reach(&app), "the lamp is on over the recorder");
+    assert_eq!(starts_of(&app, Sound::ReachTone), 1);
+    {
+        let started = &app.world().resource::<Started>().0;
+        let tone = started
+            .iter()
+            .find(|s| s.1 == Sound::ReachTone)
+            .expect("the tone");
+        assert_eq!(tone.2, None, "the tone voices no cue");
+    }
+    // Holding there: no more tones.
+    step_fixed(&mut app, 2 * FIXED_TICK_HZ as u64);
+    assert_eq!(starts_of(&app, Sound::ReachTone), 1);
+
+    // Out and straight back in: inside the gap, silent.
+    move_sub(&mut app, home);
+    step_fixed(&mut app, 4);
+    assert!(!in_reach(&app));
+    move_sub(&mut app, REC_B);
+    step_fixed(&mut app, 4);
+    assert!(in_reach(&app));
+    assert_eq!(starts_of(&app, Sound::ReachTone), 1, "within the gap");
+
+    // Away for longer than the gap, then back: it sounds again.
+    let gap_s = app.world().resource::<FoleyTuning>().reach_tone_gap_s;
+    move_sub(&mut app, home);
+    step_fixed(&mut app, (f64::from(gap_s) * FIXED_TICK_HZ) as u64 + 10);
+    move_sub(&mut app, REC_B);
+    step_fixed(&mut app, 4);
+    assert_eq!(starts_of(&app, Sound::ReachTone), 2);
+}
