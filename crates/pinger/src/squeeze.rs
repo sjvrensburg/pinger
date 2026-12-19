@@ -15,9 +15,10 @@
 //!    temperature warning, 8 °C) a fogged/frosted edge creeps in from the
 //!    screen border (a soft noisy mask in the CRT composite shader), ramping
 //!    to max at the critical 4 °C.
-//! 4. **Breathing:** a breathing sound on the hull bus whose rate and level
-//!    rise with CO2 (calm at baseline, laboured near failure). Synthesised in
-//!    audio synth; the pilot's own breath — creatures do not hear it.
+//! 4. **Breathing:** the pilot's own breath on the hull bus, three recorded
+//!    loops (calm, heavy, laboured) crossfaded as CO2 rises from
+//!    `breath_calm_co2_pct` to failure; the levels and crossfade points are
+//!    the foley's `breath` (`assets/audio/foley.ron`). Creatures do not hear it.
 //! 5. **Creaks with hull damage:** the hull creak foley also fires, at a lower
 //!    rate, when hull integrity is below `creak_damage_start_pct`, more often
 //!    as it falls. Audio only; no water emission.
@@ -67,14 +68,6 @@ pub struct SqueezeTuning {
     // ---- breathing ----
     /// CO2 percent at which breathing is calmest (at and below baseline).
     pub breath_calm_co2_pct: f32,
-    /// Breathing rate at calm (breaths per second).
-    pub breath_calm_rate_hz: f32,
-    /// Breathing level at calm, dB.
-    pub breath_calm_level_db: f32,
-    /// Breathing rate when laboured (at CO2 failure).
-    pub breath_laboured_rate_hz: f32,
-    /// Breathing level when laboured, dB.
-    pub breath_laboured_level_db: f32,
     // ---- creaks with hull damage ----
     /// Hull integrity percent below which damage creaks start.
     pub creak_damage_start_pct: f32,
@@ -97,10 +90,6 @@ impl Default for SqueezeTuning {
             condensation_noise_scale: 30.0,
             condensation_reach: 0.25,
             breath_calm_co2_pct: 0.5,
-            breath_calm_rate_hz: 0.25,
-            breath_calm_level_db: -30.0,
-            breath_laboured_rate_hz: 0.6,
-            breath_laboured_level_db: -8.0,
             creak_damage_start_pct: 70.0,
             creak_damage_slow_hz: 0.05,
             creak_damage_fast_hz: 0.6,
@@ -121,10 +110,6 @@ impl SqueezeTuning {
             ("condensation_noise_scale", self.condensation_noise_scale),
             ("condensation_reach", self.condensation_reach),
             ("breath_calm_co2_pct", self.breath_calm_co2_pct),
-            ("breath_calm_rate_hz", self.breath_calm_rate_hz),
-            ("breath_calm_level_db", self.breath_calm_level_db),
-            ("breath_laboured_rate_hz", self.breath_laboured_rate_hz),
-            ("breath_laboured_level_db", self.breath_laboured_level_db),
             ("creak_damage_start_pct", self.creak_damage_start_pct),
             ("creak_damage_slow_hz", self.creak_damage_slow_hz),
             ("creak_damage_fast_hz", self.creak_damage_fast_hz),
@@ -156,15 +141,6 @@ impl SqueezeTuning {
         }
         if self.condensation_noise_scale <= 0.0 {
             return Err("condensation_noise_scale must be > 0".into());
-        }
-        if self.breath_calm_rate_hz <= 0.0 || self.breath_laboured_rate_hz <= 0.0 {
-            return Err("breathing rates must be > 0".into());
-        }
-        if self.breath_laboured_level_db < self.breath_calm_level_db {
-            return Err("breath_laboured_level_db must be >= breath_calm_level_db".into());
-        }
-        if self.breath_laboured_rate_hz < self.breath_calm_rate_hz {
-            return Err("breath_laboured_rate_hz must be >= breath_calm_rate_hz".into());
         }
         if !(0.0..=100.0).contains(&self.creak_damage_start_pct) {
             return Err("creak_damage_start_pct must be in [0, 100]".into());
@@ -220,26 +196,14 @@ impl SqueezeTuning {
             .clamp(0.0, 1.0)
     }
 
-    /// Breathing CO2 factor `[0, 1]` for the breathing rate and level: 0 at
-    /// calm, 1 at CO2 failure.
+    /// Breathing CO2 factor `[0, 1]` (which breath loops play, and how
+    /// loud): 0 at calm, 1 at CO2 failure.
     pub fn breathing_co2(&self, co2_pct: f32, co2_failure_pct: f32) -> f32 {
         if co2_failure_pct <= self.breath_calm_co2_pct || co2_pct <= self.breath_calm_co2_pct {
             return 0.0;
         }
         ((co2_pct - self.breath_calm_co2_pct) / (co2_failure_pct - self.breath_calm_co2_pct))
             .clamp(0.0, 1.0)
-    }
-
-    /// Breathing rate, Hz, for a given CO2 factor.
-    pub fn breathing_rate(&self, co2_factor: f32) -> f32 {
-        self.breath_calm_rate_hz
-            + (self.breath_laboured_rate_hz - self.breath_calm_rate_hz) * co2_factor
-    }
-
-    /// Breathing level, dB, for a given CO2 factor.
-    pub fn breathing_level_db(&self, co2_factor: f32) -> f32 {
-        self.breath_calm_level_db
-            + (self.breath_laboured_level_db - self.breath_calm_level_db) * co2_factor
     }
 
     /// Damage creak rate, Hz, for `hull_pct`. 0 at and above
@@ -437,12 +401,6 @@ mod tests {
 
         assert_eq!(t.breathing_co2(failure, failure), 1.0);
         assert_eq!(t.breathing_co2(failure + 1.0, failure), 1.0);
-
-        // Rate and level follow.
-        assert!(t.breathing_rate(0.0) <= t.breathing_rate(1.0));
-        assert!(t.breathing_level_db(0.0) <= t.breathing_level_db(1.0));
-        assert!((t.breathing_rate(0.0) - t.breath_calm_rate_hz).abs() < 1e-5);
-        assert!((t.breathing_rate(1.0) - t.breath_laboured_rate_hz).abs() < 1e-5);
     }
 
     #[test]
@@ -503,7 +461,7 @@ mod tests {
         let ok = SqueezeTuning::default();
         assert_eq!(ok.validate(), Ok(()));
 
-        let cases: [(fn(&mut SqueezeTuning), &str); 6] = [
+        let cases: [(fn(&mut SqueezeTuning), &str); 5] = [
             (|t| t.battery_dim_start_pct = 0.0, "dim start 0"),
             (|t| t.battery_dim_min = 1.5, "dim min > 1"),
             (
@@ -511,7 +469,6 @@ mod tests {
                 "crit == cold",
             ),
             (|t| t.condensation_reach = 2.0, "reach > 1"),
-            (|t| t.breath_calm_rate_hz = 0.0, "calm rate 0"),
             (
                 |t| {
                     t.creak_damage_fast_hz = 0.1;

@@ -200,11 +200,11 @@ look does.
 | Vignette closing | CO2 gauge | `co2_start_pct` 1.0 → the CO2 failure level (5 % by default); the vignette intensity ramps from the normal value toward the death fade's `fade_vignette` (6.0 in `flow.ron`), blending continuously so the death sequence never jumps |
 | Battery dimming | Battery gauge | Below `battery_dim_start_pct` 40 % the picture brightness drops smoothly, reaching `battery_dim_min` 0.6 of normal at 0 % (phosphor gains, graticule, glow and sub mark all dim together) |
 | Condensation mist | Cabin thermometer | Below `condensation_cold_temp_c` 8 °C (the temperature warning) a soft noisy fog creeps in from the screen border, at full strength `condensation_strength` 0.5 at `condensation_crit_temp_c` 4 °C (the critical alarm), the noise scale `condensation_noise_scale` 30 cells and the reach `condensation_reach` 0.25 of the screen; drawn in the CRT composite shader |
-| Pilot's breath | CO2 gauge | A synthesised breathing loop on the hull bus (calm at `breath_calm_rate_hz` 0.25 / `breath_calm_level_db` −30 dB at CO2 baseline, laboured at `breath_laboured_rate_hz` 0.6 / `breath_laboured_level_db` −8 dB at failure); the foley spins the loop faster and louder as CO2 rises — the pilot's own breath, never an emission creatures can hear |
+| Pilot's breath | CO2 gauge | Three recorded loops on the hull bus (`breath_calm`, `breath_heavy`, `breath_laboured`: MOSS-SoundEffect takes the lead picked, 2026-12-19), crossfaded with equal power as stress rises from 0 at `breath_calm_co2_pct` 0.5 % to 1 at CO2 failure: calm fades in over 0.05–0.15 at −15 dB, hands to heavy over 0.35–0.5 (−6 dB), heavy to laboured over 0.7–0.85 (−4 dB); while breathing that is about 9, 3 and −5 dB against the cabin hum. Played at their own speed (a sped-up breath stops sounding like one). The pilot's own breath, never an emission creatures can hear |
 | Damage creaks | Hull gauge | Below `creak_damage_start_pct` 70 % hull integrity the existing hull creak foley also fires from structural damage, the rate rising from `creak_damage_slow_hz` 0.05 Hz at the threshold to `creak_damage_fast_hz` 0.6 Hz at 0 % hull; audio only, no water emission (creatures do not hear these extra creaks) |
 
 All calculations are in `crates/pinger/src/squeeze.rs` (`SqueezeTuning`, `Squeeze`). The CRT tuning is
-bent in `crt/mod.rs`'s `update_crt` (squeeze runs before the death sequence); the breathing loop and
-breath level/rate ramp is in `audio/foley.ron`; the damage creak clock is in `audio/foley.rs`
+bent in `crt/mod.rs`'s `update_crt` (squeeze runs before the death sequence); the breath loops' levels
+and crossfade points are `breath` in `assets/audio/foley.ron` (`BreathTuning`); the damage creak clock is in `audio/foley.rs`
 (`DamageCreakClock`). The condensation shader is in `assets/shaders/crt_composite.wgsl`, driven by the
 `condensation_strength` uniform field in `CrtParams` (now 224 bytes).

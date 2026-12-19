@@ -24,15 +24,9 @@
     condensation_reach: 0.25,
     // ---- breathing ----
     // CO2 percent where breathing is calmest (at and below the baseline).
+    // From here to CO2 failure the breath goes calm -> heavy -> laboured; the
+    // loops' levels and crossfade points are `breath` in assets/audio/foley.ron.
     breath_calm_co2_pct: 0.5,
-    // Breathing rate when calm, breaths per second.
-    breath_calm_rate_hz: 0.25,
-    // Breathing level when calm, dB.
-    breath_calm_level_db: -30.0,
-    // Breathing rate when laboured (at CO2 failure), breaths per second.
-    breath_laboured_rate_hz: 0.6,
-    // Breathing level when laboured, dB.
-    breath_laboured_level_db: -8.0,
     // ---- creaks from hull damage ----
     // Hull integrity percent below which damage creaks start.
     creak_damage_start_pct: 70.0,

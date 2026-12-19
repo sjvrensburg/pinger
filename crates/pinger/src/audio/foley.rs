@@ -297,9 +297,9 @@ pub struct FoleyTuning {
     pub leak: Ramp,
     /// Condensation drips (P5-11).
     pub drip: DripTuning,
-    /// Pilot's own breath (Q288): rate and level rise with CO2. A calm loop
-    /// spun faster as the pilot works harder to breathe.
-    pub breath: Ramp,
+    /// Pilot's own breath (Q288): three recorded loops crossfaded as CO2
+    /// rises.
+    pub breath: BreathTuning,
 }
 
 impl Default for FoleyTuning {
@@ -335,12 +335,7 @@ impl Default for FoleyTuning {
                 full_speed: 1.2,
             },
             drip: DripTuning::default(),
-            breath: Ramp {
-                level_db: -30.0,
-                full_db: -8.0,
-                speed: 0.25,
-                full_speed: 1.5,
-            },
+            breath: BreathTuning::default(),
         }
     }
 }
@@ -397,8 +392,109 @@ impl FoleyTuning {
         self.thrusters.validate("thrusters")?;
         self.creak.validate("creak")?;
         self.leak.validate("leak")?;
-        self.breath.validate("breath")?;
+        self.breath.validate()?;
         self.drip.validate()
+    }
+}
+
+/// The pilot's breath (Q288): three recorded loops, calm, heavy and
+/// laboured, played at their own speed (a breath sped up stops sounding
+/// like one) and crossfaded with equal power as the stress `x` (the squeeze
+/// module's CO2 factor, 0 calm to 1 at CO2 failure) rises. Each pair of
+/// `(from, to)` points is where one fade starts and ends.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BreathTuning {
+    /// The calm loop fades in over this (silence below it).
+    pub fade_in: (f32, f32),
+    /// Calm hands over to heavy over this.
+    pub calm_to_heavy: (f32, f32),
+    /// Heavy hands over to laboured over this.
+    pub heavy_to_laboured: (f32, f32),
+    /// The calm loop's level, dB, at full weight.
+    pub calm_db: f32,
+    /// The heavy loop's level, dB, at full weight.
+    pub heavy_db: f32,
+    /// The laboured loop's level, dB, at full weight.
+    pub laboured_db: f32,
+}
+
+impl Default for BreathTuning {
+    fn default() -> Self {
+        Self {
+            fade_in: (0.05, 0.15),
+            calm_to_heavy: (0.35, 0.5),
+            heavy_to_laboured: (0.7, 0.85),
+            calm_db: -15.0,
+            heavy_db: -6.0,
+            laboured_db: -4.0,
+        }
+    }
+}
+
+/// Below this weight a breath loop is not played.
+const BREATH_MIN_WEIGHT: f32 = 0.01;
+
+impl BreathTuning {
+    /// The three loops' sounds, in the order of [`Self::weights`].
+    pub const LAYERS: [Sound; 3] = [Sound::BreathCalm, Sound::BreathHeavy, Sound::BreathLaboured];
+
+    /// Linear gains of calm, heavy and laboured at stress `x` (clamped to
+    /// `[0, 1]`; not finite counts as 0). Equal power through each fade.
+    pub fn weights(&self, x: f32) -> [f32; 3] {
+        let x = if x.is_finite() {
+            x.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // 0 before `from`, 1 after `to`, a quarter sine between.
+        let p = |(from, to): (f32, f32)| {
+            if x <= from {
+                0.0
+            } else if x >= to {
+                1.0
+            } else {
+                ((x - from) / (to - from) * std::f32::consts::FRAC_PI_2).sin()
+            }
+        };
+        let cos = |s: f32| (1.0 - s * s).max(0.0).sqrt();
+        let fade_in = p(self.fade_in);
+        let to_heavy = p(self.calm_to_heavy);
+        let to_laboured = p(self.heavy_to_laboured);
+        [
+            fade_in * cos(to_heavy),
+            to_heavy * cos(to_laboured),
+            to_laboured,
+        ]
+    }
+
+    /// The level of `layer` (0 calm, 1 heavy, 2 laboured) at weight `w`, dB.
+    fn level_db(&self, layer: usize, w: f32) -> f32 {
+        let full = [self.calm_db, self.heavy_db, self.laboured_db][layer.min(2)];
+        full + 20.0 * w.max(1e-4).log10()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let fades = [self.fade_in, self.calm_to_heavy, self.heavy_to_laboured];
+        for v in fades.iter().flat_map(|&(a, b)| [a, b]).chain([
+            self.calm_db,
+            self.heavy_db,
+            self.laboured_db,
+        ]) {
+            if !v.is_finite() {
+                return Err(format!("breath: {v} is not finite"));
+            }
+        }
+        for (a, b) in fades {
+            if !(0.0..=1.0).contains(&a) || !(0.0..=1.0).contains(&b) || a >= b {
+                return Err(format!("breath: fade ({a}, {b}) must rise within [0, 1]"));
+            }
+        }
+        if self.fade_in.1 > self.calm_to_heavy.0 || self.calm_to_heavy.1 > self.heavy_to_laboured.0
+        {
+            return Err("breath: the fades must come one after another".into());
+        }
+        Ok(())
     }
 }
 
@@ -434,9 +530,9 @@ pub struct HullFeel {
     /// The cabin thermometer, °C; `None` when there is no reading (no
     /// gauges), which counts as warm.
     pub cabin_temp_c: Option<f32>,
-    /// Breathing CO2 factor `[0, 1]` (Q288): 0 calm, 1 laboured. From the
-    /// squeeze module.
-    pub breathing_co2: f32,
+    /// Gains of the calm, heavy and laboured breath loops (Q288):
+    /// [`BreathTuning::weights`] of the squeeze module's CO2 factor.
+    pub breath: [f32; 3],
     /// Hull integrity, whole percent (Q288): for damage creaks.
     pub hull_pct: f32,
     /// Damage creak rate, Hz (Q288): from the squeeze module for convenience,
@@ -516,11 +612,13 @@ pub fn voice_params(
         Sound::LeakHiss => t.leak.at(feel.leak.unwrap_or(0.0)),
         // Each drop also varies around this ([`DripClock`]).
         Sound::CondensationDrip => VoiceParams::fixed(t.drip.level_db),
-        Sound::Breathing => VoiceParams {
-            level_db: t.breath.level_db
-                + (t.breath.full_db - t.breath.level_db) * feel.breathing_co2,
-            speed: t.breath.speed + (t.breath.full_speed - t.breath.speed) * feel.breathing_co2,
-        },
+        Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
+            let layer = BreathTuning::LAYERS
+                .iter()
+                .position(|&s| s == sound)
+                .unwrap_or(0);
+            VoiceParams::fixed(t.breath.level_db(layer, feel.breath[layer]))
+        }
         // Not hull sounds: never voiced here.
         Sound::TestTone
         | Sound::LatcherScrape
@@ -585,10 +683,12 @@ pub fn plan<'a>(
     if feel.leak.is_some() {
         out.loops.push((Sound::LeakHiss, None));
     }
-    // Breathing (Q288): plays when CO2 is elevated above calm. A small dead
-    // band prevents the loop from starting at baseline or trivially above it.
-    if feel.breathing_co2 > 0.05 {
-        out.loops.push((Sound::Breathing, None));
+    // Breathing (Q288): each breath loop whose weight is audible (none at
+    // the CO2 baseline: `BreathTuning::fade_in`).
+    for (sound, w) in BreathTuning::LAYERS.into_iter().zip(feel.breath) {
+        if w > BREATH_MIN_WEIGHT {
+            out.loops.push((sound, None));
+        }
     }
     out.loops.sort_by_key(|&(s, id)| (id, s));
     out.one_shots.sort_by_key(|&(s, id)| (id, s));
@@ -819,7 +919,7 @@ fn run_foley(
     let feel = hud
         .map(|h| {
             let mut f = HullFeel::from_hud(&h);
-            f.breathing_co2 = sq_co2;
+            f.breath = tuning.breath.weights(sq_co2);
             f.damage_creak_rate_hz = sq_creak;
             f
         })
@@ -988,6 +1088,55 @@ mod tests {
     use super::*;
     use crate::perception::Elevation;
     use pinger_core::Band;
+
+    #[test]
+    fn breath_goes_calm_then_heavy_then_laboured_with_equal_power() {
+        let t = BreathTuning::default();
+        assert_eq!(t.weights(0.0), [0.0, 0.0, 0.0], "silent at the baseline");
+        assert_eq!(t.weights(0.2), [1.0, 0.0, 0.0]);
+        assert_eq!(t.weights(0.6), [0.0, 1.0, 0.0]);
+        assert_eq!(t.weights(1.0), [0.0, 0.0, 1.0]);
+        assert_eq!(t.weights(f32::NAN), [0.0, 0.0, 0.0]);
+        // Equal power through every fade once the calm loop is in.
+        for i in 150..=1000 {
+            let w = t.weights(i as f32 / 1000.0);
+            let power: f32 = w.iter().map(|g| g * g).sum();
+            assert!((power - 1.0).abs() < 1e-4, "x {i}‰: {w:?}");
+            assert!(w.iter().filter(|g| **g > BREATH_MIN_WEIGHT).count() <= 2);
+        }
+        // Louder as the stress rises: the loudest layer's full level climbs.
+        assert!(t.calm_db < t.heavy_db && t.heavy_db < t.laboured_db);
+        assert_eq!(FoleyTuning::default().validate(), Ok(()));
+        let mut bad = t;
+        bad.calm_to_heavy = (0.8, 0.9);
+        assert!(bad.validate().is_err(), "overlapping fades");
+    }
+
+    #[test]
+    fn plan_plays_only_the_audible_breath_loops_at_their_own_speed() {
+        let t = FoleyTuning::default();
+        let breath_loops = |x: f32| {
+            let feel = HullFeel {
+                breath: t.breath.weights(x),
+                ..default()
+            };
+            plan(std::iter::empty(), 0, &feel).loops
+        };
+        assert!(breath_loops(0.0).is_empty());
+        assert_eq!(breath_loops(0.2), vec![(Sound::BreathCalm, None)]);
+        assert_eq!(
+            breath_loops(0.42),
+            vec![(Sound::BreathCalm, None), (Sound::BreathHeavy, None)]
+        );
+        assert_eq!(breath_loops(1.0), vec![(Sound::BreathLaboured, None)]);
+        let feel = HullFeel {
+            breath: t.breath.weights(1.0),
+            ..default()
+        };
+        let p = voice_params(Sound::BreathLaboured, &feel, &t, 1.0);
+        assert_eq!(p.speed, 1.0);
+        assert!((p.level_db - t.breath.laboured_db).abs() < 1e-4);
+    }
 
     fn cue(id: u64, sig: &'static str, is_self: bool) -> HeardCue {
         HeardCue {

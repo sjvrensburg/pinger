@@ -106,10 +106,14 @@ pub enum Sound {
     /// The Listener's warning call (Q240): four slow, hollow knocks. Synth
     /// placeholder until the user approves a take.
     ListenerWarning,
-    /// Pilot's own breath (Q288): a breathing loop on the hull bus; rate and
-    /// level rise with CO2. Presentation only: no emission, creatures do not
-    /// hear it.
-    Breathing,
+    /// Pilot's own breath, calm (Q288): the first of three breath loops on
+    /// the hull bus, crossfaded as CO2 rises ([`super::foley::BreathTuning`]).
+    /// Presentation only: no emission, creatures do not hear it.
+    BreathCalm,
+    /// Pilot's own breath, heavy and anxious (Q288).
+    BreathHeavy,
+    /// Pilot's own breath, laboured and panicked, near CO2 failure (Q288).
+    BreathLaboured,
 }
 
 /// The Hz range of a coarse simulation [`Band`](pinger_core::Band) on the
@@ -124,7 +128,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 23] = [
+    pub const ALL: [Sound; 25] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -147,17 +151,18 @@ impl Sound {
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
-        Sound::Breathing,
+        Sound::BreathCalm,
+        Sound::BreathHeavy,
+        Sound::BreathLaboured,
     ];
 
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 4] = [
+    pub const SYNTH_ONLY: [Sound; 3] = [
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
-        Sound::Breathing,
     ];
 
     /// Stable name (logs, `assets/LICENSES.md`, and the file stem of a
@@ -186,7 +191,9 @@ impl Sound {
             Sound::ChattererClick => "chatterer_click",
             Sound::ListenerKill => "listener_kill",
             Sound::ListenerWarning => "listener_warning",
-            Sound::Breathing => "breathing",
+            Sound::BreathCalm => "breath_calm",
+            Sound::BreathHeavy => "breath_heavy",
+            Sound::BreathLaboured => "breath_laboured",
         }
     }
 
@@ -201,7 +208,6 @@ impl Sound {
             | Sound::ChattererClick
             | Sound::ListenerKill
             | Sound::ListenerWarning => BusKind::Hydrophone,
-            Sound::Breathing => BusKind::Hull,
             _ => BusKind::Hull,
         }
     }
@@ -219,7 +225,9 @@ impl Sound {
                 | Sound::LeakHiss
                 | Sound::LatcherScrape
                 | Sound::ListenerPresence
-                | Sound::Breathing
+                | Sound::BreathCalm
+                | Sound::BreathHeavy
+                | Sound::BreathLaboured
         )
     }
 
@@ -250,7 +258,9 @@ impl Sound {
             Sound::ChattererClick => (1200.0, 2400.0),
             Sound::ListenerKill => (500.0, 1600.0),
             Sound::ListenerWarning => (120.0, 400.0),
-            Sound::Breathing => (100.0, 600.0),
+            // The synth placeholder's band; the recorded takes are broader
+            // (the laboured one wheezes up to ~2.6 kHz).
+            Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => (100.0, 600.0),
         }
     }
 
@@ -311,7 +321,9 @@ impl Sound {
             Sound::ChattererClick => chatterer_click(sr, &mut rng),
             Sound::ListenerKill => listener_kill(sr, &mut rng),
             Sound::ListenerWarning => listener_warning(sr, &mut rng),
-            Sound::Breathing => breathing(sr, &mut rng),
+            Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
+                breathing(sr, &mut rng)
+            }
         };
         normalize(&mut out, PEAK);
         out
@@ -747,8 +759,8 @@ fn listener_warning(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
 }
 
 fn breathing(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
-    // Q288: pilot's own breath through a respirator. A 4 s inhale-exhale loop
-    // of filtered noise envelopes. The foley adjusts playback speed with CO2.
+    // Q288: placeholder for the three recorded breath loops (used only when
+    // a file is missing). A 4 s inhale-exhale loop of filtered noise.
     let dur = 4.0;
     let n = frames(sr, dur);
     // Breath: a bandpass chain around 300 Hz with a Q of 1.5, steep enough
