@@ -34,8 +34,11 @@ screen to the debrief using only the fair channel. The automated playtest report
    **Flown 2026-12-19** (20:00, lost to oxygen, 0/3 recorders). Its three decisions are implemented on
    `p6/Q289-Q291-second-dive`: breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
    (tone, Moss, a lit prompt naming the key: Q290), Moss calls a recorder's height relative to the fix (Q291).
-   The tone, the new take and the oxygen breath need the lead's ear. Open from the same dive: the no-progress
-   nudge's wording, depth holding near the floor, pressure other than the clock.
+   The tone, the new take and the oxygen breath need the lead's ear. Two more from the same dive, on
+   `p6/Q292-Q293-nudge-depth-hold`: Moss's no-progress nudge names its cause (too high, too low, heading the
+   wrong way: Q292), and the neutral trim lever brakes and holds the depth (Q293, a vessel rule change). Left
+   as it is: the clock as the only pressure on a first dive (the lead: not an issue while learning the
+   controls); a ping cost nothing in sector 0, which belongs to the ping-economy item below.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
