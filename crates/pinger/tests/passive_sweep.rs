@@ -429,6 +429,8 @@ fn gpu_the_scope_draws_the_sweep_faintly_near_the_sub() {
 
     // The PPI centre (the sub) and scale at 1600 x 900 with the shipped crt.ron.
     let crt = pinger::crt::CrtTuning::default();
+    // The range the dive starts on (the close view, Q288).
+    let crt = crt.for_range(crt.start_close);
     let centre = Vec2::new(1600.0 * crt.scope_fraction * 0.5, 450.0);
     let px_per_m = crt.ppi_radius * 450.0 / (crt.view_cells * 0.5);
     let reach_px = (PassiveTuning::default().full_range_m + 4.0) * px_per_m;

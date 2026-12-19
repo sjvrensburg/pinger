@@ -487,6 +487,8 @@ fn gpu_the_scope_draws_the_ring_and_smear_faintly_where_heard() {
 
     // The PPI centre (the sub) and scale at 1600 x 900 with the shipped crt.ron.
     let crt = pinger::crt::CrtTuning::default();
+    // The range the dive starts on (the close view, Q288).
+    let crt = crt.for_range(crt.start_close);
     let t = BearingRingTuning::default();
     let centre = Vec2::new(1600.0 * crt.scope_fraction * 0.5, 450.0);
     let ppi_px = crt.ppi_radius * 450.0;
