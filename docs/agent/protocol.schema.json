@@ -1088,11 +1088,19 @@
           "default": 0
         },
         "distance_m": {
-          "description": "The distance Moss called: over the ground from that fix to the leg's\nend, rounded (to the nearest 10 m as shipped), metres.",
+          "description": "The distance Moss called: over the ground from that fix to the leg's\nend, rounded (to the nearest 10 m as shipped), metres. On a recorder\nleg a fix within 20 m is called to the nearest 5 m, and 0 means the\nrecorder is right under or above the fix (Q291).",
           "type": "integer",
           "format": "uint32",
           "default": 0,
           "minimum": 0
+        },
+        "down_m": {
+          "description": "On a recorder leg (Q291): how far the recorder lies **below that\nfix**, rounded (to the nearest 5 m as shipped), metres; negative\nwhen it is above, 0 when level. This is what Moss says in place of\nthe depth (\"ABOUT 20 METRES BELOW YOU\"). Absent on other legs.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
         },
         "fix_tick": {
           "description": "The tick of the fix the call stands on. The surface fixes the sub\nwhen the dive starts, on each of the sub's own pings and when a\nrecorder comes aboard, only while the link is up.",

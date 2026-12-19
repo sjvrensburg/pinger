@@ -191,7 +191,11 @@ Notes:
   and when a recorder comes aboard. The call ("NEXT LEG. NORTH-EAST, ABOUT
   220 METRES. DEPTH 3070.") is in the left margin above the trim readout:
   one of eight compass points and a rough distance, both from that fix,
-  and the charted depth of the leg's end. Under it, `FIX 12 S OLD`. The
+  and the charted depth of the leg's end. To a recorder he calls the height
+  instead (Q291): "RECORDER ON THIS LEG. NORTH, ABOUT 15 METRES. ABOUT 20
+  METRES BELOW YOU.", and over it "RECORDER RIGHT UNDER YOU, ABOUT 20
+  METRES DOWN." (to the nearest 5 m, from the fix: ping again when you
+  have moved). Under it, `FIX 12 S OLD`. The
   call does not follow the sub: fly silent and it stays as it was, going
   stale; ping and Moss works it again from where you are. The hollow
   square on the scope's rim marks the called compass point, with `NE 220 M`

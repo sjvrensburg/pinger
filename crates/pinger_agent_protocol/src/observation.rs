@@ -345,10 +345,18 @@ pub struct GuidanceFrame {
     /// bearing from where the sub is now (Q259).
     pub bearing_deg: u16,
     /// The distance Moss called: over the ground from that fix to the leg's
-    /// end, rounded (to the nearest 10 m as shipped), metres.
+    /// end, rounded (to the nearest 10 m as shipped), metres. On a recorder
+    /// leg a fix within 20 m is called to the nearest 5 m, and 0 means the
+    /// recorder is right under or above the fix (Q291).
     pub distance_m: u32,
     /// The charted depth of the leg's end, whole metres.
     pub depth_m: i32,
+    /// On a recorder leg (Q291): how far the recorder lies **below that
+    /// fix**, rounded (to the nearest 5 m as shipped), metres; negative
+    /// when it is above, 0 when level. This is what Moss says in place of
+    /// the depth ("ABOUT 20 METRES BELOW YOU"). Absent on other legs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub down_m: Option<i32>,
     /// The tick of the fix the call stands on. The surface fixes the sub
     /// when the dive starts, on each of the sub's own pings and when a
     /// recorder comes aboard, only while the link is up.

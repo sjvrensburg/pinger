@@ -27,7 +27,7 @@ use crate::crt::{CrtLayout, CrtTuning};
 use crate::flow::CommsText;
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
 use crate::palette::Palette;
-use crate::perception::guidance::compass_name;
+use crate::perception::guidance::{Called, compass_name};
 use crate::perception::{Guidance, GuidanceFix, GuidanceTuning};
 use crate::sim::SimTick;
 use crate::state::AppState;
@@ -44,13 +44,34 @@ pub fn rim_px(layout: &CrtLayout, point_deg: u16, rim_inset: f32) -> Option<Vec2
     layout.world_to_screen(centre + Vec2::new(east, north) * reach)
 }
 
-/// The mark's label: the compass point and the distance, as called.
+/// Where the mark sits for `called`: on the rim at its compass point
+/// ([`rim_px`]), or on the sub itself (the scope's centre) when the
+/// recorder is right under or above the fix (distance 0, Q291), where no
+/// compass point means anything.
+pub fn mark_px(layout: &CrtLayout, called: &Called, rim_inset: f32) -> Option<Vec2> {
+    if called.distance_m == 0 {
+        let centre = (layout.view_centre + layout.origin.0.as_vec2()) * CELL_SIZE_M;
+        return layout.world_to_screen(centre);
+    }
+    rim_px(layout, called.point_deg, rim_inset)
+}
+
+/// The mark's label: the compass point and the distance, as called. On a
+/// recorder leg also how far below or above the fix it lies (Q291):
+/// `N 10 M / 20 DOWN`, and `HERE / 20 DOWN` right over it.
 pub fn marker_label(fix: &GuidanceFix) -> String {
-    format!(
-        "{} {} M",
-        compass_name(fix.called.point_deg).0,
-        fix.called.distance_m
-    )
+    let c = &fix.called;
+    let over_ground = if c.distance_m == 0 {
+        "HERE".to_string()
+    } else {
+        format!("{} {} M", compass_name(c.point_deg).0, c.distance_m)
+    };
+    match c.down_m {
+        None => over_ground,
+        Some(0) => format!("{over_ground} / LEVEL"),
+        Some(d) if d > 0 => format!("{over_ground} / {d} DOWN"),
+        Some(d) => format!("{over_ground} / {} UP", d.unsigned_abs()),
+    }
 }
 
 /// The comms readout's last row: the age of the fix at `tick`, or the
@@ -202,7 +223,7 @@ fn draw_guidance(
     let side = (tuning.marker_size * scope_h).max(6.0);
     let at = fix.filter(|f| f.link).and_then(|f| {
         let scope = scope.as_deref()?.with_viewport(size);
-        rim_px(&scope, f.called.point_deg, tuning.rim_inset)
+        mark_px(&scope, &f.called, tuning.rim_inset)
     });
     let stale = fix.is_some_and(|f| f.fix_age_s(tick.0) > tuning.stale_s);
     let mark_tone = if stale {
@@ -267,7 +288,6 @@ mod tests {
 
     use super::*;
     use crate::perception::Leg;
-    use crate::perception::guidance::Called;
 
     fn fix(point_deg: u16, link: bool) -> GuidanceFix {
         GuidanceFix {
@@ -280,6 +300,7 @@ mod tests {
                 point_deg,
                 distance_m: 130,
                 depth_m: 3040,
+                down_m: None,
             },
             fix_tick: 60,
             link,
@@ -307,6 +328,29 @@ mod tests {
                 "{deg}: {off:?}"
             );
         }
+    }
+
+    /// Q291: a recorder's mark says how far down (or up) it is, and sits on
+    /// the sub when the fix is right over it.
+    #[test]
+    fn a_recorders_mark_gives_the_height_and_sits_on_the_sub_when_over_it() {
+        let recorder = |distance_m: u32, down_m: i32| {
+            let mut f = fix(0, true);
+            f.target.goal = GuidanceGoal::Recorder;
+            f.called.distance_m = distance_m;
+            f.called.down_m = Some(down_m);
+            f
+        };
+        assert_eq!(marker_label(&recorder(10, 20)), "N 10 M / 20 DOWN");
+        assert_eq!(marker_label(&recorder(15, -5)), "N 15 M / 5 UP");
+        assert_eq!(marker_label(&recorder(5, 0)), "N 5 M / LEVEL");
+        assert_eq!(marker_label(&recorder(0, 20)), "HERE / 20 DOWN");
+        assert_eq!(marker_label(&recorder(0, 0)), "HERE / LEVEL");
+        let l = CrtLayout::default();
+        let on_sub = mark_px(&l, &recorder(0, 20).called, 0.05).expect("on the tube");
+        assert!((on_sub - l.ppi_centre_px()).length() < 2.0, "{on_sub:?}");
+        let on_rim = mark_px(&l, &recorder(10, 20).called, 0.05).expect("on the tube");
+        assert_eq!(Some(on_rim), rim_px(&l, 0, 0.05));
     }
 
     #[test]

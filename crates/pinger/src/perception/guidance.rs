@@ -46,7 +46,20 @@
 //! **compass point** (one of `compass_points`: "NORTH-EAST") and the
 //! distance over the ground to the nearest `distance_round_m`; and the
 //! end's charted depth, in whole metres (the chart's own figure, which does
-//! not depend on where the sub is). When what Moss would say changes (a new
+//! not depend on where the sub is).
+//!
+//! **A recorder leg is called in relative terms** (Q291: on the lead's
+//! second dive the sub circled a recorder for minutes, 20 m above it, on
+//! "ABOUT 10 METRES. DEPTH 3064"). In place of the charted depth Moss gives
+//! how far the recorder lies **below or above the fix**, to the nearest
+//! `height_round_m` ("ABOUT 20 METRES BELOW YOU", or level with it). Within
+//! `close_within_m` over the ground the distance is to the nearest
+//! `close_round_m` and may be 0: the recorder is then right under or above
+//! the fix, or the sub is on it. It is still the fix that is spoken of,
+//! never the sub. `Observation.guidance` carries the same (`down_m`), and
+//! keeps the charted `depth_m`.
+//!
+//! When what Moss would say changes (a new
 //! end, or a new fix that reads differently), Moss calls it (the line from
 //! `assets/text/comms.ron`), at most once every `min_call_s`. Between fixes
 //! nothing changes: the call does **not** follow the sub.
@@ -106,6 +119,15 @@ pub struct GuidanceTuning {
     /// Calls give the distance to the nearest this, metres (and never less
     /// than it).
     pub distance_round_m: f32,
+    /// On a recorder leg (Q291), a fix within this of the recorder over the
+    /// ground is called more finely, metres.
+    pub close_within_m: f32,
+    /// ... to the nearest this, metres; nearer than half of it is "right
+    /// under you".
+    pub close_round_m: f32,
+    /// On a recorder leg, how far it lies below or above the fix is called
+    /// to the nearest this, metres; within half of it is "level".
+    pub height_round_m: f32,
     /// A fix older than this is shown as old (dim), seconds.
     pub stale_s: f32,
     /// The mark's side, as a share of the screen height.
@@ -126,6 +148,9 @@ impl Default for GuidanceTuning {
             min_call_s: 4.0,
             compass_points: 8,
             distance_round_m: 10.0,
+            close_within_m: 20.0,
+            close_round_m: 5.0,
+            height_round_m: 5.0,
             stale_s: 30.0,
             marker_size: 0.022,
             rim_inset: 0.05,
@@ -141,6 +166,8 @@ impl GuidanceTuning {
             ("arrive_m", self.arrive_m),
             ("sight_step_m", self.sight_step_m),
             ("distance_round_m", self.distance_round_m),
+            ("close_round_m", self.close_round_m),
+            ("height_round_m", self.height_round_m),
             ("marker_size", self.marker_size),
         ];
         for (name, v) in positive {
@@ -150,6 +177,7 @@ impl GuidanceTuning {
         }
         for (name, v) in [
             ("min_call_s", self.min_call_s),
+            ("close_within_m", self.close_within_m),
             ("clearance_m", self.clearance_m),
             ("clearance_vertical_m", self.clearance_vertical_m),
             ("call_bright_s", self.call_bright_s),
@@ -408,37 +436,55 @@ pub struct Called {
     /// whole degrees ([`compass_point_deg`]).
     pub point_deg: u16,
     /// The distance over the ground from the fix to the end, to the nearest
-    /// `distance_round_m`, metres.
+    /// `distance_round_m`, metres. On a recorder leg within
+    /// `close_within_m` it is to the nearest `close_round_m`, and 0 when
+    /// the recorder is right under or above the fix (Q291).
     pub distance_m: u32,
     /// The end's charted depth, whole metres.
     pub depth_m: i32,
+    /// On a recorder leg (Q291): how far the recorder lies **below** the
+    /// fix, to the nearest `height_round_m`, metres. Negative: above it.
+    /// 0: level with it. `None` on every other leg.
+    pub down_m: Option<i32>,
 }
 
 impl Called {
     /// The call for `leg` from a sub fixed at `from`.
     pub fn of(from: TrenchPos, leg: Leg, tuning: &GuidanceTuning) -> Self {
-        let step = tuning.distance_round_m.max(1.0);
-        let rounded = (ground_range_m(from, leg.pos) / step).round().max(1.0) * step;
+        let range = ground_range_m(from, leg.pos);
+        let recorder = leg.goal == GuidanceGoal::Recorder;
+        let rounded = if recorder && range < tuning.close_within_m {
+            // Close to a recorder: finer, and 0 is "right under you".
+            let step = tuning.close_round_m.max(1.0);
+            (range / step).round() * step
+        } else {
+            let step = tuning.distance_round_m.max(1.0);
+            (range / step).round().max(1.0) * step
+        };
+        let down_m = recorder.then(|| {
+            let step = tuning.height_round_m.max(1.0);
+            (((leg.pos.z - from.z) / step).round() * step).round() as i32
+        });
         Self {
             point_deg: compass_point_deg(bearing_deg(from, leg.pos), tuning.compass_points),
             distance_m: rounded.round() as u32,
             depth_m: leg.pos.z.round() as i32,
+            down_m,
         }
     }
 
     /// The line Moss speaks for a leg that ends at `goal`.
     pub fn text(&self, goal: GuidanceGoal, text: &CommsText) -> String {
-        let template = match goal {
-            GuidanceGoal::Waypoint => &text.leg_waypoint,
-            GuidanceGoal::Recorder => &text.leg_recorder,
-            GuidanceGoal::Buoy => &text.leg_buoy,
+        let direction = compass_name(self.point_deg).1;
+        let template = match (goal, self.down_m) {
+            (GuidanceGoal::Recorder, Some(down_m)) => {
+                return text.recorder_call(direction, self.distance_m, self.depth_m, down_m);
+            }
+            (GuidanceGoal::Recorder, None) => &text.leg_recorder,
+            (GuidanceGoal::Waypoint, _) => &text.leg_waypoint,
+            (GuidanceGoal::Buoy, _) => &text.leg_buoy,
         };
-        CommsText::fill(
-            template,
-            compass_name(self.point_deg).1,
-            self.distance_m,
-            self.depth_m,
-        )
+        CommsText::fill(template, direction, self.distance_m, self.depth_m)
     }
 }
 
@@ -474,6 +520,7 @@ impl GuidanceFix {
             bearing_deg: self.called.point_deg,
             distance_m: self.called.distance_m,
             depth_m: self.called.depth_m,
+            down_m: self.called.down_m,
             fix_tick: self.fix_tick,
             link: self.link,
             call: self.call.clone(),
@@ -826,28 +873,103 @@ mod tests {
     #[test]
     fn a_call_is_a_compass_point_a_rough_distance_and_the_charted_depth() {
         let (t, text) = (GuidanceTuning::default(), GameText::default().comms);
-        let site = Leg {
+        let point = Leg {
             pos: SITE,
-            goal: GuidanceGoal::Recorder,
+            goal: GuidanceGoal::Waypoint,
         };
         // 110 m east and 63 m north: bearing 060, 126.8 m.
-        let called = Called::of(p(0.0, 37.0, 3050.0), site, &t);
+        let called = Called::of(p(0.0, 37.0, 3050.0), point, &t);
         assert_eq!(
             called,
             Called {
                 point_deg: 45,
                 distance_m: 130,
-                depth_m: 3004
+                depth_m: 3004,
+                down_m: None,
             }
         );
-        let said = called.text(site.goal, &text);
+        let said = called.text(point.goal, &text);
         assert!(
             said.contains("NORTH-EAST") && said.contains("130") && said.contains("3004"),
             "{said}"
         );
         assert!(!said.contains("060") && !said.contains("127"), "{said}");
         // Right on top of it: never "0 metres".
-        assert_eq!(Called::of(p(110.0, 99.0, 3004.0), site, &t).distance_m, 10);
+        assert_eq!(Called::of(p(110.0, 99.0, 3004.0), point, &t).distance_m, 10);
+        let buoy = Leg {
+            pos: SITE,
+            goal: GuidanceGoal::Buoy,
+        };
+        assert_eq!(Called::of(p(110.0, 99.0, 3004.0), buoy, &t).down_m, None);
+    }
+
+    /// Q291, the lead's second dive: three and a half minutes within 8 to
+    /// 45 m of a recorder over the ground and 20 m above it, on "ABOUT 10
+    /// METRES. DEPTH 3064". A recorder is called from the fix in relative
+    /// terms, finely close in.
+    #[test]
+    fn a_recorder_is_called_below_or_above_the_fix_and_finely_close_in() {
+        let (t, text) = (GuidanceTuning::default(), GameText::default().comms);
+        let site = Leg {
+            pos: SITE,
+            goal: GuidanceGoal::Recorder,
+        };
+        let call = |from: TrenchPos| {
+            let c = Called::of(from, site, &t);
+            (c, c.text(site.goal, &text))
+        };
+        // Far off and 46 m above it: the rough distance, and how far down.
+        let (far, said) = call(p(0.0, 37.0, 2958.0));
+        assert_eq!(
+            (far.point_deg, far.distance_m, far.down_m),
+            (45, 130, Some(45))
+        );
+        assert!(
+            said.contains("130") && said.contains("45 METRES BELOW"),
+            "{said}"
+        );
+        assert!(!said.contains("3004") && !said.contains("DEPTH"), "{said}");
+        // The second dive's first visit: 11 m off over the ground, 19.6 m above.
+        let (above, said) = call(p(110.0, 89.0, 2984.4));
+        assert_eq!(
+            (above.point_deg, above.distance_m, above.down_m),
+            (0, 10, Some(20))
+        );
+        assert!(
+            said.contains("NORTH") && said.contains("20 METRES BELOW"),
+            "{said}"
+        );
+        // Within 20 m the distance is to the nearest 5 m ...
+        assert_eq!(call(p(110.0, 83.0, 3004.0)).0.distance_m, 15);
+        assert_eq!(call(p(110.0, 94.0, 3004.0)).0.distance_m, 5);
+        // ... but not beyond it.
+        assert_eq!(call(p(110.0, 76.0, 3004.0)).0.distance_m, 20);
+        assert_eq!(call(p(110.0, 66.0, 3004.0)).0.distance_m, 30);
+        // Right over it: no compass point, only how far down.
+        let (over, said) = call(p(111.0, 99.0, 2987.0));
+        assert_eq!((over.distance_m, over.down_m), (0, Some(15)));
+        assert!(
+            said.contains("RIGHT UNDER YOU") && said.contains("15"),
+            "{said}"
+        );
+        assert!(!said.contains("NORTH") && !said.contains("EAST"), "{said}");
+        // Under it (a recorder on a ledge above).
+        let (under, said) = call(p(110.0, 100.0, 3016.0));
+        assert_eq!((under.distance_m, under.down_m), (0, Some(-10)));
+        assert!(
+            said.contains("RIGHT ABOVE YOU") && said.contains("10"),
+            "{said}"
+        );
+        // Beside it at its depth, and on it.
+        let (level, said) = call(p(110.0, 92.0, 3005.5));
+        assert_eq!((level.distance_m, level.down_m), (10, Some(0)));
+        assert!(said.contains("LEVEL WITH YOU"), "{said}");
+        let (on_it, said) = call(p(110.5, 99.0, 3002.5));
+        assert_eq!((on_it.distance_m, on_it.down_m), (0, Some(0)));
+        assert!(
+            said.contains("ON THE RECORDER") && said.contains("ARM"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -907,9 +1029,10 @@ mod tests {
                 frame.goal,
                 frame.bearing_deg,
                 frame.distance_m,
-                frame.depth_m
+                frame.depth_m,
+                frame.down_m,
             ),
-            (GuidanceGoal::Recorder, 90, 110, 3004)
+            (GuidanceGoal::Recorder, 90, 110, 3004, Some(5))
         );
         assert_eq!(frame.fix_tick, 1500);
     }
@@ -962,6 +1085,22 @@ mod tests {
             ..Default::default()
         };
         assert!(bad.validate().is_err());
+        for bad in [
+            GuidanceTuning {
+                close_round_m: 0.0,
+                ..Default::default()
+            },
+            GuidanceTuning {
+                height_round_m: -5.0,
+                ..Default::default()
+            },
+            GuidanceTuning {
+                close_within_m: f32::NAN,
+                ..Default::default()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
     }
 
     #[test]

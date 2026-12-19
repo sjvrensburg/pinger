@@ -249,6 +249,74 @@ fn close_to_a_recorder_the_leg_ends_at_it() {
         "{}",
         g.call
     );
+    // Q291: Moss says how far below the fix it lies, not its depth.
+    assert_eq!(g.down_m, Some(5), "{g:?}");
+    assert!(
+        g.call.contains("5 METRES BELOW") && !g.call.contains("DEPTH"),
+        "{}",
+        g.call
+    );
+}
+
+/// Q291, the lead's second dive: the sub circled a recorder 20 m above it
+/// on a call that said "ABOUT 10 METRES" and an absolute depth. Each ping
+/// now buys how far down it is, and close in the distance is called to 5 m.
+#[test]
+fn over_a_recorder_moss_says_how_far_down_it_is() {
+    let tick = || PilotCommand {
+        actions: vec![PilotAction::Ping {
+            kind: PingKind::Tick,
+            aim_deg: None,
+        }],
+        ..Default::default()
+    };
+    // 11 m north of the B recorder over the ground, 20 m above it.
+    let above = [REC_B[0], REC_B[1] + 11.0, REC_B[2] - 20.0];
+    let mut s = dive_at(4, above, &[]);
+    s.step(5);
+    let g = guidance(&s);
+    assert_eq!(g.goal, GuidanceGoal::Recorder, "{g:?}");
+    assert_eq!(
+        (g.bearing_deg, g.distance_m, g.down_m),
+        (180, 10, Some(20)),
+        "{g:?}"
+    );
+    assert!(
+        g.call.contains("SOUTH") && g.call.contains("20 METRES BELOW"),
+        "{}",
+        g.call
+    );
+    // Straight over it: no compass point, only the way down.
+    let mut s = dive_at(4, [REC_B[0] + 1.0, REC_B[1], REC_B[2] - 20.0], &[]);
+    s.step(5);
+    let g = guidance(&s);
+    assert_eq!((g.distance_m, g.down_m), (0, Some(20)), "{g:?}");
+    assert!(
+        g.call.contains("RIGHT UNDER YOU") && g.call.contains("20"),
+        "{}",
+        g.call
+    );
+    // The call is the fix's: sinking without a ping changes nothing ...
+    let before = g.clone();
+    s.act(PilotCommand {
+        trim: TrimSetting::Negative,
+        ..Default::default()
+    });
+    s.step(8 * HZ);
+    let sunk = s.observe().hud.expect("hud").depth_m - (REC_B[2] - 20.0);
+    assert!(sunk > 2.5, "the sub sank {sunk} m");
+    assert_eq!(guidance(&s), before);
+    // ... and a Tick buys the new height.
+    s.act(tick());
+    s.step(1);
+    s.act(PilotCommand::default());
+    s.step(1);
+    let after = guidance(&s);
+    assert!(after.fix_tick > before.fix_tick, "{after:?}");
+    assert!(
+        after.down_m.expect("a recorder leg") < 20,
+        "nearer the recorder's depth: {after:?}"
+    );
 }
 
 #[test]
@@ -257,7 +325,8 @@ fn recovering_a_recorder_brings_the_next_call() {
     s.step(HZ);
     let before = guidance(&s);
     assert_eq!(before.goal, GuidanceGoal::Recorder);
-    assert_eq!(before.distance_m, 10, "right over it: {before:?}");
+    assert_eq!(before.distance_m, 0, "right over it: {before:?}");
+    assert!(before.down_m.is_some(), "{before:?}");
     s.act(PilotCommand {
         actions: vec![PilotAction::Manipulator],
         ..Default::default()
@@ -412,7 +481,7 @@ fn guidance_is_fair_and_deterministic() {
     let frame = &json["guidance"];
     let mut frame_keys = BTreeSet::new();
     collect_keys(frame, &mut frame_keys);
-    let want: BTreeSet<String> = [
+    let mut want: BTreeSet<String> = [
         "leg",
         "goal",
         "bearing_deg",
@@ -426,6 +495,10 @@ fn guidance_is_fair_and_deterministic() {
     .into_iter()
     .map(String::from)
     .collect();
+    // A recorder leg also says how far below the fix it lies (Q291).
+    if frame["goal"] == "recorder" {
+        want.insert("down_m".into());
+    }
     assert_eq!(frame_keys, want);
 }
 

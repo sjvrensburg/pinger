@@ -1144,6 +1144,7 @@ mod tests {
             bearing_deg: bearing,
             distance_m: dist,
             depth_m: 100,
+            down_m: None,
             fix_tick,
             link: true,
             call: format!("LEG {leg}"),

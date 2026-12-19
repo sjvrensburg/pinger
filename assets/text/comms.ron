@@ -2,12 +2,22 @@
 // In every leg line {direction} is the compass point from the last fix of the sub
 // to the leg's end ("NORTH-EAST"), {distance} the rounded distance in metres and
 // {depth} the charted depth of the leg's end in whole metres.
+// A recorder is called in relative terms (Q291): {height} is one of the three
+// height lines, and {metres} how far the recorder lies below or above the last
+// fix, rounded. Right over or under it there is no direction to give.
 (
     speaker: "MOSS",
     // A new leg: the next point on the way.
     leg_waypoint: "NEXT LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // The leg ends at a recorder.
-    leg_recorder: "RECORDER ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
+    leg_recorder: "RECORDER ON THIS LEG. {direction}, ABOUT {distance} METRES. {height}",
+    height_below: "ABOUT {metres} METRES BELOW YOU.",
+    height_above: "ABOUT {metres} METRES ABOVE YOU.",
+    height_level: "LEVEL WITH YOU.",
+    // The fix is right over it, right under it, or on it.
+    recorder_under: "RECORDER RIGHT UNDER YOU, ABOUT {metres} METRES DOWN.",
+    recorder_over: "RECORDER RIGHT ABOVE YOU, ABOUT {metres} METRES UP.",
+    recorder_here: "YOU ARE ON THE RECORDER. HOLD STILL AND USE THE ARM.",
     // The leg ends at the buoy.
     leg_buoy: "THE BUOY IS ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // Under the call: how old the fix it stands on is. {age} is whole seconds.

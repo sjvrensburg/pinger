@@ -517,11 +517,14 @@ does not interrupt the arm, and every other observation is the same in every vie
 off the console, so runs that never use it keep their checksums.
 
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
-bearing_deg, distance_m, depth_m, fix_tick, link, call, call_tick}`. Moss knows the chart, not where the sub is:
+bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick}`. Moss knows the chart, not where the sub is:
 only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own
 pings and when a recorder comes aboard. `bearing_deg` is the compass point from that fix to the leg's end (one of
 eight: 0, 45, 90, ...), `distance_m` the ground range from that fix to the nearest 10 m (never below 10), `depth_m`
-the charted depth of the end, `goal` what is there (`waypoint`, `recorder` or `buoy`), `call` the text of the last
+the charted depth of the end. On a `recorder` leg (Q291) the call is relative: `down_m` is how far the recorder
+lies below the fix (negative: above it; to the nearest 5 m; absent on other legs), and inside 20 m `distance_m` is
+to the nearest 5 m, where 0 means the fix was right over it ("RECORDER RIGHT UNDER YOU, ABOUT 15 METRES DOWN.").
+Then `goal` what is there (`waypoint`, `recorder` or `buoy`), `call` the text of the last
 call and `call_tick` its tick. **Nothing follows the sub between fixes**: without a ping the frame stays as it
 was, however far the sub has moved, so steer by it only as far as the fix is fresh, and ping to have the leg
 worked again from where you are. `leg` counts the legs from 1; the same leg read again from a new fix keeps its

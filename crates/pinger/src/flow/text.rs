@@ -175,8 +175,23 @@ pub struct CommsText {
     /// `{distance}` the rounded distance in metres and `{depth}` the
     /// point's charted depth in whole metres, in every call.
     pub leg_waypoint: String,
-    /// The call for a leg that ends at a recorder.
+    /// The call for a leg that ends at a recorder (Q291). `{height}` is one
+    /// of the three height lines below: where the recorder lies from the
+    /// last fix.
     pub leg_recorder: String,
+    /// `{height}` for a recorder below the fix; `{metres}` is how far, rounded.
+    pub height_below: String,
+    /// `{height}` for a recorder above the fix.
+    pub height_above: String,
+    /// `{height}` for a recorder level with the fix.
+    pub height_level: String,
+    /// The whole call when the fix is right over a recorder (`{metres}`
+    /// above it), in place of `leg_recorder`.
+    pub recorder_under: String,
+    /// The whole call when the fix is right under a recorder.
+    pub recorder_over: String,
+    /// The whole call when the fix is on the recorder.
+    pub recorder_here: String,
     /// The call for a leg that ends at the buoy.
     pub leg_buoy: String,
     /// Under the call, how old the fix it stands on is: `{age}` is whole
@@ -193,6 +208,33 @@ impl CommsText {
             .replace("{direction}", direction)
             .replace("{distance}", &distance_m.to_string())
             .replace("{depth}", &depth_m.to_string())
+    }
+
+    /// The call for a leg that ends at a recorder (Q291): the direction and
+    /// distance over the ground as in every call, and how far the recorder
+    /// lies below the fix (`down_m`; negative above, 0 level) in place of a
+    /// depth. `distance_m` 0: the fix is right over, under or on it.
+    pub fn recorder_call(
+        &self,
+        direction: &str,
+        distance_m: u32,
+        depth_m: i32,
+        down_m: i32,
+    ) -> String {
+        let metres = down_m.unsigned_abs().to_string();
+        let (height, on_top) = match down_m.signum() {
+            1 => (&self.height_below, &self.recorder_under),
+            -1 => (&self.height_above, &self.recorder_over),
+            _ => (&self.height_level, &self.recorder_here),
+        };
+        let template = if distance_m == 0 {
+            on_top
+        } else {
+            &self.leg_recorder
+        };
+        Self::fill(template, direction, distance_m, depth_m)
+            .replace("{height}", height)
+            .replace("{metres}", &metres)
     }
 
     /// The fix row for a fix `age_s` seconds old.
@@ -277,13 +319,29 @@ mod tests {
         let debrief: DebriefText = ron::from_str(DEBRIEF_RON).expect("debrief.ron");
         let comms: CommsText = ron::from_str(COMMS_RON).expect("comms.ron");
         assert_eq!(GameText::default().comms, comms);
-        for line in [&comms.leg_waypoint, &comms.leg_recorder, &comms.leg_buoy] {
+        for line in [&comms.leg_waypoint, &comms.leg_buoy] {
             let said = CommsText::fill(line, "NORTH-EAST", 30, 3040);
             assert!(
                 said.contains("NORTH-EAST") && said.contains("30") && said.contains("3040"),
                 "{said}"
             );
             assert!(!said.contains('{'), "{said}");
+        }
+        // A recorder's call is relative (Q291): never a depth.
+        for (distance, down, words) in [
+            (30, 20, ["NORTH-EAST", "30", "20", "BELOW"]),
+            (30, -15, ["NORTH-EAST", "30", "15", "ABOVE"]),
+            (10, 0, ["NORTH-EAST", "10", "LEVEL", "RECORDER"]),
+            (0, 20, ["UNDER", "20", "RECORDER", "DOWN"]),
+            (0, -5, ["ABOVE", "5", "RECORDER", "UP"]),
+            (0, 0, ["ON THE RECORDER", "ARM", "STILL", "RECORDER"]),
+        ] {
+            let said = comms.recorder_call("NORTH-EAST", distance, 3040, down);
+            for word in words {
+                assert!(said.contains(word), "{distance} {down}: {said}");
+            }
+            assert!(!said.contains('{') && !said.contains("3040"), "{said}");
+            assert_eq!(said.contains("NORTH-EAST"), distance > 0, "{said}");
         }
         assert!(!comms.speaker.is_empty() && !comms.link_down.is_empty());
         let age = comms.fix_age(42);

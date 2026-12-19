@@ -19,6 +19,15 @@
     compass_points: 8,
     // ... and the distance to the nearest this, metres (never less than it).
     distance_round_m: 10.0,
+    // A recorder leg is called in relative terms (Q291). A fix within this of
+    // the recorder over the ground, metres ...
+    close_within_m: 20.0,
+    // ... has its distance called to the nearest this, metres; nearer than half
+    // of it is "right under you" (or above).
+    close_round_m: 5.0,
+    // How far the recorder lies below or above the fix is called to the nearest
+    // this, metres; within half of it is "level with you".
+    height_round_m: 5.0,
     // A fix older than this is shown as old (dim), seconds.
     stale_s: 30.0,
     // The mark's side, as a share of the screen height.
