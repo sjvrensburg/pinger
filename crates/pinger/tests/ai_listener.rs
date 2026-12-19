@@ -580,6 +580,93 @@ fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
     assert!(!s.contacts().is_empty(), "every touch strikes without it");
 }
 
+/// P6-14: real pings lure it in; quiet is followed by an audible local
+/// recheck. No special "searching"/"safe" flag leaks into fair observations.
+#[test]
+fn aftermath_is_heard_between_pauses_and_a_quiet_hull_survives() {
+    let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    s.step(3 * HZ);
+    s.act(ping(PingKind::Sweep));
+    s.step(2 * HZ);
+    s.act(ping(PingKind::Tick));
+    s.run_until(|s| s.creature(1).brain.state().engaged(), 10 * HZ)
+        .expect("real sonar attracts the Listener");
+    s.run_until(
+        |s| s.creature(1).brain.state() == BrainState::LoseInterest,
+        90 * HZ,
+    )
+    .expect("silence loses the contact");
+    let mut quiet_ticks = 0;
+    let mut probe_heard = 0;
+    let mut quiet_after_probe = 0;
+    for _ in 0..40 * HZ {
+        s.step(1);
+        if s.creature(1).brain.state() != BrainState::LoseInterest {
+            break;
+        }
+        if presence_db(&s).is_some() && quiet_ticks >= 2 * HZ {
+            probe_heard += 1;
+        } else if presence_db(&s).is_none() {
+            quiet_ticks += 1;
+            if probe_heard > 0 {
+                quiet_after_probe += 1;
+            }
+        }
+    }
+    assert!(quiet_ticks >= 2 * HZ, "a real listening pause");
+    assert!(
+        probe_heard >= HZ,
+        "the slow recheck is audible: {probe_heard} ticks"
+    );
+    assert!(
+        quiet_after_probe >= HZ,
+        "it pauses again before withdrawing"
+    );
+    assert_eq!(s.creature(1).brain.state(), BrainState::Idle);
+    assert!(s.contacts().is_empty());
+    assert_eq!(s.sub().resources.hull_pct, 100.0);
+
+    // Exercise the new hidden plan in recording, hashing and replay, not only
+    // the generic encounter state before the probe exists.
+    let rec = recording(s.app.world());
+    let mut replay = pinger::testing::headless_app_with(&pinger::LaunchOptions {
+        mode: pinger::RuntimeMode::HeadlessCpu,
+        seed: 5,
+        ..Default::default()
+    });
+    let ticks = install_replay(&mut replay, &rec).expect("install");
+    step_fixed(&mut replay, ticks);
+    assert_eq!(
+        rec.first_divergence(replay.world().resource::<WorldChecksum>().history()),
+        None
+    );
+}
+
+#[test]
+fn restarting_machinery_during_aftermath_reveals_the_hull_again() {
+    let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    s.step(3 * HZ);
+    s.act(ping(PingKind::Sweep));
+    s.step(2 * HZ);
+    s.act(ping(PingKind::Tick));
+    s.run_until(
+        |s| s.creature(1).brain.state() == BrainState::LoseInterest,
+        90 * HZ,
+    )
+    .expect("silence loses the contact");
+    s.step(4 * HZ);
+    assert!(s.contacts().is_empty());
+    s.pilot(idle());
+    s.run_until(
+        |s| {
+            s.creature(1).brain.state().engaged()
+                || s.creature(1).brain.state() == BrainState::Attack
+        },
+        10 * HZ,
+    )
+    .expect("powered machinery gives it fresh evidence");
+}
+
 /// Q238: the Listener is territorial, not feeding. Its strike is an
 /// exploratory bite; for `post_strike_warning_s` after it a sub that stays
 /// as loud as before is left alone, and then it is struck again.

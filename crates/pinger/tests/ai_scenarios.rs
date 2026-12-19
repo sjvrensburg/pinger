@@ -54,6 +54,14 @@ fn fauna(s: &Scenario) -> FaunaTuning {
     s.app.world().resource::<Tuned<FaunaTuning>>().0.clone()
 }
 
+/// Include P6-14's bounded probe and final pause in the withdrawal deadline.
+fn listener_linger_limit_s(brain: &pinger_fauna::BrainTuning) -> f32 {
+    brain.aftermath.map_or_else(
+        || brain.linger_s * (1.0 + brain.linger_jitter),
+        |a| a.pause_s * (1.0 + a.pause_jitter) + a.probe_s + a.settle_s,
+    )
+}
+
 /// The state labels creature `id` goes through until `done` holds or `max`
 /// ticks pass; `None` if it never held.
 fn states_until(
@@ -193,9 +201,16 @@ fn a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol() {
     );
 
     // Back to its routine.
-    let linger = brain.linger_s * (1.0 + brain.linger_jitter);
+    let linger = listener_linger_limit_s(&brain);
     s.run_until(
-        |s| matches!(s.creature(1).brain.state(), BrainState::Patrol { .. }),
+        |s| {
+            let c = s.creature(1);
+            assert!(
+                dist(c.body.pos, sub) > 150.0,
+                "the probe also ignores the hidden sub"
+            );
+            matches!(c.brain.state(), BrainState::Patrol { .. })
+        },
         ((linger + 1.0) * HZ as f32) as u64,
     )
     .expect("it resumes its patrol");
@@ -328,10 +343,14 @@ fn q64_an_investigation_of_a_sound_in_rock_beside_the_chimney_ends() {
     );
 
     // Home again: out of the chimney, resting where it started.
-    let linger = brain.linger_s * (1.0 + brain.linger_jitter);
+    let linger = listener_linger_limit_s(&brain);
     s.run_until(
         |s| {
             let c = s.creature(1);
+            assert!(
+                obstruction(field, c.body.pos, extent).is_none(),
+                "probe stays out of rock"
+            );
             c.brain.state() == BrainState::Idle && c.intent.waypoint.is_none()
         },
         ((linger + 40.0) * HZ as f32) as u64,

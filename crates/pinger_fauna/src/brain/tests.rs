@@ -987,3 +987,128 @@ fn campaign_contact_memory_gets_less_forgiving_not_more() {
         }
     }
 }
+
+fn aftermath_sim(seed: u64) -> Sim {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.rng = ChaCha8Rng::seed_from_u64(pinger_core::Seed(seed).derive("aftermath-test").0);
+    sim.tuning = crate::FaunaTuning::default().listener.brain;
+    let sound = TrenchPos::new(25.0, 0.0, 3050.0);
+    sim.hear(ping_from(sound, 60.0, sim.time()));
+    sim.hear(ping_from(sound, 60.0, sim.time()));
+    for _ in 0..120 * 60 {
+        sim.step(&[], Touch::None);
+        if sim.brain.state() == BrainState::LoseInterest {
+            return sim;
+        }
+    }
+    panic!("silent contact should be lost");
+}
+
+#[test]
+fn aftermath_pauses_probes_locally_and_leaves_even_if_blocked() {
+    for blocked in [false, true] {
+        let mut sim = aftermath_sim(5);
+        let start = sim.pos;
+        let t = sim.tuning.aftermath.expect("Listener aftermath");
+        let pause_min = t.pause_s * (1.0 - t.pause_jitter);
+        let limit = t.pause_s * (1.0 + t.pause_jitter) + t.probe_s + t.settle_s;
+        let mut moving_ticks = 0;
+        let mut final_pause = 0;
+        for _ in 0..((limit + 1.0) * 60.0) as u64 {
+            let intent = sim.step(&[], Touch::None);
+            if sim.brain.state() != BrainState::LoseInterest {
+                break;
+            }
+            let elapsed = sim.brain.state_time_s();
+            if elapsed < pause_min {
+                assert_eq!(intent.waypoint, None, "listening pause");
+            }
+            if intent.waypoint.is_some() {
+                moving_ticks += 1;
+                let goal = sim
+                    .brain
+                    .aftermath
+                    .expect("planned probe")
+                    .goal(elapsed)
+                    .expect("moving");
+                assert!(distance(start, goal) <= t.radius_m + 0.01);
+                // A graph waypoint may be farther away, but the timed probe
+                // cannot travel farther than its speed budget allows.
+                assert!(distance(start, sim.pos) <= t.speed_mps * t.probe_s + 0.05);
+                assert_eq!(intent.speed_mps, t.speed_mps);
+                if blocked {
+                    sim.pos = start; // Collision, not a new sound or target.
+                }
+            } else if moving_ticks > 0 {
+                final_pause += 1;
+            }
+            assert!(!intent.actions.strike, "silence still protects the hull");
+        }
+        assert!(moving_ticks > 60, "a perceptible slow recheck");
+        assert!(final_pause >= (t.settle_s * 60.0) as u64 - 2);
+        assert_eq!(sim.brain.state(), BrainState::Idle, "bounded withdrawal");
+    }
+}
+
+#[test]
+fn aftermath_is_seeded_and_a_fresh_noise_reengages_it() {
+    let run = |seed| {
+        let mut sim = aftermath_sim(seed);
+        let mut hash = StableHasher::new();
+        for _ in 0..45 * 60 {
+            sim.step(&[], Touch::None);
+            sim.brain.hash_into(&mut hash);
+            hash.write_f32s(&[sim.pos.x, sim.pos.y, sim.pos.z]);
+        }
+        hash.finish()
+    };
+    assert_eq!(run(5), run(5));
+    let mut plans: Vec<_> = (1..=8).map(run).collect();
+    plans.sort_unstable();
+    plans.dedup();
+    assert_eq!(
+        plans.len(),
+        8,
+        "pause and probe are not a fixed escape timer"
+    );
+
+    let mut sim = aftermath_sim(5);
+    let elsewhere = TrenchPos::new(60.0, 0.0, 3050.0);
+    sim.hear(ping_from(elsewhere, 60.0, sim.time()));
+    assert!(sim.brain.state().engaged());
+    assert!(
+        sim.brain.aftermath.is_none(),
+        "fresh evidence cancels the old search"
+    );
+}
+
+#[test]
+fn aftermath_rejects_invalid_timing_and_motion() {
+    for bad in [
+        AftermathTuning {
+            probe_s: f32::NAN,
+            ..Default::default()
+        },
+        AftermathTuning {
+            radius_m: -1.0,
+            ..Default::default()
+        },
+        AftermathTuning {
+            speed_mps: 0.0,
+            ..Default::default()
+        },
+        AftermathTuning {
+            settle_s: f32::INFINITY,
+            ..Default::default()
+        },
+    ] {
+        assert!(
+            BrainTuning {
+                aftermath: Some(bad),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
+    }
+}

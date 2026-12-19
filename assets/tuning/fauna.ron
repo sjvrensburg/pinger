@@ -135,8 +135,18 @@
             // sub within this many seconds. A sub that went dark in time is
             // nosed past, not bitten. None: every touch strikes.
             contact_needs_sound_within_s: Some(3.0),
+            // P6-14: silence is a listening pause, not an all-clear. Recheck
+            // the remembered sound locally, then withdraw even if obstructed.
             linger_s: 6.0,
             linger_jitter: 0.25,
+            aftermath: Some((
+                pause_s: 12.0,
+                pause_jitter: 0.4,
+                probe_s: 14.0,
+                radius_m: 18.0,
+                speed_mps: 1.2,
+                settle_s: 5.0,
+            )),
             // Q54: a wide gate and a long window, so one noisy estimate of a
             // continuous source (sigma x ~7.7) does not throw the track away;
             // every Heard refreshes the target through the fused track.

@@ -305,3 +305,29 @@ Defaults for this pass:
   irreversible even after restoring power, trapping the pilot in a noise/CO2 spiral. Every
   minute dark now requires two noisy minutes to recover; oxygen still runs out at 20 minutes.
   This uses the requested balance discretion and preserves the finite dive clock.
+
+## P6-14 encounter aftermath (2026-12-19)
+
+The user requested implementation and broader escape-strategy testing on a new branch.
+The implemented default gives the Listener a bounded recheck after losing the sub:
+
+- Its first listening pause lasts 12 seconds ±40%, seeded on entry. It probes toward
+  a seeded point near the last heard estimate for at most 14 seconds at 1.2 m/s,
+  then listens for five seconds and resumes patrol/home. The goal is within 18 m of
+  its own position; normal navigation, collision and the time limit still apply.
+- The recheck uses only remembered sound and the creature's own position. It never
+  follows a hidden hull. Heard clatter can therefore move the remembered search area.
+  Fresh audible machinery can restart investigation; a quiet hull remains protected.
+- The existing movement emission supplies the clue through normal range, masking
+  and thermocline loss. No new cue announces its state or declares an all-clear.
+  The 25/21/18-second strike grace and prey feeding/diversion remain in force.
+- `listener.brain.aftermath: None` restores the old stationary linger, including its
+  random draws and state hash. The Latcher and lost-prey linger keep that behaviour.
+- Test normal/sparing sonar with/without clatter across the same campaign seeds,
+  with three attempts per campaign. Keep failed dives and replay verification;
+  compare completion, loss causes, resources and geometry before claiming a balance gain.
+
+Retained after the [64-campaign comparison](../playtests/encounter-aftermath-2026-12-19.md):
+18/32 candidate completions versus 17/32 baseline, with useful but route-dependent
+counterplay and more depleted successful exits. This does not establish a general
+difficulty increase or measure human fear.

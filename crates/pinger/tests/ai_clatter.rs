@@ -16,10 +16,10 @@
 //!   ping the pilot throws a charge to the Listener's flank (the sub turned
 //!   50° ± 10° off the Listener's bearing). When the charge clicks, the
 //!   Listener's target moves to the charge, it never touches the sub, and
-//!   it ends farther from the sub than when it first heard a click (it
+//!   stays outside the hull's reach from that first click to the end (it
 //!   searches the charge, gives up and goes home). **The control** is the
-//!   same script without the throw: the Listener reaches the sub and
-//!   strikes. `decoy_and_control_go_opposite_ways` runs a few seeds;
+//!   same script without the throw: the Listener reaches the quiet hull,
+//!   which it noses past under Q244. `decoy_and_control_go_opposite_ways` runs a few seeds;
 //!   `ai_clatter_decoy_sweep` (ignored) runs 50 of each and prints the
 //!   rates: `cargo test --release -p pinger --test ai_clatter -- --ignored ai_clatter_decoy_sweep --nocapture`.
 //! * Determinism, checksums and replay; fair observations carry the count
@@ -446,13 +446,15 @@ struct Outcome {
 }
 
 impl Outcome {
-    /// Led away: no hit, its target went to the charge, and it ended
-    /// farther from the sub than when the charge first reached it.
+    /// Led away: the charge takes its target, buys clearance from the first
+    /// heard click to the end, and the search ends. P6-14's longer search
+    /// makes a single endpoint distance an unreliable measure of diversion.
     fn led_away(&self) -> bool {
         self.caught_after_s.is_none()
             && self.heard_click_after_s.is_some()
             && self.target_on_charge
-            && self.final_range_m > self.range_at_click_m
+            && self.min_range_after_m > REACHED_M
+            && self.gave_up
     }
 
     /// It came for the sub: a hit, or (Q244: a hull silent for a few

@@ -12,3 +12,9 @@ Protocols and reports for human playtests.
 
 Telemetry (P6-05): opt-in local recording of playtest sessions, the JSON summary derived from a
 `.pingrec` and `trenchgen --heatmap`: [`telemetry.md`](telemetry.md).
+
+Campaign automation: [`campaign-polish-2026-12-19.md`](campaign-polish-2026-12-19.md)
+records the first complete fair-command campaign. The
+[`encounter aftermath report`](encounter-aftermath-2026-12-19.md) compares escape
+strategies across seeds and documents `scripts/playtest-escape-strategies.py`,
+including immutable snapshots, failed attempts and mandatory replay verification.

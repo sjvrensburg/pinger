@@ -24,7 +24,7 @@ use pinger_acoustics::ledger::{HearingSpec, PerBand};
 use pinger_core::EmissionKind;
 use serde::{Deserialize, Serialize};
 
-use crate::brain::{BrainTuning, ContactMode, TargetTuning};
+use crate::brain::{AftermathTuning, BrainTuning, ContactMode, TargetTuning};
 use crate::perception::PerceptionTuning;
 use crate::prey::PreyBrainTuning;
 
@@ -200,6 +200,8 @@ impl Default for FaunaTuning {
                     investigate_interest: 0.4,
                     hunt_interest: 0.8,
                     lose_interest_after_s: 20.0,
+                    // P6-14: a quiet pause, an audible local recheck, then withdrawal.
+                    aftermath: Some(AftermathTuning::default()),
                     patrol_speed_mps: 1.5,
                     investigate_speed_mps: 2.5,
                     hunt_speed_mps: 3.5,

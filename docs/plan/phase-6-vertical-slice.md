@@ -22,6 +22,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
 | P6-13 | Campaign balance, encounter and presentation polish | P6-03, P6-10, P6-12 | — | done (p6/P6-13-campaign-polish; [report](../playtests/campaign-polish-2026-12-19.md)) |
+| P6-14 | Encounter aftermath and escape strategy matrix | P6-13 | E/G | done (p6/P6-14-encounter-aftermath; [report](../playtests/encounter-aftermath-2026-12-19.md)) |
 
 
 **Next up (lead, 2026-12-19, after the first dive), in order:**
@@ -271,3 +272,18 @@ low battery, no progress, bump, knock, extract.
 - **Tests:** headless Moss hazard/priority tests, Listener progression behavior, campaign playthrough,
   shader validation/layout checks and GPU render checks. Fear remains a human judgement; report
   observable encounter timing and survival, not an invented fear score.
+
+### P6-14 · Encounter aftermath and escape strategy matrix
+- **Requested:** explore and implement encounter aftermath and broader escape testing, 2026-12-19.
+- **Paths:** `crates/pinger_fauna/src/brain*`, fauna tuning; `crates/pinger/tests/ai_{listener,clatter,scenarios}.rs`;
+  campaign driver, playtest scripts, `docs/playtests/`, and the design decision log.
+- **Spec:** after losing a contact, the Listener pauses and makes a bounded, slow check around
+  its remembered sound estimate before withdrawing. Ordinary movement sounds are the only new
+  clues. Preserve early silence, the post-strike escape window, prey diversion and seeded replay.
+- **Acceptance:** compare unchanged baseline and candidate across multiple campaign seeds with
+  matched sonar cadence and with/without clatter; retain failures and verify replays. Test the
+  aftermath through real commands/hearing, including quiet escape and noisy re-engagement.
+  Keep the approved graphics, geometry and resource budgets. Run `scripts/check.sh`.
+- **Tests:** bounded and deterministic search, no hidden-position dependency, meaningful heard
+  movement separated by silence, preserved strike grace, and campaign strategy outcomes reported
+  separately from controlled encounters. Human fear remains an unmeasured outcome.

@@ -3,6 +3,7 @@
 //! Optional PINGER_GAME selects an isolated baseline binary; PINGER_CADENCE=sparing
 //! uses fewer sonar pings, without changing the game or granting extra information.
 //! PINGER_DECOYS=1 spends the normal clatter rack on heard warning calls.
+//! PINGER_REPORT writes a machine-readable outcome, including failed dives.
 use std::error::Error;
 use std::process::Command;
 
@@ -67,6 +68,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut dives = 0;
     let mut last_minute = 0;
     let mut completed = false;
+    let mut debriefs = Vec::new();
+    let mut decoy_times = Vec::new();
     // Retries remain part of the same run and replay. No teleporting, chart
     // injection, oracle channel, save manipulation or resource overrides.
     let result = (|| -> Result<(), Box<dyn Error>> {
@@ -91,10 +94,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             let requests = match obs.screen.as_str() {
                 "title" => ui("new_campaign"),
                 "briefing" => {
-                    dives += 1;
-                    if dives > max_dives {
-                        return Err(format!("{max_dives} attempts exhausted").into());
+                    if dives >= max_dives {
+                        break;
                     }
+                    dives += 1;
                     bot = Navigator::with_config(config.clone());
                     last_decoy_s = f64::NEG_INFINITY;
                     println!("dive {dives}: {:?}", obs.campaign);
@@ -102,6 +105,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 "debrief" => {
                     println!("debrief: {:?}; campaign {:?}", obs.debrief, obs.campaign);
+                    debriefs.push(serde_json::json!({
+                        "time_s": obs.time_s,
+                        "debrief": obs.debrief,
+                        "campaign": obs.campaign,
+                    }));
                     game.request_ok(&Request::SaveReplay { path: path.clone() })?;
                     if obs.campaign.as_ref().is_some_and(|c| c.complete) {
                         completed = true;
@@ -137,6 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                             {
                                 pilot.actions.push(PilotAction::Decoy);
                                 last_decoy_s = obs.time_s;
+                                decoy_times.push(obs.time_s);
                                 println!(
                                     "clatter charge at {:.1} s on a heard warning",
                                     obs.time_s
@@ -165,6 +174,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     })();
     game.request_ok(&Request::SaveReplay { path })?;
     game.close()?;
+    if let Ok(path) = std::env::var("PINGER_REPORT") {
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "seed": seed,
+                "completed": completed,
+                "attempts": dives,
+                "debriefs": debriefs,
+                "decoy_times_s": decoy_times,
+                "error": result.as_ref().err().map(ToString::to_string),
+            }))?,
+        )?;
+    }
     result?;
     if !completed {
         return Err("campaign incomplete".into());

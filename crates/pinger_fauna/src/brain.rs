@@ -46,8 +46,9 @@
 //!      came from.
 //!    * Attack: `release_after_s` without a counted sound (the Latcher lets
 //!      go of a sub that has gone quiet).
-//! 5. **Settled**: the linger time in LoseInterest is over
-//!    (`linger_s · (1 ± linger_jitter)`, drawn from the RNG on entry).
+//! 5. **Settled**: the linger in LoseInterest is over. The stationary version
+//!    uses `linger_s · (1 ± linger_jitter)`, drawn on entry; the optional
+//!    aftermath includes its own pause, probe and final listening period.
 //! 6. **Arrived**: within `arrive_radius_m` of the current goal (a patrol
 //!    node, the home point, or the target).
 //!
@@ -63,6 +64,12 @@
 //! was after) from any state but Attack enters Feed, which ignores every
 //! stimulus but `Settled` (after `targets.feed_s`) and then settles like
 //! LoseInterest. Catching forgets the prey channel (see below).
+//!
+//! With [`BrainTuning::aftermath`], losing the sub replaces the stationary linger
+//! with a seeded pause, a bounded slow probe near its last heard estimate,
+//! then a final listening pause.
+//! No hidden hull position enters this search. Movement makes the usual sound;
+//! silence alone is not an all-clear. The probe expires even against rock.
 //!
 //! LoseInterest re-engages like Idle on `Noticed` / `Alarmed`, ignores
 //! `Contact` (the creature recoils after an attack; otherwise a striker
@@ -104,7 +111,7 @@
 //! | Investigate(o) | `o` (hold once there, listening) | investigate |
 //! | Hunt(o) | `o` (hold once there, listening) | hunt |
 //! | Attack | strike: the track; attach: hold (the game holds it on the hull) | hunt |
-//! | LoseInterest | hold | 0 |
+//! | LoseInterest | hold; optional remembered-sound probe | 0 / probe speed |
 //! | Feed | hold | 0 |
 //!
 //! # Target choice (P6-12, open question Q211)
@@ -130,6 +137,10 @@ use serde::{Deserialize, Serialize};
 use crate::memory::{Memory, Quarry, Territory};
 use crate::nav::{NavGraph, Navigator, NodeId, distance};
 use crate::perception::Heard;
+
+mod aftermath;
+use aftermath::Aftermath;
+pub use aftermath::AftermathTuning;
 
 /// The FSM state.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -348,10 +359,13 @@ pub struct BrainTuning {
     /// many seconds (Q244): what has made no sound for longer is rock to
     /// the creature, and it noses past. `None`: every touch counts.
     pub contact_needs_sound_within_s: Option<f32>,
-    /// Seconds spent lingering after losing interest.
+    /// Seconds spent lingering after losing interest, unless aftermath applies.
     pub linger_s: f32,
     /// Random spread of the linger, a fraction `[0, 1)`: `linger_s · (1 ± j)`.
     pub linger_jitter: f32,
+    /// A pause, slow local probe, then another pause after losing the sub.
+    /// `None` preserves the simple stationary linger (e.g. the Latcher).
+    pub aftermath: Option<AftermathTuning>,
     /// Estimates older than this start a new track instead of fusing, seconds.
     pub fuse_window_s: f32,
     /// How fast the track's variance grows with time, m²/s (the source may
@@ -395,6 +409,7 @@ impl Default for BrainTuning {
             contact_needs_sound_within_s: None,
             linger_s: 6.0,
             linger_jitter: 0.25,
+            aftermath: None,
             fuse_window_s: 5.0,
             track_diffusion_m2_per_s: 4.0,
             track_gate_sigmas: 3.0,
@@ -411,6 +426,9 @@ impl Default for BrainTuning {
 impl BrainTuning {
     /// Reject values the brain cannot run with.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(aftermath) = self.aftermath {
+            aftermath.validate()?;
+        }
         let mut values = vec![
             ("min_snr_db", self.min_snr_db),
             ("interest_base", self.interest_base),
@@ -625,6 +643,8 @@ pub struct CreatureBrain {
     last_pos: Option<TrenchPos>,
     /// Seconds it stays wary of the sub after a strike (0: not wary).
     wary_s: f32,
+    /// Planned from a heard estimate on entry; never follows an unheard sub.
+    aftermath: Option<Aftermath>,
 }
 
 impl CreatureBrain {
@@ -645,6 +665,7 @@ impl CreatureBrain {
             at_goal_s: 0.0,
             last_pos: None,
             wary_s: 0.0,
+            aftermath: None,
         }
     }
 
@@ -706,6 +727,7 @@ impl CreatureBrain {
                 .set_interest(Quarry::Sub, t.post_strike_interest);
             self.wary_s = t.post_strike_warning_s.max(0.0);
         }
+        self.aftermath = None;
         match next {
             BrainState::Attack => match t.contact {
                 ContactMode::Strike => actions.strike = true,
@@ -714,6 +736,20 @@ impl CreatureBrain {
             BrainState::LoseInterest => {
                 let u = (rng.next_u32() >> 8) as f32 / (1u32 << 24) as f32;
                 self.linger_for_s = t.linger_s * (1.0 + t.linger_jitter * (2.0 * u - 1.0));
+                if self.memory.quarry == Quarry::Sub
+                    && let (Some(tuning), Some(track)) = (t.aftermath, self.memory.track)
+                {
+                    self.linger_for_s =
+                        tuning.pause_s * (1.0 + tuning.pause_jitter * (2.0 * u - 1.0));
+                    self.aftermath = Some(Aftermath::new(
+                        inputs.own.pos,
+                        track.estimate,
+                        self.linger_for_s,
+                        tuning,
+                        rng,
+                    ));
+                    self.linger_for_s += tuning.probe_s + tuning.settle_s;
+                }
             }
             BrainState::Feed => {
                 // What it heard of the prey is over; the sub's channel stays.
@@ -787,7 +823,8 @@ impl CreatureBrain {
                 ContactMode::Strike => self.memory.track.map(|t| t.estimate),
                 ContactMode::Attach => None,
             },
-            BrainState::LoseInterest | BrainState::Feed => None,
+            BrainState::LoseInterest => self.aftermath.and_then(|a| a.goal(self.state_time_s)),
+            BrainState::Feed => None,
         }
     }
 
@@ -796,7 +833,8 @@ impl CreatureBrain {
             BrainState::Idle | BrainState::Patrol { .. } => t.patrol_speed_mps,
             BrainState::Investigate { .. } => t.investigate_speed_mps,
             BrainState::Hunt { .. } | BrainState::Attack => t.hunt_speed_mps,
-            BrainState::LoseInterest | BrainState::Feed => 0.0,
+            BrainState::LoseInterest => t.aftermath.map_or(0.0, |a| a.speed_mps),
+            BrainState::Feed => 0.0,
         }
     }
 }
@@ -935,6 +973,11 @@ impl Brain for CreatureBrain {
             Some(p) => h.write_bool(true).write_f32s(&[p.x, p.y, p.z]),
             None => h.write_bool(false),
         };
+        // Preserve the legacy hash when aftermath is disabled. Its optional
+        // state must still distinguish equal visible states with different plans.
+        if let Some(aftermath) = self.aftermath {
+            aftermath.hash_into(h);
+        }
     }
 }
 
