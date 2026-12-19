@@ -7,8 +7,8 @@ a territorial Listener (Q238) with its warning call (Q240), Chatterers, Latchers
 campaign of sectors (Q248). The storyboard (`docs/design/storyboard.md`; frames in the git-ignored
 `out/storyboard-2026-12-18/`) draws the key beats.
 
-It takes the GDD's defaults for the open narrative questions (Q1 two-pinger ending, Q3 loyal Moss) and
-puts the alternatives in "Decisions" at the end. Names are placeholders unless the lead likes them.
+The lead's decisions (2026-12-19) are listed at the end: loyal Moss, both endings, a provoked Listener,
+eight dives, a check word that is a trap, and the names as written.
 
 ## The shape in one paragraph
 
@@ -61,8 +61,7 @@ talking to the pilot on the comms screen (the talking-head clips, EchoMimicV3 tr
 
 **No crew scenes (lead, 2026-12-18):** the story comes only from the recordings and Moss. The crew below are heard
 only where a recording or Moss carries them (Moss mentioning Pell, Ines's voice on a recorder she annotated, Lund's
-memo read into a log). The "Ship" column in the act tables is to be folded into recordings or Moss's lines; until
-that rewrite, read it as what the next recording or Moss's next line conveys.
+memo read into a log). The act tables say which of the two channels carries each crew beat.
 
 | Channel | Where | Carries |
 |---|---|---|
@@ -72,20 +71,28 @@ that rewrite, read it as what the next recording or Moss's next line conveys.
 
 Agents get every line as transcript (ADR 0008), with the same dropouts.
 
-## The campaign: twelve dives in three acts
+## The campaign: eight dives in three acts
 
-The campaign today is three generated sectors (Q248). This draft asks for twelve dives (GDD 4: 10-15),
-grouped in acts by depth band, each a contract in a generated sector plus fixed story beats: the recorder
-contents, Moss's scripted lines, the ship scene. A lost dive repeats the same sector (Q249) and replays the
-same beats with a short "again" line from Moss, so a failure never skips story.
+The campaign today is three generated sectors (Q248). The story asks for eight dives after the check-out
+dive (lead, 2026-12-19): act 1 two, act 2 three, act 3 two, then the finale. Acts go by depth band. Each dive
+is a contract in a generated sector plus fixed story beats: what the recorders carry and Moss's scripted
+lines. A lost dive repeats the same sector (Q249) and replays the same beats with a short "again" line from
+Moss, so a failure never skips story.
 
-Each row: the dive's depth band, what is new for the player, what the recorders carry (played after the
-dive), Moss's beat, and the ship scene.
+**Two channels only (no crew scenes).** The recorders carry the trench's history, and their playback between
+dives also carries the *Ostrander*: Ines logs each recorder before it plays ("Recorder two, site four, the
+seventh to the ninth. Pilot, you'll want to hear the end of this one."). That log note is the only place the
+crew speak for themselves. Moss carries the rest on comms: what Pell said at the launch, what Lund decided,
+how the ship is taking it.
+
+Each row gives the dive's depth band, what is new for the player, what the recorders carry (played after the
+dive, with Ines's log note), and Moss's beat. The last column says what the old ship scenes carried, and which
+of the two channels carries it now.
 
 ### Prologue: Dive 0, the check-out dive (tutorial, 400-900 m)
 
-A dive the company calls "sea trials": no contract money, one practice recorder Pell dropped off the stern
-that morning, the buoy close. It is the tutorial the GDD and the comms note ask for.
+A dive the company calls "sea trials": no contract money, one practice recorder that Pell dropped off the
+stern that morning, and the buoy close by. It is the tutorial the GDD and the comms note ask for.
 
 - **Moss teaches, in this order,** each as the console shows it: comms check; throttle and heading; trim
   and depth; the Tick ("say hello to the walls"); the capacitor; the Sweep, aimed; the fathometer's past /
@@ -94,63 +101,62 @@ that morning, the buoy close. It is the tutorial the GDD and the comms note ask 
 - **The Chatterers** are the first thing on the waterfall. Moss: "Shrimp. Harmless. Noisy. Use them."
 - **The *Tern*'s pinger** is audible at the bottom of the dive, faint, on one bearing. Moss doesn't
   mention it until the pilot is at the buoy: "You'll have heard that. That's the *Tern*. Not today."
-- **Ship:** Pell recovers the sub. Lund hands over the contract (the first briefing screen, now with a
-  name on it). Ines, idly: "Your practice recorder picked up the whole dive. Want to hear yourself?"
-  The player hears their own pings on the playback console: the mechanic that carries the story,
-  shown on something harmless.
+- **After the dive:** the practice recorder plays on the console, with Ines's first log note ("Practice
+  recorder. It picked up your whole dive. Have a listen."). The player hears their own pings, which shows
+  on something harmless the mechanic that carries the story.
 
-### Act 1: The Job (dives 1-4, 1 000-3 000 m)
+### Act 1: The Job (dives 1-2, 1 000-3 000 m)
 
 Routine work that teaches silent running and listening. The horror is at the edges: a recording that
 doesn't fit, a crew that stops joking.
 
-| Dive | New for the player | Recorders (played after) | Moss | Ship |
+| Dive | New for the player | Recorders (played after) | Moss | Carried from the old ship scenes |
 |---|---|---|---|---|
-| 1 | full contract: 3 recorders, buoy | baseline: Chatterer colonies, vent hiss, a whale far off | the job, flat and dry; "you're paid by the recorder, not the hour" | Pell's launch patter; Lund collects the recorders in a locked case |
-| 2 | Latchers; shedding one | the same site months apart: the clicks stop for an hour at a time | a Latcher on the hull: talks the pilot through going dead still | Ines notices the hour-long silences; Lund says the data is the company's |
-| 3 | the first Listener presence (far, below a layer); the warning call heard, not met | a long, low moan under the clicks, then nothing for a day | very quiet: "Whatever that is, it's not on my chart. Come up." | Moss and Lund argue off-mic (heard through a door) |
-| 4 | the Listener met: the warning, the strike, leaving | the act's last recorder: the *Tern*'s active ping, and something answering it (GDD 8, act 1) | after the strike, steady: "It let you go. Don't make it do that twice." | Ines plays the answer three times. Nobody speaks. Pell: "That's not an echo." |
+| 1 | a full contract (3 recorders and the buoy); Latchers, and shedding one; the Listener's warning heard far off, below a layer, never met | baseline: Chatterer colonies, vent hiss, a whale far off; then the same site months apart, where the clicks stop for an hour at a time | the job, flat and dry: "you're paid by the recorder, not the hour". A Latcher on the hull: he talks the pilot through going dead still. At the warning, very quiet: "Whatever that is, it's not on my chart. Come up." | Ines's log note on the hour-long silences. Moss: "Lund says the data's the company's. Bring it up anyway." |
+| 2 | the Listener met: the warning, the strike, leaving | the *Tern*'s active ping, and something answering it (GDD 8, act 1) | the game's lines: "That's its warning. Back away, quietly. Don't ping." Then "Get out of there. Now." Afterwards, steady: "It let you go. Don't make it do that twice." | Ines's log note, flat: "I've played the end three times." Moss, opening dive 3: "Pell says that's not an echo. Pell's right." |
 
 The act ends on the GDD's beat: the *Tern*'s ping, and an answer that isn't an echo.
 
-### Act 2: The Answer (dives 5-8, 3 000-6 000 m)
+### Act 2: The Answer (dives 3-5, 3 000-6 000 m)
 
-The Mimics arrive and the recorders turn from biology to evidence.
+The Mimics arrive, and the recorders turn from biology to evidence.
 
-| Dive | New for the player | Recorders | Moss | Ship |
+| Dive | New for the player | Recorders | Moss | Carried from the old ship scenes |
 |---|---|---|---|---|
-| 5 | Mimics: false echoes on the scope (a wall that isn't there) | the first airgun survey: a blast every ten seconds for six hours; the trench goes silent, then answers with the four knocks, louder each hour | "Ping it twice. If it moves, it's not rock." | Ines works out the dates: the surveys came first. Lund: "Recorders only, please." |
-| 6 | a second pinger out of phase with the *Tern*'s (GDD 8) | the *Tern* hears the Listener's warning and Joel wants to record it closer; Hanne overrules him | tells the pilot about Hanne, at last, in one long line after a quiet stretch | Pell won't launch until Moss talks to him; morale low |
-| 7 | the Mimics copy the scrubber (a sound behind you that is yours) | the company's own memo, read into a recorder by the survey crew as a joke: "acoustic events: do not log" | angry for the first time, at Lund, on an open channel | Lund, alone with the pilot: she wasn't told either; she wants the recorders up so it can't be buried |
-| 8 | the depth rating: the hull creaks below 3 150 m (Q17) | the *Tern*'s last dive begins: Hanne follows "our pinger" to a chamber deeper than it should be | "That pinger's in the wrong place. Hanne's sub can't be there." | the company orders the *Tern* search ended; Moss says he'll run one more dive on his own signature |
+| 3 | Mimics: false echoes on the scope (a wall that isn't there) | the first airgun survey: a blast every ten seconds for six hours. The trench goes silent, then answers with the four knocks, louder each hour | "Ping it twice. If it moves, it's not rock." | Ines's log note works out the dates: the surveys came first |
+| 4 | a second pinger, out of phase with the *Tern*'s (GDD 8); the Mimics copy the scrubber (a sound behind you that is yours) | the *Tern* hears the Listener's warning, and Joel wants to record it closer; Hanne overrules him. Then the company's memo, read into a recorder by the survey crew as a joke: "acoustic events: do not log" | after a quiet stretch, in one long line, he tells the pilot about Hanne at last. Later, angry for the first time, at Lund, on an open channel | Moss: "Pell wouldn't launch you till I'd talked to him." Lund's break is heard on that open channel: "I wasn't told either. Get them up, so it can't be buried." |
+| 5 | the depth rating: the hull creaks below 3 150 m (Q17) | the *Tern*'s last dive begins: Hanne follows "our pinger" to a chamber deeper than it should be | "That pinger's in the wrong place. Hanne's sub can't be there." | Moss: "They've ended the search. I'm running the next dive on my own signature." |
 
 The act ends with the realisation the GDD plants: the pinger the *Tern* followed was not her own.
 
-### Act 3: The *Tern* (dives 9-11, 6 000 m and below rating)
+### Act 3: The *Tern* (dives 6-7, 6 000 m and below rating)
 
 Past the rating, the hull talks, the link fails more often, and Moss's voice becomes unreliable.
 
-| Dive | New for the player | Recorders | Moss | Ship |
+| Dive | New for the player | Recorders | Moss | Carried from the old ship scenes |
 |---|---|---|---|---|
-| 9 | below rating for the whole dive; links drop at every layer | Hanne and Joel below rating, arguing; the pinger answering every time they ping | Moss's voice once arrives on the hydrophone from the wrong bearing (GDD 8). The real Moss, a beat later: "That wasn't me." | Ines has built a check: Moss will start every call with a word only the crew knows |
-| 10 | the Mimic speaks: Moss's voice, too calm, giving calls toward deeper water | Hanne's last clear words: "It sounds like Moss. It sounds exactly like Moss." | the true Moss uses the check word; the false one doesn't | Pell: "Whatever you hear down there, if it's kind, it isn't him" |
-| 11 | the wreck of the *Tern* | none; the *Tern*'s own recorder is the prize | silent for most of the dive (link down); returns at the end exhausted | no ship scene: straight on |
+| 6 | below rating for the whole dive, with the link dropping at every layer. Moss's voice once arrives on the hydrophone from the wrong bearing (GDD 8); then the Mimic speaks: Moss's voice, too calm, giving calls toward deeper water | Hanne and Joel below rating, arguing, with the pinger answering every time they ping. Hanne's last clear words: "It sounds like Moss. It sounds exactly like Moss." | The real Moss, a beat after the wrong-bearing voice: "That wasn't me." **The check word:** Ines's log note sets it up ("Moss trained Hanne on the *Kittiwake*. He'll say it first on every call."), and Moss **plays that log note down the acoustic link**, so the pilot knows the word. Sound in the water carries; the Mimics hear it too. | Moss, passing on Pell: "Whatever you hear down there, if it's kind, it isn't him." |
+| 7 | the wreck of the *Tern* | none; the *Tern*'s own recorder is the prize | silent for most of the dive (the link is down); he comes back at the end, exhausted | none: straight on to the finale |
 
-### Finale: Dive 12, the ascent
+### Finale: Dive 8, the ascent
 
-You reach the *Tern* (end of dive 11). Its pinger has been dead for months; the beacon you tracked was
+You reach the *Tern* (end of dive 7). Its pinger has been dead for months; the beacon you tracked was
 never hers (GDD ending draft). You take her recorder and begin the emergency ascent.
 
-On the climb through the upper thermocline the *Ostrander*'s homing beacon broadcasts from two bearings.
-Two voices give calls, both Moss, one with the check word. The game does not say which is which; the
-player must choose by what they have learned: the true Moss knows only the last fix and says so; the Mimic
-knows where the sub is *now* (it can hear it). The Mimic's calls are more accurate. That is how you tell.
+On the climb through the upper thermocline, the *Ostrander*'s homing beacon broadcasts from two bearings.
+Two voices give calls, both Moss, and **both say "Kittiwake"** (decision 5: the check word is a trap,
+because the Mimic heard it go down the link in dive 6). The game does not say which is which. The word no
+longer helps; only the tell does. The true Moss knows only the last fix and says so. The Mimic knows where
+the sub is *now*, because it can hear it. Its calls are more accurate, and that is how you tell.
 
 - **Right bearing:** Pell's voice on deck, the winch, the sub swinging in the air. Moss, off-mic, not to
   the pilot: "Hanne. We heard her." Then the *Tern*'s recorder plays on the console over the credits:
-  Hanne's last minutes, and under them, four hollow knocks, slow, going away.
-- **Wrong bearing:** the link fails, the depth climbs then falls, and the last thing on the comms screen is
-  the slow-scan picture of Moss, perfectly clear, saying "Come down a little further."
+  Hanne's last minutes, and under them four hollow knocks, slow, going away.
+- **Wrong bearing (decision 2):** the link fails, the depth climbs and then falls, and the last thing on the
+  comms screen is the slow-scan picture of Moss, perfectly clear, saying "Come down a little further."
+  Over the credits the *Ostrander*'s own log plays, Lund dictating the next morning: the recorders came up on
+  the buoy, the contractor was lost, and "per instructions, the contract is closed and no search will be
+  made." She was ordered to recover the recorders and scuttle the contract all along.
 
 ## How the mechanics carry the story (so nothing needs a cutscene)
 
@@ -176,15 +182,15 @@ world, for about three seconds. Remember it."
 Dive 0, the layer (`moss`, then the link drops): "There's a warm layer under you at three hundred metres.
 Sound bends off it. When you cross it, you'll lose me. Don't—" [link down]
 
-Dive 4, after the strike (`moss_urgent` then `moss_weary`): "Get out of there. Now. ... It's stopped.
-It let you go. Don't make it do that twice."
+Dive 2, after the strike (`moss_urgent` then `moss_weary`): "Get out of there. Now. Back the way you came,
+and keep quiet. ... It's stopped. It let you go. Don't make it do that twice."
 
-Dive 6, about Hanne (`moss_weary`): "I trained her. Two years on the *Tern*. She was better than me by
+Dive 4, about Hanne (`moss_weary`): "I trained her. Two years on the *Tern*. She was better than me by
 the end. I signed her last dive plan. ... That's all. Carry on."
 
-Dive 10, the Mimic (`moss_too_calm`): "Come down a little further. The buoy is just below you. Trust me."
+Dive 6, the Mimic (`moss_too_calm`): "Come down a little further. The buoy is just below you. Trust me."
 
-Dive 12, the true Moss (`moss_whisper`): "Pilot. It's me. Kittiwake. ... I can't see you. I can only see
+Dive 8, the true Moss (the Mimic says the same first word) (`moss_whisper`): "Pilot. It's me. Kittiwake. ... I can't see you. I can only see
 where you were. Come up."
 
 ## Decisions (made by the lead, 2026-12-19)
@@ -193,15 +199,16 @@ where you were. Come up."
 2. **The ending (Q1): both.** The right beacon brings the player home. The wrong one gives the bleak reveal:
    the *Ostrander* was ordered to recover the recorders and scuttle the contract, and Lund's last line says so.
 3. **The Listener: a provoked, territorial animal.** The airguns provoked it. It is never evil and never feeds.
-4. **Length: 8 dives** plus the check-out dive: act 1 two, act 2 three, act 3 two, then the finale. The act
-   tables above still show 12 and need compressing (merge beats; recordings carry what the ship scenes did).
+4. **Length: 8 dives** plus the check-out dive: act 1 two, act 2 three, act 3 two, then the finale.
 5. **The check word is a trap.** Ines sets up "Kittiwake" as the check word, but the Mimic heard it on a
    recording the player played aloud, so it can say it. In the finale only the "knows too much" tell works.
 6. **Names: kept.** Ines Varga, Pell, Carys Lund, Hanne Strand, Joel Achebe and the *Wren* are final.
 
 ## What this would need built (not scheduled)
 
-Roadmap phase 9 covers most of it: the playback console, the *Tern*'s pinger and the second one, crew
-scenes, scripted comms by dive, the wrong-bearing voice. New beyond phase 9: a check word in Moss's
-calls; a Mimic that gives calls from the sub's true position (it uses the same `guidance` pipe with a
-different source, so agents get it too, fairly); a scripted ascent for dive 12; the campaign length (Q248).
+Roadmap phase 9 covers most of it: the playback console, the *Tern*'s pinger and the second one,
+scripted comms by dive, the wrong-bearing voice (phase 9's crew scenes are dropped: Ines's log notes on the
+playback console replace them). New beyond phase 9: a check word in Moss's calls, which the Mimic also
+learns from dive 6; a Mimic that gives calls from the sub's true position (it uses the same `guidance` pipe
+with a different source, so agents get it too, fairly); a scripted ascent for dive 8; the *Ostrander*'s log
+over the wrong-bearing ending; and eight campaign dives instead of three sectors (Q248).

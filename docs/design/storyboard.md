@@ -8,6 +8,10 @@ pictures are mood frames generated locally (baidu/ERNIE-Image-Turbo, Apache-2.0)
 they are in `out/storyboard-2026-12-18/` (git-ignored, with `index.html` and a contact sheet) and are not
 game art. The console in them is the model's guess; the real console is `console::layout` (Q270).
 
+**Superseded numbering (2026-12-19):** the panels follow the first draft's twelve dives and crew scenes. The
+campaign is now eight dives with no crew scenes (story-draft.md): old dives 3-4 are dive 2, 5 is 3, 6-7 are 4,
+8 is 5, 9-10 are 6, 11 is 7 and 12 is 8. The crew panels stand for beats now carried by recordings or Moss.
+
 Common style suffix for every prompt: *"storyboard frame, muted cinematic illustration, deep navy and
 teal palette with small amber accents, film grain, no text, no captions, no logos, no watermark"*.
 
