@@ -140,6 +140,9 @@ fn alarm_id(kind: ResourceKind, sev: pinger_vessel::Severity) -> String {
         WarningKind::Hull => "hull",
         WarningKind::Temperature => "temperature",
         WarningKind::OverDepth => "over_depth",
+        WarningKind::SonarFault => "sonar",
+        WarningKind::ThrusterFault => "thrusters",
+        WarningKind::ScrubberFault => "scrubber",
     };
     let level = match severity(sev) {
         Severity::Warning => "warning",

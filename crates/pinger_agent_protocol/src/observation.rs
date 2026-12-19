@@ -99,11 +99,23 @@ pub enum Severity {
 
 /// What a cockpit alarm is about. Mirrors `pinger::perception::hud::WarningKind`.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum WarningKind {
     /// Battery charge (failure: flat).
+    #[default]
     Battery,
     /// Oxygen supply.
     Oxygen,
@@ -115,6 +127,12 @@ pub enum WarningKind {
     Temperature,
     /// Deeper than the hull's rating.
     OverDepth,
+    /// The sonar is knocked out: pings are refused.
+    SonarFault,
+    /// The thrusters are knocked out: no thrust or yaw.
+    ThrusterFault,
+    /// The CO₂ scrubber is knocked out: no CO₂ removal.
+    ScrubberFault,
 }
 
 /// One lit alarm on the cockpit's alarm panel.
@@ -258,6 +276,20 @@ pub struct HudFrame {
     /// one instrument large (`PilotAction::Focus` changes it). Every other
     /// field is there whatever the view.
     pub view: ConsoleView,
+    /// Systems knocked out by hard impacts (Q286): which system and the
+    /// seconds left until it comes back, absent when nothing is out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<FaultReadout>,
+}
+
+/// A system knocked out by a hard impact (Q286), as the annunciator shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct FaultReadout {
+    /// Which system is out.
+    pub kind: WarningKind,
+    /// Seconds left until it comes back, rounded up to a whole second.
+    pub seconds: u32,
 }
 
 /// What the manipulator arm is doing, as its lamp shows it (P6-02).

@@ -72,9 +72,9 @@ use pinger_agent_protocol::{PilotAction, PilotCommand, TrimSetting};
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{PingKind, StableHasher};
 use pinger_vessel::{
-    MotionInput, MotionTuning, NoiseInput, NoiseState, NoiseTuning, PingFired, ResourceEvent,
-    ResourceInput, ResourceState, ResourceTuning, SonarState, SonarTuning, StepEvents,
-    SystemSwitches, TrimState, VesselState,
+    FaultKind, Faults, MotionInput, MotionTuning, NoiseInput, NoiseState, NoiseTuning, PingFired,
+    ResourceEvent, ResourceInput, ResourceState, ResourceTuning, SonarState, SonarTuning,
+    StepEvents, SystemSwitches, TrimState, VesselState,
 };
 
 pub use clatter::{ClatterCharge, ClatterPlugin, ClatterState, ClatterSystems, ClatterTuning};
@@ -109,6 +109,9 @@ pub struct Vessel {
     /// What the last step reported (blow, flood, pumping, impact). The
     /// impact also goes out as a [`HullImpact`].
     pub last_events: StepEvents,
+    /// System faults from hard knocks (Q286): which systems are out and for
+    /// how long.
+    pub faults: Faults,
 }
 
 impl Vessel {
@@ -129,6 +132,7 @@ impl Vessel {
             sonar: SonarState::default(),
             switches: SystemSwitches::default(),
             last_events: StepEvents::default(),
+            faults: Faults::new(),
         }
     }
 
@@ -171,6 +175,7 @@ impl Vessel {
         self.resources.hash_into(h);
         self.noise.hash_into(h);
         self.sonar.hash_into(h);
+        self.faults.hash_into(h);
         h.write_bool(self.switches.scrubber)
             .write_bool(self.switches.heater)
             .write_bool(self.switches.thrusters);
@@ -360,38 +365,80 @@ pub fn tick_vessel(
     let dt = (1.0 / FIXED_TICK_HZ) as f32;
     let has = |want: PilotAction| cmd.actions.contains(&want);
 
+    // Step faults: reduce remaining time.
+    vessel.faults.step(dt);
+
     vessel.switches = commanded_switches(cmd);
     let powered = vessel.resources.powered_switches(vessel.switches);
+
+    // Faulted thrusters: no thrust or yaw.
+    let thrusters_out = vessel.faults.is_out(FaultKind::Thrusters);
+    let (throttle, yaw) = if thrusters_out {
+        (0.0, 0.0)
+    } else {
+        (cmd.throttle, cmd.yaw)
+    };
+
     let input = MotionInput {
-        throttle: cmd.throttle,
-        yaw: cmd.yaw,
+        throttle,
+        yaw,
         trim: trim_state(cmd.trim),
         retrim: has(PilotAction::Retrim),
         blow: has(PilotAction::Blow),
         flood: has(PilotAction::Flood),
         silent_running: cmd.silent_running,
-        thrusters: powered.thrusters,
+        thrusters: powered.thrusters && !thrusters_out,
         cold_factor: vessel.resources.cold_factor(motion),
     };
     let events = pinger_vessel::step(&mut vessel.state, &input, field, motion, dt);
     vessel.last_events = events;
 
-    let sonar_out = pinger_vessel::sonar::step(
-        &mut vessel.sonar,
-        &mut vessel.resources,
-        &commanded_pings(cmd),
-        cmd.silent_running,
-        sonar,
-        dt,
-    );
+    // Faulted sonar: all pings are refused.
+    let sonar_out = if vessel.faults.is_out(FaultKind::Sonar) {
+        pinger_vessel::sonar::SonarOutcome {
+            fired: Vec::new(),
+            refused: commanded_pings(cmd).iter().map(|p| p.kind).collect(),
+            drawn_wh: 0.0,
+        }
+    } else {
+        pinger_vessel::sonar::step(
+            &mut vessel.sonar,
+            &mut vessel.resources,
+            &commanded_pings(cmd),
+            cmd.silent_running,
+            sonar,
+            dt,
+        )
+    };
     let pings = sonar_out.fired;
     let manipulator = arm_working;
+
+    // Faulted scrubber: the switch is forced off for the resource step.
+    let res_switches = if vessel.faults.is_out(FaultKind::Scrubber) {
+        SystemSwitches {
+            scrubber: false,
+            ..vessel.switches
+        }
+    } else {
+        vessel.switches
+    };
     let res_input = ResourceInput {
         pings: pings.iter().map(|p| p.kind).collect(),
         manipulator,
-        ..ResourceInput::from_motion(&vessel.state, &events, vessel.switches)
+        ..ResourceInput::from_motion(&vessel.state, &events, res_switches)
     };
     let alarms = pinger_vessel::resources::step(&mut vessel.resources, &res_input, resources, dt);
+
+    // A hard impact may knock out a system (after the hull damage is charged).
+    if let Some(hit) = events.impact {
+        vessel.faults.knock(
+            hit.speed,
+            hit.point,
+            vessel.state.pos,
+            vessel.state.forward(),
+            resources,
+        );
+    }
 
     let noise_input = NoiseInput {
         t: tick.saturating_sub(1) as f64 / FIXED_TICK_HZ,
@@ -401,9 +448,26 @@ pub fn tick_vessel(
         silent_running: cmd.silent_running,
         pings: &pings,
     };
+    // Faulted systems are quiet: their switches are forced off for noise too.
+    let noise_switches = if vessel.faults.is_out(FaultKind::Scrubber) {
+        SystemSwitches {
+            scrubber: false,
+            ..powered
+        }
+    } else {
+        powered
+    };
+    let noise_switches = if thrusters_out {
+        SystemSwitches {
+            thrusters: false,
+            ..noise_switches
+        }
+    } else {
+        noise_switches
+    };
     let sounds = pinger_vessel::emissions(
         &vessel.state,
-        &powered,
+        &noise_switches,
         &events,
         &noise_input,
         &mut vessel.noise,

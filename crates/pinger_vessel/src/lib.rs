@@ -24,6 +24,7 @@
 //!   pilot sees only an approximate gauge (lit segments, ready lamps).
 //!   Entry point: [`sonar::step`]; constants in [`SonarTuning`].
 
+pub mod faults;
 pub mod motion;
 pub mod noise;
 pub mod resources;
@@ -31,6 +32,7 @@ pub mod sonar;
 pub mod systems;
 pub mod tuning;
 
+pub use faults::{FaultKind, Faults};
 pub use motion::{Impact, MotionInput, StepEvents, VesselState, effective_throttle, step};
 pub use noise::{
     ContinuousSpec, ImpulseSpec, NoiseInput, NoiseState, NoiseTuning, PingFired, emissions,

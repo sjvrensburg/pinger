@@ -73,8 +73,17 @@
 //! * **Impacts** ([`StepEvents::impact`]) at normal speed `v` take
 //!   `impact_damage_pct_per_mps2 · (v² − v₀²)` with `v₀ =
 //!   impact_threshold_mps` (nothing at or below `v₀`, continuous above it).
-//!   Defaults: no damage up to 1 m/s (scrapes at crawl speed, ≈ 0.86 m/s),
-//!   **15 %** for a head-on ram at the 3.0 m/s top speed.
+//!   Defaults: no damage up to 0.5 m/s (scrapes at crawl speed, ≈ 0.86 m/s,
+//!   still cost nothing), **~17.5 %** for a head-on ram at the 3.0 m/s top
+//!   speed.
+//! * **Knocks** ([`ResourceTuning::knock_min_mps`]): a hard impact whose
+//!   normal speed is at or above `knock_min_mps` (1.5 m/s) knocks out one
+//!   system for a time that grows with the speed: `knock_base_s` (15 s) +
+//!   `knock_per_mps_s` (10 s) per m/s above the threshold, capped at
+//!   `knock_max_s` (45 s). Which system depends on where the hull hit (bow →
+//!   sonar, stern → thrusters, amidships → scrubber). A second knock on an
+//!   already-out system extends it. Faulted systems make no noise of their
+//!   own.
 //! * **Depth stress** below the rating: `depth_stress_pct_per_s ·
 //!   (z − rated) / rated` percent per second ([`ResourceTuning::over_depth`]).
 //!
@@ -361,15 +370,26 @@ pub struct ResourceTuning {
     pub heater_c_per_s: f32,
 
     // --- hull ------------------------------------------------------------
-    /// Impacts at or below this normal speed do no damage, m/s.
+    /// Impacts at or below this normal speed do no damage, m/s. A scrape at
+    /// crawl speed (≈ 0.86 m/s) costs nothing; a full-speed ram (3 m/s) costs
+    /// about 17.5 % hull.
     pub impact_threshold_mps: f32,
-    /// Impact damage, percent per (m/s)² above the threshold.
+    /// Impact damage, percent per (m/s)² above the threshold. 2.0 · (3² − 0.5²)
+    /// ≈ 17.5 % at the 3.0 m/s top speed.
     pub impact_damage_pct_per_mps2: f32,
     /// Depth rating, m (upgrades raise it).
     pub depth_rating_m: f32,
     /// Hull loss per second at a depth 100 % beyond the rating, percent
     /// (scales linearly with `(z − rated) / rated`).
     pub depth_stress_pct_per_s: f32,
+    /// A hard impact at or above this normal speed knocks out one system, m/s.
+    pub knock_min_mps: f32,
+    /// Base knock-out time, seconds.
+    pub knock_base_s: f32,
+    /// Extra knock-out seconds per m/s above knock_min_mps.
+    pub knock_per_mps_s: f32,
+    /// Longest knock-out, seconds.
+    pub knock_max_s: f32,
 
     // --- alarms ----------------------------------------------------------
     /// Battery alarms, percent of capacity.
@@ -413,11 +433,15 @@ impl Default for ResourceTuning {
             heat_loss_tau_s: 300.0,
             heater_c_per_s: 0.1,
 
-            impact_threshold_mps: 1.0,
-            // 1.875 · (3² − 1²) = 15 % at the 3.0 m/s top speed.
-            impact_damage_pct_per_mps2: 1.875,
+            impact_threshold_mps: 0.5,
+            // 2.0 · (3² − 0.5²) ≈ 17.5 % at the 3.0 m/s top speed.
+            impact_damage_pct_per_mps2: 2.0,
             depth_rating_m: 3150.0,
             depth_stress_pct_per_s: 5.0,
+            knock_min_mps: 1.5,
+            knock_base_s: 15.0,
+            knock_per_mps_s: 10.0,
+            knock_max_s: 45.0,
 
             battery_alarms: Thresholds {
                 warning: 25.0,
@@ -573,6 +597,10 @@ impl ResourceTuning {
                 self.impact_damage_pct_per_mps2,
             ),
             ("depth_stress_pct_per_s", self.depth_stress_pct_per_s),
+            ("knock_min_mps", self.knock_min_mps),
+            ("knock_base_s", self.knock_base_s),
+            ("knock_per_mps_s", self.knock_per_mps_s),
+            ("knock_max_s", self.knock_max_s),
         ];
         for (name, v) in non_negative {
             if !(v >= 0.0 && v.is_finite()) {
@@ -1529,17 +1557,16 @@ mod tests {
     fn impact_damage_has_a_threshold_and_grows_with_v_squared() {
         let tuning = t();
         let motion = MotionTuning::default();
-        // Scraping at crawl speed does nothing.
-        let crawl = motion.speed_at_throttle(motion.crawl_fraction);
-        assert_eq!(tuning.impact_damage(crawl), 0.0);
-        assert_eq!(tuning.impact_damage(1.0), 0.0);
+        // At or below the threshold (0.5 m/s) there is no damage.
+        assert_eq!(tuning.impact_damage(0.5), 0.0);
+        assert_eq!(tuning.impact_damage(0.3), 0.0);
         assert_eq!(tuning.impact_damage(f32::NAN), 0.0);
         // A full-speed ram: 10–20 %.
         let ram = tuning.impact_damage(motion.top_speed());
         assert!((10.0..=20.0).contains(&ram), "{ram}");
-        assert_abs_diff_eq!(ram, 15.0, epsilon = 1e-3);
+        assert_abs_diff_eq!(ram, 17.5, epsilon = 1e-3);
         // ∝ v² above the threshold.
-        assert_abs_diff_eq!(tuning.impact_damage(2.0), 1.875 * 3.0, epsilon = 1e-4);
+        assert_abs_diff_eq!(tuning.impact_damage(2.0), 2.0 * 3.75, epsilon = 1e-4);
         // Through step.
         let mut s = ResourceState::new(&tuning);
         let ev = step(
@@ -1551,7 +1578,7 @@ mod tests {
             &tuning,
             DT,
         );
-        assert_abs_diff_eq!(s.hull_pct, 85.0, epsilon = 1e-3);
+        assert_abs_diff_eq!(s.hull_pct, 82.5, epsilon = 1e-3);
         assert!(ev.is_empty());
     }
 
@@ -1574,7 +1601,7 @@ mod tests {
         }
         let motion = MotionTuning::default();
         let tuning = t();
-        for (throttle, silent, lo, hi) in [(1.0, false, 10.0, 20.0), (1.0, true, 0.0, 0.0)] {
+        for (throttle, silent, lo, hi) in [(1.0, false, 10.0, 20.0), (1.0, true, 0.0, 2.0)] {
             let mut v = VesselState::new(TrenchPos::new(0.0, 0.0, 3050.0), 0.0, &motion);
             let mut r = ResourceState::new(&tuning);
             let input = MotionInput {

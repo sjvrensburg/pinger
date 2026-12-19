@@ -131,10 +131,13 @@ pub struct HudSystems {
 }
 
 /// What an alarm is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum WarningKind {
     /// Battery charge (failure: flat).
+    #[default]
     Battery,
     /// Oxygen supply.
     Oxygen,
@@ -146,6 +149,12 @@ pub enum WarningKind {
     Temperature,
     /// Deeper than the hull's rating: the hull is being crushed.
     OverDepth,
+    /// The sonar is knocked out: pings are refused.
+    SonarFault,
+    /// The thrusters are knocked out: no thrust or yaw.
+    ThrusterFault,
+    /// The CO₂ scrubber is knocked out: no CO₂ removal.
+    ScrubberFault,
 }
 
 impl From<ResourceKind> for WarningKind {
@@ -258,6 +267,20 @@ pub struct HudState {
     pub cargo: Option<crate::recorders::HudCargo>,
     /// Which view of the cockpit console is up (Q270).
     pub view: pinger_agent_protocol::ConsoleView,
+    /// Systems knocked out by impacts (Q286): which system and how many
+    /// seconds left until it comes back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<FaultReadout>,
+}
+
+/// A system knocked out by a hard impact (Q286), as the annunciator shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FaultReadout {
+    /// Which system is out.
+    pub kind: WarningKind,
+    /// Seconds left until it comes back, rounded up to whole seconds.
+    pub seconds: u32,
 }
 
 /// `x` rounded to a multiple of `step` (deterministic: plain `f32` ops).
@@ -327,6 +350,37 @@ impl HudState {
                 severity: Severity::Critical,
             });
         }
+        // Faulted systems (Q286): shown as warnings with seconds left.
+        let faults: Vec<FaultReadout> = {
+            let f = &vessel.faults;
+            [
+                (
+                    WarningKind::SonarFault,
+                    f.remaining(pinger_vessel::FaultKind::Sonar),
+                ),
+                (
+                    WarningKind::ThrusterFault,
+                    f.remaining(pinger_vessel::FaultKind::Thrusters),
+                ),
+                (
+                    WarningKind::ScrubberFault,
+                    f.remaining(pinger_vessel::FaultKind::Scrubber),
+                ),
+            ]
+            .into_iter()
+            .filter(|(_, s)| *s > 0.0)
+            .map(|(kind, s)| FaultReadout {
+                kind,
+                seconds: s.ceil() as u32,
+            })
+            .collect()
+        };
+        for f in &faults {
+            warnings.push(HudWarning {
+                kind: f.kind,
+                severity: Severity::Warning,
+            });
+        }
         warnings.sort_by_key(|w| w.kind);
         Self {
             depth_m: quantise(s.pos.z, 0.1),
@@ -360,6 +414,7 @@ impl HudState {
             scope_range_m: None,
             cargo: None,
             view: pinger_agent_protocol::ConsoleView::Console,
+            faults,
         }
     }
 

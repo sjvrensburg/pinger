@@ -372,6 +372,9 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
         ("COLD", lit(tone(WarningKind::Temperature))),
         ("DEPTH", lit(tone(WarningKind::OverDepth))),
         ("IMPACT", impact),
+        ("SONAR", lit(tone(WarningKind::SonarFault))),
+        ("THRUST", lit(tone(WarningKind::ThrusterFault))),
+        ("SCRUB", lit(tone(WarningKind::ScrubberFault))),
     ]
 }
 

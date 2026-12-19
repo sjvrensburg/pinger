@@ -46,10 +46,10 @@ use bevy::prelude::*;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
     ArmLamp, CargoFrame, Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame,
-    FathometerSample, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide,
-    ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg, PassiveDot,
-    PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
-    SoundBand, SwitchLamp, TrimSetting, WarningKind,
+    FathometerSample, FaultReadout, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning,
+    HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg,
+    PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout,
+    SonarReady, SoundBand, SwitchLamp, TrimSetting, WarningKind,
 };
 use pinger_core::Band;
 use pinger_core::units::FIXED_TICK_HZ;
@@ -173,6 +173,9 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
                     hud::WarningKind::Hull => WarningKind::Hull,
                     hud::WarningKind::Temperature => WarningKind::Temperature,
                     hud::WarningKind::OverDepth => WarningKind::OverDepth,
+                    hud::WarningKind::SonarFault => WarningKind::SonarFault,
+                    hud::WarningKind::ThrusterFault => WarningKind::ThrusterFault,
+                    hud::WarningKind::ScrubberFault => WarningKind::ScrubberFault,
                 },
                 severity: severity(w.severity),
             })
@@ -193,6 +196,19 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
         scope_range_m: h.scope_range_m,
         cargo: h.cargo.map(cargo_frame),
         view: h.view,
+        faults: h
+            .faults
+            .iter()
+            .map(|f| FaultReadout {
+                kind: match f.kind {
+                    hud::WarningKind::SonarFault => WarningKind::SonarFault,
+                    hud::WarningKind::ThrusterFault => WarningKind::ThrusterFault,
+                    hud::WarningKind::ScrubberFault => WarningKind::ScrubberFault,
+                    _ => unreachable!("only fault kinds in the faults vec"),
+                },
+                seconds: f.seconds,
+            })
+            .collect(),
     }
 }
 

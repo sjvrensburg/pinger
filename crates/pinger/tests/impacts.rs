@@ -4,8 +4,8 @@
 //! The sub spawns at the centre of the P2-04 test sector's chamber A (radius
 //! 45 m), facing north, and drives straight at the chamber's north wall
 //! (head-on: the worst case for each speed). At crawl speed (silent running)
-//! the hits are scrapes: no hull damage. At full throttle it rams the wall at
-//! the 3 m/s top speed, which costs 15 % of the hull.
+//! the hits are scrapes: very little hull damage. At full throttle it rams the
+//! wall at the 3 m/s top speed, which costs ~17.5 % of the hull.
 
 use bevy::prelude::*;
 use pinger::command::PendingCommands;
@@ -147,7 +147,8 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
     let motion = MotionTuning::default();
     let resources = ResourceTuning::default();
 
-    // Silent running at full lever: a crawl into the wall.
+    // Silent running at full lever: a crawl into the wall. Crawl is above
+    // the new 0.5 m/s threshold, so it costs a little hull.
     let crawl = drive(
         PilotCommand {
             throttle: 1.0,
@@ -162,19 +163,26 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
     assert!(!crawl.impacts.is_empty());
     for hit in &crawl.impacts {
         assert!(hit.speed <= crawl_speed + 1e-3, "{hit:?}");
-        assert!(hit.speed <= resources.impact_threshold_mps, "{hit:?}");
-        assert_eq!(hit.damage_pct, 0.0, "{hit:?}");
+        assert_eq!(
+            hit.damage_pct,
+            resources.impact_damage(hit.speed),
+            "{hit:?}"
+        );
     }
-    assert_eq!(crawl.hull_pct, 100.0, "a scrape does no damage");
+    // Crawl scrapes cost very little: at most 2 % per hit.
+    assert!(
+        (100.0 - crawl.hull_pct) < 2.0 * crawl.impacts.len() as f64,
+        "crawl scrapes cost very little"
+    );
     assert_thuds_match(&crawl);
     let first = crawl.impacts[0];
     assert!(first.normal.y < -0.9, "the north wall: {:?}", first.normal);
-    // Felt as a scrape on the bow, on the tick of the hit.
+    // Felt as a damaging hit on the bow (the new threshold makes crawl hurt).
     let felt = crawl.first_obs.last.expect("felt");
     assert_eq!(crawl.first_obs.count, 1);
     assert_eq!(felt.tick, first.tick);
     assert_eq!(felt.speed_mps, first.speed);
-    assert_eq!(felt.severity, ImpactSeverity::Scrape);
+    assert_eq!(felt.severity, ImpactSeverity::Damaging);
     assert_eq!(felt.side, ImpactSide::Bow);
     assert_eq!(crawl.obs.count as usize, crawl.impacts.len());
     let last = crawl.impacts.last().expect("one");

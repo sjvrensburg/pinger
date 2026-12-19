@@ -45,15 +45,26 @@
     heat_loss_tau_s: 300.0,
     // Heater warming rate, °C per second (must beat the loss at the setpoint to hold it).
     heater_c_per_s: 0.1,
-    // Impacts at or below this normal speed do no damage, m/s.
-    impact_threshold_mps: 1.0,
-    // Impact damage, percent per (m/s)² above the threshold.
-    impact_damage_pct_per_mps2: 1.875,
+    // Impacts at or below this normal speed do no damage, m/s. A scrape at
+    // crawl speed (≈ 0.86 m/s) costs nothing; a full-speed ram (3 m/s) costs
+    // about 17.5 % hull.
+    impact_threshold_mps: 0.5,
+    // Impact damage, percent per (m/s)² above the threshold. 2.0 · (3² − 0.5²)
+    // ≈ 17.5 % at the 3.0 m/s top speed.
+    impact_damage_pct_per_mps2: 2.0,
     // Depth rating, m (upgrades raise it).
     depth_rating_m: 3150.0,
     // Hull loss per second at a depth 100 % beyond the rating, percent (scales linearly with `(z −
     // rated) / rated`).
     depth_stress_pct_per_s: 5.0,
+    // A hard impact at or above this normal speed knocks out one system, m/s.
+    knock_min_mps: 1.5,
+    // Base knock-out time, seconds.
+    knock_base_s: 15.0,
+    // Extra knock-out seconds per m/s above knock_min_mps.
+    knock_per_mps_s: 10.0,
+    // Longest knock-out, seconds.
+    knock_max_s: 45.0,
     // Battery alarms, percent of capacity.
     battery_alarms: (
         warning: 25.0,

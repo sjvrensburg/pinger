@@ -219,6 +219,15 @@ Notes:
   `haptics.enabled` (on by default) and `haptics.intensity` (0–1, default
   1), through `UiCommand::SetSetting` or the SETTINGS menu. Tunables in `assets/tuning/haptics.ron`. Only in the windowed
   game, and only with a pad connected.
+* **System knocks** (Q286): a hard hull impact (1.5 m/s or more into the
+  wall) knocks out one system for a while, depending on where the hull
+  hit: the sonar in the bow (no pings fire), the thrusters in the stern
+  (no movement or turn), the scrubber amidships (CO₂ rises). A second
+  knock on the same system extends it. The knocked-out time scales with
+  the crash speed: about 15 s just past the threshold, up to 45 s for the
+  worst hits. The annunciator shows `SONAR FAULT`, `THRUSTER FAULT` or
+  `SCRUBBER FAULT` with the seconds left. Tunables in `assets/tuning/resources.ron`
+  (`knock_min_mps`, `knock_base_s`, `knock_per_mps_s`, `knock_max_s`).
 * **Thermocline crossings** (P5-04): passing through a thermocline dulls the
   hydrophone for about half a second and puts a short burst of static on the
   scope. The setting `video.static` (0–1, default 1, `UiCommand::SetSetting`)

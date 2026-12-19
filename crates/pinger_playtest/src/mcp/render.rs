@@ -291,8 +291,22 @@ fn hud_block(out: &mut String, obs: &Observation, hud: &HudFrame) {
     let mut alarms: Vec<String> = hud
         .warnings
         .iter()
+        .filter(|w| {
+            !matches!(
+                w.kind,
+                WarningKind::SonarFault | WarningKind::ThrusterFault | WarningKind::ScrubberFault
+            )
+        })
         .map(|w| alarm_text(w.kind, w.severity))
         .collect();
+    if !hud.faults.is_empty() {
+        let faults: Vec<String> = hud
+            .faults
+            .iter()
+            .map(|f| format!("! {} FAULT {}s", alarm_kind(f.kind), f.seconds))
+            .collect();
+        alarms.extend(faults);
+    }
     if let Some(i) = &hud.impact {
         alarms.push(format!(
             "{} {}",
@@ -369,6 +383,9 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         WarningKind::Hull => "HULL",
         WarningKind::Temperature => "COLD",
         WarningKind::OverDepth => return "! OVER DEPTH".into(),
+        WarningKind::SonarFault => "SONAR",
+        WarningKind::ThrusterFault => "THRUSTERS",
+        WarningKind::ScrubberFault => "SCRUBBER",
     };
     let level = match (kind, severity) {
         (WarningKind::Co2, Severity::Warning) => "HIGH",
@@ -381,6 +398,16 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         (_, Severity::Failure) => "FAILED",
     };
     format!("! {what} {level}")
+}
+
+/// The short alarm kind for faults, e.g. `SONAR`.
+fn alarm_kind(kind: WarningKind) -> &'static str {
+    match kind {
+        WarningKind::SonarFault => "SONAR",
+        WarningKind::ThrusterFault => "THRUSTERS",
+        WarningKind::ScrubberFault => "SCRUBBER",
+        _ => "?",
+    }
 }
 
 fn side_text(side: HullSide) -> &'static str {

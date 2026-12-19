@@ -20,6 +20,8 @@
 //! never the centre region ([`CENTRE_KEEPOUT`] of the PPI radius) and never
 //! the fathometer strip (tested).
 
+use std::fmt::Write;
+
 use bevy::math::{Rect, Vec2};
 use pinger_agent_protocol::DiveEndCause;
 use pinger_vessel::Severity;
@@ -74,8 +76,8 @@ impl HudPanel {
     pub fn rows(self) -> usize {
         match self {
             HudPanel::Nav => 6,
-            // Dive over, six warning kinds and the impact lamp.
-            HudPanel::Alerts => 8,
+            // Dive over, nine warning kinds (six resources + three faults) and the impact lamp.
+            HudPanel::Alerts => 11,
             HudPanel::Trim => 4,
             HudPanel::Life => 6,
             HudPanel::Systems => 5,
@@ -186,11 +188,12 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
             let mut lines: Vec<HudLine> = over
                 .into_iter()
                 .chain(hud.warnings.iter().map(|w| {
-                    HudLine::new(
-                        "",
-                        alarm_text(w.kind, w.severity),
-                        Tone::of(Some(w.severity)),
-                    )
+                    let mut value = alarm_text(w.kind, w.severity);
+                    // Append seconds for fault warnings.
+                    if let Some(f) = hud.faults.iter().find(|f| f.kind == w.kind) {
+                        let _ = write!(value, " {}s", f.seconds);
+                    }
+                    HudLine::new("", value, Tone::of(Some(w.severity)))
                 }))
                 .collect();
             if let Some(hit) = hud.impact {
@@ -341,6 +344,9 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         WarningKind::Hull => "HULL",
         WarningKind::Temperature => "COLD",
         WarningKind::OverDepth => return "! OVER DEPTH".into(),
+        WarningKind::SonarFault => return "! SONAR FAULT".into(),
+        WarningKind::ThrusterFault => return "! THRUSTER FAULT".into(),
+        WarningKind::ScrubberFault => return "! SCRUBBER FAULT".into(),
     };
     let level = match severity {
         Severity::Warning => "LOW",
@@ -578,6 +584,7 @@ mod tests {
                 docking_pct: Some(100),
             }),
             view: Default::default(),
+            faults: Vec::new(),
         }
     }
 
@@ -609,7 +616,10 @@ mod tests {
         assert_eq!(alerts[3].value, "! CO2 CRITICAL");
         assert_eq!(alerts[6].value, "! OVER DEPTH");
         assert_eq!(alerts[7].value, "IMPACT STBD");
-        assert!(alerts.iter().all(|l| l.tone == Tone::Danger));
+        assert!(alerts
+            .iter()
+            .filter(|l| !l.value.is_empty())
+            .all(|l| l.tone == Tone::Danger));
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
         assert_eq!(sys[3].value, "||... T S");
