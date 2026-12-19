@@ -178,3 +178,10 @@ The user asked for the Moss clips in the game; the story comes only from the rec
 `assets/text/moss_lines.ron`, `perception::moss`), each a baked Qwen3-TTS take on the cabin speaker, a
 subtitle in place of the leg call, and, where baked, an EchoMimicV3 talking-head clip in the slow-scan picture
 (`console::clips`). Tools and licences: `scripts/moss/README.md`.
+
+**After the lead's first dive (2026-12-19):** seven more lines, so the air is a clock and the hull a worry
+(Q285, Q286, P6-03): half air, the air alarm, the air going critical, the battery alarm, no headway toward the
+called leg for 75 s ("You're going in circles"), any bump into rock, and docking at the buoy. All read only
+the gauges, the impact lamp, the called leg and the dock, as the pilot sees them. Between lines Moss is not a
+still: one of four silent idle loops (a glance aside, rubbing his eyes, a sip from a mug, the headset) plays
+every 30-90 s (Q287, `moss_lines.ron` `idle`), picked from the dive's ticks, so a replay shows the same.

@@ -385,6 +385,7 @@ fn update_picture(
     mut scan: ResMut<SlowScanState>,
     mut nodes: Query<(&mut Node, &MaterialNode<SlowScanMaterial>), With<CommsPicture>>,
     mut materials: ResMut<Assets<SlowScanMaterial>>,
+    text: Option<Res<crate::flow::GameText>>,
     (moss, sheets, live, still, mut images): (
         Option<Res<MossComms>>,
         Option<Res<clips::ClipSheets>>,
@@ -405,11 +406,29 @@ fn update_picture(
     let clip = moss
         .as_deref()
         .and_then(|m| m.speaking.as_ref())
-        .and_then(|s| Some((s, sheets.as_deref()?.0.get(&s.id)?)));
+        .and_then(|s| {
+            Some((
+                s.id.clone(),
+                s.elapsed_s(tick.0),
+                sheets.as_deref()?.0.get(&s.id)?,
+            ))
+        });
+    // Between lines, now and then a silent idle loop (Q287), while the link
+    // is up (a lost link freezes the picture).
+    let idle = || {
+        let m = moss.as_deref().filter(|m| m.speaking.is_none() && link)?;
+        let hz = pinger_core::units::FIXED_TICK_HZ as u64;
+        let idle = &text.as_deref()?.moss.idle;
+        let (which, start) = clips::idle_at(tick.0, m.dive_tick()?, idle, hz)?;
+        let id = &idle.clips[which].id;
+        let elapsed = tick.0.saturating_sub(start) as f32 / hz as f32;
+        Some((id.clone(), elapsed, sheets.as_deref()?.0.get(id)?))
+    };
+    let clip = clip.or_else(idle);
     let mut picture = still.as_deref().map(|s| s.0.clone());
-    if let (Some((said, frames)), Some(mut live)) = (clip, live) {
-        let n = clips::frame_at(said.elapsed_s(tick.0), frames.0.len() as u32);
-        let want = Some((said.id.clone(), n));
+    if let (Some((id, elapsed, frames)), Some(mut live)) = (clip, live) {
+        let n = clips::frame_at(elapsed, frames.0.len() as u32);
+        let want = Some((id, n));
         if live.shown != want
             && let Some(mut img) = images.get_mut(&live.image)
             && let Some(px) = frames.0.get(n as usize)

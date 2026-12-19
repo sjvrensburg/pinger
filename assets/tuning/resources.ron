@@ -28,14 +28,15 @@
     ping_tick_wh: 0.0,
     // One Sweep ping, Wh (0: the capacitor pays; pre-P2-17 2.0).
     ping_sweep_wh: 0.0,
-    // O2 used, percent of the supply per minute.
-    o2_use_pct_per_min: 1.25,
+    // O2 used, percent of the supply per minute (Q284: 20 minutes of air, the dive's clock).
+    o2_use_pct_per_min: 5.0,
     // Normal cabin CO2 (start value and the scrubber's floor), percent.
     co2_baseline_pct: 0.5,
     // CO2 the crew breathes out, percent per minute.
-    co2_production_pct_per_min: 0.75,
-    // Most CO2 the scrubber removes, percent per minute.
-    scrubber_removal_pct_per_min: 2.0,
+    co2_production_pct_per_min: 0.8,
+    // Most CO2 the scrubber removes, percent per minute. Below the production (Q284): the scrubber
+    // can't keep up, so CO2 creeps up 0.1 %/min with it on and 0.8 %/min with it off.
+    scrubber_removal_pct_per_min: 0.7,
     // Water temperature when the input does not give one, °C.
     water_temp_c: 2.0,
     // Cabin start temperature and heater thermostat setpoint, °C.

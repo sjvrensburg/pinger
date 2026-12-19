@@ -51,7 +51,7 @@ pub use guidance::{Guidance, GuidanceFix, GuidanceTuning, Leg};
 pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
-pub use moss::{MossComms, MossLine, MossLines, MossTrigger, Speaking};
+pub use moss::{MossComms, MossIdle, MossIdleClip, MossLine, MossLines, MossTrigger, Speaking};
 pub use passive::{AmbientSweep, DotSeen, PassiveObservation, PassiveRaster, SweepLine};
 pub use scope::{
     LatestScope, ScopeCapture, ScopeObservation, ScopeQuantisation, ScopeRange, ScopeTuning,
@@ -122,8 +122,8 @@ pub enum PerceptionSystems {
     Guidance,
     /// [`moss::derive_moss`]: what Moss says ([`MossComms`]), in a dive,
     /// after [`PerceptionSystems::Guidance`] and
-    /// [`PerceptionSystems::Hearing`] (this tick's cues, impacts, cargo and
-    /// dropout).
+    /// [`PerceptionSystems::Hearing`] and [`PerceptionSystems::Hud`] (this
+    /// tick's cues, impacts, gauges, cargo and dropout).
     Moss,
 }
 
@@ -337,7 +337,8 @@ impl Plugin for PerceptionPlugin {
                 PerceptionSystems::Moss
                     .after(PerceptionSystems::Guidance)
                     .after(PerceptionSystems::Hearing)
-                    .after(PerceptionSystems::Impact),
+                    .after(PerceptionSystems::Impact)
+                    .after(PerceptionSystems::Hud),
             )
             .add_systems(OnEnter(AppState::Dive), moss::reset_moss)
             .add_systems(OnExit(AppState::Dive), moss::clear_moss)

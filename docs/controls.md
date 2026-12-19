@@ -159,7 +159,7 @@ Notes:
   `assets/tuning/bearing_ring.ron`. Saved with the other settings.
 * **The scope's range and marks** (Q256): the scope has two ranges, 220 m
   to the rim (rings every 50 m) and a close view of 80 m (rings every
-  20 m), flipped with the range switch; every dive starts on the long one.
+  20 m), flipped with the range switch; every dive starts on the close view (`crt.ron` `start_close`, Q288).
   `RNG 220 M` at the scope's top-left corner says which is on, and each
   ring carries its range beside the north line. Round the rim there is a
   tick every 10° and a number every 30° (true bearings: north is up). The

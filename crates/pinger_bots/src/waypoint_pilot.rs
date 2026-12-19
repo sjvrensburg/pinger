@@ -241,7 +241,13 @@ pub(crate) struct Gauges {
     pub(crate) ceiling_warning: bool,
     pub(crate) ready_tick: bool,
     pub(crate) ready_sweep: bool,
+    /// The scope's range on the gauge, metres (`None`: not shown).
+    pub(crate) scope_range_m: Option<u16>,
 }
+
+/// Scope ranges below this, metres, are the close view (the long range is
+/// 220 m, the close 80 m, Q256).
+const LONG_RANGE_MIN_M: u16 = 150;
 
 /// The waypoint pilot. See the [module docs](self).
 #[derive(Debug, Clone)]
@@ -260,6 +266,8 @@ pub struct WaypointPilot {
     yaw_rate: f32,
     trim: TrimSetting,
     last_flood_blow_s: f64,
+    /// When the bot last flipped the scope's range switch, game seconds.
+    last_range_flip_s: f64,
     last_retrim_s: f64,
     last_sweep: Option<(f64, Xy, i32)>,
     last_tick_s: f64,
@@ -306,6 +314,7 @@ impl WaypointPilot {
             yaw_rate: 0.0,
             trim: TrimSetting::Neutral,
             last_flood_blow_s: f64::NEG_INFINITY,
+            last_range_flip_s: f64::NEG_INFINITY,
             last_retrim_s: f64::NEG_INFINITY,
             last_sweep: None,
             last_tick_s: f64::NEG_INFINITY,
@@ -555,6 +564,7 @@ impl WaypointPilot {
             ceiling_warning: fath.is_some_and(|f| f.ceiling_warning),
             ready_tick: ready.tick,
             ready_sweep: ready.sweep,
+            scope_range_m: hud.scope_range_m,
         }
     }
 
@@ -1313,6 +1323,15 @@ impl WaypointPilot {
         }
         if let Some((kind, aim_deg)) = plan.ping {
             actions.push(PilotAction::Ping { kind, aim_deg });
+        }
+        // The bot reads the scope on the long range: a dive that starts on
+        // the close view (Q288) is switched out once (and again only after
+        // the gauge has had time to show the flip).
+        if g.scope_range_m.is_some_and(|r| r < LONG_RANGE_MIN_M)
+            && g.t - self.last_range_flip_s > 1.0
+        {
+            actions.push(PilotAction::ScopeRange);
+            self.last_range_flip_s = g.t;
         }
         if self.leave_dock {
             // Docking needs a nearly still hull: do not give it one.

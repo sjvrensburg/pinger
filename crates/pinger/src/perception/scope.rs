@@ -611,8 +611,9 @@ pub struct LatestScope(pub Option<ScopeObservation>);
 /// The scope's range switch (Q256): the long range (`view_cells`) or the
 /// close view (`close_view_cells`, [`CrtTuning::for_range`]).
 ///
-/// A cockpit switch: `PilotAction::ScopeRange` flips it, it starts every
-/// dive on the long range, and it is hashed (what the pilot sees and what
+/// A cockpit switch: `PilotAction::ScopeRange` flips it, every dive starts
+/// on the range `crt.ron` `start_close` names (the shipped file: the close
+/// view, Q288), and it is hashed (what the pilot sees and what
 /// the `scope` observation covers follow from it). It changes nothing in
 /// the water.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -642,15 +643,21 @@ pub(super) fn switch_range(cmds: Res<CurrentCommands>, mut range: ResMut<ScopeRa
     }
 }
 
-/// `OnEnter(Dive)`: the long range.
-pub(super) fn reset_range(mut range: ResMut<ScopeRange>) {
-    *range = ScopeRange::default();
+/// `OnEnter(Dive)`: the starting range (`start_close`, Q288).
+pub(super) fn reset_range(crt: Res<Tuned<CrtTuning>>, mut range: ResMut<ScopeRange>) {
+    *range = ScopeRange {
+        close: crt.start_close,
+    };
 }
 
-/// `FixedLast`: the switch, when it is off its default (so runs that never
-/// touch it keep their checksums).
-pub(super) fn hash_range(range: Res<ScopeRange>, mut hash: ResMut<StateHash>) {
-    if range.close {
+/// `FixedLast`: the switch, when it is off the dive's starting range (so
+/// runs that never touch it keep their checksums).
+pub(super) fn hash_range(
+    crt: Res<Tuned<CrtTuning>>,
+    range: Res<ScopeRange>,
+    mut hash: ResMut<StateHash>,
+) {
+    if range.close != crt.start_close {
         hash.add("scope_range", |h| {
             h.write_u64(1);
         });

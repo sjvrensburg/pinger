@@ -54,8 +54,9 @@
 //! O2 falls at `o2_use_pct_per_min` whatever runs. CO2 is produced at
 //! `co2_production_pct_per_min`; the scrubber removes up to
 //! `scrubber_removal_pct_per_min` (times its powered fraction) but never
-//! below `co2_baseline_pct`. So CO2 rises only with the scrubber off and
-//! falls back to the baseline with it on.
+//! below `co2_baseline_pct`. The scrubber cannot quite keep up (Q284): with it
+//! on CO2 still creeps up, with it off it climbs fast, and what a dark spell
+//! adds stays.
 //!
 //! # Temperature
 //! The cabin loses heat toward the water temperature with time constant
@@ -102,10 +103,12 @@
 //!   before P2-17 they were 0.5 / 2 Wh). Everything on,
 //!   holding still: ≈ 2.2 h; flat out: ≈ 29 min; the scripted 20-minute mix
 //!   (pings through the capacitor) ends at ≈ 52 % (≈ 56 % before P2-17).
-//! * O2: 1.25 %/min, so the supply lasts 80 min (75 % after 20 min).
-//! * CO2: baseline 0.5 %, +0.75 %/min with the scrubber off: warning (2 %)
-//!   after 2 min, critical (3.5 %) after 4 min, failure (5 %) after
-//!   **6 min**. The scrubber removes 2 %/min (net −1.25 %/min).
+//! * O2 (Q284): 5 %/min, so the supply lasts 20 min: warning (30 %) after
+//!   14 min, critical (15 %) after 17 min.
+//! * CO2 (Q284): baseline 0.5 %, +0.8 %/min with the scrubber off: warning
+//!   (2 %) after ≈ 2 min, critical (3.5 %) after ≈ 4 min, failure (5 %) after
+//!   **≈ 5.6 min**. The scrubber removes 0.7 %/min, so with it on CO2 still
+//!   creeps up 0.1 %/min (warning after 15 min of a dive never run dark).
 //! * Temperature: water 2 °C, heater setpoint 14 °C, τ = 300 s. Heater off:
 //!   10 °C (controls start to stiffen) after ≈ 2 min, warning (8 °C) after
 //!   ≈ 3.5 min, critical (4 °C) after ≈ 9 min. Heater on: back from 2 °C to
@@ -399,11 +402,11 @@ impl Default for ResourceTuning {
             ping_tick_wh: 0.0,
             ping_sweep_wh: 0.0,
 
-            o2_use_pct_per_min: 1.25,
+            o2_use_pct_per_min: 5.0,
             co2_baseline_pct: 0.5,
             // 0.5 → 5.0 % in 6 min with the scrubber off (B4).
-            co2_production_pct_per_min: 0.75,
-            scrubber_removal_pct_per_min: 2.0,
+            co2_production_pct_per_min: 0.8,
+            scrubber_removal_pct_per_min: 0.7,
 
             water_temp_c: 2.0,
             heater_setpoint_c: 14.0,
@@ -1093,7 +1096,7 @@ mod tests {
             576.0,
             epsilon = 1e-2
         );
-        assert_abs_diff_eq!(100.0 / tuning.o2_use_pct_per_min, 80.0);
+        assert_abs_diff_eq!(100.0 / tuning.o2_use_pct_per_min, 20.0);
     }
 
     #[test]
@@ -1345,7 +1348,7 @@ mod tests {
         assert!(ev.contains(&ResourceEvent::BATTERY_FLAT));
         // The scrubber ran for a small part of the step only: CO2 rose, but
         // less than with the scrubber off.
-        let unscrubbed = 3.0 + 0.75 / 60.0 * f64::from(DT);
+        let unscrubbed = 3.0 + 0.8 / 60.0 * f64::from(DT);
         assert!(
             s.co2_pct > 3.0 && s.co2_pct < unscrubbed,
             "{} vs {unscrubbed}",
@@ -1356,11 +1359,11 @@ mod tests {
     // --- air ---------------------------------------------------------------
 
     #[test]
-    fn oxygen_falls_slowly_whatever_runs() {
+    fn oxygen_falls_whatever_runs() {
         let tuning = t();
         let mut s = ResourceState::new(&tuning);
         run(&mut s, &ResourceInput::default(), &tuning, 120.0);
-        assert_abs_diff_eq!(s.o2_pct, 97.5, epsilon = 1e-3);
+        assert_abs_diff_eq!(s.o2_pct, 90.0, epsilon = 1e-3);
         let mut dark = ResourceState::new(&tuning);
         let input = ResourceInput {
             switches: off(),
@@ -1371,13 +1374,13 @@ mod tests {
     }
 
     #[test]
-    fn co2_builds_up_without_the_scrubber_and_scrubs_down_with_it() {
+    fn co2_creeps_up_with_the_scrubber_and_climbs_without_it() {
         let tuning = t();
         let mut s = ResourceState::new(&tuning);
-        // Scrubber on: held at the baseline.
+        // Scrubber on: it can't keep up (Q284), CO2 creeps up 0.1 %/min.
         run(&mut s, &ResourceInput::default(), &tuning, 300.0);
-        assert_eq!(s.co2_pct, f64::from(tuning.co2_baseline_pct));
-        // Off: rises at 0.75 %/min.
+        assert_abs_diff_eq!(s.co2_pct, 0.5 + 0.5, epsilon = 2e-3);
+        // Off: rises at 0.8 %/min.
         let no_scrub = ResourceInput {
             switches: SystemSwitches {
                 scrubber: false,
@@ -1386,19 +1389,25 @@ mod tests {
             ..Default::default()
         };
         run(&mut s, &no_scrub, &tuning, 120.0);
-        assert_abs_diff_eq!(s.co2_pct, 0.5 + 1.5, epsilon = 2e-3);
-        // On again: falls at 2 − 0.75 = 1.25 %/min to the baseline, no lower.
-        run(&mut s, &ResourceInput::default(), &tuning, 48.0);
-        assert_abs_diff_eq!(s.co2_pct, 1.0, epsilon = 2e-3);
+        assert_abs_diff_eq!(s.co2_pct, 1.0 + 1.6, epsilon = 2e-3);
+        // On again: the dark spell's CO2 stays; it creeps on at 0.1 %/min.
         run(&mut s, &ResourceInput::default(), &tuning, 60.0);
-        assert_eq!(s.co2_pct, f64::from(tuning.co2_baseline_pct));
+        assert_abs_diff_eq!(s.co2_pct, 2.7, epsilon = 2e-3);
+        // A scrubber that out-removes the production still never goes
+        // below the baseline.
+        let strong = ResourceTuning {
+            scrubber_removal_pct_per_min: 2.0,
+            ..t()
+        };
+        run(&mut s, &ResourceInput::default(), &strong, 600.0);
+        assert_eq!(s.co2_pct, f64::from(strong.co2_baseline_pct));
     }
 
-    /// Review B4: about 6 minutes of scrubber-off margin. Asserted: failure
-    /// between 5 and 7 minutes after switching the scrubber off at the
-    /// baseline, warning and critical before it, each once.
+    /// Review B4 / Q284: about 5.6 minutes of scrubber-off margin from the
+    /// baseline. Asserted: failure between 5 and 7 minutes after switching
+    /// the scrubber off, warning and critical before it, each once.
     #[test]
-    fn scrubber_off_margin_is_about_six_minutes() {
+    fn scrubber_off_margin_is_under_six_minutes() {
         let tuning = t();
         let mut s = ResourceState::new(&tuning);
         // Some ordinary diving first, scrubber on.
@@ -1408,7 +1417,11 @@ mod tests {
             ..Default::default()
         };
         run(&mut s, &cruise, &tuning, 240.0);
-        assert_eq!(s.co2_pct, f64::from(tuning.co2_baseline_pct));
+        assert_abs_diff_eq!(s.co2_pct, 0.9, epsilon = 2e-3);
+        // Measure from a fresh cabin (the 20-minute O2 clock would otherwise
+        // warn first, Q284).
+        s.co2_pct = f64::from(tuning.co2_baseline_pct);
+        s.o2_pct = 100.0;
         // Thermocline drop: scrubber and thrusters off, heater on.
         let dark = ResourceInput {
             switches: SystemSwitches {
@@ -1436,7 +1449,7 @@ mod tests {
         assert!((1.5..=2.5).contains(&warn), "warning at {warn} min");
         assert!((3.5..=4.5).contains(&crit), "critical at {crit} min");
         assert!((5.0..=7.0).contains(&fail), "failure at {fail} min");
-        assert_abs_diff_eq!(fail, 6.0, epsilon = 0.01);
+        assert_abs_diff_eq!(fail, 5.625, epsilon = 0.01);
         assert!(counts.values().all(|c| *c == 1), "{counts:?}");
     }
 
@@ -1783,7 +1796,7 @@ mod tests {
     /// capacitor, resources. The schedule is chosen so the capacitor accepts
     /// every ping (asserted).
     #[test]
-    fn scripted_twenty_minute_dive_is_comfortable() {
+    fn scripted_twelve_minute_dive_is_comfortable() {
         use crate::noise::PingFired;
         use crate::sonar::{self, SonarState, SonarTuning};
         use pinger_core::Seed;
@@ -1798,7 +1811,7 @@ mod tests {
         let mut events = Vec::new();
         let mut pings = PingCounts::default();
         let mut depth = (f32::INFINITY, f32::NEG_INFINITY);
-        let total = 20 * 60 * TICKS_PER_S;
+        let total = 12 * 60 * TICKS_PER_S;
         for tick in 0..total {
             let sec = tick / TICKS_PER_S;
             let sub = tick % TICKS_PER_S;
@@ -1851,14 +1864,14 @@ mod tests {
             pings.tick += ri.pings.tick;
             pings.sweep += ri.pings.sweep;
             // Thirty seconds of manipulator work.
-            ri.manipulator = (900..930).contains(&sec);
+            ri.manipulator = (600..630).contains(&sec);
             events.extend(step(&mut r, &ri, &tuning, DT));
         }
         assert_eq!(
             pings,
             PingCounts {
-                tick: 120,
-                sweep: 40
+                tick: 72,
+                sweep: 24
             }
         );
         assert!(events.is_empty(), "{events:?}");
@@ -1874,29 +1887,30 @@ mod tests {
             };
             assert!(above, "{kind:?} {value} not comfortable");
         }
-        // The capacitor paid for every ping: 120 · 0.15 + 40 · 0.4
-        // = 34 charges · 6 Wh = 204 Wh (the last Tick's refill may still be
+        // The capacitor paid for every ping: 72 · 0.15 + 24 · 0.4
+        // = 20.4 charges · 6 Wh = 122.4 Wh (the last Tick's refill may still be
         // running at the end).
-        let charges = 120.0 * 0.15 + 40.0 * 0.4;
+        let charges = 72.0 * 0.15 + 24.0 * 0.4;
         let wh = charges * f64::from(sonar_tuning.battery_wh_per_charge);
         assert!(
             (wh - 0.15 * 6.0 - 1e-6..=wh + 1e-6).contains(&sonar_wh),
             "{sonar_wh} Wh vs {wh}"
         );
-        // The documented budget: ≈ 52 % battery, 75 % O2, baseline CO2.
+        // The documented budget (Q284): ≈ 71 % battery, 40 % O2 (the warning
+        // is at 30 %, two minutes on), CO2 crept up to 1.7 %.
         assert!(
-            (45.0..=65.0).contains(&out.battery_pct),
+            (64.0..=78.0).contains(&out.battery_pct),
             "{}",
             out.battery_pct
         );
-        assert_abs_diff_eq!(out.o2_pct, 75.0, epsilon = 0.01);
-        assert_eq!(out.co2_pct, tuning.co2_baseline_pct);
+        assert_abs_diff_eq!(out.o2_pct, 40.0, epsilon = 0.01);
+        assert_abs_diff_eq!(out.co2_pct, 1.7, epsilon = 0.01);
         assert_eq!(out.temp_c, tuning.heater_setpoint_c);
         assert_eq!(out.hull_pct, 100.0);
         // It stayed above the depth rating (no hull stress) but did move.
         assert!(depth.1 < tuning.depth_rating_m, "{depth:?}");
         assert!(depth.1 - depth.0 > 10.0, "{depth:?}");
-        eprintln!("20 min dive ends at {out:?}, depths {depth:?}");
+        eprintln!("12 min dive ends at {out:?}, depths {depth:?}");
     }
 
     // --- determinism, serde, properties -----------------------------------------

@@ -15,8 +15,8 @@ use pinger::agent::session::angle_between_deg;
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger_agent_protocol::{
     Channel, GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, MacroStop,
-    Observation, ObservationMsg, PilotCommand, PingKind, PingRec, SalientEvent, Severity,
-    TrimSetting, UiCommand, WaitEvent, WarningKind,
+    Observation, ObservationMsg, PilotAction, PilotCommand, PingKind, PingRec, SalientEvent,
+    Severity, TrimSetting, UiCommand, WaitEvent, WarningKind,
 };
 use serde_json::Value;
 
@@ -414,7 +414,8 @@ fn hold_into_a_wall_stops_at_the_impact() {
     assert!(out.result.ticks < 60 * 60, "stopped early");
     assert_eq!(s.tick(), start + out.result.ticks);
     assert_eq!(trigger.tick, s.tick(), "stopped on the tick of the hit");
-    assert_eq!(out.events.last(), Some(&trigger));
+    // Moss may remark on the bump on the same tick (Q286).
+    assert!(out.events.contains(&trigger), "{:?}", out.events);
     let obs = s.observe();
     assert_eq!(
         obs.impact.and_then(|i| i.last).map(|l| l.tick),
@@ -498,6 +499,14 @@ fn state_conditions_ping_faded_and_bad_arguments() {
         (MacroStop::UntilMet, 0)
     );
     enter_dive(&mut s);
+    // The long range (dives start on the close view, Q288, where the
+    // passive sweep's faint glow fills the picture near the sub).
+    s.act(PilotCommand {
+        actions: vec![PilotAction::ScopeRange],
+        ..Default::default()
+    });
+    s.step(1);
+    s.act(PilotCommand::default());
     // Already at the depth: met at once.
     let out = s
         .wait_until(

@@ -59,6 +59,11 @@ pub struct CrtTuning {
     pub close_view_cells: f32,
     /// Range-ring spacing on the close range, metres.
     pub close_ring_spacing_m: f32,
+    /// Every dive starts on the close range (Q288: the lead flew mostly on
+    /// it; `Tab` goes out to the long range). Replays recorded before it
+    /// keep their checksums: the switch is hashed only off this start, so a
+    /// press is hashed the same either way.
+    pub start_close: bool,
     // ---- bearing ticks and the sub (Q256) ----
     /// A tick at the rim every this many degrees of bearing (0 = none) ...
     pub tick_step_deg: f32,
@@ -93,6 +98,7 @@ impl Default for CrtTuning {
             ring_spacing_m: 50.0,
             close_view_cells: 160.0,
             close_ring_spacing_m: 20.0,
+            start_close: true,
             tick_step_deg: 10.0,
             tick_major_deg: 30.0,
             tick_length: 0.02,

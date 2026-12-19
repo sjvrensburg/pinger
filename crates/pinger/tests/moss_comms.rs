@@ -236,3 +236,59 @@ fn his_voice_plays_on_the_cabin_speaker_while_he_speaks() {
         "the take is heard: rms {before} before, {during} during"
     );
 }
+
+fn set_o2(app: &mut App, pct: f64) {
+    let mut q = app.world_mut().query::<&mut Vessel>();
+    let mut v = q.single_mut(app.world_mut()).expect("one sub");
+    v.resources.o2_pct = pct;
+}
+
+fn lines_said(app: &App) -> Vec<String> {
+    said(app).into_iter().map(|(_, l, _)| l).collect()
+}
+
+/// Q285: Moss calls the air at half and again when its alarm lights.
+#[test]
+fn moss_calls_the_air_at_half_and_at_the_warning() {
+    let mut app = launch();
+    // Past the opening line.
+    step_fixed(&mut app, 14 * HZ);
+    assert_eq!(lines_said(&app), ["dive_start"]);
+    // Just above half: the 20-minute clock takes it under within seconds.
+    set_o2(&mut app, 50.2);
+    step_fixed(&mut app, 6 * HZ);
+    assert_eq!(lines_said(&app), ["dive_start", "air_half"]);
+    step_fixed(&mut app, 6 * HZ);
+    set_o2(&mut app, 30.2);
+    step_fixed(&mut app, 6 * HZ);
+    assert_eq!(
+        lines_said(&app),
+        ["dive_start", "air_half", "air_warning"],
+        "the O2 alarm lights at 30 %"
+    );
+}
+
+/// Q286: a bump into the chamber wall gets a word from Moss.
+#[test]
+fn moss_remarks_on_a_bump() {
+    let mut app = launch();
+    step_fixed(&mut app, 14 * HZ);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            throttle: 1.0,
+            ..Default::default()
+        });
+    run_until(
+        &mut app,
+        |w| w.resource::<pinger::perception::ImpactObservation>().count > 0,
+        60 * HZ,
+    )
+    .expect("the sub reaches the wall");
+    step_fixed(&mut app, 2);
+    assert!(
+        lines_said(&app).iter().any(|l| l == "bump"),
+        "{:?}",
+        lines_said(&app)
+    );
+}

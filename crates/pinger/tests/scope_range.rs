@@ -4,10 +4,10 @@
 //!   the close view, and the gauges say which (`HudFrame.scope_range_m`);
 //! * the `scope` observation covers the range in force, at the same size:
 //!   the close view is the same water, finer;
-//! * every dive starts on the long range;
+//! * every dive starts on the close view (`crt.ron` `start_close`, Q288);
 //! * the switch is an instrument: it does not stop the manipulator arm;
 //! * it is hashed state changed only by commands: runs agree, and a run
-//!   left on the close view differs from one that never touched it.
+//!   left on the long range differs from one that never touched it.
 
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger::crt::CrtTuning;
@@ -73,19 +73,19 @@ fn the_switch_flips_between_the_two_ranges() {
     assert_eq!((long, close), (220, 80));
     let mut s = session(1, &[]);
     s.step(2);
-    assert_eq!(range_m(&s), long, "a dive starts on the long range");
-    press(&mut s, vec![PilotAction::ScopeRange]);
-    assert_eq!(range_m(&s), close);
-    s.step(HZ);
-    assert_eq!(range_m(&s), close, "it stays where it is put");
+    assert_eq!(range_m(&s), close, "a dive starts on the close view");
     press(&mut s, vec![PilotAction::ScopeRange]);
     assert_eq!(range_m(&s), long);
+    s.step(HZ);
+    assert_eq!(range_m(&s), long, "it stays where it is put");
+    press(&mut s, vec![PilotAction::ScopeRange]);
+    assert_eq!(range_m(&s), close);
     // Two presses on one tick: back where it was.
     press(
         &mut s,
         vec![PilotAction::ScopeRange, PilotAction::ScopeRange],
     );
-    assert_eq!(range_m(&s), long);
+    assert_eq!(range_m(&s), close);
 }
 
 #[test]
@@ -100,9 +100,9 @@ fn the_scope_observation_covers_the_range_in_force() {
     );
     // The front is ~45 m out: on both ranges.
     s.step(HZ / 2);
-    let far = scope(&s);
-    press(&mut s, vec![PilotAction::ScopeRange]);
     let near = scope(&s);
+    press(&mut s, vec![PilotAction::ScopeRange]);
+    let far = scope(&s);
     assert_eq!(near.size, far.size, "the same picture size");
     let ratio = far.metres_per_px / near.metres_per_px;
     assert!((ratio - 220.0 / 80.0).abs() < 0.01, "{ratio}");
@@ -120,14 +120,14 @@ fn the_scope_observation_covers_the_range_in_force() {
 }
 
 #[test]
-fn every_dive_starts_on_the_long_range() {
+fn every_dive_starts_on_the_close_view() {
     let mut s = session(3, &[]);
     press(&mut s, vec![PilotAction::ScopeRange]);
-    assert_eq!(range_m(&s), 80);
+    assert_eq!(range_m(&s), 220);
     s.reset().expect("reset");
     enter_dive(&mut s);
     s.step(2);
-    assert_eq!(range_m(&s), 220);
+    assert_eq!(range_m(&s), 80);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn the_switch_does_not_stop_the_arm() {
     assert_eq!(cargo(&s).arm, ArmLamp::Working);
     s.step(HZ);
     press(&mut s, vec![PilotAction::ScopeRange]);
-    assert_eq!(range_m(&s), 80);
+    assert_eq!(range_m(&s), 220);
     assert_eq!(cargo(&s).arm, ArmLamp::Working, "still working");
     s.step(3 * HZ);
     assert_eq!(cargo(&s).recorders_aboard, 1);
@@ -169,17 +169,17 @@ fn the_switch_is_hashed_and_deterministic() {
         (s.checksum(), s.checkpoints().to_vec(), range_m(&s))
     };
     let untouched = run(&[]);
-    let close = run(&[2]);
-    assert_eq!(close, run(&[2]), "the same commands, the same run");
-    assert_eq!(close.2, 80);
+    let long = run(&[2]);
+    assert_eq!(long, run(&[2]), "the same commands, the same run");
+    assert_eq!(long.2, 220);
     assert_ne!(
-        close.1.last().map(|c| c.checksum),
+        long.1.last().map(|c| c.checksum),
         untouched.1.last().map(|c| c.checksum),
         "the switch is part of the state"
     );
     // Flipped there and back: the water never noticed.
     let back = run(&[2, 5]);
-    assert_eq!(back.2, 220);
+    assert_eq!(back.2, 80);
     assert_eq!(
         back.1.last().map(|c| c.checksum),
         untouched.1.last().map(|c| c.checksum),

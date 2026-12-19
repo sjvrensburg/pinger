@@ -10,7 +10,11 @@
 // count rises), LinkBack (the comms link returns after a layer crossing),
 // ListenerWarning (its warning call heard, not from above), Strike (a hit
 // that hurt within strike_after_warning_s of a heard warning), Latcher (a
-// Latcher's scrape heard: it scrapes only while attached).
+// Latcher's scrape heard: it scrapes only while attached), Bump (any hull
+// impact felt), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
+// or CO2 alarm lighting / going critical), LowBattery (the battery alarm),
+// NoProgress (the called leg no no_progress_m shorter for no_progress_s),
+// Extract (docked at the buoy). Q285, Q286, P6-03.
 // ms: the take's length. frames: the clip's frames (0: no clip).
 // priority: a higher one cuts in on a lower one; otherwise it waits up to
 // pending_max_s. cooldown_s: least time before the same line again.
@@ -19,6 +23,10 @@
     pending_max_s: 6,
     // The voice on the cabin speaker (hull bus), dB.
     voice_db: 4,
+    // Q285: the half-air line, and the no-headway nudge.
+    air_half_pct: 50,
+    no_progress_s: 75,
+    no_progress_m: 8,
     lines: [
         (
             id: "dive_start",
@@ -74,5 +82,80 @@
             priority: 1,
             cooldown_s: 45,
         ),
+        (
+            id: "air_half",
+            trigger: AirHalf,
+            text: "PILOT, YOU'RE AT HALF YOUR AIR. MIND THE CLOCK.",
+            ms: 3570,
+            frames: 36,
+            priority: 1,
+            once_per_dive: true,
+        ),
+        (
+            id: "air_warning",
+            trigger: AirWarning,
+            text: "YOUR AIR'S GETTING THIN. START WORKING BACK TO THE BUOY.",
+            ms: 3375,
+            frames: 32,
+            priority: 2,
+            once_per_dive: true,
+        ),
+        (
+            id: "air_critical",
+            trigger: AirCritical,
+            text: "YOU'VE GOT MINUTES OF AIR LEFT. COME UP. NOW.",
+            ms: 3578,
+            frames: 36,
+            priority: 3,
+            cooldown_s: 120,
+        ),
+        (
+            id: "low_battery",
+            trigger: LowBattery,
+            text: "YOUR BATTERY'S LOW. CUT WHAT YOU DON'T NEED AND HEAD FOR THE BUOY.",
+            ms: 3470,
+            frames: 34,
+            priority: 2,
+            once_per_dive: true,
+        ),
+        (
+            id: "no_progress",
+            trigger: NoProgress,
+            text: "YOU'RE GOING IN CIRCLES, PILOT. PICK A WAY AND COMMIT TO IT.",
+            ms: 4503,
+            frames: 44,
+            priority: 1,
+            cooldown_s: 150,
+        ),
+        (
+            id: "bump",
+            trigger: Bump,
+            text: "EASY. YOU'LL HOLE HER.",
+            ms: 1822,
+            frames: 18,
+            priority: 2,
+            cooldown_s: 30,
+        ),
+        (
+            id: "extract",
+            trigger: Extract,
+            text: "GOT YOU ON THE LINE. BRINGING YOU UP.",
+            ms: 2829,
+            frames: 28,
+            priority: 2,
+            once_per_dive: true,
+        ),
     ],
+    // Q287: silent idle loops between lines (presentation only), one every
+    // min_gap_s..max_gap_s, otherwise the still. Sheets as for the lines.
+    idle: (
+        min_gap_s: 30,
+        max_gap_s: 90,
+        clips: [
+            (id: "idle_1", frames: 42),
+            (id: "idle_2", frames: 42),
+            (id: "idle_3", frames: 42),
+            (id: "idle_4", frames: 42),
+        ],
+    ),
 )

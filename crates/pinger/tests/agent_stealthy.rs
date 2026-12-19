@@ -49,8 +49,10 @@ fn agent_stealthy_goes_dark_in_time_and_extracts() {
     let m = r.metrics.as_ref().expect("metrics");
     assert!(m.extracted, "the game's summary: {:?}", m.outcome);
     assert_eq!(m.recorders_recovered, 3);
-    // It was not luck: it heard the Listener and went dark, and (no
-    // warning call) it was never struck.
+    // It was not luck: it heard the Listener and went dark. Since the Q284
+    // air clock (CO2 from a dark spell stays) it may have to flee a warning
+    // once on this seed (it did, 2026-12-19, and still extracted); more
+    // would mean going dark no longer works.
     assert!(r.bot.stats["darks"].as_u64() >= Some(1), "{}", r.bot.stats);
-    assert_eq!(r.bot.stats["flees"].as_u64(), Some(0), "{}", r.bot.stats);
+    assert!(r.bot.stats["flees"].as_u64() <= Some(1), "{}", r.bot.stats);
 }

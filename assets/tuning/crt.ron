@@ -45,6 +45,8 @@
     // World cells (1 m) across the PPI, and its ring spacing in metres.
     close_view_cells: 160.0,
     close_ring_spacing_m: 20.0,
+    // Every dive starts on the close range (Q288); the switch (Tab) goes out to the long range.
+    start_close: true,
 
     // ---- bearing ticks and the sub (Q256) ----
     // A tick at the rim every tick_step_deg of bearing (0 = none), a longer one

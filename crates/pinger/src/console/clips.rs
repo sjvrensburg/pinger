@@ -9,6 +9,10 @@
 //! [`CLIP_FPS`] (`scripts/bake-moss-clips.sh` makes them). A missing or bad
 //! sheet leaves the still; nothing else depends on it.
 //!
+//! Between lines Moss is not frozen (Q287): now and then one of his silent
+//! idle loops (`moss_lines.ron` `idle`) plays, [`idle_at`] picks which and
+//! when from the dive's ticks alone.
+//!
 //! Presentation only: the frame shown follows the fixed tick of the line's
 //! start, so a replay shows the same frames.
 
@@ -21,6 +25,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::flow::GameText;
+use crate::perception::MossIdle;
 
 /// The sheets, under `assets/`.
 pub const CLIP_DIR: &str = "art/comms/clips";
@@ -73,10 +78,59 @@ pub fn frame_at(elapsed_s: f32, frames: u32) -> u32 {
     ((elapsed_s.max(0.0) * CLIP_FPS) as u32).min(frames.saturating_sub(1))
 }
 
-/// Read the sheet of every line that has one in `dir` (`.../clips`).
+/// A small, fixed integer hash (splitmix64): the idle schedule's dice,
+/// a function of the tick only, so a replay shows the same loops.
+fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// The idle loop playing at `tick` of a dive that began on `dive_tick`, if
+/// any: its index in `idle.clips` and the tick it started. Loops start
+/// `min_gap_s..=max_gap_s` apart (the first one that far into the dive), each
+/// gap and each pick drawn from [`mix`] of the previous start. `hz` is the
+/// fixed tick rate. Whether Moss is speaking is the caller's business: a line
+/// always wins.
+pub fn idle_at(tick: u64, dive_tick: u64, idle: &MossIdle, hz: u64) -> Option<(usize, u64)> {
+    if idle.clips.is_empty() || idle.max_gap_s == 0 || tick < dive_tick {
+        return None;
+    }
+    let (lo, hi) = (
+        u64::from(idle.min_gap_s.min(idle.max_gap_s)),
+        u64::from(idle.max_gap_s),
+    );
+    let gap = |from: u64| (lo + mix(from) % (hi - lo + 1)) * hz;
+    let mut start = dive_tick + gap(dive_tick);
+    if start > tick {
+        return None;
+    }
+    loop {
+        let next = start + gap(start);
+        if next > tick {
+            break;
+        }
+        start = next;
+    }
+    let which = (mix(start ^ 0x5eed) % idle.clips.len() as u64) as usize;
+    let frames = u64::from(idle.clips[which].frames);
+    let len = (frames * hz).div_ceil(CLIP_FPS as u64);
+    (tick < start + len).then_some((which, start))
+}
+
+/// Read the sheet of every line that has one, and of every idle loop, in
+/// `dir` (`.../clips`).
 pub fn load_sheets(dir: &Path, text: &GameText) -> ClipSheets {
     let mut sheets = BTreeMap::new();
-    for line in text.moss.lines.iter().filter(|l| l.frames > 0) {
+    let lines = text
+        .moss
+        .lines
+        .iter()
+        .map(|l| (&l.id, l.frames))
+        .chain(text.moss.idle.clips.iter().map(|c| (&c.id, c.frames)));
+    for (id, frames) in lines.filter(|(_, f)| *f > 0) {
+        let line = Named { id, frames };
         let path = dir.join(format!("{}.png", line.id));
         match image::open(&path) {
             Ok(img) => {
@@ -92,6 +146,11 @@ pub fn load_sheets(dir: &Path, text: &GameText) -> ClipSheets {
         }
     }
     ClipSheets(sheets)
+}
+
+struct Named<'a> {
+    id: &'a String,
+    frames: u32,
 }
 
 /// The live picture, black.
@@ -166,5 +225,74 @@ mod tests {
         assert_eq!(frame_at(0.35, 30), 3);
         assert_eq!(frame_at(99.0, 30), 29);
         assert_eq!(frame_at(1.0, 0), 0);
+    }
+
+    #[test]
+    fn idle_loops_come_now_and_then_and_the_same_on_a_replay() {
+        use crate::perception::MossIdleClip;
+        let hz = 60;
+        let idle = MossIdle {
+            min_gap_s: 30,
+            max_gap_s: 90,
+            clips: (0..4)
+                .map(|i| MossIdleClip {
+                    id: format!("idle_{i}"),
+                    frames: 40,
+                })
+                .collect(),
+        };
+        let dive = 1000;
+        let mut starts = Vec::new();
+        let mut picks = std::collections::BTreeSet::new();
+        for t in dive..dive + 20 * 60 * hz {
+            if let Some((which, start)) = idle_at(t, dive, &idle, hz) {
+                assert!(t - start < 4 * hz, "a loop lasts its 40 frames");
+                if starts.last() != Some(&start) {
+                    starts.push(start);
+                    picks.insert(which);
+                }
+            }
+        }
+        assert!(starts[0] - dive >= 30 * hz, "not in the first half minute");
+        for w in starts.windows(2) {
+            let gap = w[1] - w[0];
+            assert!((30 * hz..=90 * hz).contains(&gap), "gap {gap}");
+        }
+        assert!(
+            (13..=40).contains(&starts.len()),
+            "{} loops in 20 min",
+            starts.len()
+        );
+        assert!(picks.len() > 1, "more than one loop is used");
+        // A pure function of the ticks: the same again.
+        let again: Vec<_> = (dive..dive + 600 * hz)
+            .filter_map(|t| idle_at(t, dive, &idle, hz))
+            .collect();
+        let first: Vec<_> = (dive..dive + 600 * hz)
+            .filter_map(|t| idle_at(t, dive, &idle, hz))
+            .collect();
+        assert_eq!(again, first);
+        assert_eq!(
+            idle_at(dive + 100 * hz, dive, &MossIdle::default(), hz),
+            None
+        );
+    }
+
+    #[test]
+    fn every_shipped_clip_and_idle_loop_loads() {
+        let text = GameText::default();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets")
+            .join(CLIP_DIR);
+        let sheets = load_sheets(&dir, &text);
+        for l in text.moss.lines.iter().filter(|l| l.frames > 0) {
+            let got = sheets.0.get(&l.id).map(|f| f.0.len() as u32);
+            assert_eq!(got, Some(l.frames), "{}", l.id);
+        }
+        assert!(!text.moss.idle.clips.is_empty());
+        for c in &text.moss.idle.clips {
+            let got = sheets.0.get(&c.id).map(|f| f.0.len() as u32);
+            assert_eq!(got, Some(c.frames), "{}", c.id);
+        }
     }
 }

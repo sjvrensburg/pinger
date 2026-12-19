@@ -65,6 +65,14 @@ fn dive(seed: u64, creatures: bool, replay: Option<PathBuf>) -> DiveResult {
         spec = spec.without_creatures();
     }
     spec.replay = replay;
+    // The old air budget (80 min of O2, a scrubber that keeps up): this test
+    // is about sneaking past the creatures, and the oracle completionist
+    // sneaks slowly (about 20 game minutes), which the Q284 air clock is
+    // meant to punish (seed 7 ran out of O2 with 2 of 3 recorders).
+    spec.tunables.insert(
+        "resources".into(),
+        "(o2_use_pct_per_min: 1.25, co2_production_pct_per_min: 0.75, scrubber_removal_pct_per_min: 2.0)".into(),
+    );
     play(&spec)
 }
 

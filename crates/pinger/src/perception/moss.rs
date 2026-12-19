@@ -13,6 +13,13 @@
 //! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue that is not from above |
 //! | [`MossTrigger::Strike`] | a damaging impact within `strike_after_warning_s` of a heard warning |
 //! | [`MossTrigger::Latcher`] | a heard `latcher.scrape` cue (a Latcher scrapes only while attached) |
+//! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike says more |
+//! | [`MossTrigger::AirHalf`] | the O2 gauge falling to `air_half_pct` (Q285) |
+//! | [`MossTrigger::AirWarning`] | an O2 or CO2 alarm lighting (warning or worse, Q285) |
+//! | [`MossTrigger::AirCritical`] | an O2 or CO2 alarm reaching critical (Q285) |
+//! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
+//! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285) |
+//! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //!
 //! Moss is heard only while the link is up: a line in progress is cut when
 //! the link drops, and lines that come up meanwhile are dropped (except
@@ -30,7 +37,11 @@ use bevy::prelude::*;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::Deserialize;
 
+use pinger_vessel::Severity;
+
+use super::guidance::Guidance;
 use super::hearing::{Elevation, HearingState};
+use super::hud::{HudState, WarningKind};
 use super::impact::{ImpactObservation, ImpactSeverity};
 use super::thermocline::CommsDropout;
 use crate::flow::GameText;
@@ -52,6 +63,20 @@ pub enum MossTrigger {
     Strike,
     /// A Latcher's scrape was heard.
     Latcher,
+    /// The hull hit something (Q286: Moss reacts to bumps).
+    Bump,
+    /// The O2 gauge fell to `air_half_pct`.
+    AirHalf,
+    /// An O2 or CO2 alarm lit.
+    AirWarning,
+    /// An O2 or CO2 alarm went critical.
+    AirCritical,
+    /// The battery alarm lit.
+    LowBattery,
+    /// No headway toward the called leg for `no_progress_s`.
+    NoProgress,
+    /// The hull docked at the buoy.
+    Extract,
 }
 
 /// One line. See `assets/text/moss_lines.ron`.
@@ -93,8 +118,54 @@ pub struct MossLines {
     /// Level of the voice on the hull bus, dB (presentation only).
     #[serde(default)]
     pub voice_db: i32,
+    /// [`MossTrigger::AirHalf`] at this O2 reading, percent.
+    #[serde(default = "default_air_half_pct")]
+    pub air_half_pct: u32,
+    /// [`MossTrigger::NoProgress`] after this long without headway, s.
+    #[serde(default = "default_no_progress_s")]
+    pub no_progress_s: u32,
+    /// Headway: the called leg's distance this much shorter than its best
+    /// so far, metres.
+    #[serde(default = "default_no_progress_m")]
+    pub no_progress_m: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
+    /// Silent idle loops between lines (Q287; presentation only).
+    #[serde(default)]
+    pub idle: MossIdle,
+}
+
+/// Moss's silent idle loops (Q287): one short clip now and then while he is
+/// not speaking, otherwise the still. Presentation only (`console::clips`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+pub struct MossIdle {
+    /// Least seconds from one loop's start to the next.
+    pub min_gap_s: u32,
+    /// Most seconds from one loop's start to the next.
+    pub max_gap_s: u32,
+    /// The loops: their clip ids (`art/comms/clips/<id>.png`) and frames.
+    pub clips: Vec<MossIdleClip>,
+}
+
+/// One idle loop.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct MossIdleClip {
+    /// The clip's id (its sheet's file stem).
+    pub id: String,
+    /// Frames in it.
+    pub frames: u32,
+}
+
+fn default_air_half_pct() -> u32 {
+    50
+}
+
+fn default_no_progress_s() -> u32 {
+    75
+}
+
+fn default_no_progress_m() -> u32 {
+    8
 }
 
 /// A line being said.
@@ -134,6 +205,18 @@ pub struct MossInputs {
     pub damaging_hit: bool,
     /// A `latcher.scrape` cue started this tick.
     pub scrape_heard: bool,
+    /// Any hull impact was felt this tick.
+    pub hit: bool,
+    /// The O2 gauge, percent (`None`: no gauges).
+    pub o2_pct: Option<f32>,
+    /// The worst O2 or CO2 alarm lit.
+    pub air: Option<Severity>,
+    /// The battery alarm lit.
+    pub battery: Option<Severity>,
+    /// The leg Moss has called and its distance from the fix, metres.
+    pub leg: Option<(u32, f32)>,
+    /// The hull is docked at the buoy.
+    pub docked: bool,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -152,6 +235,15 @@ pub struct MossComms {
     /// Last tick's link and cargo count.
     last_link: Option<bool>,
     last_aboard: Option<u32>,
+    /// Last tick's gauges: O2, the worst air alarm, the battery alarm,
+    /// docked.
+    last_o2: Option<f32>,
+    last_air: Option<Severity>,
+    last_battery: Option<Severity>,
+    last_docked: bool,
+    /// Headway on the called leg: (leg, best distance, tick of the last
+    /// headway).
+    headway: Option<(u32, f32, u64)>,
 }
 
 impl MossComms {
@@ -161,6 +253,11 @@ impl MossComms {
             dive_tick: Some(tick),
             ..Self::default()
         }
+    }
+
+    /// The dive's first tick (`None` outside a dive).
+    pub fn dive_tick(&self) -> Option<u64> {
+        self.dive_tick
     }
 
     /// The line that started on `tick`, if one did.
@@ -197,8 +294,22 @@ impl MossComms {
             && self
                 .last_warning
                 .is_some_and(|w| tick.saturating_sub(w) <= secs(lines.strike_after_warning_s));
+        let air_half = inp.o2_pct.is_some_and(|o2| {
+            let half = lines.air_half_pct as f32;
+            o2 <= half && self.last_o2.is_some_and(|was| was > half)
+        });
+        let air_warning = self.last_air.is_none() && inp.air.is_some();
+        let air_critical = self.last_air.is_none_or(|a| a < Severity::Critical)
+            && inp.air.is_some_and(|a| a >= Severity::Critical);
+        let low_battery = self.last_battery.is_none() && inp.battery.is_some();
+        let extract = inp.docked && !self.last_docked;
+        let no_progress = self.headway(tick, &inp, more_aboard, lines);
         self.last_link = Some(inp.link);
         self.last_aboard = Some(inp.aboard);
+        self.last_o2 = inp.o2_pct;
+        self.last_air = inp.air;
+        self.last_battery = inp.battery;
+        self.last_docked = inp.docked;
 
         // The line ends, or the link cuts it.
         if self
@@ -220,6 +331,13 @@ impl MossComms {
             MossTrigger::ListenerWarning => inp.warning_heard,
             MossTrigger::Strike => strike,
             MossTrigger::Latcher => inp.scrape_heard,
+            MossTrigger::Bump => inp.hit,
+            MossTrigger::AirHalf => air_half,
+            MossTrigger::AirWarning => air_warning,
+            MossTrigger::AirCritical => air_critical,
+            MossTrigger::LowBattery => low_battery,
+            MossTrigger::NoProgress => no_progress,
+            MossTrigger::Extract => extract,
         };
         // The highest-priority line that fired and may be said (first wins ties).
         let mut best: Option<usize> = None;
@@ -257,6 +375,35 @@ impl MossComms {
             return self.speaking.as_ref();
         }
         None
+    }
+
+    /// Track headway on the called leg; true when there has been none for
+    /// `no_progress_s` (the window then starts again). A new leg, a
+    /// recovery or the link being down counts as headway: Moss judges only
+    /// what he can see.
+    fn headway(&mut self, tick: u64, inp: &MossInputs, recovered: bool, lines: &MossLines) -> bool {
+        let Some((leg, dist)) = inp.leg.filter(|_| inp.link && !inp.docked) else {
+            self.headway = None;
+            return false;
+        };
+        let fresh = match self.headway {
+            Some((l, best, _)) if l == leg && !recovered => {
+                dist < best - lines.no_progress_m as f32
+            }
+            _ => true,
+        };
+        if fresh {
+            self.headway = Some((leg, dist, tick));
+            return false;
+        }
+        let Some((l, best, since)) = self.headway else {
+            return false;
+        };
+        if tick.saturating_sub(since) >= secs(lines.no_progress_s) {
+            self.headway = Some((l, best.min(dist), tick));
+            return true;
+        }
+        false
     }
 
     fn start(&mut self, line: usize, tick: u64, lines: &MossLines) {
@@ -301,6 +448,7 @@ pub(super) fn derive_moss(
     impacts: Res<ImpactObservation>,
     hearing: Option<Res<HearingState>>,
     recorders: Option<Res<RecorderState>>,
+    (hud, guidance): (Option<Res<HudState>>, Option<Res<Guidance>>),
 ) {
     let t = tick.0;
     let started = |sig: &str, not_above: bool| {
@@ -320,6 +468,18 @@ pub(super) fn derive_moss(
             .last
             .is_some_and(|f| f.tick == t && f.severity == ImpactSeverity::Damaging),
         scrape_heard: started("latcher.scrape", false),
+        hit: impacts.last.is_some_and(|f| f.tick == t),
+        o2_pct: hud.as_deref().map(|h| h.o2_pct),
+        air: hud.as_deref().and_then(|h| {
+            h.warning(WarningKind::Oxygen)
+                .max(h.warning(WarningKind::Co2))
+        }),
+        battery: hud.as_deref().and_then(|h| h.warning(WarningKind::Battery)),
+        leg: guidance
+            .as_deref()
+            .and_then(|g| g.fix.as_ref())
+            .map(|f| (f.leg, f.called.distance_m as f32)),
+        docked: recorders.as_deref().is_some_and(|r| r.dock_ticks > 0),
     };
     let fallback;
     let lines = match text.as_deref() {
@@ -363,6 +523,13 @@ mod tests {
             MossTrigger::ListenerWarning,
             MossTrigger::Strike,
             MossTrigger::Latcher,
+            MossTrigger::Bump,
+            MossTrigger::AirHalf,
+            MossTrigger::AirWarning,
+            MossTrigger::AirCritical,
+            MossTrigger::LowBattery,
+            MossTrigger::NoProgress,
+            MossTrigger::Extract,
         ] {
             assert!(l.lines.iter().any(|x| x.trigger == t), "{t:?}");
         }
@@ -488,5 +655,131 @@ mod tests {
             .iter()
             .filter(|(_, i)| l.lines[*i].id == "listener_warning");
         assert_eq!(warnings.count(), 1);
+    }
+
+    /// Steps `m` from `from` to `to` (inclusive) with `inp`; the ids of the
+    /// lines that started.
+    fn run(m: &mut MossComms, from: u64, to: u64, inp: MossInputs, l: &MossLines) -> Vec<String> {
+        (from..=to)
+            .filter_map(|t| m.step(t, inp, l).map(|s| s.id.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_air_lines_follow_the_gauges() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        let gauges = |o2: f32, air: Option<Severity>| MossInputs {
+            o2_pct: Some(o2),
+            air,
+            ..up()
+        };
+        assert!(run(&mut m, 10, 20, gauges(51.0, None), &l).is_empty());
+        assert_eq!(run(&mut m, 21, 21, gauges(50.0, None), &l), ["air_half"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        assert!(
+            run(&mut m, 22, end, gauges(49.0, None), &l).is_empty(),
+            "once"
+        );
+        let w = Some(Severity::Warning);
+        assert_eq!(
+            run(&mut m, end + 1, end + 1, gauges(29.0, w), &l),
+            ["air_warning"]
+        );
+        // Critical cuts in on the warning (higher priority).
+        let c = Some(Severity::Critical);
+        assert_eq!(
+            run(&mut m, end + 2, end + 2, gauges(14.0, c), &l),
+            ["air_critical"]
+        );
+        // It does not repeat while the alarm stays critical.
+        assert!(run(&mut m, end + 3, end + 10 * HZ, gauges(13.0, c), &l).is_empty());
+    }
+
+    #[test]
+    fn the_battery_and_the_dock_each_get_a_line() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        run(&mut m, 1, 5, up(), &l);
+        let low = MossInputs {
+            battery: Some(Severity::Warning),
+            ..up()
+        };
+        assert_eq!(run(&mut m, 6, 6, low, &l), ["low_battery"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        run(&mut m, 7, end, low, &l);
+        let docked = MossInputs {
+            docked: true,
+            ..low
+        };
+        assert_eq!(run(&mut m, end + 1, end + HZ, docked, &l), ["extract"]);
+    }
+
+    #[test]
+    fn a_bump_is_remarked_on_but_a_strike_says_more() {
+        let l = lines();
+        let mut m = MossComms::new(1_000_000);
+        let hit = MossInputs { hit: true, ..up() };
+        assert_eq!(run(&mut m, 1, 1, hit, &l), ["bump"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        assert!(
+            run(&mut m, 2, end + HZ, hit, &l).is_empty(),
+            "the cooldown holds"
+        );
+        let warn = MossInputs {
+            warning_heard: true,
+            ..up()
+        };
+        let t = end + 2 * HZ;
+        assert_eq!(run(&mut m, t, t, warn, &l), ["listener_warning"]);
+        let strike = MossInputs {
+            hit: true,
+            damaging_hit: true,
+            ..up()
+        };
+        assert_eq!(run(&mut m, t + 1, t + 1, strike, &l), ["strike"]);
+    }
+
+    #[test]
+    fn going_nowhere_on_a_leg_gets_a_nudge_and_headway_does_not() {
+        let l = lines();
+        let window = secs(l.no_progress_s);
+        let on_leg = |leg: u32, d: f32| MossInputs {
+            leg: Some((leg, d)),
+            ..up()
+        };
+        // Circling: the distance comes and goes but never gets shorter.
+        let mut m = MossComms::new(1_000_000);
+        let said: Vec<_> = (1..=window + 1)
+            .filter_map(|t| {
+                let d = 60.0 + 5.0 * ((t / HZ) % 3) as f32;
+                m.step(t, on_leg(1, d), &l).map(|s| s.id.clone())
+            })
+            .collect();
+        assert_eq!(said, ["no_progress"]);
+        // Closing on the leg at a crawl (0.2 m/s): headway, no nudge.
+        let mut m = MossComms::new(1_000_000);
+        let said: Vec<_> = (1..=2 * window)
+            .filter_map(|t| {
+                let d = 200.0 - 0.2 * (t / HZ) as f32;
+                m.step(t, on_leg(1, d), &l).map(|s| s.id.clone())
+            })
+            .collect();
+        assert!(said.is_empty(), "{said:?}");
+        // A new leg is headway too.
+        let mut m = MossComms::new(1_000_000);
+        let half = window / 2;
+        let mut said = run(&mut m, 1, half, on_leg(1, 60.0), &l);
+        said.extend(run(&mut m, half + 1, window + 2, on_leg(2, 60.0), &l));
+        assert!(said.is_empty(), "{said:?}");
+        // The link down: Moss sees nothing, so he does not nag.
+        let mut m = MossComms::new(1_000_000);
+        let down = MossInputs {
+            link: false,
+            ..on_leg(1, 60.0)
+        };
+        let mut said = run(&mut m, 1, window, down, &l);
+        said.extend(run(&mut m, window + 1, window + 10, on_leg(1, 60.0), &l));
+        assert_eq!(said, ["link_back"]);
     }
 }
