@@ -23,19 +23,27 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
 
 
-**Next up (lead, 2026-12-19), in order:**
-1. **The lead's first hands-on dive** on the console (`cargo dev`, campaign). It is the first evidence for the
-   P6-08 gate. Moss's voice level and clips are approved (2026-12-19).
-2. **Finish P6-03:** the extraction line (voice take and clip already rendered: `g-extract`) and a low-battery
-   line (needs one Qwen3-TTS take and one clip), through `scripts/moss/bake.sh`.
-3. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
-4. The 2026-12-18 tuning list, reordered by what the first dive shows: ping economy, the sector ramp, the
-   Latcher shed, the cost of a lost dive (Q249).
-5. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
+**Next up (lead, 2026-12-19, after the first dive), in order:**
+1. **Merge the closing-in branch** (`p6/Q288-closing-in`: vignette with CO2, dimming with the battery,
+   condensation in the cold, creaks with hull damage, and the recorded breath loops the lead picked and approved
+   by ear). Full gate incl. GPU tests is green; it merges when the release agent suite is.
+2. **The lead's second dive** with everything from the first dive's feedback in: the air clock (Q284), Moss's
+   hurry, bump and knock lines (Q285, Q286), crash damage and system knocks (Q286), Moss's idle loops (Q287), the
+   close range first and the closing-in effects (Q288). Done with the first dive: the retrim fix.
+3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
+   Present the options one decision at a time.
+4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
+5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
+   shed, the cost of a lost dive (Q249).
+6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
    eight dives plus the check-out dive for phase 7's campaign; for phase 9 the playback console with an
    oscilloscope trace and Ines's log notes (no crew scenes), scripted Moss lines by dive, the Mimic's voice,
    the trap check word and both endings.
-6. Still pending from P6-07: the Windows smoke test.
+7. Still pending from P6-07: the Windows smoke test.
+
+Known limits: Moss's idle loops show only breathing, small head moves and blinks (EchoMimic is audio-driven, so
+the prompted gestures do not appear). P6-03's lines are in: dive start, legs, air at half / warning / critical,
+low battery, no progress, bump, knock, extract.
 
 ---
 
