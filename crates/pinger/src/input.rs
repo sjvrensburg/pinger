@@ -49,7 +49,7 @@
 //! | [`PingSweep`] | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` |
 //! | [`TrimUp`] | `R` | D-pad up | `trim` lever one step toward positive (rise) |
 //! | [`TrimDown`] | `F` | D-pad down | `trim` lever one step toward negative (sink) |
-//! | [`Retrim`] | `T` | right stick click | `PilotAction::Retrim` |
+//! | [`Retrim`] | `T` | right stick click | hold this depth: `trim` lever to neutral, and `PilotAction::Retrim` |
 //! | [`Blow`] | `B` | left bumper | `PilotAction::Blow` |
 //! | [`Flood`] | `V` | right bumper | `PilotAction::Flood` |
 //! | [`SilentRunning`] | `Q` | left stick click | toggles the `silent_running` lever |
@@ -387,7 +387,14 @@ impl Plugin for HumanInputPlugin {
         }
         on_press::<PingTick>(app, |p| push(p, ping(PingKind::Tick)));
         on_press::<PingSweep>(app, |p| push(p, ping(PingKind::Sweep)));
-        on_press::<Retrim>(app, |p| push(p, PilotAction::Retrim));
+        // `T` means "hold this depth": the lever back to neutral, and neutral
+        // re-calibrated here. `Retrim` alone leaves the lever where it is, so
+        // with trim up or down the sub went on rising or sinking (lead's first
+        // dive, 2026-12-19). Agents set the lever and send `Retrim` themselves.
+        on_press::<Retrim>(app, |p| {
+            lever(p, |l| l.trim = TrimSetting::Neutral);
+            push(p, PilotAction::Retrim);
+        });
         on_press::<Blow>(app, |p| push(p, PilotAction::Blow));
         on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
         on_press::<Manipulator>(app, |p| push(p, PilotAction::Manipulator));

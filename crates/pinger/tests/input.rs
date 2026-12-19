@@ -163,6 +163,11 @@ fn keys_map_to_pilot_commands() {
     tap(&mut app, KeyCode::KeyR);
     tap(&mut app, KeyCode::KeyR);
     assert_eq!(levers(&app).trim, TrimSetting::Positive);
+    // Retrim holds the depth: the lever goes back to neutral as well.
+    assert_eq!(tap(&mut app, KeyCode::KeyT), [PilotAction::Retrim]);
+    assert_eq!(levers(&app).trim, TrimSetting::Neutral);
+    tap(&mut app, KeyCode::KeyR);
+    assert_eq!(levers(&app).trim, TrimSetting::Positive);
 
     // Toggles flip held levers.
     let before = levers(&app);

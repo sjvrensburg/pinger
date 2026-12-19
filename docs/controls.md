@@ -111,7 +111,7 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Sweep ping (forward cone) | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` (`aim_deg` only from agents for now) |
 | Trim up (toward positive: rise) | `R` | D-pad up | `trim` lever, one notch |
 | Trim down (toward negative: sink) | `F` | D-pad down | `trim` lever, one notch |
-| Re-trim at this depth | `T` | right stick click | `PilotAction::Retrim` |
+| Hold this depth (trim to neutral, re-trim here) | `T` | right stick click | `trim` lever to neutral + `PilotAction::Retrim` |
 | Blow ballast (rise fast, loud) | `B` | left bumper | `PilotAction::Blow` |
 | Flood ballast (sink fast, loud) | `V` | right bumper | `PilotAction::Flood` |
 | Silent running on/off | `Q` | left stick click | `silent_running` lever |
@@ -136,8 +136,9 @@ Notes:
   or stick and returns to 0 when released. Agents hold any lever value for as
   long as they like.
 * **Trim** has three notches: positive, neutral, negative. Moving the lever
-  re-calibrates "neutral" at the current depth; `Retrim` does that without
-  moving it (open question Q15). Blow and flood shift the calibration with
+  re-calibrates "neutral" at the current depth; the `Retrim` action does that without
+  moving it (open question Q15). The `T` key sends both: the lever back to neutral and `Retrim`, so it
+  holds the depth you are at whatever the lever was (2026-12-19). Blow and flood shift the calibration with
   them, so a flooded sub keeps sinking quietly until you re-trim.
 * **Silent running** caps the throttle at a crawl (`crawl_fraction` in
   `assets/tuning/motion.ron`), so the propeller never cavitates.
