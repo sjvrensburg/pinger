@@ -177,6 +177,15 @@ Notes:
   of the bow; on the close view it is big enough to judge a gap by. The
   switch is only an instrument: it makes no sound and does not stop the
   arm. Tunables in `assets/tuning/crt.ron`.
+* **Something alive on the scope** (Q253, Q303): a ping outlines a creature
+  in the sub's slice in **yellow** (the contact colour), never in the walls'
+  colour: the Listener as a swimming shape (a broad body, two head lobes, a
+  whipping tail), a Latcher as a small ring, a shoal as a cloud of specks.
+  A Listener just above or below the slice (to 40 m) is an outline of amber
+  dashes, like the rock above and below. The outline is where the creature
+  was when the ping passed; between pings nothing shows. Tunables in
+  `assets/tuning/listener_body.ron` (`silhouette`, `ghost_min_m`) and
+  `crt.ron` (`contact_gain`).
 * **The fathometer's readouts and look-ahead** (Q257): the depth strip on
   the right reads left to right as past, now, ahead. Left, the trace of
   the last minute (rock above and below, hatched). In the middle, the

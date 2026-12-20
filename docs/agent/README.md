@@ -519,7 +519,7 @@ does not interrupt the arm, and every other observation is the same in every vie
 off the console, so runs that never use it keep their checksums.
 
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
-bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick, buoy_mark}`. Moss knows the chart, not where the sub is:
+bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick, buoy_mark, turn_back}`. Moss knows the chart, not where the sub is:
 only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own
 pings and when a recorder comes aboard. `bearing_deg` is the compass point from that fix to the leg's end (one of
 eight: 0, 45, 90, ...), `distance_m` the ground range from that fix to the nearest 10 m (never below 10), `depth_m`
@@ -538,7 +538,23 @@ on the scope's rim and the comms readout). It never gives a position.
 way the extraction buoy hangs **straight from the last fix** (the compass point, the ground range to the nearest
 10 m, and how far below the fix to the nearest 5 m; negative: above). It is there from the first tick of a dive,
 whatever the leg leads to, changes only with a fix, and is a bearing through rock, not a way: the legs are the way.
+The buoy's beacon (`buoy.beacon`) also sounds from the start. Where the buoy hangs within earshot of the start (the
+test sector: about 1.4 s into the dive) that is one heard cue, which stops a macro once while `heard_cue` is in the
+salient set.
 A generated sector hangs the buoy in a chamber other than the one the dive starts in.
+`turn_back` (Q300) turns true once and stays true: at a fix Moss measured the way to the buoy by the passages and
+the oxygen left only just covered it (`guidance.ron`: the way at `turn_back_speed_mps`, times `turn_back_margin`,
+plus `turn_back_reserve_s`), or the oxygen alarm went critical. From then on every leg leads to the buoy,
+whatever recorders still wait, and Moss says so once (`moss.line` `turn_back`: "YOU'VE AIR TO REACH THE BUOY AND NO
+MORE. GO NOW. I'LL CALL THE LEGS."). The buoy takes up a sub with nothing aboard (Q302), so turning back empty-handed
+ends the dive alive.
+A creature's outline on the scope (Q303): where a ping's front passes a creature's body in the sub's slice (the
+Listener, a Latcher, the fish of a shoal), the scope draws its outline in its own colour (yellow), not the walls'.
+`scope.contact` is that plane: the same layout as `green`, left out while no such outline glows; `green` still
+holds those pixels, so a pixel is a creature's where `contact` is at least `green`. The Listener is drawn as a
+swimming shape (a broad body, two head lobes, a whipping tail) lying in its 30 m by 12 m footprint; from just out of
+the slice to 40 m above or below it shows as amber dashes (`amber`) instead, with no depth in between at which it
+draws nothing. Nothing shows between pings.
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;

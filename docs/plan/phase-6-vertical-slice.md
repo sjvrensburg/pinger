@@ -45,6 +45,14 @@ screen to the debrief using only the fair channel. The automated playtest report
    closing-in vignette covers the whole cockpit (Q297), bots fly on the scope's close range and look out on
    the long range in open water (Q298), and the campaign bot goes dark and still to shake off a Latcher (Q299).
    The new takes and the vignette's strength need the lead's ear and eye.
+   **The lead's third dive (2026-12-20, `out/third-dive`, lost to oxygen with 1 of 3 recorders)** gave five,
+   done on `p6/Q300-Q304-third-dive`: Moss turns the legs to the buoy when the air only just covers the way
+   (Q300), the buoy has its own ring on the scope's rim and beacons from the start (Q301), the buoy takes up a
+   sub with nothing aboard (Q302), a ping outlines creatures in the contact colour, the Listener as a swimming
+   shape with no depth at which it draws nothing (Q303), and a hit the sub's speed cannot explain gets a
+   whispered "something hit you" (Q304). The six new takes need the lead's ear and the Listener's look the
+   lead's eye; open with the lead: whether the hit should follow the drawn shape, whether the CO2 and battery
+   lines should turn the legs too, and the Listener warning that was skipped as "from above" at 1.5 m.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
