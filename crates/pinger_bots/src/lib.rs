@@ -5,6 +5,8 @@
 //! * [`runner`]: drives a policy over any [`Transport`] (the game as a child
 //!   process over stdio, TCP, or in process), judges crashes, stalls and
 //!   hull damage, and saves the replay of every run;
+//! * [`view`]: which instrument a bot looks at (the sonar, large), so its
+//!   replay shows what a player would watch (Q298);
 //! * [`briefing`]: a route on paper (bearings, distances, depths);
 //! * [`map`]: a crude occupancy map from the scope and fathometer;
 //! * [`nav`]: dead reckoning from compass and speed log;
@@ -57,6 +59,7 @@ pub mod reckless;
 pub mod runner;
 pub mod stealthy;
 pub mod transport;
+pub mod view;
 pub mod waypoint_pilot;
 
 pub use briefing::{Briefing, Leg, LegKind, LegTask, Waypoint};
@@ -74,4 +77,5 @@ pub use runner::{
 };
 pub use stealthy::{Stealthy, StealthyConfig, StealthyStats};
 pub use transport::{FnTransport, Transport, TransportError};
+pub use view::{ViewConfig, ViewDirector};
 pub use waypoint_pilot::{PilotConfig, WaypointPilot};

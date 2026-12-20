@@ -31,6 +31,7 @@ use pinger_agent_protocol::{
 
 use crate::policy::{OraclePolicy, Policy, PolicyStatus, advances_time};
 use crate::transport::Transport;
+use crate::view::{ViewConfig, ViewDirector};
 
 /// When a run counts as failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +73,9 @@ pub struct RunConfig {
     /// Where the game writes the `.pingrec` when the run ends (its own
     /// filesystem, relative to its working directory). `None`: no replay.
     pub replay_path: Option<String>,
+    /// What the bot looks at (Q298: the sonar, large, so the replay shows
+    /// it). `None`: the policy's commands go out as they are.
+    pub view: Option<ViewConfig>,
 }
 
 impl Default for RunConfig {
@@ -83,6 +87,7 @@ impl Default for RunConfig {
             salient: SalientEvent::default_set(),
             limits: RunLimits::default(),
             replay_path: None,
+            view: Some(ViewConfig::default()),
         }
     }
 }
@@ -426,6 +431,7 @@ impl RunState {
         let mut best_progress = f64::NEG_INFINITY;
         let mut best_progress_s = obs.time_s;
         let mut idle_batches = 0;
+        let mut director = config.view.map(ViewDirector::new);
         loop {
             if policy.channel() == Channel::Fair && obs.oracle.is_some() {
                 return RunOutcome::Crash("a fair session returned oracle data".into());
@@ -453,7 +459,12 @@ impl RunState {
             }
 
             let batch = match catch_unwind(AssertUnwindSafe(|| policy.act(&obs))) {
-                Ok(b) => b,
+                Ok(mut b) => {
+                    if let Some(d) = &mut director {
+                        d.direct(&obs.fair, &mut b);
+                    }
+                    b
+                }
                 Err(panic) => {
                     return RunOutcome::Crash(format!("policy panicked: {}", panic_text(&*panic)));
                 }
