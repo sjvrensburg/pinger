@@ -51,8 +51,17 @@ screen to the debrief using only the fair channel. The automated playtest report
    sub with nothing aboard (Q302), a ping outlines creatures in the contact colour, the Listener as a swimming
    shape with no depth at which it draws nothing (Q303), and a hit the sub's speed cannot explain gets a
    whispered "something hit you" (Q304). The six new takes need the lead's ear and the Listener's look the
-   lead's eye; open with the lead: whether the hit should follow the drawn shape, whether the CO2 and battery
-   lines should turn the legs too, and the Listener warning that was skipped as "from above" at 1.5 m.
+   lead's eye. Open with the lead, each with its default in `docs/design/open-questions.md`: whether the hit
+   should follow the drawn shape (Q305), whether the CO2 and battery lines should turn the legs too (Q306), the
+   Listener warning that was skipped as "from above" at 1.5 m (Q307), and whether the Listener's outline is
+   plain enough (Q308).
+   **After the merge (2026-12-20):** the recordings made before it no longer replay to their checksums and were
+   removed (the lead's own dives are kept); `assets/` was checked against what the game loads and holds no
+   unused file; a second demo was cut on the merged build (`out/demo-2026-12-20-v2/`, one bot dive that hooks
+   the buoy with four seconds of air, and a short clip of the Listener's outline). Nobody has listened to it.
+   **Next: the lead's fourth dive** on this build, to try the buoy's mark, the turn-back call and the
+   Listener's outline by hand, and to settle Q305-Q308. Still waiting for the lead's ear: every take since
+   Q290, the in-reach tone and the oxygen breath; for the lead's eye: the vignette's strength.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
