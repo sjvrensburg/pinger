@@ -31,7 +31,9 @@ id_, ms, frames = sys.argv[1], sys.argv[2], sys.argv[3]
 p = "assets/text/moss_lines.ron"
 s = open(p).read()
 i = s.index(f'id: "{id_}"')
-j = s.index("),", i)
+# The entry ends at a line that holds only "),": a field may hold one too
+# (mood: Some(Calm),).
+j = re.compile(r"^\s*\),", re.M).search(s, i).start()
 block = re.sub(r"ms: \d+", f"ms: {ms}", s[i:j])
 block = re.sub(r"frames: \d+", f"frames: {frames}", block)
 open(p, "w").write(s[:i] + block + s[j:])

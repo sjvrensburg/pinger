@@ -14,7 +14,7 @@
 //! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue that is not from above |
 //! | [`MossTrigger::Strike`] | a damaging impact within `strike_after_warning_s` of a heard warning |
 //! | [`MossTrigger::Latcher`] | a heard `latcher.scrape` cue (a Latcher scrapes only while attached) |
-//! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike says more |
+//! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike says more. Several lines, by [`Mood`] (Q295) |
 //! | [`MossTrigger::AirHalf`] | the O2 gauge falling to `air_half_pct` (Q285) |
 //! | [`MossTrigger::AirWarning`] | an O2 alarm lighting (warning or worse, Q285) |
 //! | [`MossTrigger::AirCritical`] | an O2 alarm reaching critical (Q285) |
@@ -26,6 +26,17 @@
 //! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
+//!
+//! # Variants, mood and the cool-off (Q295)
+//! A trigger may have several lines. Of those that may be said, the one
+//! said longest ago goes first (never said: first of all, in the file's
+//! order), so he does not repeat himself. A line with a [`Mood`] is said
+//! only in that mood, which follows the hull gauge: calm at
+//! `tense_hull_pct` and above, dire below `dire_hull_pct`, tense between.
+//! The file keeps the long, dry remarks for a sound hull and the short
+//! ones for a failing one. `cooldown_s` counts from the last line **of the
+//! same trigger**, whichever it was: one remark about a bump keeps every
+//! other remark about a bump back.
 //!
 //! Moss is heard only while the link is up: a line in progress is cut when
 //! the link drops, and lines that come up meanwhile are dropped (except
@@ -100,6 +111,18 @@ pub enum MossTrigger {
     Knock,
 }
 
+/// How things stand when a line is said (Q295): from the hull gauge, see
+/// the [module docs](self).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Mood {
+    /// The hull is sound.
+    Calm,
+    /// It has taken real damage.
+    Tense,
+    /// It is failing.
+    Dire,
+}
+
 /// One line. See `assets/text/moss_lines.ron`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MossLine {
@@ -111,6 +134,9 @@ pub struct MossLine {
     /// For [`MossTrigger::DiveStart`]: seconds into the dive.
     #[serde(default)]
     pub after_s: u32,
+    /// Said only in this mood (Q295); `None`: in any.
+    #[serde(default)]
+    pub mood: Option<Mood>,
     /// What he says (the subtitle and the transcript).
     pub text: String,
     /// The take's length, milliseconds (how long the line holds the link).
@@ -124,7 +150,8 @@ pub struct MossLine {
     /// At most once a dive.
     #[serde(default)]
     pub once_per_dive: bool,
-    /// Least seconds before the same line again.
+    /// Least seconds since the last line of the same trigger (Q295: this
+    /// line or another of its variants).
     #[serde(default)]
     pub cooldown_s: u32,
 }
@@ -161,6 +188,12 @@ pub struct MossLines {
     /// its best so far, metres.
     #[serde(default = "default_no_progress_away_m")]
     pub no_progress_away_m: u32,
+    /// Q295: the hull gauge at and above which the mood is calm, percent.
+    #[serde(default = "default_tense_hull_pct")]
+    pub tense_hull_pct: u32,
+    /// Q295: the hull gauge below which the mood is dire, percent.
+    #[serde(default = "default_dire_hull_pct")]
+    pub dire_hull_pct: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
     /// Silent idle loops between lines (Q287; presentation only).
@@ -211,6 +244,25 @@ fn default_no_progress_height_m() -> u32 {
 
 fn default_no_progress_away_m() -> u32 {
     15
+}
+
+fn default_tense_hull_pct() -> u32 {
+    70
+}
+
+fn default_dire_hull_pct() -> u32 {
+    40
+}
+
+impl MossLines {
+    /// The mood at hull gauge `hull_pct` (`None`: no gauges, calm).
+    pub fn mood(&self, hull_pct: Option<f32>) -> Mood {
+        match hull_pct {
+            Some(h) if h < self.dire_hull_pct as f32 => Mood::Dire,
+            Some(h) if h < self.tense_hull_pct as f32 => Mood::Tense,
+            _ => Mood::Calm,
+        }
+    }
 }
 
 /// Why there is no headway on the called leg (Q292), from what the last
@@ -287,6 +339,8 @@ pub struct MossInputs {
     pub docked: bool,
     /// System fault lamps lit (sonar, thrusters, scrubber).
     pub faults: u8,
+    /// The hull gauge, percent (`None`: no gauges).
+    pub hull_pct: Option<f32>,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -344,12 +398,23 @@ impl MossComms {
             .map(|(t, _)| *t)
     }
 
-    fn allowed(&self, line: usize, l: &MossLine, tick: u64) -> bool {
-        match self.said_last(line) {
-            None => true,
-            Some(_) if l.once_per_dive => false,
-            Some(t) => tick.saturating_sub(t) >= secs(l.cooldown_s),
+    /// The last tick a line of `trigger` was said (any of its variants).
+    fn said_last_of(&self, trigger: MossTrigger, lines: &MossLines) -> Option<u64> {
+        self.said
+            .iter()
+            .rev()
+            .find(|(_, l)| lines.lines.get(*l).is_some_and(|x| x.trigger == trigger))
+            .map(|(t, _)| *t)
+    }
+
+    fn allowed(&self, line: usize, l: &MossLine, tick: u64, lines: &MossLines) -> bool {
+        if l.once_per_dive && self.said_last(line).is_some() {
+            return false;
         }
+        // The cool-off is the trigger's, not the line's (Q295): a variant
+        // does not get round it.
+        self.said_last_of(l.trigger, lines)
+            .is_none_or(|t| tick.saturating_sub(t) >= secs(l.cooldown_s))
     }
 
     /// One fixed tick. Returns the line that started, if any.
@@ -427,13 +492,23 @@ impl MossComms {
             MossTrigger::Extract => extract,
             MossTrigger::Knock => knock,
         };
-        // The highest-priority line that fired and may be said (first wins ties).
+        // The highest-priority line that fired and may be said. Ties: the
+        // first, but of one trigger's variants the one said longest ago
+        // (Q295; never said comes before any that was).
+        let mood = lines.mood(inp.hull_pct);
         let mut best: Option<usize> = None;
         for (i, l) in lines.lines.iter().enumerate() {
             if fired(l.trigger, l)
+                && l.mood.is_none_or(|m| m == mood)
                 && relevant(l.trigger, &inp)
-                && self.allowed(i, l, tick)
-                && best.is_none_or(|b| l.priority > lines.lines[b].priority)
+                && self.allowed(i, l, tick, lines)
+                && best.is_none_or(|b| {
+                    let held = &lines.lines[b];
+                    l.priority > held.priority
+                        || (l.priority == held.priority
+                            && l.trigger == held.trigger
+                            && self.said_last(i) < self.said_last(b))
+                })
             {
                 best = Some(i);
             }
@@ -459,7 +534,7 @@ impl MossComms {
             && let Some((p, since)) = self.pending.take()
             && tick.saturating_sub(since) <= secs(lines.pending_max_s)
             && relevant(lines.lines[p].trigger, &inp)
-            && self.allowed(p, &lines.lines[p], tick)
+            && self.allowed(p, &lines.lines[p], tick, lines)
         {
             self.start(p, tick, lines);
             return self.speaking.as_ref();
@@ -649,6 +724,7 @@ pub(super) fn derive_moss(
             .filter(|k| h.warning(*k).is_some())
             .count() as u8
         }),
+        hull_pct: hud.as_deref().map(|h| h.hull_pct),
     };
     let fallback;
     let lines = match text.as_deref() {
@@ -712,6 +788,97 @@ mod tests {
         for x in &l.lines {
             assert!(!x.text.is_empty() && x.ms > 0, "{}", x.id);
         }
+        let mut ids: Vec<&str> = l.lines.iter().map(|x| x.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), l.lines.len(), "ids are unique");
+    }
+
+    /// Q295: a bump has a remark in every mood, several in each; the long
+    /// ones are for a sound hull, and the cool-off grows no shorter than
+    /// half a minute.
+    #[test]
+    fn the_bump_remarks_cover_every_mood_and_shorten_as_the_hull_fails() {
+        let l = lines();
+        assert!(l.dire_hull_pct < l.tense_hull_pct && l.tense_hull_pct <= 100);
+        assert_eq!(l.mood(None), Mood::Calm);
+        assert_eq!(l.mood(Some(l.tense_hull_pct as f32)), Mood::Calm);
+        assert_eq!(l.mood(Some(l.tense_hull_pct as f32 - 0.1)), Mood::Tense);
+        assert_eq!(l.mood(Some(l.dire_hull_pct as f32)), Mood::Tense);
+        assert_eq!(l.mood(Some(l.dire_hull_pct as f32 - 0.1)), Mood::Dire);
+        let of = |m: Mood| -> Vec<&MossLine> {
+            l.lines
+                .iter()
+                .filter(|x| x.trigger == MossTrigger::Bump && x.mood == Some(m))
+                .collect()
+        };
+        let longest = |m: Mood| of(m).iter().map(|x| x.text.len()).max().unwrap_or(0);
+        for m in [Mood::Calm, Mood::Tense, Mood::Dire] {
+            assert!(of(m).len() >= 3, "{m:?}: {}", of(m).len());
+            for x in of(m) {
+                assert!(x.cooldown_s >= 30, "{}: {}", x.id, x.cooldown_s);
+            }
+        }
+        assert!(
+            l.lines
+                .iter()
+                .filter(|x| x.trigger == MossTrigger::Bump)
+                .all(|x| x.mood.is_some()),
+            "every bump remark names its mood"
+        );
+        assert!(longest(Mood::Calm) > longest(Mood::Tense));
+        assert!(longest(Mood::Tense) > longest(Mood::Dire));
+    }
+
+    /// Q295: bumps one after another get one remark per cool-off, never
+    /// the same one twice running, and the remarks follow the hull down.
+    #[test]
+    fn bump_remarks_vary_cool_off_and_follow_the_hull() {
+        let l = lines();
+        let hit = |hull: f32| MossInputs {
+            hit: true,
+            hull_pct: Some(hull),
+            ..up()
+        };
+        let mood_of = |id: &str| {
+            l.lines
+                .iter()
+                .find(|x| x.id == id)
+                .and_then(|x| x.mood)
+                .expect("a bump remark with a mood")
+        };
+        let mut m = MossComms::new(1_000_000);
+        let mut said: Vec<(u64, String)> = Vec::new();
+        // A bump every 5 s for 12 minutes while the hull goes 100 -> 10 %.
+        let total = 720 * HZ;
+        for t in (1..=total).step_by(5 * HZ as usize) {
+            let hull = 100.0 - 90.0 * t as f32 / total as f32;
+            // Between bumps nothing fires.
+            if let Some(s) = m.step(t, hit(hull), &l) {
+                assert_eq!(mood_of(&s.id), l.mood(Some(hull)), "{} at {hull}", s.id);
+                said.push((t, s.id.clone()));
+            }
+            run(&mut m, t + 1, t + 5 * HZ - 1, up(), &l);
+        }
+        assert!(said.len() >= 12, "{said:?}");
+        for w in said.windows(2) {
+            assert_ne!(w[0].1, w[1].1, "the same remark twice running");
+            assert!(w[1].0 - w[0].0 >= 30 * HZ, "{:?} then {:?}", w[0], w[1]);
+        }
+        // Every remark of a mood is used before one comes round again.
+        let calm: Vec<&String> = said
+            .iter()
+            .map(|(_, id)| id)
+            .filter(|id| mood_of(id) == Mood::Calm)
+            .collect();
+        let variants = l
+            .lines
+            .iter()
+            .filter(|x| x.trigger == MossTrigger::Bump && x.mood == Some(Mood::Calm))
+            .count();
+        let first: std::collections::BTreeSet<&String> =
+            calm.iter().take(variants).copied().collect();
+        assert_eq!(first.len(), variants.min(calm.len()), "{calm:?}");
     }
 
     /// Q290: Moss says the recorder is in reach when the lamp lights, not
@@ -1063,11 +1230,21 @@ mod tests {
         let l = lines();
         let mut m = MossComms::new(1_000_000);
         let hit = MossInputs { hit: true, ..up() };
-        assert_eq!(run(&mut m, 1, 1, hit, &l), ["bump"]);
+        let first = run(&mut m, 1, 1, hit, &l);
+        assert_eq!(first.len(), 1);
+        let said = l
+            .lines
+            .iter()
+            .find(|x| x.id == first[0])
+            .expect("the remark");
+        assert_eq!(
+            (said.trigger, said.mood),
+            (MossTrigger::Bump, Some(Mood::Calm))
+        );
         let end = m.speaking.as_ref().expect("speaking").end_tick;
         assert!(
             run(&mut m, 2, end + HZ, hit, &l).is_empty(),
-            "the cooldown holds"
+            "the cooldown holds, for the other remarks too"
         );
         let warn = MossInputs {
             warning_heard: true,

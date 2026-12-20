@@ -109,6 +109,7 @@ curl -s --max-time 300 localhost:8121/v1/audio/speech \
 - **Render one sentence or short phrase per request.** Join them yourself with a chosen silence, such as 250-400 ms between sentences and longer after a pause. Long inputs drift more.
 - **Spell out numbers and callsigns as they should be spoken.** Write "zero five nine", not "059".
 - **Match the voice to the beat.** Use `moss_panicked` sparingly. It was the weakest clone on the crude timbre check.
+- **A line that asks the pilot to go quiet is whispered with urgency** (the lead, 2026-12-20, Q296): `moss_whisper`, pauses of a quarter second or less. That is the Listener's warning, the strike and the Latcher today, and any such line written later. Moss does not speak aloud over a hunting creature.
 - **Render each emotion variant of a line separately** if the script needs both.
 - **Check by ear.** The box has no speech recogniser, so no one has verified pronunciation automatically. The operator confirmed that the voices sound right and keep the Scottish accent. If a line mispronounces a word or drops the accent, re-render it, or respell the word phonetically. If that fails, tell the operator.
 - **Keep the same voice name for the same emotion** across the whole game. Do not mix `moss` and `moss_neutral` for one register.
@@ -188,6 +189,14 @@ the gauges, the impact lamp, the called leg and the dock, as the pilot sees them
 still: one of four silent idle loops (breathing, small head moves and blinks: EchoMimic is audio-driven, so the
 prompted gestures did not come through) plays
 every 30-90 s (Q287, `moss_lines.ron` `idle`), picked from the dive's ticks, so a replay shows the same.
+
+**After the lead's watch of the demo dive (2026-12-20):** "You'll hole her" was an odd phrase said far too
+often. A bump now has ten remarks in three moods (Q295): long and dry while the hull is sound (70 % and
+above: "I remind you that damages will be docked from your pay."), short as it takes damage ("Dammit,
+pilot!"), shortest as it fails (below 40 %: "Shit!"). Mild profanity is fine; keep it PG-13. Of a trigger's
+lines the one said longest ago goes first, and the cool-off (60, 45 and 30 s by mood) counts from the last
+remark on a bump, whichever it was. The three lines that ask for quiet are whispered (Q296, see the rules
+above).
 
 ## Closing in (Q288)
 

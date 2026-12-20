@@ -12,7 +12,7 @@
 // ListenerWarning (its warning call heard, not from above), Strike (a hit
 // that hurt within strike_after_warning_s of a heard warning), Latcher (a
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
-// impact felt), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
+// impact felt; one of several remarks by mood, Q295), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
 // alarm lighting / going critical; CO2 has its own scrubber advice), LowBattery (the battery alarm),
 // NoProgress (the called leg no no_progress_m shorter for no_progress_s;
 // Q292: NoProgressHigh / NoProgressLow instead when the fix is within
@@ -23,7 +23,9 @@
 // Q286, P6-03.
 // ms: the take's length. frames: the clip's frames (0: no clip).
 // priority: a higher one cuts in on a lower one; otherwise it waits up to
-// pending_max_s. cooldown_s: least time before the same line again.
+// pending_max_s. cooldown_s: least time since the last line of the same
+// trigger (Q295: this line or another of its variants). Of a trigger's
+// variants the one said longest ago goes first.
 (
     strike_after_warning_s: 40,
     pending_max_s: 6,
@@ -39,6 +41,11 @@
     no_progress_over_m: 20,
     no_progress_height_m: 10,
     no_progress_away_m: 15,
+    // Q295: Moss's mood, from the hull gauge: calm at and above tense_hull_pct,
+    // dire below dire_hull_pct, tense between. A line with `mood` is said only
+    // in that mood.
+    tense_hull_pct: 70,
+    dire_hull_pct: 40,
     lines: [
         (
             id: "co2_critical",
@@ -72,8 +79,8 @@
             id: "listener_warning",
             trigger: ListenerWarning,
             text: "THAT'S ITS WARNING. BACK AWAY, QUIETLY. DON'T PING.",
-            ms: 4780,
-            frames: 47,
+            ms: 4307,
+            frames: 42,
             priority: 3,
             cooldown_s: 60,
         ),
@@ -81,8 +88,8 @@
             id: "strike",
             trigger: Strike,
             text: "GET OUT OF THERE. NOW. BACK THE WAY YOU CAME, AND KEEP QUIET.",
-            ms: 4218,
-            frames: 42,
+            ms: 4443,
+            frames: 44,
             priority: 4,
             cooldown_s: 30,
         ),
@@ -90,8 +97,8 @@
             id: "latcher",
             trigger: Latcher,
             text: "SOMETHING'S ON THE HULL. THRUSTERS, SCRUBBER, HEATER OFF. DRIFT UNTIL THE SCRAPING STOPS.",
-            ms: 5238,
-            frames: 52,
+            ms: 6158,
+            frames: 61,
             priority: 2,
             cooldown_s: 90,
         ),
@@ -198,11 +205,105 @@
             priority: 1,
             cooldown_s: 150,
         ),
+        // Q295: remarks on a bump. Several to each mood, said in turn; long and
+        // dry while the hull is sound, short as it fails. One cool-off for all
+        // of them (cooldown_s counts from the last remark on a bump).
         (
-            id: "bump",
+            id: "bump_calm_1",
             trigger: Bump,
-            text: "EASY. YOU'LL HOLE HER.",
-            ms: 1822,
+            mood: Some(Calm),
+            text: "CAREFUL...",
+            ms: 937,
+            frames: 8,
+            priority: 2,
+            cooldown_s: 60,
+        ),
+        (
+            id: "bump_calm_2",
+            trigger: Bump,
+            mood: Some(Calm),
+            text: "I REMIND YOU THAT DAMAGES WILL BE DOCKED FROM YOUR PAY.",
+            ms: 3300,
+            frames: 32,
+            priority: 2,
+            cooldown_s: 60,
+        ),
+        (
+            id: "bump_calm_3",
+            trigger: Bump,
+            mood: Some(Calm),
+            text: "MIND YOUR CLEARANCES, PILOT. SHE'S NOT YOURS TO DENT.",
+            ms: 3349,
+            frames: 32,
+            priority: 2,
+            cooldown_s: 60,
+        ),
+        (
+            id: "bump_calm_4",
+            trigger: Bump,
+            mood: Some(Calm),
+            text: "EASY ON HER. THE ROCK DOESN'T MOVE.",
+            ms: 2874,
+            frames: 28,
+            priority: 2,
+            cooldown_s: 60,
+        ),
+        (
+            id: "bump_tense_1",
+            trigger: Bump,
+            mood: Some(Tense),
+            text: "DAMMIT, PILOT!",
+            ms: 1641,
+            frames: 16,
+            priority: 2,
+            cooldown_s: 45,
+        ),
+        (
+            id: "bump_tense_2",
+            trigger: Bump,
+            mood: Some(Tense),
+            text: "WATCH YOUR HULL!",
+            ms: 1055,
+            frames: 10,
+            priority: 2,
+            cooldown_s: 45,
+        ),
+        (
+            id: "bump_tense_3",
+            trigger: Bump,
+            mood: Some(Tense),
+            text: "SLOW DOWN. SHE WON'T TAKE MUCH MORE.",
+            ms: 2384,
+            frames: 22,
+            priority: 2,
+            cooldown_s: 45,
+        ),
+        (
+            id: "bump_dire_1",
+            trigger: Bump,
+            mood: Some(Dire),
+            text: "SHIT!",
+            ms: 911,
+            frames: 8,
+            priority: 2,
+            cooldown_s: 30,
+        ),
+        (
+            id: "bump_dire_2",
+            trigger: Bump,
+            mood: Some(Dire),
+            text: "PILOT! THE HULL!",
+            ms: 1716,
+            frames: 16,
+            priority: 2,
+            cooldown_s: 30,
+        ),
+        (
+            id: "bump_dire_3",
+            trigger: Bump,
+            mood: Some(Dire),
+            text: "ONE MORE AND SHE'S GONE.",
+            ms: 1931,
             frames: 18,
             priority: 2,
             cooldown_s: 30,

@@ -27,3 +27,9 @@ navigation remains text calculated from the generated survey and the last fix.
 Q290 and Q292 (the second dive): `render-q290.py` and `render-q292.py` write the "in reach" take and the three
 no-progress nudges to `out/moss-q290/` and `out/moss-q292/`; `render-q290-q292-clips.sh` renders their clips and
 bakes takes and clips (`render` or `bake` runs one half).
+
+Q295 and Q296 (the lead's watch of the demo dive, 2026-12-20): `render-q295-q296.py` writes the ten bump remarks
+(calm, tense, dire) and the three lines that ask for quiet (`listener_warning`, `strike`, `latcher`) to
+`out/moss-q295/`; `render-q295-q296-clips.sh` renders their clips and bakes takes and clips (`MOSS_IDS="a b"` limits
+it to some lines). **Standing rule (Q296): a line in which Moss asks the pilot to go quiet is whispered with
+urgency** (`moss_whisper`, pauses of a quarter second or less), never spoken aloud.

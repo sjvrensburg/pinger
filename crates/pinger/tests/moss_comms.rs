@@ -300,7 +300,7 @@ fn hit_the_wall(throttle: f32) -> Vec<String> {
 #[test]
 fn moss_remarks_on_a_bump_and_on_a_knock() {
     // About 1.3 m/s: below the 1.5 m/s knock.
-    assert_eq!(hit_the_wall(0.2), ["dive_start", "bump"]);
+    assert_eq!(hit_the_wall(0.2), ["dive_start", "bump_calm_1"]);
     // Full speed: the bow hits, the sonar is knocked out.
     assert_eq!(hit_the_wall(1.0), ["dive_start", "knock"]);
 }
