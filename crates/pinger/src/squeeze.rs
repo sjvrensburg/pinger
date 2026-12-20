@@ -57,6 +57,12 @@ pub struct SqueezeTuning {
     pub battery_dim_start_pct: f32,
     /// Brightness factor at 0 % battery (0.6 = 60 % of normal).
     pub battery_dim_min: f32,
+    /// Q297: how dark the whole cockpit view's rim gets at failure, `[0, 1]`
+    /// (`console::vignette`). 0: the view never closes, only the scope.
+    pub cockpit_vignette: f32,
+    /// Q297: the size of the cockpit vignette at its first trace, as a
+    /// multiple of the view; it shrinks to the view itself at failure.
+    pub cockpit_vignette_open: f32,
     // ---- condensation in the cold ----
     /// Cabin temperature, °C, at which condensation starts to form at the
     /// screen edge (default: the temperature warning).
@@ -99,6 +105,8 @@ impl Default for SqueezeTuning {
         Self {
             co2_start_pct: 1.0,
             o2_start_pct: 30.0,
+            cockpit_vignette: 0.9,
+            cockpit_vignette_open: 1.8,
             battery_dim_start_pct: 40.0,
             battery_dim_min: 0.6,
             condensation_cold_temp_c: 8.0,
@@ -175,6 +183,12 @@ impl SqueezeTuning {
         if self.creak_damage_fast_hz < self.creak_damage_slow_hz {
             return Err("creak_damage_fast_hz must be >= creak_damage_slow_hz".into());
         }
+        if !(0.0..=1.0).contains(&self.cockpit_vignette) {
+            return Err("cockpit_vignette must be in [0, 1]".into());
+        }
+        if !(self.cockpit_vignette_open.is_finite() && self.cockpit_vignette_open >= 1.0) {
+            return Err("cockpit_vignette_open must be >= 1".into());
+        }
         if !(0.0..=100.0).contains(&self.o2_start_pct) {
             return Err("o2_start_pct must be in [0, 100]".into());
         }
@@ -192,6 +206,40 @@ impl SqueezeTuning {
         Ok(())
     }
 
+    /// How far the view has closed for the CO2 alone, `[0, 1]`: 0 at and
+    /// below `co2_start_pct`, 1 at the failure level.
+    pub fn closing_co2(&self, co2_pct: f32, co2_failure_pct: f32) -> f32 {
+        if co2_failure_pct <= self.co2_start_pct || co2_pct <= self.co2_start_pct {
+            return 0.0;
+        }
+        ((co2_pct - self.co2_start_pct) / (co2_failure_pct - self.co2_start_pct)).clamp(0.0, 1.0)
+    }
+
+    /// How far the view has closed for the oxygen alone, `[0, 1]`: 0 at and
+    /// above `o2_start_pct`, 1 at the failure level (Q289).
+    pub fn closing_o2(&self, o2_pct: f32, o2_failure_pct: f32) -> f32 {
+        if o2_failure_pct >= self.o2_start_pct || o2_pct >= self.o2_start_pct {
+            return 0.0;
+        }
+        let x =
+            ((self.o2_start_pct - o2_pct) / (self.o2_start_pct - o2_failure_pct)).clamp(0.0, 1.0);
+        if x.is_finite() { x } else { 0.0 }
+    }
+
+    /// How far the view has closed, `[0, 1]`: the worse of the CO2 and the
+    /// oxygen (Q289). The scope's vignette and the cockpit's (Q297) both
+    /// follow it.
+    pub fn closing(&self, gauges: &HudState, resources: &ResourceTuning) -> f32 {
+        self.closing_co2(
+            gauges.co2_pct,
+            resources.co2_alarms.failure.unwrap_or(100.0),
+        )
+        .max(self.closing_o2(
+            gauges.o2_pct,
+            resources.oxygen_alarms.failure.unwrap_or(0.0),
+        ))
+    }
+
     /// How much vignette intensity to add, given current CO2 and the failure
     /// level from `ResourceTuning`. Returns (vignette_add, 0) → (fade_vignette
     /// minus base vignette intensity, 1) so the death fade blends continuously.
@@ -202,16 +250,11 @@ impl SqueezeTuning {
         base_vignette: f32,
         fade_vignette: f32,
     ) -> f32 {
-        if co2_failure_pct <= self.co2_start_pct || co2_pct <= self.co2_start_pct {
-            return 0.0;
-        }
-        let x = ((co2_pct - self.co2_start_pct) / (co2_failure_pct - self.co2_start_pct))
-            .clamp(0.0, 1.0);
         let target = fade_vignette - base_vignette;
         if target <= 0.0 {
             return 0.0;
         }
-        target * x
+        target * self.closing_co2(co2_pct, co2_failure_pct)
     }
 
     /// How much vignette intensity to add as the oxygen runs out (Q289):
@@ -224,16 +267,11 @@ impl SqueezeTuning {
         base_vignette: f32,
         fade_vignette: f32,
     ) -> f32 {
-        if o2_failure_pct >= self.o2_start_pct || o2_pct >= self.o2_start_pct {
-            return 0.0;
-        }
-        let x =
-            ((self.o2_start_pct - o2_pct) / (self.o2_start_pct - o2_failure_pct)).clamp(0.0, 1.0);
         let target = fade_vignette - base_vignette;
-        if target <= 0.0 || !x.is_finite() {
+        if target <= 0.0 {
             return 0.0;
         }
-        target * x
+        target * self.closing_o2(o2_pct, o2_failure_pct)
     }
 
     /// How much to dim the picture by for `battery_pct`. Returns 1.0 (no dim)

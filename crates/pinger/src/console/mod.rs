@@ -9,6 +9,7 @@
 //!   pool of UI nodes.
 //! * [`slowscan`]: Moss's slow-scan picture on the comms screen.
 //! * [`clips`]: Moss's talking-head clips in that picture while he speaks.
+//! * [`vignette`]: the whole view closing in as the air goes bad (Q297).
 //!
 //! The other instruments draw themselves into their slot's screen: the CRT
 //! composite into the sonar's (its camera's viewport, `crt::update_crt`),
@@ -35,6 +36,7 @@ pub mod draw;
 pub mod layout;
 pub mod readouts;
 pub mod slowscan;
+pub mod vignette;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraUpdateSystems, ScalingMode, Viewport};
@@ -184,8 +186,14 @@ impl Plugin for ConsolePlugin {
                 .chain()
                 .before(CameraUpdateSystems),
         )
-        .add_systems(Startup, (load_still, clips::load_clips))
-        .add_systems(OnEnter(AppState::Dive), spawn_console)
+        .add_systems(
+            Startup,
+            (load_still, clips::load_clips, vignette::load_vignette),
+        )
+        .add_systems(
+            OnEnter(AppState::Dive),
+            (spawn_console, vignette::spawn_vignette),
+        )
         .add_systems(OnExit(AppState::Dive), leave_console)
         .add_systems(
             PostUpdate,
@@ -195,6 +203,7 @@ impl Plugin for ConsolePlugin {
                     place_crt,
                     update_backdrop,
                     update_picture,
+                    vignette::update_vignette,
                     (fill_readouts, draw::apply_draws).chain(),
                 )
                     .in_set(ConsoleSystems::Place),
