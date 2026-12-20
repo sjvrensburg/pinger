@@ -20,7 +20,8 @@
 //!   the Listener is heard and leaving on its warning call;
 //! * [`navigator`]: flies the contract with no briefing, on Moss's calls,
 //!   the scope and the fathometer, as a player must since Q259 (Q260), with
-//!   the `stealthy` bot's reactions to the Listener;
+//!   the `stealthy` bot's reactions to the Listener and to a Latcher on
+//!   the hull (dark and still until the scraping stops, Q299);
 //! * [`completionist`]: the phase-4 playability bot (P4-11), an
 //!   [`OraclePolicy`] that plans over the oracle's nav graph and recovers
 //!   every recorder, then extracts; [`playability`] runs it against a

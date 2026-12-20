@@ -31,6 +31,14 @@
 //!   Listener feeding its way through a shoal would otherwise hold the
 //!   pilot still for the whole dive.
 //!
+//! * **`latcher.scrape`** (a Latcher on the hull, Q299): **dark and still**
+//!   until the scraping stops, as Moss says. A Latcher lets go of a hull it
+//!   has not heard for about 8 s, so this costs some ten seconds; flying on
+//!   with it draws the Listener. Dark for [`StealthyConfig::shake_max_s`]
+//!   with the scrape still there, it flies on and does not try again for
+//!   [`StealthyConfig::shake_deaf_s`]. (Before this the pilot had no answer:
+//!   on the dive of 2026-12-20 a Latcher rode the hull for 190 s.)
+//!
 //! Between threats an inner [`WaypointPilot`] flies the route at its cruise
 //! throttle (below cavitation), looking ahead with
 //! [`StealthyConfig::pilot`]'s ping. **Air before silence**: above
@@ -67,6 +75,8 @@ pub const PRESENCE: &str = "listener.presence";
 pub const WARNING: &str = "listener.warning";
 /// The Listener catching prey.
 pub const KILL: &str = "listener.kill";
+/// A Latcher scraping on the hull (it scrapes only while it holds on).
+pub const SCRAPE: &str = "latcher.scrape";
 
 /// The stealthy bot's knobs.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +104,16 @@ pub struct StealthyConfig {
     /// shorter in later sectors (`fauna.ron` `listener_later_sectors`, Q246:
     /// 18 s at the least).
     pub flee_s: f32,
+    /// Go dark and still while a Latcher scrapes on the hull (Q299; off: an
+    /// experiment's control).
+    pub still_on_scrape: bool,
+    /// The Latcher has let go when the scrape has not been heard for this
+    /// long, seconds.
+    pub scrape_clear_s: f32,
+    /// Dark this long with the scrape still heard, it flies on, seconds ...
+    pub shake_max_s: f32,
+    /// ... and does not go dark for a scrape again for this long, seconds.
+    pub shake_deaf_s: f32,
     /// Run the scrubber, even dark, above this cabin CO2, percent ...
     pub scrub_above_pct: f32,
     /// ... until it is back under this, percent.
@@ -116,6 +136,10 @@ impl Default for StealthyConfig {
             dark_max_s: 90.0,
             deaf_s: 30.0,
             flee_s: 15.0,
+            still_on_scrape: true,
+            scrape_clear_s: 2.0,
+            shake_max_s: 30.0,
+            shake_deaf_s: 45.0,
             scrub_above_pct: 3.5,
             scrub_until_pct: 2.0,
         }
@@ -144,6 +168,8 @@ pub struct StealthyStats {
     pub flees: u32,
     /// Times it gave up waiting dark.
     pub gave_up: u32,
+    /// Times it went dark to shake off a Latcher (Q299).
+    pub shakes: u32,
 }
 
 /// The game time `sig` was last heard in `obs` (now, if it is sounding).
@@ -179,6 +205,12 @@ pub(crate) struct Reactions {
     warning_s: Option<f64>,
     /// The presence is ignored until this game time.
     deaf_until_s: f64,
+    /// Game time a Latcher's scrape was last heard.
+    scrape_s: Option<f64>,
+    /// Dark to shake off a Latcher (the dark mode's reason).
+    shaking: bool,
+    /// The scrape is ignored until this game time.
+    scrape_deaf_until_s: f64,
     scrubbing: bool,
     last_t: Option<f64>,
     stats: StealthyStats,
@@ -195,6 +227,9 @@ impl Reactions {
             kill_rest_until_s: 0.0,
             warning_s: None,
             deaf_until_s: 0.0,
+            scrape_s: None,
+            shaking: false,
+            scrape_deaf_until_s: 0.0,
             scrubbing: false,
             last_t: None,
             stats: StealthyStats::default(),
@@ -270,6 +305,12 @@ impl Reactions {
         let presence_now = self.cfg.dark_on_presence
             && Self::since(t, self.presence_s) <= step
             && t >= self.deaf_until_s;
+        if let Some(at) = last_heard(obs, SCRAPE) {
+            self.scrape_s = Some(self.scrape_s.map_or(at, |p| p.max(at)));
+        }
+        let scrape_now = self.cfg.still_on_scrape
+            && Self::since(t, self.scrape_s) <= step
+            && t >= self.scrape_deaf_until_s;
         let clear = f64::from(self.cfg.all_clear_s);
         match self.mode {
             Mode::Fly => {
@@ -277,6 +318,11 @@ impl Reactions {
                     self.mode = Mode::Flee { since_s: t };
                     self.stats.flees += 1;
                     self.note(obs, "warning call: leaving, no pings");
+                } else if scrape_now {
+                    self.mode = Mode::Dark { since_s: t };
+                    self.shaking = true;
+                    self.stats.shakes += 1;
+                    self.note(obs, "a Latcher on the hull: dark and still");
                 } else if presence_now {
                     self.mode = Mode::Dark { since_s: t };
                     self.stats.darks += 1;
@@ -300,8 +346,25 @@ impl Reactions {
                 let quiet = Self::since(t, self.presence_s).min(Self::since(t, self.warning_s));
                 if warning_onset {
                     self.mode = Mode::Flee { since_s: t };
+                    self.shaking = false;
                     self.stats.flees += 1;
                     self.note(obs, "warning call while dark: leaving, no pings");
+                } else if self.shaking {
+                    let held = Self::since(t, self.scrape_s) <= f64::from(self.cfg.scrape_clear_s);
+                    if !held {
+                        self.shaking = false;
+                        self.note(obs, "the Latcher let go");
+                        // With the Listener about it stays dark for that.
+                        if quiet >= clear {
+                            self.mode = Mode::Fly;
+                        }
+                    } else if t - since_s >= f64::from(self.cfg.shake_max_s) {
+                        self.shaking = false;
+                        self.scrape_deaf_until_s = t + f64::from(self.cfg.shake_deaf_s);
+                        self.stats.gave_up += 1;
+                        self.mode = Mode::Fly;
+                        self.note(obs, "the Latcher holds on: flying on with it");
+                    }
                 } else if waking {
                     // Stay down until it has had time to move off.
                 } else if quiet >= clear {
@@ -592,6 +655,56 @@ mod tests {
         let after = fly(&mut b, 30.0, 65.0, &[]);
         assert!(after.last().expect("commands").thrusters);
         assert_eq!((b.stats().flees, b.stats().darks), (1, 1));
+    }
+
+    /// Q299: Moss says "thrusters, scrubber, heater off; drift until the
+    /// scraping stops", and the pilot does.
+    #[test]
+    fn a_latcher_on_the_hull_means_dark_and_still_until_the_scraping_stops() {
+        let mut b = bot();
+        fly(&mut b, 0.0, 5.0, &[]);
+        let dark = fly(&mut b, 5.0, 14.0, &[SCRAPE]);
+        for c in &dark {
+            assert!(!c.thrusters && !c.scrubber && !c.heater && c.throttle == 0.0);
+            assert!(c.silent_running && !pings(c));
+        }
+        // It lets go: a moment to be sure, then on. No long all-clear as
+        // for the Listener.
+        let after = fly(&mut b, 14.0, 20.0, &[]);
+        assert!(after.last().expect("commands").thrusters);
+        assert!(after.iter().filter(|c| !c.thrusters).count() <= 5);
+        let s = b.stats();
+        assert_eq!((s.shakes, s.darks, s.gave_up), (1, 0, 0));
+    }
+
+    #[test]
+    fn a_latcher_that_holds_on_is_not_waited_out_and_the_listener_still_counts() {
+        let mut b = bot();
+        // It will not let go: fly on, and leave it alone for a while.
+        let cmds = fly(&mut b, 0.0, 60.0, &[SCRAPE]);
+        assert!(!cmds[20].thrusters, "dark at 10 s");
+        assert!(cmds.last().expect("commands").thrusters, "flying at 60 s");
+        assert_eq!((b.stats().shakes, b.stats().gave_up), (1, 1));
+        // After the rest it tries again.
+        let again = fly(&mut b, 60.0, 90.0, &[SCRAPE]);
+        assert!(!again.last().expect("commands").thrusters);
+        assert_eq!(b.stats().shakes, 2);
+
+        // The Listener comes while it shakes one off: it stays dark for
+        // the Listener after the Latcher lets go.
+        let mut b = bot();
+        fly(&mut b, 0.0, 5.0, &[SCRAPE]);
+        fly(&mut b, 5.0, 12.0, &[SCRAPE, PRESENCE]);
+        let after = fly(&mut b, 12.0, 30.0, &[]);
+        assert!(after.iter().all(|c| !c.thrusters), "still dark for it");
+        let later = fly(&mut b, 30.0, 50.0, &[]);
+        assert!(later.last().expect("commands").thrusters);
+        // The warning call still means leave.
+        let mut b = bot();
+        fly(&mut b, 0.0, 5.0, &[SCRAPE]);
+        let flee = fly(&mut b, 5.0, 10.0, &[SCRAPE, WARNING]);
+        assert!(flee.last().expect("commands").thrusters);
+        assert_eq!(b.stats().flees, 1);
     }
 
     #[test]
