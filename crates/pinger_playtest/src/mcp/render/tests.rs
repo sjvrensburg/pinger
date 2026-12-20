@@ -419,7 +419,7 @@ fn cockpit_words() {
     );
     assert_eq!(
         cargo_prompt(&c(ArmLamp::Idle, None, false, true, 0)).as_deref(),
-        Some("BUOY: NO RECORDERS")
+        Some("BUOY: ARM TO DOCK")
     );
     assert_eq!(
         cargo_prompt(&c(ArmLamp::Idle, None, false, true, 2)).as_deref(),

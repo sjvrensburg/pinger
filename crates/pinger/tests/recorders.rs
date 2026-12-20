@@ -445,14 +445,36 @@ fn to_debrief(s: &mut AgentSession) -> Observation {
     obs
 }
 
+/// Q302 (the lead's third dive: nothing refills the air, and the buoy did
+/// nothing for a sub with no recorder aboard).
 #[test]
-fn docking_with_no_recorder_does_nothing() {
+fn with_no_recorder_the_buoy_takes_the_sub_up_once_the_arm_hooks_the_line() {
     let mut s = dive_at(7, [100.0, 250.0, 3033.0], 0.0, &[]);
+    // Sitting beside the buoy does nothing by itself.
     s.step(10 * HZ);
     let c = cargo(&s);
-    assert!(c.at_buoy && c.docking_pct.is_none(), "{c:?}");
+    assert!(
+        c.at_buoy && !c.dock_ready && c.docking_pct.is_none(),
+        "{c:?}"
+    );
     assert_eq!(s.observe().screen, "dive");
     assert!(s.observe().debrief.is_none());
+    // The arm hooks the line, and the dock counts.
+    s.act(arm());
+    s.step(1);
+    s.act(still());
+    let c = cargo(&s);
+    assert!(c.dock_ready && c.recorders_aboard == 0, "{c:?}");
+    assert_eq!(c.arm, ArmLamp::Idle, "hooking is not a miss");
+    let obs = to_debrief(&mut s);
+    let r = obs.debrief.expect("report");
+    assert_eq!(r.outcome, DiveOutcome::Extracted);
+    assert_eq!((r.recorders_recovered, r.recorders_total), (0, 3));
+    assert!(!r.success, "alive, and the contract stands");
+    let text = GameText::default().debrief;
+    let model = obs.ui.expect("ui");
+    assert_eq!(model.title, text.partial_title);
+    assert_eq!(model.body[0], text.partial_line);
 }
 
 #[test]

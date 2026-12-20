@@ -309,9 +309,9 @@ fn cargo_line(c: HudCargo) -> HudLine {
 }
 
 /// The arm / buoy prompt (P6-02), the most urgent first: the arm working or
-/// its last result, docking, a recorder in reach, at the buoy with nothing
-/// to deliver, with part of the contract (the arm hooks the line, Q242) or
-/// ready to dock.
+/// its last result, docking, a recorder in reach, at the buoy with less
+/// than the contract aboard (the arm hooks the line, Q242; with nothing
+/// aboard too, Q302) or ready to dock.
 fn prompt_line(c: HudCargo) -> HudLine {
     let (text, tone) = match c.arm {
         ArmLamp::Working => (format!("ARM WORKING {:>3}%", c.arm_pct), Tone::Normal),
@@ -321,7 +321,6 @@ fn prompt_line(c: HudCargo) -> HudLine {
         ArmLamp::Idle => match c.docking_pct {
             Some(p) => (format!("DOCKING {p:>3}%"), Tone::Normal),
             None if c.in_reach => ("RECORDER IN REACH".into(), Tone::Normal),
-            None if c.at_buoy && c.recorders == 0 => ("BUOY: NO RECORDERS".into(), Tone::Dim),
             None if c.at_buoy && !c.dock_ready => ("BUOY: ARM TO DOCK".into(), Tone::Normal),
             None if c.at_buoy => ("AT BUOY: HOLD STILL".into(), Tone::Normal),
             None => return HudLine::blank(),
@@ -331,11 +330,11 @@ fn prompt_line(c: HudCargo) -> HudLine {
 }
 
 /// Whether the prompt asks for the arm (Q290): a recorder in reach, or the
-/// buoy's line to hook with part of the contract aboard (Q242).
+/// buoy's line to hook with less than the contract aboard (Q242, Q302).
 pub fn prompt_wants_arm(c: HudCargo) -> bool {
     c.arm == ArmLamp::Idle
         && c.docking_pct.is_none()
-        && (c.in_reach || (c.at_buoy && c.recorders > 0 && !c.dock_ready))
+        && (c.in_reach || (c.at_buoy && !c.dock_ready))
 }
 
 /// The arm / buoy prompt as the cockpit shows it to a human (Q290: on the
@@ -718,11 +717,10 @@ mod tests {
         assert_eq!(prompt_of(&mut hud, c).0, "AT BUOY: HOLD STILL");
         c.dock_ready = false;
         assert_eq!(prompt_of(&mut hud, c).0, "BUOY: ARM TO DOCK");
+        // Q302: with nothing aboard the arm hooks the line all the same.
         c.recorders = 0;
-        assert_eq!(
-            prompt_of(&mut hud, c),
-            ("BUOY: NO RECORDERS".into(), Tone::Dim)
-        );
+        assert_eq!(prompt_of(&mut hud, c).0, "BUOY: ARM TO DOCK");
+        assert!(prompt_wants_arm(c));
         c.at_buoy = false;
         assert_eq!(prompt_of(&mut hud, c).0, "");
         c.arm = ArmLamp::Cancelled;

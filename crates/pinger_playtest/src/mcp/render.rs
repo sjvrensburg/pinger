@@ -366,7 +366,6 @@ fn cargo_prompt(c: &CargoFrame) -> Option<String> {
         ArmLamp::Idle => match c.docking_pct {
             Some(p) => format!("DOCKING {p}%"),
             None if c.in_reach => "RECORDER IN REACH".into(),
-            None if c.at_buoy && c.recorders_aboard == 0 => "BUOY: NO RECORDERS".into(),
             None if c.at_buoy && !c.dock_ready => "BUOY: ARM TO DOCK".into(),
             None if c.at_buoy => "AT BUOY: HOLD STILL".into(),
             None => return None,

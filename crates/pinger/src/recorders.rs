@@ -1,10 +1,10 @@
 //! Acoustic recorders, the manipulator arm and the extraction buoy (P6-02).
 //!
 //! The contract (`flow.ron` `recorders_contract`, 3): recover the recorders
-//! with the arm and dock at the buoy. Docking with at least one recorder
-//! aboard ends the dive in extraction (P6-01's [`ExtractionRequested`]); it
-//! is a success only with every recorder the contract asks for, and a
-//! partial haul is allowed.
+//! with the arm and dock at the buoy. Docking ends the dive in extraction
+//! (P6-01's [`ExtractionRequested`]); it is a success only with every
+//! recorder the contract asks for. A partial haul is allowed, and so is
+//! none at all (Q302): the buoy takes any sub up.
 //!
 //! # Where they are
 //! A generated sector places them ([`SectorLayout::recorders`] and
@@ -72,15 +72,17 @@
 //! **ready**, the arm not working and the dive not over: `dock_s`
 //! (5 s) of that in a row ends the dive by extraction ([`ExtractionRequested`] with the
 //! recorders aboard), and P6-01's flow shows the extraction screen and the
-//! debrief. Leaving the dock or speeding up starts the count again. With no
-//! recorder aboard nothing happens (the HUD says so).
+//! debrief. Leaving the dock or speeding up starts the count again.
 //!
 //! The dock is ready by itself only with the **whole contract** aboard
-//! (Q242). With part of it, leaving early is the pilot's choice: a
-//! `Manipulator` at the buoy with no recorder in reach **hooks the buoy's
-//! line**, and the dock is ready until the hull leaves the buoy. (Before,
-//! any sub that slowed beside the buoy with one recorder aboard was
-//! extracted, contract unfinished.)
+//! (Q242). With part of it, or with nothing (Q302), leaving early is the
+//! pilot's choice: a `Manipulator` at the buoy with no recorder in reach
+//! **hooks the buoy's line**, and the dock is ready until the hull leaves
+//! the buoy. (Before Q242, any sub that slowed beside the buoy with one
+//! recorder aboard was extracted, contract unfinished. Before Q302 the buoy
+//! did nothing for a sub with no recorder aboard: on the lead's third dive
+//! that left a pilot who runs low on air before the first recorder with no
+//! way out but the pause menu, while Moss sent them to the buoy.)
 //!
 //! # Order and determinism
 //! `FixedUpdate`, in a dive:
@@ -416,8 +418,9 @@ pub struct RecorderState {
     /// The recorders the contract asks for (`flow.ron` `recorders_contract`
     /// when the dive began). 0: no contract, any haul is the whole of it.
     pub contract: u32,
-    /// The pilot hooked the buoy's line with part of the contract aboard
-    /// (Q242). Cleared when the hull leaves the buoy.
+    /// The pilot hooked the buoy's line with less than the contract aboard
+    /// (Q242; with nothing aboard too, Q302). Cleared when the hull leaves
+    /// the buoy.
     pub dock_hooked: bool,
     /// The dock asked for the extraction (once).
     pub extraction_requested: bool,
@@ -467,10 +470,10 @@ impl RecorderState {
         self.aboard() >= want
     }
 
-    /// The dock would count a still hull at the buoy: something is aboard,
-    /// and it is the whole contract or the pilot hooked the line (Q242).
+    /// The dock would count a still hull at the buoy: the whole contract is
+    /// aboard, or the pilot hooked the line (Q242, Q302).
     pub fn dock_ready(&self) -> bool {
-        self.aboard() >= 1 && (self.haul_complete() || self.dock_hooked)
+        self.haul_complete() || self.dock_hooked
     }
 
     /// The nearest recorder still on the floor within `reach_m` of `pos`
@@ -554,11 +557,11 @@ impl RecorderState {
                     return;
                 }
                 let Some(target) = sub.and_then(|p| self.in_reach(p, tuning.reach_m)) else {
-                    // At the buoy with part of the contract: the arm hooks
-                    // the line, and the dock is ready (Q242).
-                    let hooks = self.aboard() >= 1
-                        && !self.haul_complete()
-                        && sub.is_some_and(|p| self.at_buoy(p, tuning));
+                    // At the buoy with less than the contract (or nothing,
+                    // Q302): the arm hooks the line, and the dock is ready
+                    // (Q242).
+                    let hooks =
+                        !self.haul_complete() && sub.is_some_and(|p| self.at_buoy(p, tuning));
                     if hooks {
                         self.dock_hooked = true;
                     } else {
@@ -1191,13 +1194,23 @@ mod tests {
             assert!(!s.dock_step(still_at(at_buoy), false, &t));
         }
         assert!(s.dock_step(still_at(at_buoy), false, &t));
-        // With nothing aboard the arm at the buoy hooks nothing.
+        // Q302: with nothing aboard the arm hooks the line all the same,
+        // and the buoy takes the sub up empty-handed.
         let mut s = RecorderState {
             contract: 2,
             ..state()
         };
+        for _ in 0..1000 {
+            assert!(!s.dock_step(still_at(at_buoy), false, &t), "not hooked");
+        }
         s.arm_step(&press(), Some(at_buoy), false, 8, &t);
-        assert!(!s.dock_hooked);
+        assert!(s.dock_hooked && s.dock_ready());
+        assert_eq!(s.notice, None, "the hook is not a miss");
+        for _ in 1..t.dock_ticks() {
+            assert!(!s.dock_step(still_at(at_buoy), false, &t));
+        }
+        assert!(s.dock_step(still_at(at_buoy), false, &t));
+        assert_eq!(s.aboard(), 0);
     }
 
     #[test]
@@ -1213,7 +1226,7 @@ mod tests {
         let mut s = state();
         assert!(s.at_buoy(buoy, &t));
         for _ in 0..1000 {
-            assert!(!s.dock_step(at(0.0), false, &t), "nothing aboard");
+            assert!(!s.dock_step(at(0.0), false, &t), "nothing aboard, not hooked");
         }
         assert_eq!(s.dock_progress(&t), None);
         s.recorders[1].recovered_tick = Some(1);
