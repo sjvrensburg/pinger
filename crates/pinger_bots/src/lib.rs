@@ -5,9 +5,9 @@
 //! * [`runner`]: drives a policy over any [`Transport`] (the game as a child
 //!   process over stdio, TCP, or in process), judges crashes, stalls and
 //!   hull damage, and saves the replay of every run;
-//! * [`view`]: which instrument a bot looks at (the sonar, large), so its
-//!   replay shows what a player would watch (Q298);
 //! * [`briefing`]: a route on paper (bearings, distances, depths);
+//! * [`look`]: which range the pilot keeps the scope on (the close view,
+//!   a look out on the long range in open water, Q298);
 //! * [`map`]: a crude occupancy map from the scope and fathometer;
 //! * [`nav`]: dead reckoning from compass and speed log;
 //! * [`waypoint_pilot`]: the phase-2 gate bot, which flies a briefing from
@@ -50,6 +50,7 @@ pub mod briefing;
 pub mod cautious;
 pub mod completionist;
 pub mod geom;
+mod look;
 pub mod map;
 pub mod nav;
 pub mod navigator;
@@ -60,7 +61,6 @@ pub mod reckless;
 pub mod runner;
 pub mod stealthy;
 pub mod transport;
-pub mod view;
 pub mod waypoint_pilot;
 
 pub use briefing::{Briefing, Leg, LegKind, LegTask, Waypoint};
@@ -78,5 +78,4 @@ pub use runner::{
 };
 pub use stealthy::{Stealthy, StealthyConfig, StealthyStats};
 pub use transport::{FnTransport, Transport, TransportError};
-pub use view::{ViewConfig, ViewDirector};
 pub use waypoint_pilot::{PilotConfig, WaypointPilot};

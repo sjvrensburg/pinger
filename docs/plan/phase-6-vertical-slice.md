@@ -42,9 +42,9 @@ screen to the debrief using only the fair channel. The automated playtest report
    **The lead's watch of the demo dive (2026-12-20)** gave six more, done on `p6/Q294-Q299-video-feedback`:
    Moss no longer sends the sub back and forth at a leg's start (Q294), ten bump remarks by mood with one
    cool-off in place of "you'll hole her" (Q295), the lines that ask for quiet are urgent whispers (Q296), the
-   closing-in vignette covers the whole cockpit (Q297), bots bring the sonar up large so their videos show it
-   (Q298), and the campaign bot goes dark and still to shake off a Latcher (Q299). The new takes and the
-   vignette's strength need the lead's ear and eye.
+   closing-in vignette covers the whole cockpit (Q297), bots fly on the scope's close range and look out on
+   the long range in open water (Q298), and the campaign bot goes dark and still to shake off a Latcher (Q299).
+   The new takes and the vignette's strength need the lead's ear and eye.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.

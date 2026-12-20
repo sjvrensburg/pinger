@@ -63,7 +63,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
     let mut bot = Navigator::with_config(config.clone());
-    let mut director = pinger_bots::ViewDirector::default();
     let use_decoys = std::env::var("PINGER_DECOYS").is_ok_and(|v| v == "1");
     let mut last_decoy_s = f64::NEG_INFINITY;
     let mut dives = 0;
@@ -155,8 +154,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                             }
                         }
                     }
-                    // Q298: the sonar up large, so the replay shows it.
-                    director.direct(&obs, &mut requests);
                     if requests.is_empty() {
                         vec![Request::Step { ticks: 30 }]
                     } else {

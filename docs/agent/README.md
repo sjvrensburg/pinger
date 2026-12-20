@@ -504,7 +504,8 @@ come back (`2·range / c`), so a fresh look-ahead is short. It is a slice along 
 not update until the next ping. The strip draws exactly this.
 The scope's range switch (Q256): the pilot action `{"type":"scope_range"}` flips the scope between the long range
 (220 m to the edge) and the close view (80 m); `hud.scope_range_m` is the radius in force, and every dive starts on
-the long range. The `scope` observation covers the range in force at the same `size`, so `metres_per_px` changes
+the close view (Q288). The scripted pilots fly on it and look out on the long range for a few seconds after a sweep
+in open water (Q298, `pinger_bots::look`). The `scope` observation covers the range in force at the same `size`, so `metres_per_px` changes
 with it (the close view is the same water, 2.75 times finer). On the screen the scope also carries bearing ticks
 and numbers, ring ranges and the sub's hull to scale; none of that is in the `scope` planes, which stay the bare
 phosphor, north-up and centred on the sub. The switch makes no sound and does not interrupt the manipulator arm.

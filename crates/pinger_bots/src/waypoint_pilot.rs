@@ -40,6 +40,7 @@ use pinger_agent_protocol::{
 
 use crate::briefing::{Briefing, LegKind, LegTask, Waypoint};
 use crate::geom::{Track, Xy, turn_deg, wrap_deg};
+use crate::look::ScopeLook;
 use crate::map::{MapConfig, OccupancyMap, Plane, ScopeView, fit_circle_robust};
 use crate::nav::DeadReckoner;
 use crate::policy::{Policy, PolicyStatus, enter_dive};
@@ -90,6 +91,12 @@ pub struct PilotConfig {
     /// Fix tolerance: a shaft rim fit is accepted within this many metres of
     /// the plotted shaft.
     pub fix_max_m: f32,
+    /// How long the scope stays on the long range after a sweep in open
+    /// water, game seconds (Q298, [`crate::look`]); 0: never, the close view
+    /// throughout.
+    pub look_out_s: f32,
+    /// Open water for that look out: no rock known within this many metres.
+    pub cavern_m: f32,
     /// Occupancy map settings.
     pub map: MapConfig,
 }
@@ -116,6 +123,8 @@ impl Default for PilotConfig {
             line_max_deg: 35.0,
             inflate_m: 2.0,
             fix_max_m: 9.0,
+            look_out_s: 5.0,
+            cavern_m: 30.0,
             map: MapConfig::default(),
         }
     }
@@ -245,10 +254,6 @@ pub(crate) struct Gauges {
     pub(crate) scope_range_m: Option<u16>,
 }
 
-/// Scope ranges below this, metres, are the close view (the long range is
-/// 220 m, the close 80 m, Q256).
-const LONG_RANGE_MIN_M: u16 = 150;
-
 /// The waypoint pilot. See the [module docs](self).
 #[derive(Debug, Clone)]
 pub struct WaypointPilot {
@@ -266,8 +271,7 @@ pub struct WaypointPilot {
     yaw_rate: f32,
     trim: TrimSetting,
     last_flood_blow_s: f64,
-    /// When the bot last flipped the scope's range switch, game seconds.
-    last_range_flip_s: f64,
+    look: ScopeLook,
     last_retrim_s: f64,
     last_sweep: Option<(f64, Xy, i32)>,
     last_tick_s: f64,
@@ -314,7 +318,7 @@ impl WaypointPilot {
             yaw_rate: 0.0,
             trim: TrimSetting::Neutral,
             last_flood_blow_s: f64::NEG_INFINITY,
-            last_range_flip_s: f64::NEG_INFINITY,
+            look: ScopeLook::default(),
             last_retrim_s: f64::NEG_INFINITY,
             last_sweep: None,
             last_tick_s: f64::NEG_INFINITY,
@@ -668,6 +672,25 @@ impl WaypointPilot {
     }
 
     /// The clearest heading within `max_dev` of `want`, looking `look_m`.
+    /// The distance to the nearest rock the map knows round the sub, metres,
+    /// looking `cavern_m` far (that much when none is known).
+    fn room_m(&self, g: &Gauges) -> f32 {
+        (0..8)
+            .map(|k| {
+                self.map
+                    .clearance(
+                        g.pos,
+                        k as f32 * 45.0,
+                        g.depth,
+                        g.t as f32,
+                        self.cfg.cavern_m,
+                        0.0,
+                    )
+                    .free_m
+            })
+            .fold(self.cfg.cavern_m, f32::min)
+    }
+
     fn avoid(&self, want: f32, g: &Gauges, look_m: f32, max_dev: f32) -> f32 {
         let t = g.t as f32;
         let free = |h: f32| {
@@ -1324,14 +1347,15 @@ impl WaypointPilot {
         if let Some((kind, aim_deg)) = plan.ping {
             actions.push(PilotAction::Ping { kind, aim_deg });
         }
-        // The bot reads the scope on the long range: a dive that starts on
-        // the close view (Q288) is switched out once (and again only after
-        // the gauge has had time to show the flip).
-        if g.scope_range_m.is_some_and(|r| r < LONG_RANGE_MIN_M)
-            && g.t - self.last_range_flip_s > 1.0
+        // The scope's range, as a pilot uses it (Q298, `look`): the close
+        // view to manoeuvre, a look out after a sweep in open water.
+        let swept = matches!(plan.ping, Some((PingKind::Sweep, _)));
+        let room_m = if swept { self.room_m(g) } else { 0.0 };
+        if self
+            .look
+            .flip(g.t, swept, room_m, g.scope_range_m, &self.cfg)
         {
             actions.push(PilotAction::ScopeRange);
-            self.last_range_flip_s = g.t;
         }
         if self.leave_dock {
             // Docking needs a nearly still hull: do not give it one.
