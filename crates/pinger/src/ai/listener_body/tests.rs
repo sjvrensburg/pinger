@@ -51,6 +51,7 @@ fn apply(
             refill,
             bodies,
             tuning: &tuning(),
+            tick: 0,
             marks: &[],
         },
         m,
@@ -58,7 +59,8 @@ fn apply(
 }
 
 /// The window an overlay over `s` must produce: the stream's cells, with
-/// every water cell whose centre is inside a footprint in the band absorbed.
+/// every water cell whose centre is inside a body's silhouette (at tick 0)
+/// in the band absorbed.
 fn expected(s: &SliceStream, bodies: &[ListenerBody]) -> Vec<Cell> {
     let mut w = Vec::clone(s.active().expect("active"));
     let rect = CellRect::window(s.origin(), N);
@@ -68,7 +70,7 @@ fn expected(s: &SliceStream, bodies: &[ListenerBody]) -> Vec<Cell> {
             let i = c.toroidal_index(N);
             let inside = bodies.iter().any(|b| {
                 b.presence(s.depth(), &tuning()) == BodyPresence::Absence
-                    && b.footprint().contains(c.center())
+                    && b.silhouette(0, &tuning().silhouette).contains(c.center())
             });
             if inside && !is_solid(w[i], solid_density_min()) {
                 w[i] = ABSORBER_CELL;
@@ -150,8 +152,9 @@ fn presence_bands() {
     let at = |dz: f32| body_ahead(0.0, dz).presence(spawn().z, &t);
     assert_eq!(at(0.0), BodyPresence::Absence);
     assert_eq!(at(-5.0), BodyPresence::Absence);
-    assert_eq!(at(5.5), BodyPresence::Away);
-    assert_eq!(at(15.0), BodyPresence::Away);
+    // No gap between the bands (Q303): just out of the slice it is a ghost.
+    assert_eq!(at(5.5), BodyPresence::Ghost(GhostLayer::Below));
+    assert_eq!(at(-8.0), BodyPresence::Ghost(GhostLayer::Above));
     assert_eq!(at(20.0), BodyPresence::Ghost(GhostLayer::Below));
     assert_eq!(at(30.0), BodyPresence::Ghost(GhostLayer::Below));
     assert_eq!(at(-30.0), BodyPresence::Ghost(GhostLayer::Above));
@@ -179,9 +182,17 @@ fn overlay_writes_water_only_and_restores_what_it_leaves() {
         "the stream is untouched"
     );
     let written = o.absence_cells().len();
-    let inside = b.footprint().cells(CellRect::window(s.origin(), N)).len();
+    let inside = b
+        .silhouette(0, &tuning().silhouette)
+        .cells(CellRect::window(s.origin(), N))
+        .len();
     assert!(written > 50, "{written} absorber cells");
-    assert!(written < inside, "rock under the footprint stays rock");
+    let ellipse = b.footprint().cells(CellRect::window(s.origin(), N)).len();
+    assert!(written <= inside && inside < ellipse);
+    assert!(
+        written < ellipse * 3 / 4,
+        "the creature and the rock under it: {written} of {ellipse}"
+    );
     for c in o.absence_cells() {
         assert_eq!(m.cell(*c, N), ABSORBER_CELL);
     }
@@ -275,7 +286,7 @@ fn ghost_overlay_writes_the_projected_footprint() {
     assert!(o.absence_cells().is_empty());
     assert!(o.ghost_cells(GhostLayer::Above).is_empty());
     let cells = o.ghost_cells(GhostLayer::Below).to_vec();
-    assert!(cells.len() > 50, "{} ghost cells", cells.len());
+    assert!(cells.len() > 30, "{} ghost cells", cells.len());
     let g = m.ghosts.as_ref().expect("ghosts");
     let src = s.ghosts().expect("ghosts");
     for c in &cells {
@@ -334,7 +345,9 @@ fn sounder_hears_bodies_in_the_beam_and_band() {
     assert!(sounder_echo(&body_ahead(30.0, 30.0), s, &t).is_none());
     // Out of the band: nothing.
     assert!(sounder_echo(&body_ahead(0.0, 60.0), s, &t).is_none());
-    assert!(sounder_echo(&body_ahead(0.0, 10.0), s, &t).is_none());
+    // Just out of the slice it is heard too (Q303: no gap), 7 m to its top.
+    let near = sounder_echo(&body_ahead(0.0, 10.0), s, &t).expect("10 m below");
+    assert_eq!((near.0, near.2), (EchoSurface::Floor, 7.0));
     assert!(sounder_echo(&body_ahead(0.0, 0.0), s, &t).is_none());
 }
 

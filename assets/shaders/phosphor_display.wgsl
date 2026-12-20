@@ -31,7 +31,8 @@
 //   PhosphorGrid::scroll_to / clear                -> clear_rect
 //
 // Differences from the CPU that are deliberate:
-// * `phosphor_update` also writes the displayed value (green, amber) into the
+// * `phosphor_update` also writes the displayed value (green, amber, and the
+//   green of a creature's outline apart, PhosphorTexel::display) into the
 //   `display` storage texture for the CRT composite. The `state` buffer
 //   (one PhosphorTexel per cell) is the canonical state; the texture is
 //   output only.
@@ -102,7 +103,8 @@ struct PhosphorTexel {
     ping: u32,      // offset 20, id of the arming ping (0: none)
     quiet_m: f32,   // offset 24, metres below the lock threshold
     locked: u32,    // offset 28
-}                   // size 32 (storage array stride 32)
+    body: u32,      // offset 32, 1: the glow is a creature's outline (Q303)
+}                   // size 36 (storage array stride 36)
 
 // keep in sync with pinger_acoustics::gpu::ClearRect
 struct ClearRect {
@@ -137,7 +139,8 @@ const GHOST_BELOW: u32 = 1u;
 // Canonical state, one PhosphorTexel per cell.
 @group(0) @binding(4) var<storage, read_write> state: array<PhosphorTexel>;
 // Display copy for the CRT composite, toroidally addressed like `state`:
-// texel (x, y) is storage cell (x, y). r = green, g = amber, b = 0, a = 1.
+// texel (x, y) is storage cell (x, y). r = green of walls and water, g = amber,
+// b = green of a creature's outline (Q303), a = 1.
 @group(0) @binding(5) var display: texture_storage_2d<rgba16float, write>;
 
 // Only `clear_rect` uses group 1.
@@ -207,6 +210,18 @@ fn edge_slot(nb: vec4<u32>) -> u32 {
         }
     }
     return edge;
+}
+
+// keep in sync with pinger_acoustics::phosphor::beside_body
+// 1 if one of [W, E, S, N] is a creature's body cell (Q303), else 0.
+fn beside_body(nb: vec4<u32>) -> u32 {
+    var faces = array<u32, 4>(material[nb.x], material[nb.y], material[nb.z], material[nb.w]);
+    for (var j = 0u; j < 4u; j = j + 1u) {
+        if params.slots[palette_slot(faces[j])].body != 0u {
+            return 1u;
+        }
+    }
+    return 0u;
 }
 
 // keep in sync with pinger_acoustics::phosphor::echo_delay
@@ -299,7 +314,7 @@ fn ghost_contour(world: vec2<i32>) -> u32 {
 
 // keep in sync with pinger_acoustics::phosphor::phosphor_cell
 fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: PhosphorTexel) -> PhosphorTexel {
-    var out = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u);
+    var out = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u, 0u);
     if is_solid(cell) {
         return out;
     }
@@ -310,7 +325,7 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
         if body_id != 0u {
             body_ping = body_id;
         }
-        return PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, body_ping, 0.0, 1u);
+        return PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, body_ping, 0.0, 1u, 0u);
     }
     let edge = edge_slot(nb);
     var gain: f32;
@@ -333,12 +348,14 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
     // 1. Age the glow.
     var peak = prev.peak;
     var age = prev.age + params.dt;
+    var body = prev.body;
     if !delayed {
         age = max(age, 0.0);
     }
     if !(peak > 0.0) || age >= life {
         peak = 0.0;
         age = 0.0;
+        body = 0u;
     }
 
     // 2. Arm.
@@ -377,6 +394,7 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
                 } else {
                     age = 0.0;
                 }
+                body = beside_body(nb);
             }
         } else if ret >= params.lock_fraction * arm_peak {
             quiet_m = 0.0;
@@ -393,7 +411,7 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
     if !(age < 0.0) {
         green = glow(peak, age, d);
     }
-    out = PhosphorTexel(green, amber, peak, age, arm_peak, ping, quiet_m, locked);
+    out = PhosphorTexel(green, amber, peak, age, arm_peak, ping, quiet_m, locked, body);
     return out;
 }
 
@@ -415,7 +433,15 @@ fn phosphor_update(@builtin(global_invocation_id) gid: vec3<u32>) {
         state[i],
     );
     state[i] = out;
-    textureStore(display, vec2<i32>(s), vec4<f32>(out.green, out.amber, 0.0, 1.0));
+    // A creature's outline goes to `b`, every other green glow to `r`
+    // (PhosphorTexel::display).
+    var wall = out.green;
+    var contact = 0.0;
+    if out.body != 0u {
+        wall = 0.0;
+        contact = out.green;
+    }
+    textureStore(display, vec2<i32>(s), vec4<f32>(wall, out.amber, contact, 1.0));
 }
 
 // Darken a rectangle of world cells (strips that scrolled into the window,
@@ -428,6 +454,6 @@ fn clear_rect(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let n = clear.grid_size;
     let i = toroidal_index(clear.origin + vec2<i32>(gid.xy), n);
-    state[i] = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u);
+    state[i] = PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0u, 0u);
     textureStore(display, vec2<i32>(i32(i % n), i32(i / n)), vec4<f32>(0.0, 0.0, 0.0, 1.0));
 }

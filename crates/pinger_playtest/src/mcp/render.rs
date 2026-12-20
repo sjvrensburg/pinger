@@ -717,7 +717,8 @@ fn nearest(points: &[(f32, f32)]) -> [Option<f32>; 8] {
 }
 
 /// The scope in one line: the nearest bright green and amber pixel per
-/// compass sector.
+/// compass sector, and the nearest pixel of a creature's outline (the
+/// contact colour, Q303) while one glows.
 pub fn scope_line(frame: &ScopeFrame) -> String {
     let orient = if frame.up_deg == 0.0 {
         "north up".to_string()
@@ -732,8 +733,13 @@ pub fn scope_line(frame: &ScopeFrame) -> String {
     }
     let bright = scope_points(frame, &frame.green, GREEN_BRIGHT);
     let amber = scope_points(frame, &frame.amber, AMBER_LIT);
+    let contact = if frame.contact.is_empty() {
+        Vec::new()
+    } else {
+        scope_points(frame, &frame.contact, GREEN_LIT)
+    };
     let lit = frame.green.iter().any(|&b| b >= GREEN_LIT);
-    if bright.is_empty() && amber.is_empty() {
+    if bright.is_empty() && amber.is_empty() && contact.is_empty() {
         s.push_str(if lit {
             " | dim green glow only"
         } else {
@@ -750,12 +756,19 @@ pub fn scope_line(frame: &ScopeFrame) -> String {
     if !amber.is_empty() {
         let _ = write!(s, " | amber {}", per_sector(&nearest(&amber)));
     }
+    if !contact.is_empty() {
+        let _ = write!(
+            s,
+            " | CONTACT (the outline of something alive, in yellow) {}",
+            per_sector(&nearest(&contact))
+        );
+    }
     s
 }
 
 /// The scope as a character grid ([`GRID_CELLS`] across, each cell the
 /// brightest of its pixels): `#` bright green, `.` dim green, `a` amber,
-/// `@` the sub, blank dark.
+/// `C` a creature's outline (only while one glows), `@` the sub, blank dark.
 pub fn scope_grid(frame: &ScopeFrame) -> String {
     if !frame.is_consistent() || frame.size == 0 {
         return String::new();
@@ -764,27 +777,35 @@ pub fn scope_grid(frame: &ScopeFrame) -> String {
     let cells = GRID_CELLS.min(n);
     let block = n.div_ceil(cells);
     let mut out = format!(
-        "SCOPE GRID {cells}x{cells}, {:.1} m per cell, {}; # bright green, . dim green, a amber, @ you\n",
+        "SCOPE GRID {cells}x{cells}, {:.1} m per cell, {}; # bright green, . dim green, a amber, {}@ you\n",
         block as f32 * frame.metres_per_px,
         if frame.up_deg == 0.0 {
             "north up".to_string()
         } else {
             format!("{:03.0} up", frame.up_deg)
+        },
+        if frame.contact.is_empty() {
+            ""
+        } else {
+            "C the outline of something alive, "
         }
     );
     let centre = cells / 2;
     for cy in 0..cells {
         out.push('|');
         for cx in 0..cells {
-            let (mut g, mut a) = (0u8, 0u8);
+            let (mut g, mut a, mut c) = (0u8, 0u8, 0u8);
             for y in cy * block..((cy + 1) * block).min(n) {
                 for x in cx * block..((cx + 1) * block).min(n) {
                     g = g.max(frame.green_at(x, y).unwrap_or(0));
                     a = a.max(frame.amber_at(x, y).unwrap_or(0));
+                    c = c.max(frame.contact_at(x, y).unwrap_or(0));
                 }
             }
             out.push(if cx == centre && cy == centre {
                 '@'
+            } else if c >= GREEN_LIT {
+                'C'
             } else if g >= GREEN_BRIGHT {
                 '#'
             } else if a >= AMBER_LIT {

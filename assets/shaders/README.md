@@ -109,8 +109,8 @@ an FMA, so with `echo_delayed_reveal` off the kernel is bit-exact with the CPU (
 | 0 | 1 | `envelope` | `var<storage, read> array<f32>` | the FDTD `envelope` buffer (binding 5 above) |
 | 0 | 2 | `material` | `var<storage, read> array<u32>` | the FDTD `material` buffer |
 | 0 | 3 | `ghost` | `var<storage, read> array<u32>` | the ghost slices (P2-10): `ghost_size²` packed ghost cells (`ghost::pack_ghost`: above `material \| density << 8` in the low 16 bits, below in the high 16), toroidal order on ghost coordinates (world `div_euclid(2)`); only the changed rectangles are uploaded each tick |
-| 0 | 4 | `state` | `var<storage, read_write> array<PhosphorTexel>` (stride 32) | `phosphor::PhosphorTexel` `(green, amber, peak, age, arm_peak, ping, quiet_m, locked)`, `n²`; **canonical state**, updated in place |
-| 0 | 5 | `display` | `texture_storage_2d<rgba16float, write>` | `n × n` display copy for the CRT composite: `r = green`, `g = amber`, `b = 0`, `a = 1`; texel `(x, y)` is storage cell `(x, y)` (toroidal; storage `y` grows north) |
+| 0 | 4 | `state` | `var<storage, read_write> array<PhosphorTexel>` (stride 36) | `phosphor::PhosphorTexel` `(green, amber, peak, age, arm_peak, ping, quiet_m, locked, body)`, `n²`; **canonical state**, updated in place |
+| 0 | 5 | `display` | `texture_storage_2d<rgba16float, write>` | `n × n` display copy for the CRT composite: `r = green` (walls and water), `g = amber`, `b = green of a creature's outline` (Q303), `a = 1`; texel `(x, y)` is storage cell `(x, y)` (toroidal; storage `y` grows north) |
 | 1 | 0 | `clear` | `var<uniform> ClearRect` (32 B) | `gpu::ClearRect` (only `clear_rect` uses group 1) |
 
 Entry points (both `@workgroup_size(16, 16, 1)`):

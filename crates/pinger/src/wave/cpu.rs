@@ -461,7 +461,8 @@ pub(crate) fn hash_cpu_wave(
 
 /// `Update` (render modes, CPU backend): copy the CPU phosphor into the
 /// display texture ([`WavePhosphorImage`](super::WavePhosphorImage), `r` =
-/// green, `g` = amber, as the GPU writes it), so the CRT shows the CPU field.
+/// green, `g` = amber, `b` = a creature's outline, as the GPU writes it:
+/// `PhosphorTexel::display`), so the CRT shows the CPU field.
 /// Only when the field changed; a full re-upload (2 MiB at 512²), which is
 /// fine for watching the CPU backend but not meant for shipping.
 pub(crate) fn upload_cpu_phosphor(
@@ -486,9 +487,9 @@ pub(crate) fn upload_cpu_phosphor(
     let one = f16_bits(1.0).to_le_bytes();
     let mut data = Vec::with_capacity(grid.texels().len() * 8);
     for t in grid.texels() {
-        data.extend_from_slice(&f16_bits(t.green).to_le_bytes());
-        data.extend_from_slice(&f16_bits(t.amber).to_le_bytes());
-        data.extend_from_slice(&[0, 0]);
+        for v in t.display() {
+            data.extend_from_slice(&f16_bits(v).to_le_bytes());
+        }
         data.extend_from_slice(&one);
     }
     img.data = Some(data);

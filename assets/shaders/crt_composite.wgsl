@@ -24,8 +24,9 @@
 // | `logical_to_storage`   | `logical_to_storage` |
 // | `tone`                 | `tone`               |
 //
-// Display texture channels (P1-06): r = green persistence, g = amber,
-// b = danger (red; nothing writes it yet). Effects, all 0 = clean image:
+// Display texture channels (P1-06): r = green persistence (walls and open
+// water), g = amber, b = the green persistence of a creature's outline, shown
+// in the contact colour (Q303). Effects, all 0 = clean image:
 // curvature, scanlines, vignette, glow (bright-pass, 4 taps), noise floor,
 // flicker, graticule. Noise and flicker hash the frame counter and a seed
 // from the run seed: reproducible, never wall-clock.
@@ -47,7 +48,7 @@
 struct CrtParams {
     green: vec4<f32>,
     amber: vec4<f32>,
-    danger: vec4<f32>,
+    contact: vec4<f32>,
     face: vec4<f32>,
     origin_wrapped: vec2<i32>,
     grid_size: u32,
@@ -60,7 +61,7 @@ struct CrtParams {
     ppi_radius: f32,
     green_gain: f32,
     amber_gain: f32,
-    danger_gain: f32,
+    contact_gain: f32,
     curvature: f32,
     scanline_intensity: f32,
     scanline_period_px: f32,
@@ -188,7 +189,7 @@ fn tone(x: f32, gain: f32) -> f32 {
     return 1.0 - exp(-gain * max(x, 0.0));
 }
 
-// Phosphor brightness (green, amber, danger) after the tone curve at a logical position.
+// Phosphor brightness (green, amber, contact) after the tone curve at a logical position.
 fn phosphor_at(logical: vec2<f32>) -> vec3<f32> {
     let t = logical_to_storage(logical, params.origin_wrapped, params.grid_size);
     if !t.ok {
@@ -198,12 +199,12 @@ fn phosphor_at(logical: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(
         tone(v.r, params.green_gain),
         tone(v.g, params.amber_gain),
-        tone(v.b, params.danger_gain),
+        tone(v.b, params.contact_gain),
     );
 }
 
 fn palette(b: vec3<f32>) -> vec3<f32> {
-    return params.green.rgb * b.x + params.amber.rgb * b.y + params.danger.rgb * b.z;
+    return params.green.rgb * b.x + params.amber.rgb * b.y + params.contact.rgb * b.z;
 }
 
 // PCG hash (Jarzynski & Olano 2020) → [0, 1).

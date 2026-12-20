@@ -353,6 +353,7 @@ fn phosphor_structs_match_rust_twins() {
             ("ping", offset_of!(PhosphorTexel, ping)),
             ("quiet_m", offset_of!(PhosphorTexel, quiet_m)),
             ("locked", offset_of!(PhosphorTexel, locked)),
+            ("body", offset_of!(PhosphorTexel, body)),
         ],
     );
     assert_struct(
@@ -362,12 +363,12 @@ fn phosphor_structs_match_rust_twins() {
         &clear_rect_members(),
     );
 
-    // The state is one PhosphorTexel (8 words) per cell.
+    // The state is one PhosphorTexel (9 words) per cell.
     assert_eq!(
         array_stride(&m, "state") as usize,
         size_of::<PhosphorTexel>()
     );
-    assert_eq!(size_of::<PhosphorTexel>(), 8 * size_of::<f32>());
+    assert_eq!(size_of::<PhosphorTexel>(), 9 * size_of::<f32>());
     assert_eq!(array_stride(&m, "envelope") as usize, size_of::<f32>());
     assert_eq!(array_stride(&m, "material") as usize, size_of::<u32>());
     // One packed ghost cell (`ghost::pack_ghost`) per u32.

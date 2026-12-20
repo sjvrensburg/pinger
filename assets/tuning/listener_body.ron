@@ -1,9 +1,11 @@
 // The Listener's body effects (P3-06a, crates/pinger/src/ai/listener_body.rs):
 // how the one big creature shows in what the sub perceives. In the sub's slice a
-// ping outlines it and vanishes into it (Q253); 20-40 m above or below it is an
-// amber outline and a fathometer blip. Hot-reloads under `cargo dev`.
+// ping outlines it (in the contact colour, Q303) and vanishes into it (Q253);
+// further above or below, to 40 m, it is an amber outline and a fathometer
+// blip. Hot-reloads under `cargo dev`.
 (
     // Footprint ellipse, metres: long axis along its heading, then across.
+    // This is the hitbox; what a ping draws is the `silhouette` below.
     length_m: 30.0,
     width_m: 12.0,
     // Height, metres: the fathometer echoes off its top or bottom face.
@@ -12,8 +14,9 @@
     // the wave window (and can hit the hull).
     absence_band_m: 5.0,
     // From this far above or below to that far, its projected outline shows in
-    // the ghost contours and the sounder can hear it.
-    ghost_min_m: 20.0,
+    // the ghost contours and the sounder can hear it. Since Q303 the two bands
+    // meet: there is no depth at which a close body draws nothing.
+    ghost_min_m: 5.0,
     ghost_max_m: 40.0,
     // Half-angle of the fathometer's sounder beam, degrees off the vertical.
     sounder_beam_half_angle_deg: 30.0,
@@ -39,5 +42,22 @@
         shoal_fill: 0.35,
         // Seconds between rearrangements of the fish (the shimmer).
         shoal_shimmer_s: 0.5,
+    ),
+    // What a ping draws of the body (Q303): a swimming creature lying along
+    // the footprint (a broad mantle with two head lobes and a long tail).
+    silhouette: (
+        // false: the plain footprint ellipse, as before Q303.
+        creature: true,
+        // Seconds for one wave to run down the tail.
+        swim_period_s: 2.4,
+        // How far the tail's tip swings to each side, in half widths (0..=1).
+        tail_swing: 0.45,
+        // Seconds for the mantle's flanks to open and close once, and how much
+        // narrower it is with them drawn in (0..=0.5).
+        beat_period_s: 5.0,
+        beat: 0.14,
+        // The pose is held this long, so a resting body does not rewrite the
+        // wave window every tick.
+        pose_step_s: 0.1,
     ),
 )

@@ -40,7 +40,7 @@ fn crt_params_match_the_wgsl_struct() {
     let rust: &[(&str, usize)] = &[
         ("green", offset_of!(CrtParams, green)),
         ("amber", offset_of!(CrtParams, amber)),
-        ("danger", offset_of!(CrtParams, danger)),
+        ("contact", offset_of!(CrtParams, contact)),
         ("face", offset_of!(CrtParams, face)),
         ("origin_wrapped", offset_of!(CrtParams, origin_wrapped)),
         ("grid_size", offset_of!(CrtParams, grid_size)),
@@ -53,7 +53,7 @@ fn crt_params_match_the_wgsl_struct() {
         ("ppi_radius", offset_of!(CrtParams, ppi_radius)),
         ("green_gain", offset_of!(CrtParams, green_gain)),
         ("amber_gain", offset_of!(CrtParams, amber_gain)),
-        ("danger_gain", offset_of!(CrtParams, danger_gain)),
+        ("contact_gain", offset_of!(CrtParams, contact_gain)),
         ("curvature", offset_of!(CrtParams, curvature)),
         (
             "scanline_intensity",

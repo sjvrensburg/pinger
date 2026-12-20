@@ -901,8 +901,9 @@ fn compare_phosphor(gpu: &[PhosphorTexel], cpu: &[PhosphorTexel], label: &str) -
     let diff = |f: fn(&PhosphorTexel) -> f32| max_diff(&channel(gpu, f), &channel(cpu, f)).0;
     let peak_green = peak(&channel(cpu, |t| t.peak));
     let peak_amber = peak(&channel(cpu, |t| t.amber));
-    let ints_equal =
-        |g: &PhosphorTexel, c: &PhosphorTexel| g.ping == c.ping && g.locked == c.locked;
+    let ints_equal = |g: &PhosphorTexel, c: &PhosphorTexel| {
+        (g.ping, g.locked, g.body) == (c.ping, c.locked, c.body)
+    };
     let same = |g: &PhosphorTexel, c: &PhosphorTexel| {
         ints_equal(g, c)
             && floats(g)

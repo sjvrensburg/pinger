@@ -47,9 +47,12 @@
 //!
 //! The state is one [`PhosphorTexel`] per cell, in toroidal storage order like
 //! the `WaveGrid` buffers (`CellCoord::toroidal_index(n)`, ADR 0003); on the
-//! GPU it is the WGSL struct of the same name, 8 words. Only `green` and
-//! `amber` are displayed (the shader also copies them into a display texture);
-//! the rest is the lifetime and first-arrival bookkeeping.
+//! GPU it is the WGSL struct of the same name, 9 words. Only `green` and
+//! `amber` are displayed, and `body` says in which colour the green shows
+//! (the shader also copies them into a display texture: `r` the green of a
+//! wall or of open water, `g` the amber, `b` the green of a creature's
+//! outline; [`PhosphorTexel::display`]); the rest is the lifetime and
+//! first-arrival bookkeeping.
 //!
 //! # Per-frame coefficients ([`PhosphorParams::build`])
 //!
@@ -90,22 +93,23 @@
 //! body cell (not solid, slots[slot(i)].body != 0):
 //!   ping = prev.ping
 //!   (arm as in step 2 below: ping = the newest ping that reaches the cell)
-//!   out = (0, 0, 0, 0, 0, ping, 0, 1)                    (dark, and locked for that ping)
+//!   out = (0, 0, 0, 0, 0, ping, 0, 1, 0)                 (dark, and locked for that ping)
 //! water cell:
 //!   edge = NONE; best_r = -1.0
 //!   for j in [W, E, S, N]:
 //!       if opaque(j) { s = slot(j); if slots[s].reflection > best_r { edge = s; best_r = slots[s].reflection } }
 //!   if edge != NONE { gain = edge_gain * slots[edge].reflection; d = edge }
 //!   else            { gain = water_gain;                         d = slot(i) }
+//!   beside_body = any j in [W, E, S, N] with slots[slot(j)].body != 0      (Q303)
 //!   ret = env * gain
 //!   if !(ret >= MIN_RETURN) { ret = 0.0 }
 //!   amber = max(prev.amber - amber_step, 0.0)
 //!   delayed = echo_delayed_reveal != 0 && edge != NONE
 //!   life = slots[d].lifetime; inv = slots[d].inv_lifetime
 //!   // 1. Age the glow.
-//!   peak = prev.peak; age = prev.age + dt
+//!   peak = prev.peak; age = prev.age + dt; body = prev.body
 //!   if !delayed { age = max(age, 0.0) }
-//!   if !(peak > 0.0) || age >= life { peak = 0.0; age = 0.0 }
+//!   if !(peak > 0.0) || age >= life { peak = 0.0; age = 0.0; body = 0 }
 //!   // 2. Arm: the newest ping whose front has reached the cell.
 //!   ping = prev.ping; arm_peak = prev.arm_peak; quiet_m = prev.quiet_m; locked = prev.locked
 //!   for k in 0..min(ping_count, 8):
@@ -123,7 +127,7 @@
 //!       if ret > arm_peak:
 //!           arm_peak = ret; quiet_m = 0.0
 //!           shown = age < 0.0 ? peak : peak * ((life - age) * inv)
-//!           if ret > shown { peak = ret; age = delayed ? -echo_delay(i) : 0.0 }
+//!           if ret > shown { peak = ret; age = delayed ? -echo_delay(i) : 0.0; body = beside_body ? 1 : 0 }
 //!       else if ret >= lock_fraction * arm_peak:
 //!           quiet_m = 0.0
 //!       else:
@@ -131,7 +135,7 @@
 //!           if arm_peak > lock_min_peak && quiet_m >= lock_after_m { locked = 1 }
 //!   // 4. Display.
 //!   green = age < 0.0 ? 0.0 : peak * ((life - age) * inv)
-//!   out = (green, amber, peak, age, arm_peak, ping, quiet_m, locked)
+//!   out = (green, amber, peak, age, arm_peak, ping, quiet_m, locked, body)
 //! echo_delay(i):   (wx, wy: world cell of storage cell i)
 //!   cx = ((wx as f32) + 0.5) * CELL_SIZE_M;  cy likewise
 //!   dx = cx - listener_pos.x;  dy = cy - listener_pos.y
@@ -187,6 +191,14 @@
 //!   it is locked for the newest ping that reached it, so the water a moving
 //!   body uncovers stays dark until the next ping (reverberation cannot
 //!   light it).
+//! * **A body's outline has its own colour** (Q303). A strike on a water
+//!   cell beside a body cell sets the texel's `body` flag, and the flag
+//!   lasts as long as that glow (a later strike sets it again from the
+//!   neighbours of that moment). The display shows a flagged glow in its own
+//!   channel, so a creature's outline is not the colour of a wall, also
+//!   after the creature has moved on from where the ping caught it. Beside
+//!   both rock and a body the cell is flagged: the creature shows against
+//!   the wall it lies along.
 //! * **Amber** (ghost contours, P2-10) shares the green glow's arming: a
 //!   contour cell lights only on a rising strike of a ping's first arrival
 //!   (the same `ret > arm_peak` test, before the cell locks) whose envelope
@@ -603,7 +615,7 @@ impl PhosphorParams {
     }
 }
 
-/// One cell's phosphor state; the WGSL struct `PhosphorTexel` (8 words, in
+/// One cell's phosphor state; the WGSL struct `PhosphorTexel` (9 words, in
 /// this order) on the GPU.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
@@ -625,6 +637,10 @@ pub struct PhosphorTexel {
     pub quiet_m: f32,
     /// `1` once the cell ignores input until a newer ping arms it.
     pub locked: u32,
+    /// `1` while the green glow is a creature's outline (Q303): its strike
+    /// lit a water cell beside a body cell. The display shows that glow in
+    /// the contact colour, not the walls'.
+    pub body: u32,
 }
 
 impl PhosphorTexel {
@@ -638,6 +654,7 @@ impl PhosphorTexel {
         ping: 0,
         quiet_m: 0.0,
         locked: 0,
+        body: 0,
     };
 
     /// The same texel with no glow (green, amber, strike) but its arming kept.
@@ -647,8 +664,27 @@ impl PhosphorTexel {
             amber: 0.0,
             peak: 0.0,
             age: 0.0,
+            body: 0,
             ..self
         }
+    }
+
+    /// The green glow of a wall or of open water (0 for a creature's
+    /// outline): the display texture's `r`.
+    pub fn wall_green(&self) -> f32 {
+        if self.body != 0 { 0.0 } else { self.green }
+    }
+
+    /// The green glow of a creature's outline (Q303; 0 for anything else):
+    /// the display texture's `b`.
+    pub fn contact(&self) -> f32 {
+        if self.body != 0 { self.green } else { 0.0 }
+    }
+
+    /// What the display texture holds for this texel: `[r, g, b]` =
+    /// [`Self::wall_green`], `amber`, [`Self::contact`].
+    pub fn display(&self) -> [f32; 3] {
+        [self.wall_green(), self.amber, self.contact()]
     }
 
     /// Whether a quiet frame (zero return) could still lock this cell.
@@ -674,6 +710,14 @@ pub fn edge_slot(params: &PhosphorParams, neighbours: [Cell; 4]) -> Option<usize
         }
     }
     edge
+}
+
+/// Whether one of the 4-neighbours is a creature's body cell (Q303).
+#[inline]
+pub fn beside_body(params: &PhosphorParams, neighbours: [Cell; 4]) -> bool {
+    neighbours
+        .iter()
+        .any(|c| params.slots[palette_slot(c.material)].body != 0)
 }
 
 /// Seconds for an echo from world cell `at` to reach the listener.
@@ -754,6 +798,7 @@ pub fn phosphor_cell(
     // 1. Age the glow.
     let mut peak = prev.peak;
     let mut age = prev.age + params.dt;
+    let mut body = prev.body;
     if !delayed {
         age = age.max(0.0);
     }
@@ -761,6 +806,7 @@ pub fn phosphor_cell(
     if peak.is_nan() || peak <= 0.0 || age >= slot.lifetime {
         peak = 0.0;
         age = 0.0;
+        body = 0;
     }
 
     // 2. Arm.
@@ -807,6 +853,7 @@ pub fn phosphor_cell(
                 } else {
                     0.0
                 };
+                body = u32::from(beside_body(params, neighbours));
             }
         } else if ret >= params.lock_fraction * arm_peak {
             quiet_m = 0.0;
@@ -833,6 +880,7 @@ pub fn phosphor_cell(
         ping,
         quiet_m,
         locked,
+        body,
     }
 }
 
@@ -937,6 +985,12 @@ impl PhosphorGrid {
     /// Amber persistence at world cell `at` (0 outside the window).
     pub fn amber_at(&self, at: CellCoord) -> f32 {
         self.texel_at(at).map_or(0.0, |t| t.amber)
+    }
+
+    /// Displayed glow of a creature's outline at world cell `at` (Q303;
+    /// 0 outside the window).
+    pub fn contact_at(&self, at: CellCoord) -> f32 {
+        self.texel_at(at).map_or(0.0, |t| t.contact())
     }
 
     /// Darken every cell, drop every waiting echo and forget every arming.

@@ -3873,6 +3873,10 @@
           "type": "string",
           "default": ""
         },
+        "contact": {
+          "description": "The green persistence of creatures' outlines (the contact colour on\nthe scope, Q303), same layout, base64. Empty while none glows.",
+          "type": "string"
+        },
         "gamma": {
           "description": "Exponent of the quantisation curve (1 = linear).",
           "type": "number",

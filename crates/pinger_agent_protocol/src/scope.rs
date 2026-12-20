@@ -15,6 +15,13 @@
 //! one pixel spans `metres_per_px` metres, so the disc is
 //! `size · metres_per_px` metres across. Pixels outside the disc are 0.
 //!
+//! `contact` (Q303) is the part of the green that the scope shows in its
+//! contact colour: the outline a ping drew round a creature's body (the
+//! Listener, a Latcher, the fish of a shoal). Same layout; left out (empty)
+//! while no such outline glows. `green` holds those pixels too, so a reader
+//! that only wants "something reflects here" needs no change; a pixel is a
+//! creature's where `contact` is at least `green`.
+//!
 //! # Quantisation
 //! A byte `q` stands for the persistence `v ≈ saturation · (q / 255)^gamma`
 //! (`gamma` 1 is linear). Exactly: `q` is the number of thresholds
@@ -69,6 +76,11 @@ pub struct ScopeFrame {
     #[serde(with = "crate::bytes::base64")]
     #[schemars(with = "String")]
     pub amber: Vec<u8>,
+    /// The green persistence of creatures' outlines (the contact colour on
+    /// the scope, Q303), same layout, base64. Empty while none glows.
+    #[serde(with = "crate::bytes::base64", skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "String")]
+    pub contact: Vec<u8>,
     /// Optional PNG of the frame (CRT palette, no CRT effects), base64.
     #[serde(
         with = "crate::bytes::base64_opt",
@@ -79,10 +91,13 @@ pub struct ScopeFrame {
 }
 
 impl ScopeFrame {
-    /// Whether both planes hold `size * size` bytes.
+    /// Whether the planes hold `size * size` bytes each (`contact` may be
+    /// empty).
     pub fn is_consistent(&self) -> bool {
         let len = (self.size as usize).pow(2);
-        self.green.len() == len && self.amber.len() == len
+        self.green.len() == len
+            && self.amber.len() == len
+            && (self.contact.is_empty() || self.contact.len() == len)
     }
 
     /// Green byte at column `x`, row `y` (row 0 at the top).
@@ -93,6 +108,13 @@ impl ScopeFrame {
     /// Amber byte at column `x`, row `y` (row 0 at the top).
     pub fn amber_at(&self, x: u32, y: u32) -> Option<u8> {
         self.index(x, y).and_then(|i| self.amber.get(i).copied())
+    }
+
+    /// Creature-outline byte at column `x`, row `y` (0 while the plane is
+    /// empty).
+    pub fn contact_at(&self, x: u32, y: u32) -> Option<u8> {
+        self.index(x, y)
+            .map(|i| self.contact.get(i).copied().unwrap_or(0))
     }
 
     fn index(&self, x: u32, y: u32) -> Option<usize> {
@@ -121,10 +143,25 @@ mod tests {
             gamma: 1.0,
             green: vec![0, 255, 7, 128],
             amber: vec![1, 2, 3, 4],
+            contact: Vec::new(),
             png: None,
         };
         let line = encode_line(&frame).expect("encode");
         assert!(line.contains(r#""green":"AP8HgA==""#), "{line}");
+        // No creature's outline on the scope: the plane is left out.
+        assert!(!line.contains("contact"), "{line}");
+        assert_eq!(frame.contact_at(1, 0), Some(0));
+        let outlined = ScopeFrame {
+            contact: vec![0, 255, 0, 0],
+            ..frame.clone()
+        };
+        let line = encode_line(&outlined).expect("encode");
+        assert!(line.contains(r#""contact":"AP8AAA==""#), "{line}");
+        let back: ScopeFrame = decode_line(&line).expect("decode");
+        assert_eq!(back, outlined);
+        assert!(back.is_consistent());
+        assert_eq!(back.contact_at(1, 0), Some(255));
+        let line = encode_line(&frame).expect("encode");
         assert!(line.contains(r#""orientation":"heading_up""#), "{line}");
         assert!(!line.contains("png"), "{line}");
         let back: ScopeFrame = decode_line(&line).expect("decode");

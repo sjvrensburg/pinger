@@ -16,8 +16,10 @@
     // ---- tone: brightness = 1 - exp(-gain x persistence) ----
     green_gain: 1.5,
     amber_gain: 1.5,
-    // Red danger layer (display texture `b`; nothing writes it yet).
-    danger_gain: 1.5,
+    // A creature's outline in the contact colour (display texture `b`, Q303).
+    // Higher than the walls' gain: the outline is one cell thin and has to
+    // stand out from the glow of the water round it.
+    contact_gain: 4.0,
 
     // ---- effects (0 = off) ----
     // Barrel distortion of the tube face.

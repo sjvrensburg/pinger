@@ -24,8 +24,9 @@ pub struct CrtParams {
     pub green: Vec4,
     /// Linear RGB of the amber channel (`Palette::caution`: ghost contours).
     pub amber: Vec4,
-    /// Linear RGB of danger red (`Palette::danger`).
-    pub danger: Vec4,
+    /// Linear RGB of a creature's outline (`Palette::contact`; display
+    /// texture `b`, Q303).
+    pub contact: Vec4,
     /// Linear RGB of the unlit glass (`Palette::screen_face`, deep navy).
     pub face: Vec4,
     /// Window origin wrapped into `0..n` (`origin.rem_euclid(n)`): the storage
@@ -57,7 +58,7 @@ pub struct CrtParams {
     /// See `green_gain`.
     pub amber_gain: f32,
     /// See `green_gain`.
-    pub danger_gain: f32,
+    pub contact_gain: f32,
     /// Barrel distortion.
     pub curvature: f32,
     /// Scanline depth.
@@ -164,7 +165,7 @@ impl CrtParams {
         Self {
             green: palette.screen.linear(),
             amber: palette.caution.linear(),
-            danger: palette.danger.linear(),
+            contact: palette.contact.linear(),
             face: palette.screen_face.linear(),
             ..self
         }
@@ -175,7 +176,7 @@ impl CrtParams {
         Self {
             green: Vec4::ZERO,
             amber: Vec4::ZERO,
-            danger: Vec4::ZERO,
+            contact: Vec4::ZERO,
             face: Vec4::ZERO,
             origin_wrapped: IVec2::new(f.origin.0.x.rem_euclid(n), f.origin.0.y.rem_euclid(n)),
             grid_size: f.grid_size,
@@ -188,7 +189,7 @@ impl CrtParams {
             ppi_radius: t.ppi_radius,
             green_gain: t.green_gain,
             amber_gain: t.amber_gain,
-            danger_gain: t.danger_gain,
+            contact_gain: t.contact_gain,
             curvature: t.curvature,
             scanline_intensity: t.scanline_intensity,
             scanline_period_px: t.scanline_period_px,

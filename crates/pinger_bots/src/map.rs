@@ -465,6 +465,7 @@ mod tests {
             gamma: 2.0,
             amber: vec![0; green.len()],
             green,
+            contact: Vec::new(),
             png: None,
         }
     }

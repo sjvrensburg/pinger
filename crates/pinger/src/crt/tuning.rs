@@ -26,9 +26,9 @@ pub struct CrtTuning {
     pub green_gain: f32,
     /// Amber persistence → brightness, same curve.
     pub amber_gain: f32,
-    /// Danger (red) layer → brightness, same curve. Its input is the display
-    /// texture's `b` channel, which nothing writes yet.
-    pub danger_gain: f32,
+    /// A creature's outline (the contact colour) → brightness, same curve.
+    /// Its input is the display texture's `b` channel (Q303).
+    pub contact_gain: f32,
     // ---- effects (0 = off) ----
     /// Barrel distortion of the tube face: 0 = flat.
     pub curvature: f32,
@@ -84,7 +84,7 @@ impl Default for CrtTuning {
             view_cells: 440.0,
             green_gain: 1.5,
             amber_gain: 1.5,
-            danger_gain: 1.5,
+            contact_gain: 4.0,
             curvature: 0.06,
             scanline_intensity: 0.3,
             scanline_period_px: 3.0,
@@ -175,7 +175,7 @@ impl CrtTuning {
             ("view_cells", self.view_cells, 1.0, 4096.0),
             ("green_gain", self.green_gain, 0.0, 1000.0),
             ("amber_gain", self.amber_gain, 0.0, 1000.0),
-            ("danger_gain", self.danger_gain, 0.0, 1000.0),
+            ("contact_gain", self.contact_gain, 0.0, 1000.0),
             ("curvature", self.curvature, 0.0, 0.5),
             ("scanline_intensity", self.scanline_intensity, 0.0, 1.0),
             ("scanline_period_px", self.scanline_period_px, 1.0, 64.0),

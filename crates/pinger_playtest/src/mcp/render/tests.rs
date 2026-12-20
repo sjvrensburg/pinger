@@ -467,6 +467,23 @@ fn scope_summary_and_grid() {
     assert_eq!(rows[1 + 2], "|        #       |");
     assert_eq!(rows[1 + 3], "|   .            |");
     assert_eq!(rows[1 + 8], "|        @    a  |");
+    // A creature's outline 5.5 px south is called out apart from the walls.
+    let mut c = f.clone();
+    c.contact = vec![0; 16 * 16];
+    c.green[13 * 16 + 8] = 90;
+    c.contact[13 * 16 + 8] = 90;
+    assert!(
+        scope_line(&c).ends_with(
+            " | CONTACT (the outline of something alive, in yellow) \
+             N - NE - E - SE - S 22 SW - W - NW -"
+        ),
+        "{}",
+        scope_line(&c)
+    );
+    let grid = scope_grid(&c);
+    let rows: Vec<&str> = grid.lines().collect();
+    assert!(rows[0].contains("C the outline of something alive"));
+    assert_eq!(rows[1 + 13], "|        C       |");
     // Heading up at 090: the top of the image is east.
     f.up_deg = 90.0;
     assert!(

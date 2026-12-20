@@ -8,9 +8,15 @@
 //!
 //! | Where the body is, relative to the active slice | Effect |
 //! |---|---|
-//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its footprint is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark; the ping's front lights its outline (Q253) |
-//! | [`ghost_min_m`](ListenerBodyTuning::ghost_min_m)–[`ghost_max_m`](ListenerBodyTuning::ghost_max_m) (20–40 m) above or below | **ghost presence**: its projected footprint is written into the ghost slice on its side, so a ping's front draws its outline in amber dashes (P2-10); and an own ping whose sounder beam catches it gets a fathometer echo blip (P2-11) |
+//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its [`Silhouette`] is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark; the ping's front lights its outline (Q253), in the contact colour (Q303) |
+//! | further, [`ghost_min_m`](ListenerBodyTuning::ghost_min_m)–[`ghost_max_m`](ListenerBodyTuning::ghost_max_m) (5–40 m) above or below | **ghost presence**: its projected silhouette is written into the ghost slice on its side, so a ping's front draws its outline in amber dashes (P2-10); and an own ping whose sounder beam catches it gets a fathometer echo blip (P2-11) |
 //! | anywhere else | nothing |
+//!
+//! Since Q303 the two bands meet (`ghost_min_m` = `absence_band_m`): a body
+//! 8 m above the sub, which used to draw nothing at all, is an amber outline.
+//! What is drawn is the [`Silhouette`], a swimming creature
+//! ([`silhouette`](self::silhouette)); the rules below (contact, the sounder's
+//! beam) still read the plain [`Footprint`] ellipse.
 //!
 //! And within the absence band, a hull that overlaps the footprint takes one
 //! heavy hit ([`ListenerContact`]).
@@ -159,6 +165,10 @@ use crate::wave::cpu::digest;
 use crate::wave::{StreamedMaterial, WaveSimSettings, WaveSystems, WaveWindow};
 use pinger_fauna::{Brain, FaunaTuning};
 
+mod silhouette;
+
+pub use silhouette::{Pose, Silhouette, SilhouetteTuning};
+
 /// The cell an absorbed footprint cell becomes: water-density absorber.
 pub const ABSORBER_CELL: Cell = Cell {
     material: MaterialId::Absorber as u8,
@@ -202,6 +212,8 @@ pub struct ListenerBodyTuning {
     pub contact_feel_speed_mps: f32,
     /// How the small creatures show on the scope (Q253).
     pub echoes: EchoTuning,
+    /// What a ping draws of the body (Q303): the swimming creature.
+    pub silhouette: SilhouetteTuning,
 }
 
 /// How the Latcher and the Chatterer shoals show on the scope (Q253): body
@@ -350,13 +362,14 @@ impl Default for ListenerBodyTuning {
             width_m: 12.0,
             height_m: 6.0,
             absence_band_m: 5.0,
-            ghost_min_m: 20.0,
+            ghost_min_m: 5.0,
             ghost_max_m: 40.0,
             sounder_beam_half_angle_deg: 30.0,
             contact_damage_pct: 33.0,
             contact_cooldown_s: 8.0,
             contact_feel_speed_mps: 4.0,
             echoes: EchoTuning::default(),
+            silhouette: SilhouetteTuning::default(),
         }
     }
 }
@@ -392,9 +405,9 @@ impl ListenerBodyTuning {
                 self.width_m, self.length_m
             ));
         }
-        if !(self.absence_band_m < self.ghost_min_m && self.ghost_min_m <= self.ghost_max_m) {
+        if !(self.absence_band_m <= self.ghost_min_m && self.ghost_min_m <= self.ghost_max_m) {
             return Err(format!(
-                "bands must not overlap: absence_band_m {} < ghost_min_m {} <= ghost_max_m {}",
+                "bands must not overlap: absence_band_m {} <= ghost_min_m {} <= ghost_max_m {}",
                 self.absence_band_m, self.ghost_min_m, self.ghost_max_m
             ));
         }
@@ -410,6 +423,7 @@ impl ListenerBodyTuning {
                 self.contact_damage_pct
             ));
         }
+        self.silhouette.validate()?;
         self.echoes.validate()
     }
 
@@ -569,6 +583,16 @@ impl ListenerBody {
         }
     }
 
+    /// What a ping draws of the body at fixed tick `tick` (Q303): the
+    /// swimming creature, or the plain footprint when
+    /// [`SilhouetteTuning::creature`] is off.
+    pub fn silhouette(&self, tick: u64, tuning: &SilhouetteTuning) -> Silhouette {
+        Silhouette {
+            footprint: self.footprint(),
+            pose: tuning.creature.then(|| Pose::at(self.id, tick, tuning)),
+        }
+    }
+
     /// Depth of the top face, metres.
     pub fn top_m(&self) -> f32 {
         self.pos.z - 0.5 * self.height_m
@@ -583,6 +607,7 @@ impl ListenerBody {
     pub fn presence(&self, slice_m: f32, tuning: &ListenerBodyTuning) -> BodyPresence {
         let dz = self.pos.z - slice_m;
         let d = dz.abs();
+        // The absence band wins where the two meet.
         if d <= tuning.absence_band_m {
             BodyPresence::Absence
         } else if (tuning.ghost_min_m..=tuning.ghost_max_m).contains(&d) {
@@ -716,6 +741,8 @@ pub struct OverlayInput<'a> {
     pub bodies: &'a [ListenerBody],
     /// The tunables in force.
     pub tuning: &'a ListenerBodyTuning,
+    /// The fixed tick: it sets the bodies' swimming pose (Q303).
+    pub tick: u64,
     /// Body cells of the small creatures in the slice (a Latcher's flesh, a
     /// shoal's fish; Q253), in any order. Cells outside the window, on rock
     /// or under a Listener are dropped; the first entry for a cell wins.
@@ -799,6 +826,7 @@ impl ListenerOverlay {
             refill,
             bodies,
             tuning,
+            tick,
             marks: wanted,
         } = *input;
         let Some(active) = stream.active() else {
@@ -817,7 +845,7 @@ impl ListenerOverlay {
         for body in bodies {
             if body.presence(depth, tuning) == BodyPresence::Absence {
                 absence.extend(
-                    body.footprint()
+                    body.silhouette(tick, &tuning.silhouette)
                         .cells(window_rect)
                         .into_iter()
                         .filter(|c| !is_solid(active[c.toroidal_index(n)], solid_min)),
@@ -881,7 +909,10 @@ impl ListenerOverlay {
             let mut cells: [Vec<CellCoord>; 2] = Default::default();
             for body in bodies {
                 if let BodyPresence::Ghost(layer) = body.presence(depth, tuning) {
-                    cells[layer_index(layer)].extend(body.footprint().ghost_cells(ghost_rect));
+                    cells[layer_index(layer)].extend(
+                        body.silhouette(tick, &tuning.silhouette)
+                            .ghost_cells(ghost_rect),
+                    );
                 }
             }
             for layer in GhostLayer::BOTH {
@@ -1079,6 +1110,7 @@ fn apply_overlay(
             refill: window.entered.iter().any(|r| r.size == whole),
             bodies: &bodies,
             tuning: &tuning,
+            tick: tick.0,
             marks: &marks,
         },
         &mut material,

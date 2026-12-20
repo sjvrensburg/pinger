@@ -167,6 +167,13 @@ fn region(
 /// body (if any) placed first.
 fn sweep_glow(b: Option<(f32, f32)>) -> ((u32, CellCoord, Vec<f32>), App) {
     let mut app = launch(RuntimeMode::HeadlessCpu, 1);
+    // The creature holds still (Q303), so what the Sweep leaves dark can be
+    // checked cell by cell.
+    {
+        let mut t = app.world_mut().resource_mut::<Tuned<ListenerBodyTuning>>();
+        t.0.silhouette.tail_swing = 0.0;
+        t.0.silhouette.beat = 0.0;
+    }
     dive_to(&mut app, chamber_a());
     if let Some((ahead, dz)) = b {
         let b = body(&app, chamber_a(), ahead, dz);
@@ -178,57 +185,55 @@ fn sweep_glow(b: Option<(f32, f32)>) -> ((u32, CellCoord, Vec<f32>), App) {
 }
 
 /// Regions of chamber A (centre (110, 256), north wall at y ≈ 301):
-/// the wall behind a body 24 m north, and the walls 25-40° to each side.
+/// the wall behind the mantle of a body 24 m north (the broad part of the
+/// creature, Q303: its thin tail to the west shadows little), and the walls
+/// 25-40° to each side.
 struct Regions {
     behind: f32,
-    inside: f32,
     west: f32,
     east: f32,
+}
+
+/// Sum of `glow` over `cells`.
+fn glow_over(glow: &(u32, CellCoord, Vec<f32>), cells: &[CellCoord]) -> f32 {
+    let (n, _, v) = glow;
+    cells.iter().map(|c| v[c.toroidal_index(*n)]).sum()
 }
 
 fn regions(glow: &(u32, CellCoord, Vec<f32>)) -> Regions {
     let c = chamber_a();
     let (cx, cy) = (c.x as i32, c.y as i32);
     Regions {
-        // Wall cells straight behind the footprint (±8 m of its axis).
-        behind: region(glow, cx - 8..cx + 9, cy + 38..cy + 47),
-        // The footprint itself (a body 24 m north, lying east-west).
-        inside: {
-            let fp = pinger::ai::Footprint {
-                centre: Vec2::new(c.x, c.y + 24.0),
-                axis: Vec2::X,
-                semi_major: 15.0,
-                semi_minor: 6.0,
-            };
-            let (n, _, v) = glow;
-            fp.cells(pinger_trench::window::CellRect::window(
-                CellCoord::new(cx - 20, cy),
-                60,
-            ))
-            .iter()
-            .map(|c| v[c.toroidal_index(*n)])
-            .sum()
-        },
+        // Wall cells straight behind the mantle (it lies from 4 m west to
+        // 11 m east of the body's centre, the body heading east).
+        behind: region(glow, cx - 1..cx + 9, cy + 38..cy + 47),
         west: region(glow, cx - 32..cx - 20, cy + 28..cy + 44),
         east: region(glow, cx + 20..cx + 32, cy + 28..cy + 44),
     }
 }
 
 /// A Sweep into a body in the slice: the wall behind it stays dark, the
-/// footprint never glows, the walls beside it light as without it.
+/// body never glows, the walls beside it light as without it.
 #[test]
 fn a_body_in_the_slice_swallows_the_sweep() {
     let (open, _) = sweep_glow(None);
     let (hidden, app) = sweep_glow(Some((24.0, 0.0)));
     let (o, h) = (regions(&open), regions(&hidden));
+    let body = app
+        .world()
+        .resource::<ListenerOverlay>()
+        .absence_cells()
+        .to_vec();
+    assert!(body.len() > 100, "{} body cells", body.len());
+    let (o_inside, h_inside) = (glow_over(&open, &body), glow_over(&hidden, &body));
     eprintln!(
         "behind {:.2} -> {:.2}, inside {:.2} -> {:.2}, west {:.2} -> {:.2}, east {:.2} -> {:.2}",
-        o.behind, h.behind, o.inside, h.inside, o.west, h.west, o.east, h.east
+        o.behind, h.behind, o_inside, h_inside, o.west, h.west, o.east, h.east
     );
     assert!(o.behind > 5.0, "the wall behind lights without the body");
-    assert!(h.behind < 0.1 * o.behind, "the wall behind stays dark");
-    assert_eq!(h.inside, 0.0, "the absorber never glows");
-    assert!(o.inside > 0.5, "the open water there shows the front");
+    assert!(h.behind < 0.2 * o.behind, "the wall behind stays dark");
+    assert_eq!(h_inside, 0.0, "the absorber never glows");
+    assert!(o_inside > 0.5, "the open water there shows the front");
     for (a, b) in [(o.west, h.west), (o.east, h.east)] {
         assert!(a > 2.0 && b > 0.5 * a, "the walls beside it still light");
     }
@@ -406,6 +411,23 @@ fn a_body_below_shows_as_a_ghost_outline_and_a_sounder_blip() {
             .iter()
             .any(|o| (25.0..=31.0).contains(o) || (55.0..=61.0).contains(o)),
         "no body blip: {offsets:?}"
+    );
+}
+
+/// Q303: there is no depth at which a close body draws nothing. 8 m below
+/// (just out of the slice, where it drew nothing before) it is an amber
+/// outline like a body further off. (20 m to the side it is outside the
+/// sounder's beam at that depth, so no blip; the beam is unit-tested.)
+#[test]
+fn a_body_just_out_of_the_slice_is_a_ghost_outline_too() {
+    let (near, floors, offsets) = ghost_run(8.0);
+    eprintln!(
+        "8 m below: {near} amber texels on the outline; floor blips {floors:?} ({offsets:?} m)"
+    );
+    assert!(near > 20, "the projected outline is lit amber: {near}");
+    assert!(
+        !offsets.iter().any(|o| (3.0..=9.0).contains(o)),
+        "outside the beam: {offsets:?}"
     );
 }
 
@@ -648,9 +670,10 @@ fn f16_to_f32(bits: u16) -> f32 {
 #[derive(Resource, Default, Clone)]
 struct ReadbackData(Arc<std::sync::Mutex<Option<Vec<u8>>>>);
 
-/// Read the phosphor display texture back (`[green, amber]` per storage
-/// cell), stepping ticks with `step` until it arrives.
-fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 2]> {
+/// Read the phosphor display texture back (`[green, amber, contact]` per
+/// storage cell: `PhosphorTexel::display`), stepping ticks with `step` until
+/// it arrives.
+fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 3]> {
     use bevy::render::gpu_readback::{Readback, ReadbackComplete};
     let image = app
         .world()
@@ -677,7 +700,8 @@ fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 2]>
                 .map(|t| {
                     let r = u16::from_le_bytes([t[0], t[1]]);
                     let g = u16::from_le_bytes([t[2], t[3]]);
-                    [f16_to_f32(r), f16_to_f32(g)]
+                    let b = u16::from_le_bytes([t[4], t[5]]);
+                    [f16_to_f32(r), f16_to_f32(g), f16_to_f32(b)]
                 })
                 .collect();
         }
@@ -689,7 +713,8 @@ fn read_display(app: &mut App, step: &mut impl FnMut(&mut App)) -> Vec<[f32; 2]>
 /// (patches every few ticks) while the window scrolls and resamples and a
 /// Sweep and a ping run, then sinks into
 /// the ghost band (amber); the GPU display texture matches the CPU reference
-/// run on the same tick inputs, within the P1-09 tolerance.
+/// run on the same tick inputs, within the P1-09 tolerance: the walls' green,
+/// the amber, and the body's outline in its own channel (Q303).
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_listener_body_matches_the_cpu_reference() {
@@ -776,7 +801,13 @@ fn gpu_listener_body_matches_the_cpu_reference() {
     let green_off = gpu
         .iter()
         .zip(tx)
-        .filter(|(g, c)| (g[0] - c.green).abs() > tol)
+        .filter(|(g, c)| (g[0] - c.wall_green()).abs() > tol)
+        .count();
+    let lit_contact = tx.iter().filter(|t| t.contact() > tol).count();
+    let contact_off = gpu
+        .iter()
+        .zip(tx)
+        .filter(|(g, c)| (g[2] - c.contact()).abs() > tol)
         .count();
     let amber_off = gpu
         .iter()
@@ -785,7 +816,8 @@ fn gpu_listener_body_matches_the_cpu_reference() {
         .count();
     eprintln!(
         "{name}: {patched} patches; peak green {peak}, {lit_green} green and {lit_amber} amber \
-         texels on the CPU; {green_off} green and {amber_off} amber texels differ"
+         texels on the CPU; {green_off} green and {amber_off} amber texels differ; \
+         {lit_contact} outline texels, {contact_off} differ"
     );
     assert!(
         patched > 10,
@@ -793,6 +825,8 @@ fn gpu_listener_body_matches_the_cpu_reference() {
     );
     assert!(lit_green > 500 && lit_amber > 10, "something to compare");
     assert!(green_off <= 10, "{green_off} green texels differ");
+    assert!(lit_contact > 20, "the body's outline glows: {lit_contact}");
+    assert!(contact_off <= 2, "{contact_off} outline texels differ");
     assert!(
         amber_off <= lit_amber / 50 + 2,
         "{amber_off} amber texels differ"
@@ -856,6 +890,7 @@ fn perf_listener_overlay() {
                 refill: i == 0,
                 bodies: &[b],
                 tuning: &tuning,
+                tick: i as u64,
                 marks: &[],
             },
             &mut m,

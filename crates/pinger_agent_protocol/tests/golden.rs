@@ -253,6 +253,7 @@ fn scope_frames_round_trip_in_observations() {
         gamma: 2.2,
         green: (0..n).map(|i| (i * 7 % 256) as u8).collect(),
         amber: (0..n).map(|i| (i % 3) as u8).collect(),
+        contact: (0..n).map(|i| (i % 5) as u8).collect(),
         png: Some(vec![0x89, b'P', b'N', b'G', 0, 1, 2]),
     };
     let resp = Response::Observation(Box::new(
@@ -280,8 +281,9 @@ fn scope_frames_round_trip_in_observations() {
         .into(),
     ));
     round_trip(&with_screenshot);
-    // Two 128² planes: 2 · 21 848 base64 characters plus a little JSON.
-    assert!(line.len() < 2 * 21_848 + 400, "{} bytes", line.len());
+    // Three 128² planes (the contact plane is only sent while a creature's
+    // outline glows): 3 · 21 848 base64 characters plus a little JSON.
+    assert!(line.len() < 3 * 21_848 + 400, "{} bytes", line.len());
 }
 
 #[test]

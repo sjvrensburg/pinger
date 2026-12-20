@@ -416,7 +416,7 @@ impl Squeeze {
         out.vignette_intensity = (t.vignette_intensity + self.vignette_add).max(0.0);
         out.green_gain *= self.dim_scale;
         out.amber_gain *= self.dim_scale;
-        out.danger_gain *= self.dim_scale;
+        out.contact_gain *= self.dim_scale;
         out.sub_intensity *= self.dim_scale;
         out.graticule_intensity *= self.dim_scale;
         out.glow_intensity *= self.dim_scale;

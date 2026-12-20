@@ -3,7 +3,8 @@
 //!
 //! # What it reads
 //! Only the **displayed** phosphor persistence of the wave window
-//! ([`PhosphorField`]: each texel's `green` and `amber`), the pose of the
+//! ([`PhosphorField`]: each texel's `green` and `amber`, and its `body` flag,
+//! which is the colour the green shows in, Q303), the pose of the
 //! [`WaveFocus`] (the sub's own position and heading, which the player knows)
 //! and the scope's layout ([`CrtTuning::view_cells`]). Never the material
 //! window, never the rest of a texel (the strike brightness `peak`, a negative
@@ -62,7 +63,8 @@
 //! observation for vision agents on the CPU backend, as the composite does
 //! with [`CrtTuning::effects_off`]: per channel the dequantised persistence
 //! through the CRT tone curve ([`crate::crt::mapping::tone`] with the
-//! [`CrtTuning`] gains), times the shipped [`Palette`]'s `screen` / `caution` in
+//! [`CrtTuning`] gains), times the shipped [`Palette`]'s `screen` / `caution`
+//! (and `contact` for a creature's outline, Q303) in
 //! linear light, added to the unlit glass (`screen_face`), clamped, sRGB-encoded. No scanlines, curvature, glow,
 //! noise or graticule. An observation with `size` = `view_cells` is the
 //! full-resolution raster (one cell per pixel). In a dive the passive ambient
@@ -273,6 +275,10 @@ pub struct ScopeObservation {
     pub green: Vec<u8>,
     /// Amber persistence, same layout.
     pub amber: Vec<u8>,
+    /// The green persistence of creatures' outlines (the contact colour on
+    /// the scope, Q303), same layout; empty while none glows. `green` holds
+    /// these pixels too.
+    pub contact: Vec<u8>,
     /// The passive ambient sweep (P2-18) as displayed, same layout: the
     /// brightness after the tone curve `[0, 1]` as a byte (max over the
     /// pixel's samples), with the beam line. Empty when not drawn
@@ -283,8 +289,8 @@ pub struct ScopeObservation {
 
 impl ScopeObservation {
     /// Build from a window of phosphor texels in toroidal storage order
-    /// (`n * n`, at `origin`), looking as `geometry` says. Reads only `green`
-    /// and `amber` of each texel.
+    /// (`n * n`, at `origin`), looking as `geometry` says. Reads only `green`,
+    /// `amber` and `body` of each texel.
     pub fn from_texels(
         tick: u64,
         n: u32,
@@ -312,9 +318,10 @@ impl ScopeObservation {
         let len = (size as usize).pow(2);
         let mut green = Vec::with_capacity(len);
         let mut amber = Vec::with_capacity(len);
+        let mut contact = Vec::with_capacity(len);
         for y in 0..size {
             for x in 0..size {
-                let (mut g, mut a) = (0.0f32, 0.0f32);
+                let (mut g, mut a, mut k) = (0.0f32, 0.0f32, 0.0f32);
                 for b in 0..s {
                     // Rows grow downwards: negate.
                     let yv = -offset(y, b);
@@ -332,11 +339,16 @@ impl ScopeObservation {
                         let t = &texels[CellCoord(cell).toroidal_index(n)];
                         g = g.max(t.green);
                         a = a.max(t.amber);
+                        k = k.max(t.contact());
                     }
                 }
                 green.push(q.quantise(g));
                 amber.push(q.quantise(a));
+                contact.push(q.quantise(k));
             }
+        }
+        if contact.iter().all(|&b| b == 0) {
+            contact.clear();
         }
         Self {
             tick,
@@ -347,6 +359,7 @@ impl ScopeObservation {
             gamma,
             green,
             amber,
+            contact,
             passive: Vec::new(),
         }
     }
@@ -493,6 +506,12 @@ impl ScopeObservation {
         self.index(x, y).map(|i| self.amber[i])
     }
 
+    /// Creature-outline byte at column `x`, row `y` (0 while none glows).
+    pub fn contact_at(&self, x: u32, y: u32) -> Option<u8> {
+        self.index(x, y)
+            .map(|i| self.contact.get(i).copied().unwrap_or(0))
+    }
+
     fn index(&self, x: u32, y: u32) -> Option<usize> {
         (x < self.size && y < self.size).then(|| (y * self.size + x) as usize)
     }
@@ -545,17 +564,28 @@ impl ScopeObservation {
         let shipped = Palette::default();
         let green = shipped.screen.color().to_linear();
         let amber = shipped.caution.color().to_linear();
+        let contact = shipped.contact.color().to_linear();
+        let tone_c = lut(crt.contact_gain);
         // The unlit glass under the phosphor, as the composite draws it
         // inside the PPI (Q270).
         let face = shipped.screen_face.color().to_linear();
         let mut out = Vec::with_capacity(self.green.len() * 3);
         for (i, (&g, &a)) in self.green.iter().zip(&self.amber).enumerate() {
             let p = self.passive.get(i).map_or(0.0, |&p| f32::from(p) / 255.0);
-            let (g, a) = (tone_g[usize::from(g)].max(p), tone_a[usize::from(a)]);
+            // A pixel whose brightest green is a creature's outline shows
+            // in the contact colour only (the composite keeps the two
+            // apart per cell).
+            let c = self.contact.get(i).copied().unwrap_or(0);
+            let wall = if c >= g { 0 } else { g };
+            let (g, a, c) = (
+                tone_g[usize::from(wall)].max(p),
+                tone_a[usize::from(a)],
+                tone_c[usize::from(c)],
+            );
             let lin = LinearRgba::rgb(
-                (g * green.red + a * amber.red + face.red).min(1.0),
-                (g * green.green + a * amber.green + face.green).min(1.0),
-                (g * green.blue + a * amber.blue + face.blue).min(1.0),
+                (g * green.red + a * amber.red + c * contact.red + face.red).min(1.0),
+                (g * green.green + a * amber.green + c * contact.green + face.green).min(1.0),
+                (g * green.blue + a * amber.blue + c * contact.blue + face.blue).min(1.0),
             );
             out.extend_from_slice(&Srgba::from(lin).to_u8_array_no_alpha());
         }
@@ -586,6 +616,7 @@ impl ScopeObservation {
             gamma: self.gamma,
             green: self.green.clone(),
             amber: self.amber.clone(),
+            contact: self.contact.clone(),
             png: png.map(|crt| self.to_png(crt)).transpose()?,
         })
     }

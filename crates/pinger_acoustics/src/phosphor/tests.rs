@@ -148,7 +148,7 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorParams, dash_below), 352);
     assert_eq!(offset_of!(PhosphorParams, _pad), 360);
 
-    assert_eq!(size_of::<PhosphorTexel>(), 32);
+    assert_eq!(size_of::<PhosphorTexel>(), 36);
     assert_eq!(offset_of!(PhosphorTexel, green), 0);
     assert_eq!(offset_of!(PhosphorTexel, amber), 4);
     assert_eq!(offset_of!(PhosphorTexel, peak), 8);
@@ -157,6 +157,7 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorTexel, ping), 20);
     assert_eq!(offset_of!(PhosphorTexel, quiet_m), 24);
     assert_eq!(offset_of!(PhosphorTexel, locked), 28);
+    assert_eq!(offset_of!(PhosphorTexel, body), 32);
 }
 
 #[test]
@@ -638,6 +639,15 @@ fn a_ping_outlines_a_body_and_its_wake_stays_dark() {
     }
     assert_eq!(texel(&g, 7, 7).peak, env * 0.35);
     assert!(3.0 * fish > 0.35 * 2.0, "a fish stands out from the water");
+    // The outline is a contact, not a wall (Q303): the display shows its
+    // glow apart from the water's.
+    let edge = texel(&g, 5, 4);
+    assert_eq!(edge.body, 1);
+    assert_eq!(edge.display(), [0.0, 0.0, edge.green]);
+    assert_eq!(g.contact_at(CellCoord::new(5, 4)), edge.green);
+    let water = texel(&g, 7, 7);
+    assert_eq!((water.body, water.contact()), (0, 0.0));
+    assert_eq!(water.display(), [water.green, 0.0, 0.0]);
     // The edge fades like the body's material: a fish's speck is brief.
     let hold = |m: MaterialId| p.slots[m as usize].lifetime;
     assert!(hold(MaterialId::Shoal) < hold(MaterialId::Absorber));
@@ -649,6 +659,9 @@ fn a_ping_outlines_a_body_and_its_wake_stays_dark() {
     mat[at(4, 4)] = Cell::WATER;
     mat[at(5, 4)] = body(MaterialId::Absorber);
     frame(&mut g, &mat, 0.0, &p);
+    // The outline it left behind keeps its colour while it glows.
+    let left = texel(&g, 3, 4);
+    assert!(left.green > 0.0 && left.body == 1, "{left:?}");
     for _ in 0..40 {
         frame(&mut g, &mat, 0.0, &p);
     }
@@ -656,6 +669,8 @@ fn a_ping_outlines_a_body_and_its_wake_stays_dark() {
     assert_eq!(g.green_at(CellCoord::new(4, 4)), 0.0);
     assert_eq!(g.green_at(CellCoord::new(5, 4)), 0.0);
     assert!(texel(&g, 6, 4).peak <= before);
+    // Once that glow has died, the flag is gone with it.
+    assert_eq!(texel(&g, 3, 4).body, 0);
 
     // The next ping outlines the body where it is now, and lights the
     // uncovered cell as its west edge.

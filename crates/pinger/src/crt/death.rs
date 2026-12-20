@@ -62,7 +62,7 @@ pub fn death_tuning_at(
             out.noise_intensity = lerp(t.noise_intensity, look.static_noise, rise);
             out.green_gain = dim(t.green_gain, k);
             out.amber_gain = dim(t.amber_gain, k);
-            out.danger_gain = dim(t.danger_gain, k);
+            out.contact_gain = dim(t.contact_gain, k);
             out.graticule_intensity = dim(t.graticule_intensity, k);
             out.glow_intensity = dim(t.glow_intensity, k);
         }
@@ -70,7 +70,7 @@ pub fn death_tuning_at(
             out.vignette_intensity = lerp(t.vignette_intensity, look.fade_vignette, k);
             out.green_gain = dim(t.green_gain, k);
             out.amber_gain = dim(t.amber_gain, k);
-            out.danger_gain = dim(t.danger_gain, k);
+            out.contact_gain = dim(t.contact_gain, k);
             out.graticule_intensity = dim(t.graticule_intensity, k);
             out.noise_intensity = dim(t.noise_intensity, k);
             out.glow_intensity = dim(t.glow_intensity, k);
@@ -84,7 +84,7 @@ pub fn death_tuning_at(
             out.graticule_intensity = dim(t.graticule_intensity, shrink);
             out.green_gain = dim(t.green_gain, fade);
             out.amber_gain = dim(t.amber_gain, fade);
-            out.danger_gain = dim(t.danger_gain, fade);
+            out.contact_gain = dim(t.contact_gain, fade);
             out.glow_intensity = dim(t.glow_intensity, fade);
         }
     }

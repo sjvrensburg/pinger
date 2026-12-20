@@ -58,7 +58,7 @@ pub fn burst_tuning(
     let dim = 1.0 - b.picture_dim.clamp(0.0, 1.0) * k;
     out.green_gain = t.green_gain * dim;
     out.amber_gain = t.amber_gain * dim;
-    out.danger_gain = t.danger_gain * dim;
+    out.contact_gain = t.contact_gain * dim;
     out
 }
 
