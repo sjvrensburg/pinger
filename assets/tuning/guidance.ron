@@ -5,6 +5,10 @@
 (
     // The fix has reached a point of the way within this, metres.
     arrive_m: 8.0,
+    // Q294: once a leg is called, a fix within this of the stretch that leads
+    // to its end (or to a point before it) is still on that stretch, metres:
+    // straying off the line does not make Moss call the stretch's start again.
+    keep_leg_m: 25.0,
     // A leg runs straight to the furthest point of the way with no rock on the
     // line, nor within this to either side of it, metres ...
     clearance_m: 2.5,

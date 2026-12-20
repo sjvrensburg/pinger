@@ -166,7 +166,17 @@ fn a_dive_opens_with_a_call_and_a_silent_sub_flies_on_it_as_it_is() {
         };
         clear_way(field, a, b, room, 1.5)
     };
-    let leg = next_leg(&layout.sub_nav, sub(&s), &waiting, None, 8.0, None, &clear).expect("a leg");
+    let leg = next_leg(
+        &layout.sub_nav,
+        sub(&s),
+        &waiting,
+        None,
+        8.0,
+        25.0,
+        None,
+        &clear,
+    )
+    .expect("a leg");
     assert_eq!(g.goal, leg.goal);
     assert_eq!(
         g.bearing_deg,

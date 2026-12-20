@@ -39,6 +39,13 @@
 //! 4. A point already called stays the leg's end while a sub at the fix
 //!    could still go straight to it, so a sight line that flickers at a
 //!    corner does not take a leg back.
+//! 5. Nor does straying off the line (Q294): while the fix is within
+//!    `keep_leg_m` of a stretch of the way that ends at the point already
+//!    called, or at one before it, the leg never ends before that stretch's
+//!    end. (Getting onto a stretch takes `arrive_m`; falling off it takes
+//!    `keep_leg_m`. Before this a sub 16 m from the point it had just
+//!    reached, and 13 m above the line to the next, was sent back to it,
+//!    and forward again from there, for three minutes.)
 //!
 //! # The call
 //!
@@ -105,6 +112,9 @@ use crate::vessel::Vessel;
 pub struct GuidanceTuning {
     /// The sub has reached a point of the way within this, metres.
     pub arrive_m: f32,
+    /// A fix within this of a stretch already called is still on it
+    /// (Q294), metres.
+    pub keep_leg_m: f32,
     /// Room a straight leg needs to either side of its line, metres.
     pub clearance_m: f32,
     /// Room it needs above and below its line, metres.
@@ -142,6 +152,7 @@ impl Default for GuidanceTuning {
     fn default() -> Self {
         Self {
             arrive_m: 8.0,
+            keep_leg_m: 25.0,
             clearance_m: 2.5,
             clearance_vertical_m: 1.5,
             sight_step_m: 1.5,
@@ -178,6 +189,7 @@ impl GuidanceTuning {
         for (name, v) in [
             ("min_call_s", self.min_call_s),
             ("close_within_m", self.close_within_m),
+            ("keep_leg_m", self.keep_leg_m),
             ("clearance_m", self.clearance_m),
             ("clearance_vertical_m", self.clearance_vertical_m),
             ("call_bright_s", self.call_bright_s),
@@ -361,9 +373,26 @@ fn between(p: TrenchPos, a: TrenchPos, b: TrenchPos, within_m: f32) -> bool {
     distance(p, foot) <= within_m
 }
 
+/// How far `p` is from the stretch `a` to `b` (its nearest point, ends
+/// included), metres.
+fn off_stretch_m(p: TrenchPos, a: TrenchPos, b: TrenchPos) -> f32 {
+    let ab = (b.x - a.x, b.y - a.y, b.z - a.z);
+    let ap = (p.x - a.x, p.y - a.y, p.z - a.z);
+    let len_sq = ab.0 * ab.0 + ab.1 * ab.1 + ab.2 * ab.2;
+    if len_sq < 1e-6 {
+        return distance(p, a);
+    }
+    let t = ((ap.0 * ab.0 + ap.1 * ab.1 + ap.2 * ab.2) / len_sq).clamp(0.0, 1.0);
+    distance(
+        p,
+        TrenchPos::new(a.x + ab.0 * t, a.y + ab.1 * t, a.z + ab.2 * t),
+    )
+}
+
 /// The current leg for a sub at `sub`: see the [module docs](self).
 /// `recorders` are the waiting ones, in index order. `held` is the end of
-/// the leg already called, if any. `clear(a, b, wide)` says whether the sub
+/// the leg already called, if any, and `keep_m` how far the sub may stray
+/// from a stretch that leads to it. `clear(a, b, wide)` says whether the sub
 /// can go straight from `a` to `b` (`wide`: with room to either side).
 /// `None` when there is nowhere to send the sub (no recorder waits and the
 /// sector has no buoy).
@@ -373,6 +402,7 @@ pub fn next_leg(
     recorders: &[TrenchPos],
     buoy: Option<TrenchPos>,
     arrive_m: f32,
+    keep_m: f32,
     held: Option<TrenchPos>,
     clear: &dyn Fn(TrenchPos, TrenchPos, bool) -> bool,
 ) -> Option<Leg> {
@@ -387,7 +417,16 @@ pub fn next_leg(
         Some((points, _)) => (points, GuidanceGoal::Recorder),
         None => (way(nav, sub, buoy?).0, GuidanceGoal::Buoy),
     };
-    let mut at = 0;
+    let held_at = held.and_then(|h| points.iter().position(|&p| p == h));
+    // Q294: still on a stretch that leads to the point already called (or
+    // to one before it): never back to that stretch's start.
+    let mut at = held_at
+        .and_then(|k| {
+            (1..=k)
+                .rev()
+                .find(|&j| off_stretch_m(sub, points[j - 1], points[j]) <= keep_m)
+        })
+        .unwrap_or(0);
     while at + 1 < points.len() {
         let (here, next) = (points[at], points[at + 1]);
         let reached = distance(sub, here) <= arrive_m;
@@ -403,7 +442,7 @@ pub fn next_leg(
     // A point already called stays called while the sub can still go
     // straight to it: a sight line that flickers at a corner does not make
     // Moss take a leg back.
-    if let Some(k) = held.and_then(|h| points.iter().position(|&p| p == h))
+    if let Some(k) = held_at
         && k > at
         && clear(sub, points[k], false)
     {
@@ -669,6 +708,7 @@ pub(super) fn derive_guidance(
                 &waiting,
                 recorders.buoy,
                 tuning.arrive_m,
+                tuning.keep_leg_m,
                 guidance.fix.as_ref().map(|f| f.target.pos),
                 &clear,
             )
@@ -766,18 +806,45 @@ mod tests {
         let g = corridor();
         // Past the first node, heading north: the corner is next, not the
         // recorder behind the rock to the north-east.
-        let leg =
-            next_leg(&g, p(0.0, 20.0, 3000.0), &[SITE], None, 8.0, None, &walls).expect("a leg");
+        let leg = next_leg(
+            &g,
+            p(0.0, 20.0, 3000.0),
+            &[SITE],
+            None,
+            8.0,
+            25.0,
+            None,
+            &walls,
+        )
+        .expect("a leg");
         assert_eq!(leg.goal, GuidanceGoal::Waypoint);
         assert_eq!(leg.pos, p(0.0, 100.0, 3000.0));
         // Round the corner the east arm is open all the way: the recorder
         // itself, not the node in front of it.
-        let leg =
-            next_leg(&g, p(1.0, 99.0, 3000.0), &[SITE], None, 8.0, None, &walls).expect("a leg");
+        let leg = next_leg(
+            &g,
+            p(1.0, 99.0, 3000.0),
+            &[SITE],
+            None,
+            8.0,
+            25.0,
+            None,
+            &walls,
+        )
+        .expect("a leg");
         assert_eq!((leg.goal, leg.pos), (GuidanceGoal::Recorder, SITE));
         // In open water the leg is the goal, from anywhere.
-        let leg =
-            next_leg(&g, p(0.0, 20.0, 3000.0), &[SITE], None, 8.0, None, &open).expect("a leg");
+        let leg = next_leg(
+            &g,
+            p(0.0, 20.0, 3000.0),
+            &[SITE],
+            None,
+            8.0,
+            25.0,
+            None,
+            &open,
+        )
+        .expect("a leg");
         assert_eq!((leg.goal, leg.pos), (GuidanceGoal::Recorder, SITE));
     }
 
@@ -790,13 +857,43 @@ mod tests {
         let far = [p(100.0, 108.0, 3000.0)];
         let (a, b) = (p(0.0, 0.0, 3000.0), p(0.0, 100.0, 3000.0));
         // 30 m up the north arm: nearest `a`, but on the way to `b`.
-        let leg = next_leg(&g, p(2.0, 30.0, 3000.0), &far, None, 8.0, None, &blind).expect("leg");
+        let leg = next_leg(
+            &g,
+            p(2.0, 30.0, 3000.0),
+            &far,
+            None,
+            8.0,
+            25.0,
+            None,
+            &blind,
+        )
+        .expect("leg");
         assert_eq!(leg.pos, b);
         // Short of `a` (south of it): `a` first.
-        let leg = next_leg(&g, p(0.0, -20.0, 3000.0), &far, None, 8.0, None, &blind).expect("leg");
+        let leg = next_leg(
+            &g,
+            p(0.0, -20.0, 3000.0),
+            &far,
+            None,
+            8.0,
+            25.0,
+            None,
+            &blind,
+        )
+        .expect("leg");
         assert_eq!(leg.pos, a);
         // Level with the stretch but 20 m off it: not on it.
-        let leg = next_leg(&g, p(20.0, 30.0, 3000.0), &far, None, 8.0, None, &blind).expect("leg");
+        let leg = next_leg(
+            &g,
+            p(20.0, 30.0, 3000.0),
+            &far,
+            None,
+            8.0,
+            25.0,
+            None,
+            &blind,
+        )
+        .expect("leg");
         assert_eq!(leg.pos, a);
     }
 
@@ -809,14 +906,56 @@ mod tests {
         // either side of it.
         let sub = p(4.0, 96.0, 3000.0);
         assert!(walls(sub, c, false) && !walls(sub, c, true));
-        let fresh = next_leg(&g, sub, &far, None, 3.0, None, &walls).expect("a leg");
+        let fresh = next_leg(&g, sub, &far, None, 3.0, 25.0, None, &walls).expect("a leg");
         assert_eq!(fresh.pos, b, "not called yet: the corner first");
-        let held = next_leg(&g, sub, &far, None, 3.0, Some(c), &walls).expect("a leg");
+        let held = next_leg(&g, sub, &far, None, 3.0, 25.0, Some(c), &walls).expect("a leg");
         assert_eq!(held.pos, c, "already called: kept");
         // Back down the north arm `c` is behind rock: the leg goes back.
-        let back =
-            next_leg(&g, p(0.0, 60.0, 3000.0), &far, None, 3.0, Some(c), &walls).expect("a leg");
+        let back = next_leg(
+            &g,
+            p(0.0, 60.0, 3000.0),
+            &far,
+            None,
+            3.0,
+            25.0,
+            Some(c),
+            &walls,
+        )
+        .expect("a leg");
         assert_eq!(back.pos, b);
+    }
+
+    #[test]
+    fn straying_off_a_called_leg_does_not_take_it_back() {
+        // Q294. No sight line helps (a way that climbs out of sight).
+        let blind = |_: TrenchPos, _: TrenchPos, _: bool| false;
+        let g = corridor();
+        let far = [p(100.0, 108.0, 3000.0)];
+        let (a, b) = (p(0.0, 0.0, 3000.0), p(0.0, 100.0, 3000.0));
+        // The fix reached `a`, and `b` was called. The next fix is 10 m up
+        // the arm but 13 m above its line and 5 m to the side: more than
+        // `arrive_m` off the stretch, well within `keep_leg_m`.
+        let strayed = p(5.0, 10.0, 2987.0);
+        let fresh = next_leg(&g, strayed, &far, None, 8.0, 25.0, None, &blind).expect("leg");
+        assert_eq!(fresh.pos, a, "never called: `a` first, as before");
+        let kept = next_leg(&g, strayed, &far, None, 8.0, 25.0, Some(b), &blind).expect("leg");
+        assert_eq!(kept.pos, b, "called and still near the stretch: kept");
+        // Hanging back beside `a` (behind it along the stretch) is the same.
+        let beside = p(-12.0, -6.0, 2990.0);
+        let kept = next_leg(&g, beside, &far, None, 8.0, 25.0, Some(b), &blind).expect("leg");
+        assert_eq!(kept.pos, b);
+        // 40 m off the stretch the sub has left it: back to `a`.
+        let gone = p(40.0, 30.0, 3000.0);
+        let back = next_leg(&g, gone, &far, None, 8.0, 25.0, Some(b), &blind).expect("leg");
+        assert_eq!(back.pos, a);
+        // A later point was called (the corner `b` is behind): near the
+        // first stretch the leg is at least `b`, not `a`.
+        let c = p(100.0, 100.0, 3000.0);
+        let kept = next_leg(&g, strayed, &far, None, 8.0, 25.0, Some(c), &blind).expect("leg");
+        assert_eq!(kept.pos, b);
+        // With nothing to keep (keep_leg_m 0) the old rule stands.
+        let old = next_leg(&g, strayed, &far, None, 8.0, 0.0, Some(b), &blind).expect("leg");
+        assert_eq!(old.pos, a);
     }
 
     #[test]
@@ -826,12 +965,12 @@ mod tests {
         // As the crow flies `far` is nearer the sub (71 m against 150 m by
         // the corridor), but `near` is 51 m by the way.
         let near = p(0.0, -1.0, 3000.0);
-        let leg = next_leg(&g, sub, &[SITE, near], None, 8.0, None, &walls).expect("a leg");
+        let leg = next_leg(&g, sub, &[SITE, near], None, 8.0, 25.0, None, &walls).expect("a leg");
         assert_eq!(leg.pos, near, "the shorter way");
         let buoy = p(-5.0, 100.0, 2995.0);
-        let leg = next_leg(&g, sub, &[], Some(buoy), 8.0, None, &walls).expect("a leg");
+        let leg = next_leg(&g, sub, &[], Some(buoy), 8.0, 25.0, None, &walls).expect("a leg");
         assert_eq!((leg.goal, leg.pos), (GuidanceGoal::Buoy, buoy));
-        assert_eq!(next_leg(&g, sub, &[], None, 8.0, None, &walls), None);
+        assert_eq!(next_leg(&g, sub, &[], None, 8.0, 25.0, None, &walls), None);
     }
 
     #[test]
@@ -842,6 +981,7 @@ mod tests {
             &[SITE],
             None,
             8.0,
+            25.0,
             None,
             &walls,
         );
