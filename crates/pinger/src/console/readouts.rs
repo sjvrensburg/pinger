@@ -1530,5 +1530,11 @@ mod tests {
         );
         let everything = texts(&all(&l, &d, &c));
         assert!(everything.iter().any(|s| s == "< BACK TO CONSOLE"));
+        // Q298: a voiced line is the tile's subtitle too, in place of the call.
+        let mut d = data(&hud);
+        d.comms.said = Some("CAREFUL...".into());
+        let t = texts(&slot_draws(l.slot(Instrument::Comms), false, &d, &c));
+        assert!(t.iter().any(|s| s == "CAREFUL..."), "{t:?}");
+        assert!(!t.iter().any(|s| s.starts_with("Head north-east")));
     }
 }

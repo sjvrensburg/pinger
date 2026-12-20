@@ -637,11 +637,19 @@ pub fn tile(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
                         c.dim,
                         Align::Left,
                     ));
-                    let (text, colour) = match (&cm.call, cm.link) {
+                    // As on the panel: while Moss says a voiced line it is
+                    // the subtitle, in place of the call (Q298: with the
+                    // sonar up large the tile is where his words are read).
+                    let (text, colour) = match (cm.said.as_ref().or(cm.call.as_ref()), cm.link) {
                         (_, false) => (cm.fix.clone(), c.caution),
-                        (Some(call), true) => {
-                            (call.clone(), if cm.fresh { c.contact } else { c.screen })
-                        }
+                        (Some(call), true) => (
+                            call.clone(),
+                            if cm.fresh || cm.said.is_some() {
+                                c.contact
+                            } else {
+                                c.screen
+                            },
+                        ),
                         (None, true) => (String::new(), c.screen),
                     };
                     out.push(Draw::Text {
