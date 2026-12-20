@@ -25,10 +25,10 @@
 use std::collections::BTreeSet;
 
 use pinger::agent::{AgentSession, SessionConfig, SessionMode};
-use pinger::perception::Guidance;
 use pinger::perception::guidance::{
-    Clearance, bearing_deg, clear_way, compass_name, compass_point_deg, next_leg,
+    Clearance, TurnBackCause, bearing_deg, clear_way, compass_name, compass_point_deg, next_leg,
 };
+use pinger::perception::{Guidance, MossComms};
 use pinger::recorders::RecorderState;
 use pinger::trench::SectorLayout;
 use pinger_agent_protocol::{
@@ -506,6 +506,8 @@ fn guidance_is_fair_and_deterministic() {
         // `down_m`).
         "buoy_mark",
         "down_m",
+        // Q300: whether he has turned the legs to the buoy.
+        "turn_back",
     ]
     .into_iter()
     .map(String::from)
@@ -519,6 +521,79 @@ fn guidance_is_fair_and_deterministic() {
         .map(String::from)
         .collect();
     assert_eq!(mark_keys, mark_want);
+}
+
+/// Q300 (the lead's third dive: with one recorder aboard and five minutes of
+/// air Moss said "return to the buoy" while his legs led to the next
+/// recorder, and the sub followed them away from it). The legs lead to
+/// recorders while the air covers the way to the buoy with room to spare;
+/// once it only just does, Moss says so and they lead to the buoy, recorders
+/// waiting or not.
+#[test]
+fn moss_turns_the_legs_to_the_buoy_when_the_air_just_covers_the_way() {
+    // Air for 400 s in place of 1200, over the B recorder: the buoy is some
+    // 230 m off as the crow flies.
+    let mut s = dive_at(7, OVER_B, &[("resources", "(o2_use_pct_per_min: 15.0)")]);
+    s.step(5);
+    let opened = guidance(&s);
+    assert_eq!(opened.goal, GuidanceGoal::Recorder, "{opened:?}");
+    assert!(!opened.turn_back);
+    let buoy = s.oracle().expect("oracle").buoy.expect("a buoy");
+    let straight =
+        pinger_fauna::nav::distance(sub(&s), TrenchPos::new(buoy.x_m, buoy.y_m, buoy.z_m));
+    let o2 = |s: &AgentSession| s.observe().hud.expect("hud").o2_pct;
+    let mut turned = None;
+    for second in 1..=300 {
+        s.step(HZ);
+        if guidance(&s).turn_back {
+            turned = Some(second);
+            break;
+        }
+        assert_eq!(guidance(&s).goal, GuidanceGoal::Recorder, "{second} s in");
+    }
+    let turned = turned.expect("Moss turned the legs within 300 s");
+    // The air left at the turn covers the way at 1 m/s with a quarter to
+    // spare and 20 s for the dock (guidance.ron): no less than the straight
+    // line would take, no more than twice it.
+    let left_s = o2(&s) / 15.0 * 60.0;
+    assert!(
+        (straight * 1.25 + 15.0..=2.0 * straight * 1.25 + 25.0).contains(&left_s),
+        "{left_s} s of air left at the turn, {turned} s in; the buoy {straight} m off"
+    );
+    let g = guidance(&s);
+    assert!(g.turn_back);
+    assert_ne!(g.goal, GuidanceGoal::Recorder, "{g:?}");
+    assert!(g.leg > opened.leg, "a new leg: {g:?}");
+    // The leg now runs along the way to the buoy, though all three
+    // recorders wait.
+    let world = s.world();
+    let waiting = world
+        .resource::<RecorderState>()
+        .recorders
+        .iter()
+        .filter(|r| r.waiting())
+        .count();
+    assert_eq!(waiting, 3);
+    let turn = world.resource::<Guidance>().turn_back.expect("the turn");
+    assert_eq!(turn.cause, TurnBackCause::Air);
+    let said: Vec<String> = world
+        .resource::<MossComms>()
+        .said
+        .iter()
+        .map(|(_, line)| {
+            pinger::flow::GameText::default().moss.lines[*line]
+                .id
+                .clone()
+        })
+        .collect();
+    assert!(said.contains(&"turn_back".to_string()), "{said:?}");
+    // Once turned, always turned: the legs go on to the buoy.
+    s.step(20 * HZ);
+    let later = guidance(&s);
+    assert!(
+        later.turn_back && later.goal != GuidanceGoal::Recorder,
+        "{later:?}"
+    );
 }
 
 /// Q301 (the lead's third dive: the buoy hung 171 m from the start in a

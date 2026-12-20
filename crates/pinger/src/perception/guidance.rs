@@ -75,6 +75,25 @@
 //! nothing updates and no fix is taken: `link` is false, and the mark is
 //! not drawn.
 //!
+//! # The turn for the buoy (Q300)
+//!
+//! Moss sends the sub to the buoy when its air only just covers the way
+//! ([`Guidance::turn`]). He measures the way from the last fix to the buoy
+//! through the passages, reckons it at `turn_back_speed_mps` with
+//! `turn_back_margin` and `turn_back_reserve_s` to spare
+//! ([`GuidanceTuning::air_needed_s`]), and compares it with the air left
+//! (the O2 gauge over `resources.ron` `o2_use_pct_per_min`). So the call
+//! comes early when the buoy is far and late when it is near, and at the
+//! latest when the oxygen alarm goes critical. From then on, for the rest
+//! of the dive, the legs lead to the buoy whatever recorders wait
+//! ([`TurnBack`]). Only while the link is up: a sub in a dropout gets the
+//! call when the link returns.
+//!
+//! (On the lead's third dive the legs led to the buoy only once no
+//! recorder waited. With one aboard and five minutes of air Moss said
+//! "return to the buoy" twice while his legs led to the next recorder, and
+//! the sub followed them from 172 m to 301 m from the buoy.)
+//!
 //! # The buoy's mark (Q301)
 //!
 //! Besides the leg, the surface says where the **buoy** hangs
@@ -107,6 +126,7 @@ use pinger_agent_protocol::{BuoyBearing, GuidanceFrame, GuidanceGoal};
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{DensityField, Emission, EmissionKind, TrenchPos};
 use pinger_fauna::nav::{NavGraph, distance};
+use pinger_vessel::ResourceTuning;
 use serde::{Deserialize, Serialize};
 
 use super::thermocline::CommsDropout;
@@ -158,6 +178,12 @@ pub struct GuidanceTuning {
     pub rim_inset: f32,
     /// Seconds a new call's text stays bright.
     pub call_bright_s: f32,
+    /// Q300: the speed Moss reckons the way to the buoy at, m/s (> 0).
+    pub turn_back_speed_mps: f32,
+    /// ... times this to spare (>= 1) ...
+    pub turn_back_margin: f32,
+    /// ... plus this for the dock itself, seconds.
+    pub turn_back_reserve_s: f32,
 }
 
 impl Default for GuidanceTuning {
@@ -178,6 +204,9 @@ impl Default for GuidanceTuning {
             marker_size: 0.022,
             rim_inset: 0.05,
             call_bright_s: 6.0,
+            turn_back_speed_mps: 1.0,
+            turn_back_margin: 1.25,
+            turn_back_reserve_s: 20.0,
         }
     }
 }
@@ -192,6 +221,7 @@ impl GuidanceTuning {
             ("close_round_m", self.close_round_m),
             ("height_round_m", self.height_round_m),
             ("marker_size", self.marker_size),
+            ("turn_back_speed_mps", self.turn_back_speed_mps),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -206,6 +236,7 @@ impl GuidanceTuning {
             ("clearance_vertical_m", self.clearance_vertical_m),
             ("call_bright_s", self.call_bright_s),
             ("stale_s", self.stale_s),
+            ("turn_back_reserve_s", self.turn_back_reserve_s),
         ] {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} {v} must be >= 0"));
@@ -217,10 +248,22 @@ impl GuidanceTuning {
                 self.compass_points
             ));
         }
+        if !(self.turn_back_margin.is_finite() && self.turn_back_margin >= 1.0) {
+            return Err(format!(
+                "turn_back_margin {} must be >= 1",
+                self.turn_back_margin
+            ));
+        }
         if !(0.0..0.5).contains(&self.rim_inset) {
             return Err(format!("rim_inset {} must be in [0, 0.5)", self.rim_inset));
         }
         Ok(())
+    }
+
+    /// Q300: the air a sub needs for a way of `way_m` to the buoy, seconds.
+    pub fn air_needed_s(&self, way_m: f32) -> f32 {
+        way_m / self.turn_back_speed_mps.max(1e-3) * self.turn_back_margin
+            + self.turn_back_reserve_s
     }
 
     /// `min_call_s` in ticks.
@@ -577,6 +620,7 @@ impl GuidanceFix {
             call: self.call.clone(),
             call_tick: self.call_tick,
             buoy_mark: None,
+            turn_back: false,
         }
     }
 
@@ -584,6 +628,33 @@ impl GuidanceFix {
     pub fn fix_age_s(&self, tick: u64) -> f32 {
         tick.saturating_sub(self.fix_tick) as f32 / FIXED_TICK_HZ as f32
     }
+}
+
+/// The sub's air, as the surface reads it over the link (Q300).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AirLeft {
+    /// Seconds of oxygen left at the rate it is used.
+    pub left_s: f32,
+    /// The oxygen alarm is critical.
+    pub critical: bool,
+}
+
+/// Why Moss turned the legs to the buoy (Q300).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnBackCause {
+    /// The air left only just covers the way.
+    Air,
+    /// The oxygen alarm went critical first (the buoy is near).
+    Critical,
+}
+
+/// Moss turned the legs to the buoy (Q300): for the rest of the dive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnBack {
+    /// The tick he did.
+    pub tick: u64,
+    /// Why.
+    pub cause: TurnBackCause,
 }
 
 /// Where the buoy hangs, read from a fix (Q301): the scope's ring mark. See
@@ -651,6 +722,8 @@ pub struct Guidance {
     /// Where the buoy hangs, from the last fix (Q301); `None` outside a
     /// dive, before the first fix and in a sector without a buoy.
     pub buoy: Option<BuoyMark>,
+    /// Moss turned the legs to the buoy (Q300); `None` until he does.
+    pub turn_back: Option<TurnBack>,
 }
 
 impl Guidance {
@@ -659,8 +732,37 @@ impl Guidance {
     pub fn frame(&self) -> Option<GuidanceFrame> {
         self.fix.as_ref().map(|f| GuidanceFrame {
             buoy_mark: self.buoy.as_ref().map(BuoyMark::frame),
+            turn_back: self.turn_back.is_some(),
             ..f.frame()
         })
+    }
+
+    /// One fixed tick of the turn for the buoy (Q300): `way_m` is the way
+    /// from the [fix](Self::sub_fix) to the buoy through the passages
+    /// (`None`: no fix or no buoy). Once turned, always turned. Returns
+    /// whether the legs lead to the buoy.
+    pub fn turn(
+        &mut self,
+        air: Option<AirLeft>,
+        way_m: Option<f32>,
+        link: bool,
+        tick: u64,
+        tuning: &GuidanceTuning,
+    ) -> bool {
+        if self.turn_back.is_none()
+            && link
+            && let (Some(air), Some(way_m)) = (air, way_m)
+        {
+            let cause = if air.left_s <= tuning.air_needed_s(way_m) {
+                Some(TurnBackCause::Air)
+            } else if air.critical {
+                Some(TurnBackCause::Critical)
+            } else {
+                None
+            };
+            self.turn_back = cause.map(|cause| TurnBack { tick, cause });
+        }
+        self.turn_back.is_some()
     }
 
     /// One fixed tick of the buoy's mark (Q301): read again from the
@@ -738,6 +840,7 @@ pub(super) fn derive_guidance(
     layout: Option<Res<SectorLayout>>,
     recorders: Option<Res<RecorderState>>,
     dropout: Res<CommsDropout>,
+    resources: Option<Res<Tuned<ResourceTuning>>>,
     vessels: Query<&Vessel>,
     mut sounds: MessageReader<SoundEmitted>,
     mut guidance: ResMut<Guidance>,
@@ -758,7 +861,7 @@ pub(super) fn derive_guidance(
         return;
     };
     let sub = vessel.state.pos;
-    let waiting: Vec<TrenchPos> = recorders
+    let mut waiting: Vec<TrenchPos> = recorders
         .recorders
         .iter()
         .filter(|r| r.waiting())
@@ -784,6 +887,19 @@ pub(super) fn derive_guidance(
     next.waiting = Some(waiting.len());
     if link && (next.sub_fix.is_none() || pinged || recovered) {
         next.fix_sub(sub, tick.0);
+    }
+    // Q300: once the air only just covers the way to the buoy, the legs
+    // lead there whatever recorders wait.
+    let air = resources.as_deref().map(|r| AirLeft {
+        left_s: vessel.resources.o2_pct as f32 / r.o2_use_pct_per_min.max(1e-6) * 60.0,
+        critical: vessel.resources.o2_pct as f32 <= r.oxygen_alarms.critical,
+    });
+    let way_m = next
+        .sub_fix
+        .zip(recorders.buoy)
+        .map(|(fix, buoy)| way(&layout.sub_nav, fix.pos, buoy).1);
+    if next.turn(air, way_m, link, tick.0, &tuning) {
+        waiting.clear();
     }
     let leg = link
         .then(|| {
@@ -875,6 +991,48 @@ mod tests {
         y: 100.0,
         z: 3004.0,
     };
+
+    /// Q300: Moss turns the legs to the buoy when the air left only just
+    /// covers the way, at the latest when the oxygen goes critical, only
+    /// with the link up, and for good.
+    #[test]
+    fn the_legs_turn_to_the_buoy_when_the_air_just_covers_the_way() {
+        let t = GuidanceTuning::default();
+        // 200 m at 1 m/s, a quarter to spare, 20 s for the dock.
+        assert_eq!(t.air_needed_s(200.0), 270.0);
+        let air = |left_s: f32, critical: bool| Some(AirLeft { left_s, critical });
+        let mut g = Guidance::default();
+        assert!(!g.turn(air(271.0, false), Some(200.0), true, 10, &t));
+        assert!(!g.turn(air(100.0, false), None, true, 11, &t), "no buoy");
+        assert!(!g.turn(None, Some(200.0), true, 12, &t), "no gauges");
+        assert!(
+            !g.turn(air(100.0, true), Some(200.0), false, 13, &t),
+            "no link"
+        );
+        assert_eq!(g.turn_back, None);
+        assert!(g.turn(air(270.0, false), Some(200.0), true, 14, &t));
+        let turned = TurnBack {
+            tick: 14,
+            cause: TurnBackCause::Air,
+        };
+        assert_eq!(g.turn_back, Some(turned));
+        // For good: a shorter way or the link down does not take it back.
+        assert!(g.turn(air(269.0, false), Some(10.0), true, 15, &t));
+        assert!(g.turn(air(268.0, true), Some(10.0), false, 16, &t));
+        assert_eq!(g.turn_back, Some(turned));
+        assert!(g.frame().is_none(), "no call yet, no frame");
+        // Near the buoy the critical alarm comes first.
+        let mut g = Guidance::default();
+        assert!(!g.turn(air(181.0, false), Some(40.0), true, 20, &t));
+        assert!(g.turn(air(180.0, true), Some(40.0), true, 21, &t));
+        assert_eq!(
+            g.turn_back,
+            Some(TurnBack {
+                tick: 21,
+                cause: TurnBackCause::Critical
+            })
+        );
+    }
 
     /// Q301: the buoy's mark is read straight from the fix, rounded like a
     /// call, refreshed on a new fix and held while the link is down.

@@ -33,3 +33,8 @@ Q295 and Q296 (the lead's watch of the demo dive, 2026-12-20): `render-q295-q296
 `out/moss-q295/`; `render-q295-q296-clips.sh` renders their clips and bakes takes and clips (`MOSS_IDS="a b"` limits
 it to some lines). **Standing rule (Q296): a line in which Moss asks the pilot to go quiet is whispered with
 urgency** (`moss_whisper`, pauses of a quarter second or less), never spoken aloud.
+
+Q300 and Q304 (the lead's third dive, 2026-12-20): `render-q300-q304.py` writes the turn for the buoy
+(`turn_back`), the two reworded air lines (`air_warning`, `air_critical`) and the three whispered "something hit
+you" lines (`struck_1`..`3`) to `out/moss-q300/`; `render-q300-q304-clips.sh` renders their clips and bakes takes
+and clips.

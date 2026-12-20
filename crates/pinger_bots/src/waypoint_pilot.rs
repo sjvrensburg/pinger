@@ -1130,12 +1130,13 @@ impl WaypointPilot {
             if !slow {
                 return rest;
             }
-            // At the buoy with part of the contract the dock waits for the
-            // arm to hook the line (Q242).
-            let hook = task == LegTask::Extract && cargo.recorders_aboard > 0 && !cargo.dock_ready;
+            // At the buoy with less than the contract (or nothing, Q302:
+            // Moss turns the legs there when the air runs short, Q300) the
+            // dock waits for the arm to hook the line (Q242).
+            let hook = task == LegTask::Extract && !cargo.dock_ready;
             let start = hook || (task == LegTask::Recover && cargo.arm != ArmLamp::Working);
             if hook {
-                self.note("at the buoy with part of the contract: hooking the line");
+                self.note("at the buoy with less than the contract: hooking the line");
             } else if start {
                 self.note("recorder in reach: working the arm");
             }
@@ -1637,19 +1638,21 @@ mod tests {
             docking_pct: Some(40),
             ..Default::default()
         };
-        // Part of the contract and the dock not ready: the arm hooks the
-        // buoy's line (Q242).
-        let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
-        let waiting = CargoFrame {
-            dock_ready: false,
-            docking_pct: None,
-            ..dock(1)
-        };
-        p.act(&obs(0.0, waiting));
-        let out = p.act(&obs(0.5, waiting));
-        let cmd = command(&out);
-        assert_eq!(cmd.actions, vec![PilotAction::Manipulator], "{cmd:?}");
-        assert!(at_rest(cmd), "{cmd:?}");
+        // Part of the contract (Q242) or nothing at all (Q302) and the dock
+        // not ready: the arm hooks the buoy's line.
+        for aboard in [1, 0] {
+            let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
+            let waiting = CargoFrame {
+                dock_ready: false,
+                docking_pct: None,
+                ..dock(aboard)
+            };
+            p.act(&obs(0.0, waiting));
+            let out = p.act(&obs(0.5, waiting));
+            let cmd = command(&out);
+            assert_eq!(cmd.actions, vec![PilotAction::Manipulator], "{cmd:?}");
+            assert!(at_rest(cmd), "{cmd:?}");
+        }
         for (aboard, met) in [(3, true), (1, false)] {
             let mut p = pilot(vec![leg(0.0, Some(LegTask::Extract))]);
             p.act(&obs(0.0, dock(aboard)));

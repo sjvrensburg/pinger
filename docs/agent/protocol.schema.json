@@ -1170,6 +1170,11 @@
           "description": "The acoustic link is up. While it is down (after a thermocline\ncrossing) no fix is taken and no leg is called.",
           "type": "boolean",
           "default": false
+        },
+        "turn_back": {
+          "description": "Moss has turned the legs to the buoy (Q300): the sub's air only\njust covers the way there (or the oxygen alarm went critical), and\nfrom then on the legs lead to the buoy whatever recorders wait.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

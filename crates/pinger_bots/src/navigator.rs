@@ -1147,6 +1147,8 @@ mod tests {
             down_m: None,
             fix_tick,
             link: true,
+            buoy_mark: None,
+            turn_back: false,
             call: format!("LEG {leg}"),
             call_tick: fix_tick,
         }

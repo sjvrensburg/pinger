@@ -372,6 +372,10 @@ pub struct GuidanceFrame {
     /// cockpit's second rim mark, a ring. Absent in a sector without a buoy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buoy_mark: Option<BuoyBearing>,
+    /// Moss has turned the legs to the buoy (Q300): the sub's air only
+    /// just covers the way there (or the oxygen alarm went critical), and
+    /// from then on the legs lead to the buoy whatever recorders wait.
+    pub turn_back: bool,
 }
 
 /// The buoy's rim mark (Q301): which way the extraction buoy hangs and

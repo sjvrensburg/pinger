@@ -13,11 +13,13 @@
 //! | [`MossTrigger::LinkBack`] | the comms link returning ([`CommsDropout`] ending) |
 //! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue that is not from above |
 //! | [`MossTrigger::Strike`] | a damaging impact within `strike_after_warning_s` of a heard warning |
+//! | [`MossTrigger::Struck`] | a damaging impact felt harder than the sub was moving, by `struck_over_tenths_mps` or more: something hit the sub (Q304). Whispered, like every call to go quiet |
 //! | [`MossTrigger::Latcher`] | a heard `latcher.scrape` cue (a Latcher scrapes only while attached) |
-//! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike says more. Several lines, by [`Mood`] (Q295) |
+//! | [`MossTrigger::Bump`] | any hull impact felt (the impact lamp), unless a strike or a [`MossTrigger::Struck`] says more. Several lines, by [`Mood`] (Q295) |
 //! | [`MossTrigger::AirHalf`] | the O2 gauge falling to `air_half_pct` (Q285) |
 //! | [`MossTrigger::AirWarning`] | an O2 alarm lighting (warning or worse, Q285) |
 //! | [`MossTrigger::AirCritical`] | an O2 alarm reaching critical (Q285) |
+//! | [`MossTrigger::TurnBack`] | the air left only just covering the way to the buoy: Moss turns the legs there (Q300, [`Guidance::turn`]) |
 //! | [`MossTrigger::Co2Warning`] | CO2 warning: check the scrubber |
 //! | [`MossTrigger::Co2Critical`] | critical CO2: scrubber on and return |
 //! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
@@ -26,6 +28,19 @@
 //! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
+//!
+//! # Struck, not bumped (Q304)
+//! The Listener's first bite comes before its warning, so it is no
+//! [`MossTrigger::Strike`]; and it feels like a ram at 4 m/s
+//! (`listener_body.ron` `contact_feel_speed_mps`) whatever the sub was
+//! doing. On the lead's third dive the sub sat still, was bitten, and Moss
+//! said "DAMMIT, PILOT!", a remark for bumping rock. A hit into rock is
+//! never felt harder than the sub was moving, so a damaging hit felt
+//! `struck_over_tenths_mps` or more above the speed gauge of the tick
+//! before is something hitting the sub: Moss whispers one of the
+//! [`MossTrigger::Struck`] lines, and no bump remark. A sub bitten at
+//! nearly full speed still gets the bump remark: from the gauges the two
+//! look the same.
 //!
 //! # Variants, mood and the cool-off (Q295)
 //! A trigger may have several lines. Of those that may be said, the one
@@ -56,7 +71,7 @@ use serde::Deserialize;
 
 use pinger_vessel::Severity;
 
-use super::guidance::Guidance;
+use super::guidance::{Guidance, TurnBackCause};
 use super::hearing::{Elevation, HearingState};
 use super::hud::{HudState, SwitchLamp, WarningKind};
 use super::impact::{ImpactObservation, ImpactSeverity};
@@ -80,6 +95,9 @@ pub enum MossTrigger {
     ListenerWarning,
     /// A hit that hurt soon after a heard warning.
     Strike,
+    /// A hit that hurt, felt harder than the sub was moving: something hit
+    /// the sub (Q304).
+    Struck,
     /// A Latcher's scrape was heard.
     Latcher,
     /// The hull hit something (Q286: Moss reacts to bumps).
@@ -90,6 +108,9 @@ pub enum MossTrigger {
     AirWarning,
     /// An O2 alarm went critical.
     AirCritical,
+    /// The air only just covers the way to the buoy, and the legs now lead
+    /// there (Q300).
+    TurnBack,
     /// The CO2 alarm lit: check the scrubber, not the oxygen supply.
     Co2Warning,
     /// The CO2 alarm went critical.
@@ -194,6 +215,10 @@ pub struct MossLines {
     /// Q295: the hull gauge below which the mood is dire, percent.
     #[serde(default = "default_dire_hull_pct")]
     pub dire_hull_pct: u32,
+    /// Q304: a damaging hit felt this much harder than the sub was moving
+    /// is [`MossTrigger::Struck`], tenths of a m/s.
+    #[serde(default = "default_struck_over_tenths_mps")]
+    pub struck_over_tenths_mps: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
     /// Silent idle loops between lines (Q287; presentation only).
@@ -243,6 +268,10 @@ fn default_no_progress_height_m() -> u32 {
 }
 
 fn default_no_progress_away_m() -> u32 {
+    15
+}
+
+fn default_struck_over_tenths_mps() -> u32 {
     15
 }
 
@@ -320,10 +349,17 @@ pub struct MossInputs {
     pub scrape_heard: bool,
     /// Any hull impact was felt this tick.
     pub hit: bool,
+    /// How hard this tick's impact felt, m/s (`None`: no impact).
+    pub hit_speed_mps: Option<f32>,
+    /// The speed gauge, m/s (`None`: no gauges).
+    pub speed_mps: Option<f32>,
     /// The O2 gauge, percent (`None`: no gauges).
     pub o2_pct: Option<f32>,
     /// The O2 alarm lit.
     pub air: Option<Severity>,
+    /// Moss has turned the legs to the buoy because the air only just
+    /// covers the way (Q300). A state: it stays set for the dive.
+    pub turn_back: bool,
     /// The CO2 alarm, separate from the oxygen supply.
     pub co2: Option<Severity>,
     /// Keep routine chatter off the hydrophone while a threat is audible.
@@ -366,6 +402,8 @@ pub struct MossComms {
     last_battery: Option<Severity>,
     last_docked: bool,
     last_faults: u8,
+    /// Last tick's speed gauge (Q304: what the sub was doing before a hit).
+    last_speed: Option<f32>,
     /// Headway on the called leg: (leg, best distance, tick of the last
     /// headway).
     headway: Option<(u32, f32, u64)>,
@@ -430,6 +468,14 @@ impl MossComms {
             && self
                 .last_warning
                 .is_some_and(|w| tick.saturating_sub(w) <= secs(lines.strike_after_warning_s));
+        // Q304: hit harder than the sub was moving.
+        let struck = inp.damaging_hit
+            && inp
+                .hit_speed_mps
+                .zip(self.last_speed)
+                .is_some_and(|(felt, was)| {
+                    felt >= was + lines.struck_over_tenths_mps as f32 / 10.0
+                });
         let air_half = inp.o2_pct.is_some_and(|o2| {
             let half = lines.air_half_pct as f32;
             o2 <= half && self.last_o2.is_some_and(|was| was > half)
@@ -452,6 +498,7 @@ impl MossComms {
         self.last_battery = inp.battery;
         self.last_docked = inp.docked;
         self.last_faults = inp.faults;
+        self.last_speed = inp.speed_mps;
 
         // Routine chatter yields to the hydrophone. Finish an already-started
         // safety instruction across a gauge threshold, rather than cutting a
@@ -477,11 +524,16 @@ impl MossComms {
             MossTrigger::LinkBack => link_back,
             MossTrigger::ListenerWarning => inp.warning_heard,
             MossTrigger::Strike => strike,
+            MossTrigger::Struck => struck,
             MossTrigger::Latcher => inp.scrape_heard,
-            MossTrigger::Bump => inp.hit,
+            // A hit that Moss takes for something hitting the sub gets no
+            // remark about the pilot's flying, now or once that line ends.
+            MossTrigger::Bump => inp.hit && !struck,
             MossTrigger::AirHalf => air_half,
             MossTrigger::AirWarning => air_warning,
             MossTrigger::AirCritical => air_critical,
+            // A state, not an edge: said once, as soon as it can be.
+            MossTrigger::TurnBack => inp.turn_back,
             MossTrigger::Co2Warning => co2_warning,
             MossTrigger::Co2Critical => co2_critical,
             MossTrigger::LowBattery => low_battery,
@@ -698,8 +750,14 @@ pub(super) fn derive_moss(
             .is_some_and(|f| f.tick == t && f.severity == ImpactSeverity::Damaging),
         scrape_heard: started("latcher.scrape", false),
         hit: impacts.last.is_some_and(|f| f.tick == t),
+        hit_speed_mps: impacts.last.filter(|f| f.tick == t).map(|f| f.speed_mps),
+        speed_mps: hud.as_deref().map(|h| h.speed_mps),
         o2_pct: hud.as_deref().map(|h| h.o2_pct),
         air: hud.as_deref().and_then(|h| h.warning(WarningKind::Oxygen)),
+        turn_back: guidance
+            .as_deref()
+            .and_then(|g| g.turn_back)
+            .is_some_and(|t| t.cause == TurnBackCause::Air),
         co2: hud.as_deref().and_then(|h| h.warning(WarningKind::Co2)),
         threat_heard: hearing.as_deref().is_some_and(|h| {
             h.active().any(|c| {
@@ -768,11 +826,13 @@ mod tests {
             MossTrigger::LinkBack,
             MossTrigger::ListenerWarning,
             MossTrigger::Strike,
+            MossTrigger::Struck,
             MossTrigger::Latcher,
             MossTrigger::Bump,
             MossTrigger::AirHalf,
             MossTrigger::AirWarning,
             MossTrigger::AirCritical,
+            MossTrigger::TurnBack,
             MossTrigger::Co2Warning,
             MossTrigger::Co2Critical,
             MossTrigger::LowBattery,
@@ -1204,6 +1264,112 @@ mod tests {
         );
         // It does not repeat while the alarm stays critical.
         assert!(run(&mut m, end + 3, end + 10 * HZ, gauges(13.0, c), &l).is_empty());
+    }
+
+    /// Q304: a damaging hit felt harder than the sub was moving is
+    /// something hitting the sub: a whispered line, never a bump remark.
+    /// A ram at the sub's own speed stays a bump.
+    #[test]
+    fn a_hit_harder_than_the_sub_was_moving_is_not_called_a_bump() {
+        let l = lines();
+        let struck_ids: Vec<&str> = l
+            .lines
+            .iter()
+            .filter(|x| x.trigger == MossTrigger::Struck)
+            .map(|x| x.id.as_str())
+            .collect();
+        assert!(struck_ids.len() >= 2, "variants: {struck_ids:?}");
+        let moving = |speed_mps: f32| MossInputs {
+            speed_mps: Some(speed_mps),
+            hull_pct: Some(100.0),
+            ..up()
+        };
+        let hit = |speed_mps: f32, felt: f32| MossInputs {
+            hit: true,
+            damaging_hit: true,
+            hit_speed_mps: Some(felt),
+            ..moving(speed_mps)
+        };
+        // At rest, then a blow that feels like 4 m/s.
+        let mut m = MossComms::new(1_000_000);
+        assert!(run(&mut m, 10, 20, moving(0.0), &l).is_empty());
+        let said = run(&mut m, 21, 21, hit(0.0, 4.0), &l);
+        assert_eq!(said, [struck_ids[0]]);
+        // No bump remark follows it, and the next blow gets another variant.
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        assert!(run(&mut m, 22, end + 25 * HZ, moving(0.0), &l).is_empty());
+        let t = end + 25 * HZ + 1;
+        assert_eq!(run(&mut m, t, t, hit(0.3, 4.0), &l), [struck_ids[1]]);
+        // A ram at 3 m/s feels like 3 m/s: a bump (or the knock, not here).
+        let mut m = MossComms::new(1_000_000);
+        assert!(run(&mut m, 10, 20, moving(3.0), &l).is_empty());
+        let said = run(&mut m, 21, 21, hit(3.0, 3.0), &l);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].starts_with("bump_"), "{said:?}");
+        // Bitten at full speed: the gauges cannot tell it from a ram.
+        let mut m = MossComms::new(1_000_000);
+        assert!(run(&mut m, 10, 20, moving(3.0), &l).is_empty());
+        let said = run(&mut m, 21, 21, hit(3.0, 4.0), &l);
+        assert!(said[0].starts_with("bump_"), "{said:?}");
+        // After a heard warning the strike line says more.
+        let mut m = MossComms::new(1_000_000);
+        let warned = MossInputs {
+            warning_heard: true,
+            ..moving(0.0)
+        };
+        run(&mut m, 10, 10, warned, &l);
+        let end = m.speaking.as_ref().expect("the warning line").end_tick;
+        run(&mut m, 11, end, moving(0.0), &l);
+        assert_eq!(run(&mut m, end + 1, end + 1, hit(0.0, 4.0), &l), ["strike"]);
+    }
+
+    /// Q300: the turn for the buoy is called once, as soon as the link is
+    /// free, and the air warning no longer sends the sub to the buoy.
+    #[test]
+    fn the_turn_for_the_buoy_is_called_once() {
+        let l = lines();
+        let warning = l
+            .lines
+            .iter()
+            .find(|x| x.id == "air_warning")
+            .expect("line");
+        assert!(
+            !warning.text.contains("BACK TO THE BUOY"),
+            "{}",
+            warning.text
+        );
+        let mut m = MossComms::new(1_000_000);
+        assert!(run(&mut m, 10, 20, up(), &l).is_empty());
+        // A critical line is being said when the turn comes: it waits, and
+        // is said when that one ends, however long it takes.
+        let c = MossInputs {
+            o2_pct: Some(14.0),
+            air: Some(Severity::Critical),
+            ..up()
+        };
+        assert_eq!(run(&mut m, 21, 21, c, &l), ["air_critical"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        let turned = MossInputs {
+            turn_back: true,
+            ..c
+        };
+        assert!(run(&mut m, 22, end - 1, turned, &l).is_empty());
+        assert_eq!(run(&mut m, end, end, turned, &l), ["turn_back"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        assert!(
+            run(&mut m, end, end + 60 * HZ, turned, &l).is_empty(),
+            "once a dive"
+        );
+        // Not without the link.
+        let mut m = MossComms::new(1_000_000);
+        let down = MossInputs {
+            link: false,
+            turn_back: true,
+            ..MossInputs::default()
+        };
+        assert!(run(&mut m, 10, 20, down, &l).is_empty());
+        let back = MossInputs { link: true, ..down };
+        assert!(run(&mut m, 21, 21 + 20 * HZ, back, &l).contains(&"turn_back".to_string()));
     }
 
     #[test]

@@ -305,6 +305,42 @@ fn moss_remarks_on_a_bump_and_on_a_knock() {
     assert_eq!(hit_the_wall(1.0), ["dive_start", "knock"]);
 }
 
+/// Q304 (the lead's third dive: the Listener bit a sub that sat still, and
+/// Moss said "DAMMIT, PILOT!"). The Listener's body over a sub at rest: the
+/// hull takes the hit, and Moss whispers that something hit it. No bump
+/// remark, then or after.
+#[test]
+fn a_listener_that_hits_a_still_sub_is_not_called_a_bump() {
+    use pinger::ai::listener_body::{ListenerBody, ListenerBodyTuning};
+    let mut app = launch();
+    step_fixed(&mut app, 14 * HZ);
+    assert_eq!(lines_said(&app), ["dive_start"]);
+    let (at, hull_before) = {
+        let mut q = app.world_mut().query::<&Vessel>();
+        let v = q.single(app.world()).expect("one sub");
+        (v.state.pos, v.resources.hull_pct)
+    };
+    let tuning = app.world().resource::<Tuned<ListenerBodyTuning>>().0;
+    app.world_mut()
+        .spawn(ListenerBody::new(7, at, 0.0, &tuning));
+    step_fixed(&mut app, 3);
+    let hull = {
+        let mut q = app.world_mut().query::<&Vessel>();
+        q.single(app.world()).expect("one sub").resources.hull_pct
+    };
+    assert!(hull < hull_before - 20.0, "the hull took the hit: {hull}");
+    let after: Vec<String> = lines_said(&app).into_iter().skip(1).collect();
+    assert_eq!(after, ["struck_1"], "whispered: something hit you");
+    let (_, _, text) = said_line(&app, "struck_1");
+    assert!(text.contains("SOMETHING HIT YOU"), "{text}");
+    step_fixed(&mut app, 12 * HZ);
+    assert!(
+        !lines_said(&app).iter().any(|l| l.starts_with("bump_")),
+        "{:?}",
+        lines_said(&app)
+    );
+}
+
 #[test]
 fn co2_calls_for_the_scrubber_without_claiming_oxygen_is_low() {
     let mut app = launch();

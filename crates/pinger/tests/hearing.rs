@@ -75,6 +75,15 @@ fn launch(seed: u64, dive: bool) -> App {
         dive,
         ..Default::default()
     });
+    // These tests place their own sounds. The buoy's beacon sounds from the
+    // start of a dive (Q301) and is heard from the test sector's spawn, so
+    // it is switched off here.
+    pinger::tuning::apply_tunable_text(
+        app.world_mut(),
+        "recorders",
+        "(buoy_beacon: (level_db: 0.0, band: High, duration_s: 0.3, period_s: 2.5))",
+    )
+    .expect("recorders override");
     app.init_resource::<Inject>()
         .init_resource::<Injected>()
         .init_resource::<AgentEvents>()

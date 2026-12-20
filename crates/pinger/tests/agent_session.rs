@@ -55,6 +55,18 @@ fn enter_dive(s: &mut AgentSession) {
     assert!(s.observe().hud.is_some());
 }
 
+/// The test sector's dive starts under the buoy, whose beacon sounds from the
+/// start (Q301): about 1.4 s in the hydrophone hears it, and a heard cue is
+/// salient by default. Tests of other stops leave heard cues out of the set.
+fn ignore_heard_cues(s: &mut AgentSession) {
+    s.set_salient(
+        SalientEvent::ALL
+            .into_iter()
+            .filter(|e| *e != SalientEvent::HeardCue)
+            .collect(),
+    );
+}
+
 fn signed_error(target: f32, heading: f32) -> f32 {
     let d = (target - heading).rem_euclid(360.0);
     if d > 180.0 { d - 360.0 } else { d }
@@ -453,6 +465,7 @@ fn wait_until_a_warning_and_salient_warnings() {
         ..Default::default()
     };
     let mut s = session(SessionMode::HeadlessCpu, Channel::Fair);
+    ignore_heard_cues(&mut s);
     enter_dive(&mut s);
     s.act(scrubber_off.clone());
     let start = s.tick();
@@ -476,6 +489,7 @@ fn wait_until_a_warning_and_salient_warnings() {
 
     // A hold stops at the same warning (warnings are salient by default) ...
     let mut s = session(SessionMode::HeadlessCpu, Channel::Fair);
+    ignore_heard_cues(&mut s);
     enter_dive(&mut s);
     let out = s.hold(scrubber_off.clone(), 600.0).expect("hold");
     assert_eq!(out.result.stop, MacroStop::Salient);
@@ -492,6 +506,7 @@ fn wait_until_a_warning_and_salient_warnings() {
 #[test]
 fn state_conditions_ping_faded_and_bad_arguments() {
     let mut s = session(SessionMode::HeadlessCpu, Channel::Fair);
+    ignore_heard_cues(&mut s);
     // Nothing pinged: faded at once, no time passes.
     let out = s.wait_until(WaitEvent::PingFaded, 5.0).expect("wait");
     assert_eq!(
@@ -569,6 +584,7 @@ fn state_conditions_ping_faded_and_bad_arguments() {
 #[test]
 fn save_replay_then_replay_reproduces_the_checksums() {
     let mut s = session(SessionMode::HeadlessCpu, Channel::Oracle);
+    ignore_heard_cues(&mut s);
     enter_dive(&mut s);
     s.note("diving");
     s.hold(

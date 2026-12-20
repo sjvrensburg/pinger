@@ -72,6 +72,15 @@ fn launch_with(mode: RuntimeMode, seed: u64, dive: bool) -> App {
         screen_size: (mode == RuntimeMode::HeadlessGpu).then_some(UVec2::new(1600, 900)),
         ..Default::default()
     });
+    // These tests place their own sounds. The buoy's beacon sounds from the
+    // start of a dive (Q301) and is heard from the test sector's spawn, so
+    // it is switched off here.
+    pinger::tuning::apply_tunable_text(
+        app.world_mut(),
+        "recorders",
+        "(buoy_beacon: (level_db: 0.0, band: High, duration_s: 0.3, period_s: 2.5))",
+    )
+    .expect("recorders override");
     app.init_resource::<Inject>()
         .add_systems(FixedUpdate, inject.before(AcousticsSystems::Record));
     app

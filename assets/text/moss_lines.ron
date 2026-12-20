@@ -10,10 +10,12 @@
 // count rises), RecorderInReach (the cargo lamp "in reach" lit with the arm
 // stowed, Q290; its cooldown_s keeps it to once a visit), LinkBack (the comms link returns after a layer crossing),
 // ListenerWarning (its warning call heard, not from above), Strike (a hit
-// that hurt within strike_after_warning_s of a heard warning), Latcher (a
+// that hurt within strike_after_warning_s of a heard warning), Struck (Q304: a hit that hurt, felt
+// struck_over_tenths_mps or more harder than the sub was moving: something hit it), Latcher (a
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
 // impact felt; one of several remarks by mood, Q295), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
-// alarm lighting / going critical; CO2 has its own scrubber advice), LowBattery (the battery alarm),
+// alarm lighting / going critical; CO2 has its own scrubber advice), TurnBack (Q300: the air left only just covers
+// the way to the buoy and Moss's legs now lead there; guidance.ron `turn_back_*`), LowBattery (the battery alarm),
 // NoProgress (the called leg no no_progress_m shorter for no_progress_s;
 // Q292: NoProgressHigh / NoProgressLow instead when the fix is within
 // no_progress_over_m of a recorder on the ground but no_progress_height_m
@@ -46,6 +48,10 @@
     // in that mood.
     tense_hull_pct: 70,
     dire_hull_pct: 40,
+    // Q304: a hit into rock is never felt harder than the sub was moving. A
+    // damaging hit felt this much harder (tenths of a m/s; the Listener's
+    // contact feels like 4 m/s, full speed is 3) is something hitting the sub.
+    struck_over_tenths_mps: 15,
     lines: [
         (
             id: "co2_critical",
@@ -92,6 +98,36 @@
             frames: 44,
             priority: 4,
             cooldown_s: 30,
+        ),
+        // Q304: the Listener's first bite comes before its warning. On the
+        // lead's third dive Moss called it a bump ("DAMMIT, PILOT!") with the
+        // sub sitting still. Whispered, like every call to go quiet (Q296).
+        (
+            id: "struck_1",
+            trigger: Struck,
+            text: "THAT WASN'T ROCK. SOMETHING HIT YOU. GO QUIET.",
+            ms: 3476,
+            frames: 34,
+            priority: 4,
+            cooldown_s: 20,
+        ),
+        (
+            id: "struck_2",
+            trigger: Struck,
+            text: "THAT WAS NO WALL, PILOT. KILL THE NOISE AND BACK AWAY.",
+            ms: 3967,
+            frames: 39,
+            priority: 4,
+            cooldown_s: 20,
+        ),
+        (
+            id: "struck_3",
+            trigger: Struck,
+            text: "IT'S RIGHT BESIDE YOU. NOT A SOUND. EASE AWAY.",
+            ms: 3836,
+            frames: 37,
+            priority: 4,
+            cooldown_s: 20,
         ),
         (
             id: "latcher",
@@ -142,18 +178,31 @@
         (
             id: "air_warning",
             trigger: AirWarning,
-            text: "YOUR AIR'S GETTING THIN. START WORKING BACK TO THE BUOY.",
-            ms: 3375,
-            frames: 32,
+            // Q300: he no longer sends the sub to the buoy here (his legs may
+            // still lead to a recorder); the turn is its own call.
+            text: "YOUR AIR'S GETTING THIN. KEEP AN EYE ON THE BUOY'S MARK.",
+            ms: 3168,
+            frames: 31,
             priority: 2,
+            once_per_dive: true,
+        ),
+        (
+            // Q300: the legs turn to the buoy with this.
+            id: "turn_back",
+            trigger: TurnBack,
+            text: "YOU'VE AIR TO REACH THE BUOY AND NO MORE. GO NOW. I'LL CALL THE LEGS.",
+            ms: 4419,
+            frames: 44,
+            priority: 3,
             once_per_dive: true,
         ),
         (
             id: "air_critical",
             trigger: AirCritical,
-            text: "OXYGEN IS CRITICAL. RETURN TO THE BUOY. FOLLOW THE PASSAGE.",
-            ms: 4065,
-            frames: 40,
+            // Q300: the legs lead to the buoy from here at the latest.
+            text: "OXYGEN IS CRITICAL. GET TO THE BUOY. NOW.",
+            ms: 3689,
+            frames: 36,
             priority: 3,
             cooldown_s: 120,
         ),

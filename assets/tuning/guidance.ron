@@ -40,4 +40,14 @@
     rim_inset: 0.05,
     // Seconds a new call's text stays bright.
     call_bright_s: 6.0,
+    // Q300: Moss turns the legs to the buoy when the air left only just covers
+    // the way there from the last fix (through the passages): the way at this
+    // speed, m/s (the silent-running crawl is about 0.86, full speed 3) ...
+    turn_back_speed_mps: 1.0,
+    // ... times this to spare ...
+    turn_back_margin: 1.25,
+    // ... plus this for the dock itself, seconds. A buoy 200 m off by the
+    // passages: 270 s, called at 22.5 % oxygen. And at the latest when the
+    // oxygen alarm goes critical (resources.ron `oxygen_alarms`, 15 %).
+    turn_back_reserve_s: 20.0,
 )
