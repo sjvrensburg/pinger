@@ -179,12 +179,13 @@ fn a_beacon_writes_a_trace_at_its_bearing() {
     }
 }
 
-/// Far from every recorder and with nothing aboard, the record stays blank,
-/// whatever the sub itself does: its own sounds never write.
+/// Far from every recorder and from the buoy (mid C-D tunnel; since Q301
+/// the buoy beacons from the start), the record stays blank, whatever the
+/// sub itself does: its own sounds never write.
 #[test]
 fn the_subs_own_sounds_leave_no_trace() {
     use pinger_agent_protocol::{PilotAction, PilotCommand, PingKind};
-    let mut s = dive_at([110.0, 256.0, 3040.0], 0.0);
+    let mut s = dive_at([355.0, 220.0, 3152.0], 0.0);
     s.act(PilotCommand {
         throttle: 1.0,
         actions: vec![PilotAction::Ping {

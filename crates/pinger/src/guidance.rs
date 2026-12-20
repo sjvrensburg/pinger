@@ -1,5 +1,6 @@
 //! Draws Moss's directions (Q255, Q259): one mark on the scope's rim, the
-//! way the current leg runs, and the call as text in the left margin.
+//! way the current leg runs, a second one for the buoy (Q301), and the call
+//! as text in the left margin.
 //! Rendering only: everything shown comes from the [`Guidance`] perception
 //! resource (ADR 0008 R3), which agents read as `Observation.guidance`.
 //!
@@ -12,6 +13,16 @@
 //! Dim once the fix is older than `stale_s`. Not drawn while the link is
 //! down.
 //!
+//! # The buoy's ring (Q301)
+//!
+//! A hollow ring on the rim at the compass point the buoy hangs at, read
+//! from the same fix ([`BuoyMark`]), with `BUOY NE 170 M / 45 DOWN` over
+//! it. It is there from the start of the dive, whatever the leg leads to,
+//! larger than the square so the two nest when they share a compass
+//! point. On a leg that ends at the buoy the square is not drawn: the ring
+//! says the same. At the fix itself (distance 0) the ring sits on the sub.
+//! Dim and hidden as the square is.
+//!
 //! # The comms readout
 //!
 //! The call, the speaker and the fix's age are on the console's comms panel
@@ -21,6 +32,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use bevy::window::PrimaryWindow;
+use pinger_agent_protocol::GuidanceGoal;
 use pinger_core::units::CELL_SIZE_M;
 
 use crate::crt::{CrtLayout, CrtTuning};
@@ -28,7 +40,7 @@ use crate::flow::CommsText;
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
 use crate::palette::Palette;
 use crate::perception::guidance::{Called, compass_name};
-use crate::perception::{Guidance, GuidanceFix, GuidanceTuning};
+use crate::perception::{BuoyMark, Guidance, GuidanceFix, GuidanceTuning};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -74,6 +86,38 @@ pub fn marker_label(fix: &GuidanceFix) -> String {
     }
 }
 
+/// Where the buoy's ring sits for `mark`: on the rim at its compass point,
+/// or on the sub when the fix was at the buoy.
+pub fn buoy_px(layout: &CrtLayout, mark: &BuoyMark, rim_inset: f32) -> Option<Vec2> {
+    if mark.distance_m == 0 {
+        let centre = (layout.view_centre + layout.origin.0.as_vec2()) * CELL_SIZE_M;
+        return layout.world_to_screen(centre);
+    }
+    rim_px(layout, mark.point_deg, rim_inset)
+}
+
+/// The ring's label (Q301): `BUOY NE 170 M / 45 DOWN`, and `BUOY HERE`
+/// with the height when the fix was at it.
+pub fn buoy_label(mark: &BuoyMark) -> String {
+    let over_ground = if mark.distance_m == 0 {
+        "BUOY HERE".to_string()
+    } else {
+        format!(
+            "BUOY {} {} M",
+            compass_name(mark.point_deg).0,
+            mark.distance_m
+        )
+    };
+    match mark.down_m {
+        0 => format!("{over_ground} / LEVEL"),
+        d if d > 0 => format!("{over_ground} / {d} DOWN"),
+        d => format!("{over_ground} / {} UP", d.unsigned_abs()),
+    }
+}
+
+/// How much larger the buoy's ring is than the leg's square.
+const RING_SCALE: f32 = 1.6;
+
 /// The comms readout's last row: the age of the fix at `tick`, or the
 /// no-link text.
 pub fn fix_line(fix: &GuidanceFix, tick: u64, text: &CommsText) -> String {
@@ -108,13 +152,22 @@ impl Plugin for GuidanceRenderPlugin {
     }
 }
 
-/// The mark's square.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct LegMarker;
+/// Which of the two rim marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RimMark {
+    /// The current leg: a square.
+    Leg,
+    /// The buoy (Q301): a ring.
+    Buoy,
+}
 
-/// The marker's label.
+/// A rim mark's shape.
 #[derive(Component, Debug, Clone, Copy)]
-pub struct LegMarkerLabel;
+pub struct LegMarker(pub RimMark);
+
+/// A rim mark's label.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct LegMarkerLabel(pub RimMark);
 
 /// `OnEnter(Dive)`: the marker, hidden until there is a fix.
 fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
@@ -124,36 +177,57 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
         font_size: FontSize::Px(16.0),
         ..default()
     };
-    commands
-        .spawn((
-            Name::new("leg marker"),
-            LegMarker,
-            Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                border: UiRect::all(Val::Px(2.0)),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BorderColor::all(Palette::default().screen.color()),
-            DespawnOnExit(AppState::Dive),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                LegMarkerLabel,
-                Text::default(),
-                text_font.clone(),
-                TextColor(Palette::default().screen.color()),
-                TextLayout::no_wrap(),
-                TextShadow::default(),
+    for kind in [RimMark::Leg, RimMark::Buoy] {
+        // The square's label hangs under it, the ring's stands over it.
+        let (name, radius, label) = match kind {
+            RimMark::Leg => (
+                "leg marker",
+                BorderRadius::ZERO,
                 Node {
                     position_type: PositionType::Absolute,
                     top: Val::Percent(100.0),
                     margin: UiRect::top(Val::Px(3.0)),
                     ..default()
                 },
-            ));
-        });
+            ),
+            RimMark::Buoy => (
+                "buoy marker",
+                BorderRadius::MAX,
+                Node {
+                    position_type: PositionType::Absolute,
+                    bottom: Val::Percent(100.0),
+                    margin: UiRect::bottom(Val::Px(3.0)),
+                    ..default()
+                },
+            ),
+        };
+        commands
+            .spawn((
+                Name::new(name),
+                LegMarker(kind),
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    border: UiRect::all(Val::Px(2.0)),
+                    border_radius: radius,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BorderColor::all(Palette::default().screen.color()),
+                DespawnOnExit(AppState::Dive),
+            ))
+            .with_children(|parent| {
+                parent.spawn((
+                    LegMarkerLabel(kind),
+                    Text::default(),
+                    text_font.clone(),
+                    TextColor(Palette::default().screen.color()),
+                    TextLayout::no_wrap(),
+                    TextShadow::default(),
+                    label,
+                ));
+            });
+    }
 }
 
 /// `PostUpdate` (in a dive): place the marker from the [`Guidance`].
@@ -167,16 +241,17 @@ fn draw_guidance(
     tick: Res<SimTick>,
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut markers: Query<(&mut Node, &mut BorderColor), With<LegMarker>>,
+    mut markers: Query<(&LegMarker, &mut Node, &mut BorderColor)>,
     mut labels: Query<
         (
+            &LegMarkerLabel,
             &mut Node,
             &mut Text,
             &mut TextFont,
             &mut TextColor,
             &mut TextShadow,
         ),
-        (With<LegMarkerLabel>, Without<LegMarker>),
+        Without<LegMarker>,
     >,
     (console, palette): (
         Option<Res<crate::console::ConsoleScreen>>,
@@ -218,20 +293,38 @@ fn draw_guidance(
     let font_size = FontSize::Px(font_px);
     let fix = guidance.fix.as_ref();
 
-    // The mark: only with the link up, on the rim of the scope as it is
+    // The marks: only with the link up, on the rim of the scope as it is
     // drawn now. Dim once the fix is old.
     let side = (tuning.marker_size * scope_h).max(6.0);
-    let at = fix.filter(|f| f.link).and_then(|f| {
-        let scope = scope.as_deref()?.with_viewport(size);
-        mark_px(&scope, &f.called, tuning.rim_inset)
-    });
-    let stale = fix.is_some_and(|f| f.fix_age_s(tick.0) > tuning.stale_s);
-    let mark_tone = if stale {
-        palette.screen_dim.color()
-    } else {
-        palette.contact.color()
+    let scope = scope.as_deref().map(|s| s.with_viewport(size));
+    let buoy = guidance.buoy.as_ref();
+    // A leg that ends at the buoy: the ring says it (Q301).
+    let leg_at = fix
+        .filter(|f| f.link && f.target.goal != GuidanceGoal::Buoy)
+        .and_then(|f| mark_px(scope.as_ref()?, &f.called, tuning.rim_inset));
+    let buoy_at = buoy
+        .filter(|m| m.link)
+        .and_then(|m| buoy_px(scope.as_ref()?, m, tuning.rim_inset));
+    let tone = |stale: bool, fresh: Color| {
+        if stale {
+            palette.screen_dim.color()
+        } else {
+            fresh
+        }
     };
-    for (mut node, mut border) in &mut markers {
+    let leg_tone = tone(
+        fix.is_some_and(|f| f.fix_age_s(tick.0) > tuning.stale_s),
+        palette.contact.color(),
+    );
+    let buoy_tone = tone(
+        buoy.is_some_and(|m| m.fix_age_s(tick.0) > tuning.stale_s),
+        palette.screen.color(),
+    );
+    for (marker, mut node, mut border) in &mut markers {
+        let (at, side, mark_tone) = match marker.0 {
+            RimMark::Leg => (leg_at, side, leg_tone),
+            RimMark::Buoy => (buoy_at, RING_SCALE * side, buoy_tone),
+        };
         let want = match at {
             Some(px) => (
                 Display::Flex,
@@ -250,7 +343,7 @@ fn draw_guidance(
             *border = want;
         }
     }
-    for (mut node, mut label, mut font, mut color, mut shadow) in &mut labels {
+    for (kind, mut node, mut label, mut font, mut color, mut shadow) in &mut labels {
         let display = if labelled {
             Display::Flex
         } else {
@@ -259,7 +352,10 @@ fn draw_guidance(
         if node.display != display {
             node.display = display;
         }
-        let want = fix.map_or_else(String::new, marker_label);
+        let (want, mark_tone) = match kind.0 {
+            RimMark::Leg => (fix.map_or_else(String::new, marker_label), leg_tone),
+            RimMark::Buoy => (buoy.map_or_else(String::new, buoy_label), buoy_tone),
+        };
         if label.0 != want {
             label.0 = want;
         }
@@ -283,7 +379,6 @@ fn draw_guidance(
 mod tests {
     use std::f32::consts::FRAC_1_SQRT_2;
 
-    use pinger_agent_protocol::GuidanceGoal;
     use pinger_core::TrenchPos;
 
     use super::*;
@@ -351,6 +446,27 @@ mod tests {
         assert!((on_sub - l.ppi_centre_px()).length() < 2.0, "{on_sub:?}");
         let on_rim = mark_px(&l, &recorder(10, 20).called, 0.05).expect("on the tube");
         assert_eq!(Some(on_rim), rim_px(&l, 0, 0.05));
+    }
+
+    /// Q301: the buoy's ring names itself, gives the height, and sits on
+    /// the sub when the fix was at the buoy.
+    #[test]
+    fn the_buoys_ring_is_labelled_and_sits_on_the_rim_or_on_the_sub() {
+        let mark = |distance_m: u32, down_m: i32| BuoyMark {
+            point_deg: 45,
+            distance_m,
+            down_m,
+            fix_tick: 60,
+            link: true,
+        };
+        assert_eq!(buoy_label(&mark(170, 45)), "BUOY NE 170 M / 45 DOWN");
+        assert_eq!(buoy_label(&mark(20, -5)), "BUOY NE 20 M / 5 UP");
+        assert_eq!(buoy_label(&mark(10, 0)), "BUOY NE 10 M / LEVEL");
+        assert_eq!(buoy_label(&mark(0, 5)), "BUOY HERE / 5 DOWN");
+        let l = CrtLayout::default();
+        assert_eq!(buoy_px(&l, &mark(170, 45), 0.05), rim_px(&l, 45, 0.05));
+        let on_sub = buoy_px(&l, &mark(0, 5), 0.05).expect("on the tube");
+        assert!((on_sub - l.ppi_centre_px()).length() < 2.0, "{on_sub:?}");
     }
 
     #[test]

@@ -368,6 +368,31 @@ pub struct GuidanceFrame {
     pub call: String,
     /// The tick of that call.
     pub call_tick: u64,
+    /// Where the extraction buoy hangs, read from the last fix (Q301): the
+    /// cockpit's second rim mark, a ring. Absent in a sector without a buoy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buoy_mark: Option<BuoyBearing>,
+}
+
+/// The buoy's rim mark (Q301): which way the extraction buoy hangs and
+/// roughly how far, **straight from the last fix of the sub**, not along
+/// the passages and not from where the sub is now. From the start of the
+/// dive, whatever the current leg leads to. Like the leg it only changes
+/// with a fix (a ping buys one), and is held while the link is down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct BuoyBearing {
+    /// The compass point from that fix to the buoy, as the point's bearing
+    /// in whole degrees (0 north, clockwise; one of eight as shipped).
+    pub bearing_deg: u16,
+    /// The distance over the ground from that fix to the buoy, rounded (to
+    /// the nearest 10 m as shipped), metres. 0: the fix was at the buoy.
+    pub distance_m: u32,
+    /// How far the buoy hangs below that fix, rounded (to the nearest 5 m
+    /// as shipped), metres; negative when it is above, 0 when level.
+    pub down_m: i32,
+    /// The tick of that fix.
+    pub fix_tick: u64,
 }
 
 /// The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only

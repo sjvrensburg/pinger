@@ -47,7 +47,7 @@ pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
     FathometerTuning, TraceSample,
 };
-pub use guidance::{Guidance, GuidanceFix, GuidanceTuning, Leg};
+pub use guidance::{BuoyMark, Guidance, GuidanceFix, GuidanceTuning, Leg};
 pub use hearing::{Elevation, HeardCue, HearingState, HydrophoneTuning};
 pub use hud::HudState;
 pub use impact::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};

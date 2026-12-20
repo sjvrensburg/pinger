@@ -451,7 +451,7 @@ then dock at the extraction buoy.
 
 - **Finding them:** each waiting recorder's locator beacon is a non-self `recorder.beacon` cue (High
   band, a click every 1.5 s, heard from about 40 m), the buoy's a `buoy.beacon` cue (every 2.5 s, about
-  100 m; only once a recorder is aboard: the dive starts beside the buoy). A beacon is one ongoing cue while its clicks keep coming (`hearing.ron` `periodic_hold_s`), so
+  100 m; from the start of the dive, Q301). A beacon is one ongoing cue while its clicks keep coming (`hearing.ron` `periodic_hold_s`), so
   it raises one `heard` event, not one per click. Both carry a bearing. Creatures ignore them.
 - **The arm:** `PilotAction::Manipulator` starts on the nearest waiting recorder within 6 m. Hold
   still for 3 s: throttle and yaw within 0.05 of 0 and no other action (trim and the switches are
@@ -459,9 +459,10 @@ then dock at the extraction buoy.
   it). A recovered recorder stops beaconing.
 - **Docking:** within 8 m of the buoy, at most 0.3 m/s, with the dock ready and the arm
   idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`). The dock is ready by itself
-  with the whole contract aboard. With part of it (at least one recorder), send `Manipulator` at the buoy
-  with no recorder in reach: the arm hooks the buoy's line and the dock is ready until the hull leaves
-  the buoy (Q242).
+  with the whole contract aboard. With less (part of it, Q242, or nothing at all, Q302), send `Manipulator`
+  at the buoy with no recorder in reach: the arm hooks the buoy's line and the dock is ready until the hull
+  leaves the buoy. An extraction with no recorder aboard is `extracted`, not a success: the way out of a dive
+  that is running out of air.
 - **`hud.cargo`** (fair, during a dive): `recorders_aboard`, `recorders_total`, `in_reach` (the arm
   would start), `arm` (`idle`, `working`, `recovered`, `cancelled`, `nothing_in_reach`; the last three
   for 2 s after the event), `arm_pct`, `at_buoy`, `dock_ready` (holding still would dock), `docking_pct` (while docking).
@@ -518,7 +519,7 @@ does not interrupt the arm, and every other observation is the same in every vie
 off the console, so runs that never use it keep their checksums.
 
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
-bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick}`. Moss knows the chart, not where the sub is:
+bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick, buoy_mark}`. Moss knows the chart, not where the sub is:
 only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own
 pings and when a recorder comes aboard. `bearing_deg` is the compass point from that fix to the leg's end (one of
 eight: 0, 45, 90, ...), `distance_m` the ground range from that fix to the nearest 10 m (never below 10), `depth_m`
@@ -533,6 +534,11 @@ number and gets a new `call`. While `link` is false (a thermocline crossing's co
 and a ping gives no fix. Legs lead to the nearest waiting recorder by the sector's passages, then to the buoy,
 each one a straight line from the fix that a sub could fly. It is fair: the same call is on the screen (the mark
 on the scope's rim and the comms readout). It never gives a position.
+`buoy_mark` (Q301) is the cockpit's second rim mark, a ring: `{bearing_deg, distance_m, down_m, fix_tick}`, which
+way the extraction buoy hangs **straight from the last fix** (the compass point, the ground range to the nearest
+10 m, and how far below the fix to the nearest 5 m; negative: above). It is there from the first tick of a dive,
+whatever the leg leads to, changes only with a fix, and is a bearing through rock, not a way: the legs are the way.
+A generated sector hangs the buoy in a chamber other than the one the dive starts in.
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;

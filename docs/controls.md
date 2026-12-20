@@ -155,8 +155,12 @@ Notes:
   the turn keys and press nothing else meanwhile, or it cancels; trim and the
   switches are fine. Find recorders by their beacon clicks (bearing on the
   ring and the sweep smear). **Dock** by holding still within 8 m of the
-  extraction buoy (its slower, louder ping) for 5 s with at least one
-  recorder aboard.
+  extraction buoy (its slower, louder ping) for 5 s. With the whole
+  contract aboard that is all; with less, or with nothing, press the arm's
+  key there first (`BUOY: ARM TO DOCK - PRESS E`) to hook its line (Q242,
+  Q302). The buoy takes any sub up: it is the way out when the air runs
+  low. A ring on the scope's rim, labelled `BUOY NE 170 M / 45 DOWN`, shows
+  which way it hangs from your last fix, from the start of the dive (Q301).
 * **Bearing ring** (P5-06): an accessibility aid that shows where heard
   contacts are as faint arcs just inside the scope's rim, one per 30° sector,
   brighter for louder sounds, fading over 3 s. It shows only what the

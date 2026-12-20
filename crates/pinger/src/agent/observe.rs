@@ -444,8 +444,7 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         campaign: crate::perception::screen::campaign_status(world),
         guidance: world
             .get_resource::<crate::perception::Guidance>()
-            .and_then(|g| g.fix.as_ref())
-            .map(crate::perception::GuidanceFix::frame),
+            .and_then(crate::perception::Guidance::frame),
         events,
         macro_result: None,
         scope,

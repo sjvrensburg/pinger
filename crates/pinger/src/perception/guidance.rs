@@ -75,6 +75,18 @@
 //! nothing updates and no fix is taken: `link` is false, and the mark is
 //! not drawn.
 //!
+//! # The buoy's mark (Q301)
+//!
+//! Besides the leg, the surface says where the **buoy** hangs
+//! ([`BuoyMark`]): the compass point and the rough distance straight from
+//! the fix (not along the passages), and how far below or above the fix it
+//! is. From the first fix of the dive, whatever the leg leads to, and
+//! refreshed on every fix. The scope shows it as a second mark on its rim,
+//! a ring. (On the lead's third dive the buoy hung 171 m from the start in
+//! a chamber the sub never entered, nothing marked it, and "return to the
+//! buoy" could not be followed.) A generated sector never starts the dive
+//! at its buoy (Q85).
+//!
 //! All of the call is built in [`Called::of`] and [`Called::text`]. A later
 //! rule that makes Moss say less with depth (the option kept open in Q259:
 //! direction only below a thermocline) belongs there.
@@ -91,7 +103,7 @@
 //! Moss's voice is not in yet: the calls are text.
 
 use bevy::prelude::*;
-use pinger_agent_protocol::{GuidanceFrame, GuidanceGoal};
+use pinger_agent_protocol::{BuoyBearing, GuidanceFrame, GuidanceGoal};
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{DensityField, Emission, EmissionKind, TrenchPos};
 use pinger_fauna::nav::{NavGraph, distance};
@@ -564,10 +576,61 @@ impl GuidanceFix {
             link: self.link,
             call: self.call.clone(),
             call_tick: self.call_tick,
+            buoy_mark: None,
         }
     }
 
     /// Seconds since the fix the call stands on, at `tick`.
+    pub fn fix_age_s(&self, tick: u64) -> f32 {
+        tick.saturating_sub(self.fix_tick) as f32 / FIXED_TICK_HZ as f32
+    }
+}
+
+/// Where the buoy hangs, read from a fix (Q301): the scope's ring mark. See
+/// the [module docs](self#the-buoys-mark-q301).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuoyMark {
+    /// The compass point from the fix straight to the buoy, as its bearing
+    /// in whole degrees ([`compass_point_deg`]).
+    pub point_deg: u16,
+    /// The distance over the ground from the fix to the buoy, to the
+    /// nearest `distance_round_m`, metres. 0: the fix was at it.
+    pub distance_m: u32,
+    /// How far the buoy hangs **below** the fix, to the nearest
+    /// `height_round_m`, metres. Negative: above it.
+    pub down_m: i32,
+    /// The tick of the fix.
+    pub fix_tick: u64,
+    /// The acoustic link is up. `false`: the values above are the last
+    /// ones before it dropped.
+    pub link: bool,
+}
+
+impl BuoyMark {
+    /// The mark for a buoy at `buoy`, read from `fix`.
+    pub fn of(fix: SubFix, buoy: TrenchPos, tuning: &GuidanceTuning) -> Self {
+        let step = tuning.distance_round_m.max(1.0);
+        let height = tuning.height_round_m.max(1.0);
+        Self {
+            point_deg: compass_point_deg(bearing_deg(fix.pos, buoy), tuning.compass_points),
+            distance_m: ((ground_range_m(fix.pos, buoy) / step).round() * step).round() as u32,
+            down_m: (((buoy.z - fix.pos.z) / height).round() * height).round() as i32,
+            fix_tick: fix.tick,
+            link: true,
+        }
+    }
+
+    /// The fair observation of it.
+    pub fn frame(&self) -> BuoyBearing {
+        BuoyBearing {
+            bearing_deg: self.point_deg,
+            distance_m: self.distance_m,
+            down_m: self.down_m,
+            fix_tick: self.fix_tick,
+        }
+    }
+
+    /// Seconds since its fix, at `tick`.
     pub fn fix_age_s(&self, tick: u64) -> f32 {
         tick.saturating_sub(self.fix_tick) as f32 / FIXED_TICK_HZ as f32
     }
@@ -585,9 +648,31 @@ pub struct Guidance {
     /// The current call; `None` outside a dive, before the first call and
     /// when there is nowhere to send the sub.
     pub fix: Option<GuidanceFix>,
+    /// Where the buoy hangs, from the last fix (Q301); `None` outside a
+    /// dive, before the first fix and in a sector without a buoy.
+    pub buoy: Option<BuoyMark>,
 }
 
 impl Guidance {
+    /// The fair observation: the current call, with the buoy's mark.
+    /// `None` while there is no call.
+    pub fn frame(&self) -> Option<GuidanceFrame> {
+        self.fix.as_ref().map(|f| GuidanceFrame {
+            buoy_mark: self.buoy.as_ref().map(BuoyMark::frame),
+            ..f.frame()
+        })
+    }
+
+    /// One fixed tick of the buoy's mark (Q301): read again from the
+    /// [fix](Self::sub_fix) while the link is up, held while it is down.
+    pub fn mark_buoy(&mut self, buoy: Option<TrenchPos>, link: bool, tuning: &GuidanceTuning) {
+        self.buoy = match (buoy, self.sub_fix) {
+            (Some(buoy), Some(fix)) if link => Some(BuoyMark::of(fix, buoy, tuning)),
+            (Some(_), _) => self.buoy.map(|m| BuoyMark { link: false, ..m }),
+            (None, _) => None,
+        };
+    }
+
     /// The surface fixes the sub at `pos`.
     pub fn fix_sub(&mut self, pos: TrenchPos, tick: u64) {
         self.sub_fix = Some(SubFix { pos, tick });
@@ -723,6 +808,7 @@ pub(super) fn derive_guidance(
         }
     };
     next.step(leg, link, tick.0, &tuning, comms);
+    next.mark_buoy(recorders.buoy, link, &tuning);
     if *guidance != next {
         *guidance = next;
     }
@@ -789,6 +875,55 @@ mod tests {
         y: 100.0,
         z: 3004.0,
     };
+
+    /// Q301: the buoy's mark is read straight from the fix, rounded like a
+    /// call, refreshed on a new fix and held while the link is down.
+    #[test]
+    fn the_buoys_mark_is_read_from_the_fix_and_held_without_a_link() {
+        let t = GuidanceTuning::default();
+        let buoy = p(120.0, 118.0, 3046.0);
+        let mut g = Guidance::default();
+        g.mark_buoy(Some(buoy), true, &t);
+        assert_eq!(g.buoy, None, "no fix yet");
+        g.fix_sub(p(0.0, 0.0, 3000.0), 60);
+        g.mark_buoy(Some(buoy), true, &t);
+        let first = g.buoy.expect("a mark");
+        // North-east, 168 m over the ground, 46 m down.
+        assert_eq!(
+            (first.point_deg, first.distance_m, first.down_m),
+            (45, 170, 45)
+        );
+        assert_eq!((first.fix_tick, first.link), (60, true));
+        assert_eq!(g.frame(), None, "no call, no frame");
+        // The sub moves on in silence: the mark stays. A new fix moves it.
+        g.mark_buoy(Some(buoy), true, &t);
+        assert_eq!(g.buoy, Some(first));
+        g.fix_sub(p(120.0, 0.0, 3050.0), 600);
+        g.mark_buoy(Some(buoy), true, &t);
+        let second = g.buoy.expect("a mark");
+        assert_eq!(
+            (second.point_deg, second.distance_m, second.down_m),
+            (0, 120, -5)
+        );
+        assert_eq!(second.fix_tick, 600);
+        // The link down: held as it was, flagged; a fix at the buoy reads 0.
+        g.fix_sub(p(0.0, 0.0, 3000.0), 900);
+        g.mark_buoy(Some(buoy), false, &t);
+        assert_eq!(
+            g.buoy,
+            Some(BuoyMark {
+                link: false,
+                ..second
+            })
+        );
+        g.fix_sub(p(121.0, 119.0, 3044.0), 1200);
+        g.mark_buoy(Some(buoy), true, &t);
+        let at_it = g.buoy.expect("a mark");
+        assert_eq!((at_it.distance_m, at_it.down_m), (0, 0));
+        // A sector without a buoy has no mark.
+        g.mark_buoy(None, true, &t);
+        assert_eq!(g.buoy, None);
+    }
 
     #[test]
     fn bearings_are_compass_bearings() {

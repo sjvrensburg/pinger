@@ -24,9 +24,11 @@
 //!   ([`EmissionKind::RecorderBeacon`], `recorder_beacon`: 94 dB, High,
 //!   every 1.5 s; the recorders' clicks are spread over the period by
 //!   index). The buoy pings slower and louder ([`EmissionKind::BuoyBeacon`],
-//!   `buoy_beacon`: 105 dB, High, every 2.5 s) **once a recorder is
-//!   aboard**: the descent starts at the buoy, so the pilot knows where it
-//!   is, and an empty-handed sub has nothing to dock with. They are ordinary sounds in
+//!   `buoy_beacon`: 105 dB, High, every 2.5 s) **from the start of the
+//!   dive** (Q301; before, only once a recorder was aboard, on the grounds
+//!   that the descent starts at the buoy. That holds in the test sector
+//!   alone: a generated sector hangs it in another chamber, Q85, and since
+//!   Q302 it takes an empty-handed sub up too). They are ordinary sounds in
 //!   the shared sounds-in-flight store, so the hydrophone hears them as
 //!   `recorder.beacon` / `buoy.beacon` cues with a bearing (and so the
 //!   bearing ring and the sweep smear show them), coalesced into one steady
@@ -592,7 +594,7 @@ impl RecorderState {
     /// This tick's beacon clicks (pure): each recorder still on the floor
     /// clicks once per `recorder_beacon.period_s`, recorder `i` of `n`
     /// offset by `i / n` of the period; the buoy once per
-    /// `buoy_beacon.period_s`, half a period in, once a recorder is aboard.
+    /// `buoy_beacon.period_s`, half a period in, from the start (Q301).
     pub fn beacons(&self, tick: u64, tuning: &RecorderTuning) -> Vec<Emission> {
         let elapsed = tick.saturating_sub(self.started_tick);
         let mut out = Vec::new();
@@ -605,7 +607,7 @@ impl RecorderState {
                 out.push(sound(EmissionKind::RecorderBeacon, r.pos, tick, &spec));
             }
         }
-        if let Some(buoy) = self.buoy.filter(|_| self.aboard() > 0) {
+        if let Some(buoy) = self.buoy {
             let spec = tuning.buoy_beacon;
             let period = spec.period_ticks();
             if elapsed % period == period / 2 {
@@ -1107,22 +1109,22 @@ mod tests {
             .map(|(t, ..)| *t)
             .collect();
         assert_eq!(rec1[0], period / 2, "spread over the period");
-        assert!(
-            ticks.iter().all(|(_, k, _)| *k != EmissionKind::BuoyBeacon),
-            "the buoy is silent until a recorder is aboard"
-        );
+        // Q301: the buoy pings from the start, a recorder aboard or not.
+        let buoy_ticks = |s: &RecorderState| -> Vec<u64> {
+            (1..=300)
+                .filter(|&tick| {
+                    s.beacons(tick, &t)
+                        .iter()
+                        .any(|e| e.kind == EmissionKind::BuoyBeacon)
+                })
+                .collect()
+        };
+        assert_eq!(buoy_ticks(&s), [75, 225]);
         let mut laden = s.clone();
         laden.recorders[1].recovered_tick = Some(1);
-        let buoy: Vec<u64> = (1..=300)
-            .filter(|&tick| {
-                laden
-                    .beacons(tick, &t)
-                    .iter()
-                    .any(|e| e.kind == EmissionKind::BuoyBeacon)
-            })
-            .collect();
-        assert_eq!(buoy, [75, 225]);
+        assert_eq!(buoy_ticks(&laden), [75, 225]);
         let e = s.beacons(period, &t)[0];
+        assert_eq!(e.kind, EmissionKind::RecorderBeacon);
         assert_eq!(
             (e.source_level_db, e.band, e.duration_s),
             (94.0, Band::High, 0.1)
@@ -1226,7 +1228,10 @@ mod tests {
         let mut s = state();
         assert!(s.at_buoy(buoy, &t));
         for _ in 0..1000 {
-            assert!(!s.dock_step(at(0.0), false, &t), "nothing aboard, not hooked");
+            assert!(
+                !s.dock_step(at(0.0), false, &t),
+                "nothing aboard, not hooked"
+            );
         }
         assert_eq!(s.dock_progress(&t), None);
         s.recorders[1].recovered_tick = Some(1);

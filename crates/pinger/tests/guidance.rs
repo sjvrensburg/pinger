@@ -501,15 +501,78 @@ fn guidance_is_fair_and_deterministic() {
         "link",
         "call",
         "call_tick",
+        // Q301: the buoy's rim mark, a compass point, a rough distance and
+        // a height from the same fix (its keys repeat the leg's, with
+        // `down_m`).
+        "buoy_mark",
+        "down_m",
     ]
     .into_iter()
     .map(String::from)
     .collect();
-    // A recorder leg also says how far below the fix it lies (Q291).
-    if frame["goal"] == "recorder" {
-        want.insert("down_m".into());
-    }
     assert_eq!(frame_keys, want);
+    want.remove("buoy_mark");
+    let mut mark_keys = BTreeSet::new();
+    collect_keys(&frame["buoy_mark"], &mut mark_keys);
+    let mark_want: BTreeSet<String> = ["bearing_deg", "distance_m", "down_m", "fix_tick"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(mark_keys, mark_want);
+}
+
+/// Q301 (the lead's third dive: the buoy hung 171 m from the start in a
+/// chamber the sub never entered, and nothing marked it). From the first
+/// tick of a dive the frame says which way the buoy hangs from the last
+/// fix, whatever the leg leads to, and a ping reads it again.
+#[test]
+fn the_buoy_is_marked_from_the_start_and_a_ping_reads_it_again() {
+    let mut s = dive_at(7, [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0], &[]);
+    s.step(5);
+    let buoy = s.oracle().expect("oracle").buoy.expect("a buoy");
+    let buoy = TrenchPos::new(buoy.x_m, buoy.y_m, buoy.z_m);
+    let opened = guidance(&s);
+    assert_eq!(opened.goal, GuidanceGoal::Recorder, "{opened:?}");
+    let mark = opened.buoy_mark.expect("the buoy's mark");
+    assert_eq!(
+        mark.bearing_deg,
+        compass_point_deg(bearing_deg(sub(&s), buoy), 8),
+        "{mark:?}"
+    );
+    let range = (buoy.x - sub(&s).x).hypot(buoy.y - sub(&s).y);
+    assert!(
+        (mark.distance_m as f32 - range).abs() <= 5.0,
+        "{mark:?} for {range}"
+    );
+    assert!(
+        (mark.down_m as f32 - (buoy.z - sub(&s).z)).abs() <= 2.5,
+        "{mark:?}"
+    );
+    assert_eq!(mark.fix_tick, opened.fix_tick);
+    // North past the recorder in silence: the mark does not follow the sub.
+    s.act(PilotCommand {
+        throttle: 0.7,
+        ..Default::default()
+    });
+    let mut flown = 0;
+    while sub(&s).y < REC_B[1] + 20.0 {
+        s.step(HZ);
+        flown += 1;
+        assert!(flown < 60, "the sub got north: {:?}", sub(&s));
+    }
+    s.act(PilotCommand::default());
+    assert_eq!(guidance(&s).buoy_mark, Some(mark));
+    let pinged_at = s.tick() + 1;
+    ping(&mut s);
+    s.step(2);
+    let fresh = guidance(&s).buoy_mark.expect("the buoy's mark");
+    assert_eq!(fresh.fix_tick, pinged_at, "{fresh:?}");
+    let range = (buoy.x - sub(&s).x).hypot(buoy.y - sub(&s).y);
+    assert!(
+        (fresh.distance_m as f32 - range).abs() <= 6.0,
+        "{fresh:?} for {range}"
+    );
+    assert_ne!(fresh.distance_m, mark.distance_m, "32 m further north");
 }
 
 // --- flying a whole dive on Moss's word alone ------------------------------------

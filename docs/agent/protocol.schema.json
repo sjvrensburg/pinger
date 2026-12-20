@@ -68,6 +68,40 @@
         }
       ]
     },
+    "BuoyBearing": {
+      "description": "The buoy's rim mark (Q301): which way the extraction buoy hangs and\nroughly how far, **straight from the last fix of the sub**, not along\nthe passages and not from where the sub is now. From the start of the\ndive, whatever the current leg leads to. Like the leg it only changes\nwith a fix (a ping buys one), and is held while the link is down.",
+      "type": "object",
+      "properties": {
+        "bearing_deg": {
+          "description": "The compass point from that fix to the buoy, as the point's bearing\nin whole degrees (0 north, clockwise; one of eight as shipped).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "distance_m": {
+          "description": "The distance over the ground from that fix to the buoy, rounded (to\nthe nearest 10 m as shipped), metres. 0: the fix was at the buoy.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "down_m": {
+          "description": "How far the buoy hangs below that fix, rounded (to the nearest 5 m\nas shipped), metres; negative when it is above, 0 when level.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "fix_tick": {
+          "description": "The tick of that fix.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
     "CampaignRun": {
       "description": "A campaign in progress (Q248): a run of generated sectors, each dived\nuntil its contract is fulfilled. What a save file holds and what\n`UiCommand::LoadCampaign` restores. The `seed` decides the sectors, so\nthis type is never part of a fair observation ([`CampaignStatus`] is).",
       "type": "object",
@@ -1068,6 +1102,17 @@
           "default": 0,
           "maximum": 65535,
           "minimum": 0
+        },
+        "buoy_mark": {
+          "description": "Where the extraction buoy hangs, read from the last fix (Q301): the\ncockpit's second rim mark, a ring. Absent in a sector without a buoy.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuoyBearing"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "call": {
           "description": "Moss's last call, as the cockpit prints it.",

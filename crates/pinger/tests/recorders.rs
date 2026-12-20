@@ -323,16 +323,18 @@ fn beacons_are_heard_with_a_bearing_within_range_and_not_beyond() {
         "the buoy is 215 m off"
     );
 
-    // In chamber A, 15 m from the buoy, nothing aboard: the buoy is silent
-    // (it beacons once a recorder is aboard), and every recorder is 190 m
-    // or more off.
+    // In chamber A, 15 m from the buoy, nothing aboard: the buoy is heard
+    // all the same (Q301: it beacons from the start of the dive; before,
+    // only once a recorder was aboard), and every recorder is 190 m or more
+    // off.
     let mut s = dive_at(5, [110.0, 256.0, 3040.0], 0.0, &[]);
     s.step(6 * HZ);
     let obs = s.observe();
-    assert!(active(&obs, "buoy.beacon").is_empty(), "{:?}", obs.heard);
+    assert_eq!(active(&obs, "buoy.beacon").len(), 1, "{:?}", obs.heard);
     assert!(active(&obs, "recorder.beacon").is_empty());
 
-    // With the B recorder aboard, a buoy 20 m south is heard there.
+    // A buoy 20 m south of the B recorder is heard there, with a bearing,
+    // before and after the recovery.
     let mut s = dive_at(
         5,
         OVER_B,
@@ -342,8 +344,8 @@ fn beacons_are_heard_with_a_bearing_within_range_and_not_beyond() {
             "(test_sector: (recorders: [(x: 300.0, y: 350.0, z: 3092.0), (x: 335.0, y: 300.0, z: 3149.0), (x: 384.0, y: 128.0, z: 3182.0)], buoy: Some((x: 300.0, y: 330.0, z: 3087.0))))",
         )],
     );
-    s.step(HZ);
-    assert!(active(&s.observe(), "buoy.beacon").is_empty());
+    s.step(6 * HZ);
+    assert_eq!(active(&s.observe(), "buoy.beacon").len(), 1);
     s.act(arm());
     s.step(1);
     s.act(still());
