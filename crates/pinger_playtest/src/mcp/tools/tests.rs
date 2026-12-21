@@ -378,6 +378,149 @@ fn resets_are_fair_and_pick_the_sector() {
     );
 }
 
+/// A sub that only turns, as the real one does (30 deg/s at full yaw, a
+/// quarter second to spin up), and hits rock when the compass passes `rock`.
+struct TurningSub {
+    tick: u64,
+    heading: f32,
+    rate: f32,
+    yaw: f32,
+    rock: Option<f32>,
+    events: Vec<pinger_agent_protocol::GameEvent>,
+}
+
+impl GameLink for TurningSub {
+    fn request(
+        &mut self,
+        req: &Request,
+    ) -> Result<Response, pinger_agent_protocol::client::ClientError> {
+        use pinger_agent_protocol::{GameEvent, HudFrame, HullSide, ImpactSeverity};
+        match req {
+            Request::Hello { .. } => return Ok(hello()),
+            Request::Act { pilot, .. } => {
+                if let Some(p) = pilot {
+                    self.yaw = p.yaw;
+                }
+                return Ok(Response::Ok { tick: self.tick });
+            }
+            Request::Step { ticks } => {
+                for _ in 0..*ticks {
+                    self.tick += 1;
+                    self.rate += (30.0 * self.yaw - self.rate) / 60.0 / 0.25;
+                    self.heading = (self.heading + self.rate / 60.0).rem_euclid(360.0);
+                    if self.rock.is_some_and(|r| (self.heading - r).abs() < 1.0) {
+                        self.rock = None;
+                        self.events.push(GameEvent {
+                            tick: self.tick,
+                            kind: GameEventKind::Impact {
+                                speed_mps: 0.4,
+                                severity: ImpactSeverity::Scrape,
+                                side: HullSide::Bow,
+                            },
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(Response::Observation(Box::new(ObservationMsg::fair(
+            Observation {
+                tick: self.tick,
+                screen: "dive".into(),
+                events: self.events.clone(),
+                hud: Some(HudFrame {
+                    heading_deg: self.heading.round() as u16 % 360,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        ))))
+    }
+
+    fn close(&mut self) -> String {
+        "exit status: 0".into()
+    }
+
+    fn exit_status(&mut self) -> Option<String> {
+        None
+    }
+}
+
+fn turning_server(name: &str, heading: f32, rock: Option<f32>) -> McpServer {
+    let spawner: Spawner = Box::new(move |_, _, _| {
+        Ok(Box::new(TurningSub {
+            tick: 0,
+            heading,
+            rate: 0.0,
+            yaw: 0.0,
+            rock,
+            events: vec![],
+        }))
+    });
+    let cfg = McpConfig {
+        out: temp_out(name),
+        ..McpConfig::default()
+    };
+    let srv = McpServer::new(cfg, spawner);
+    assert!(!srv.start_session(StartSessionArgs::default()).is_error);
+    srv
+}
+
+#[test]
+fn turn_to_steers_by_the_compass_and_lets_go() {
+    let turn_to = |srv: &McpServer, json: &str| {
+        let out = srv.turn_to(serde_json::from_str(json).expect("args"));
+        assert!(!out.is_error, "{}", out.text);
+        out.text
+    };
+    let compass = |text: &str| -> f32 {
+        let at = text.find("compass now ").expect("compass") + "compass now ".len();
+        text[at..at + 3].parse().expect("a heading")
+    };
+    // The short way through north, and back, and right round.
+    let srv = turning_server("turn", 350.0, None);
+    for (json, to) in [
+        (r#"{"heading_deg":45}"#, 45.0),
+        (r#"{"heading_deg":-20,"max_yaw":0.4}"#, 340.0),
+        (r#"{"heading_deg":160}"#, 160.0),
+    ] {
+        let text = turn_to(&srv, json);
+        assert!(text.contains(": done, "), "{text}");
+        assert!(turn_deg(compass(&text), to).abs() <= 1.0, "{text}");
+        assert!(text.contains("yaw lever at 0"), "{text}");
+        // It rests there: nothing is left turning.
+        let after = srv.step(StepArgs {
+            ticks: 120,
+            ..Default::default()
+        });
+        let drift = turn_deg(compass(&text), srv_heading(&after.text));
+        assert!(drift.abs() <= 1.0, "{}", after.text);
+    }
+    // Out of time is said, and the lever is let go all the same.
+    let text = turn_to(&srv, r#"{"heading_deg":340,"max_seconds":1}"#);
+    assert!(text.contains("out of time, 1.0 s"), "{text}");
+    let act = srv.act(serde_json::from_str(r#"{"pilot":{"throttle":0.1}}"#).expect("act"));
+    assert!(act.text.contains("yaw 0.00"), "{}", act.text);
+    // A hit ends the turn.
+    let srv = turning_server("turn-hit", 0.0, Some(40.0));
+    let text = turn_to(&srv, r#"{"heading_deg":90}"#);
+    assert!(text.contains("stopped early: impact"), "{text}");
+    assert!((40.0..60.0).contains(&compass(&text)), "{text}");
+}
+
+fn srv_heading(text: &str) -> f32 {
+    let at = text.find("HEADING ").expect("heading") + "HEADING ".len();
+    text[at..at + 3].parse().expect("a heading")
+}
+
+#[test]
+fn turn_to_needs_a_compass() {
+    let (srv, _) = server("no-compass", vec![vec![hello(), title_at(1), title_at(1)]]);
+    assert!(!srv.start_session(StartSessionArgs::default()).is_error);
+    let out = srv.turn_to(serde_json::from_str(r#"{"heading_deg":90}"#).expect("args"));
+    assert!(out.is_error && out.text.contains("compass"), "{}", out.text);
+}
+
 #[test]
 fn stamps_look_like_utc_times() {
     let s = utc_stamp();

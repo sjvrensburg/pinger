@@ -14,7 +14,7 @@ use pinger_agent_protocol::bytes;
 use pinger_playtest::SectorKind;
 use pinger_playtest::mcp::params::{
     ActArgs, EndSessionArgs, HoldArgs, NoteArgs, ObserveArgs, PingAndListenArgs, StartSessionArgs,
-    StepArgs, WaitUntilArgs,
+    StepArgs, TurnToArgs, WaitUntilArgs,
 };
 use pinger_playtest::mcp::tools::{McpConfig, McpServer, ToolOutput, spawn_process};
 use pinger_playtest::tunables::{Axis, file_reader, variants};
@@ -244,7 +244,7 @@ impl PingerMcp {
     }
 
     #[tool(
-        description = "Ping (tick or sweep; aim_deg for a sweep), then listen for seconds with the levers \
+        description = "Ping (tick or sweep; aim a sweep with aim_deg from the heading or bearing_deg on the compass), then listen for seconds with the levers \
         as they are, then look. Stops early when something happens."
     )]
     async fn ping_and_listen(
@@ -252,6 +252,15 @@ impl PingerMcp {
         Parameters(args): Parameters<PingAndListenArgs>,
     ) -> CallToolResult {
         run(self.server.clone(), args, McpServer::ping_and_listen).await
+    }
+
+    #[tool(
+        description = "Turn to a compass heading the short way, then let go of the yaw lever and look. The other \
+        levers stay. max_yaw (default 1) limits the lever, max_seconds (default 20) the time. A hit, a warning, the \
+        arm's result or a screen change stops it; a new sound does not."
+    )]
+    async fn turn_to(&self, Parameters(args): Parameters<TurnToArgs>) -> CallToolResult {
+        run(self.server.clone(), args, McpServer::turn_to).await
     }
 
     #[tool(

@@ -13,14 +13,15 @@ use std::sync::{Mutex, PoisonError};
 
 use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::{
-    Backend, Channel, ObsConfig, PROTOCOL_VERSION, PingRec, Request, Response, SalientEvent,
+    Backend, Channel, GameEventKind, ObsConfig, Observation, PROTOCOL_VERSION, PingRec, Request,
+    Response, SalientEvent,
 };
 
 use super::params::{
     ActArgs, EndSessionArgs, HoldArgs, NoteArgs, ObserveArgs, PingAndListenArgs, StartSessionArgs,
-    StepArgs, TICKS_PER_S, WaitUntilArgs,
+    StepArgs, TICKS_PER_S, TURN_TO_S, TurnToArgs, WaitUntilArgs, turn_deg,
 };
-use super::render::image_png;
+use super::render::{event_text, image_png};
 use super::session::{GAME_LOG, GameLink, Session, SessionTable, SharedSession, lock};
 use crate::SectorKind;
 
@@ -327,7 +328,7 @@ impl McpServer {
     fn answer(
         &self,
         s: &mut Session,
-        obs: &pinger_agent_protocol::Observation,
+        obs: &Observation,
         image: Option<bool>,
         grid: bool,
     ) -> ToolOutput {
@@ -443,8 +444,28 @@ impl McpServer {
             return ToolOutput::error(e);
         }
         self.with_session(args.session.as_deref(), |s| {
-            let obs = s.observe(&args.request())?;
+            let heading = match (args.bearing_deg, s.heading_deg()) {
+                (None, _) => 0.0,
+                (Some(_), Some(h)) => h,
+                (Some(_), None) => return Err("bearing_deg needs a compass: start a dive".into()),
+            };
+            let obs = s.observe(&args.request(heading))?;
             Ok(self.answer(s, &obs, args.image, false))
+        })
+    }
+
+    /// `turn_to`: a helmsman's turn, steering by the compass the pilot reads
+    /// (nothing hidden): the yaw lever hard over, easing off near the
+    /// heading, then let go.
+    pub fn turn_to(&self, args: TurnToArgs) -> ToolOutput {
+        if let Err(e) = args.validate() {
+            return ToolOutput::error(e);
+        }
+        self.with_session(args.session.as_deref(), |s| {
+            let (how, obs) = turn(s, &args)?;
+            let mut out = self.answer(s, &obs, args.image, false);
+            out.text.insert_str(0, &how);
+            Ok(out)
         })
     }
 
@@ -521,6 +542,96 @@ impl McpServer {
         let mut s = lock(&shared);
         f(&mut s).into()
     }
+}
+
+/// Ticks between two looks at the compass in a `turn_to`.
+const TURN_LOOK_TICKS: u64 = 6;
+/// Ticks the compass must rest on the heading before a turn is done.
+const TURN_REST_TICKS: u64 = 18;
+/// Degrees off the heading within which the yaw lever eases off.
+const TURN_EASE_DEG: f32 = 20.0;
+
+/// Steer `s` to the heading. Returns a line that says how it went, and the
+/// last observation. The yaw lever is at 0 afterwards, however it ends.
+fn turn(s: &mut Session, args: &TurnToArgs) -> Result<(String, Observation), String> {
+    let target = args.heading_deg.rem_euclid(360.0);
+    let max_yaw = args.max_yaw.unwrap_or(1.0);
+    let max_ticks = (args.max_seconds.unwrap_or(TURN_TO_S) * TICKS_PER_S as f32).ceil() as u64;
+    let mut obs = s.observe(&Request::Observe)?;
+    let start_tick = obs.tick;
+    let from = s
+        .heading_deg()
+        .ok_or("there is no compass on this screen: turn_to works in a dive")?;
+    let mut rested = 0;
+    let end = loop {
+        let ran = obs.tick - start_tick;
+        // A hit, a warning or the end of the dive is for the pilot to see.
+        let stop = obs.events.iter().filter(|e| e.tick > start_tick).find(|e| {
+            matches!(
+                e.kind,
+                GameEventKind::Impact { .. }
+                    | GameEventKind::Warning { .. }
+                    | GameEventKind::ScreenChanged { .. }
+                    | GameEventKind::Arm { .. }
+                    | GameEventKind::DiveEnded { .. }
+            )
+        });
+        if let Some(e) = stop {
+            break format!("stopped early: {}", event_text(e, obs.heard.as_ref()));
+        }
+        let Some(heading) = s.heading_deg() else {
+            break "stopped early: the compass is gone".into();
+        };
+        let off = turn_deg(heading, target);
+        // The compass shows whole degrees.
+        let there = off.abs() <= 1.0;
+        rested = if there { rested + 1 } else { 0 };
+        if rested > TURN_REST_TICKS / TURN_LOOK_TICKS {
+            break "done".into();
+        }
+        if ran >= max_ticks {
+            break "out of time".into();
+        }
+        let yaw = if there {
+            0.0
+        } else {
+            (off / TURN_EASE_DEG).clamp(-1.0, 1.0) * max_yaw
+        };
+        set_yaw(s, yaw)?;
+        let next = s.observe(&Request::Step {
+            ticks: TURN_LOOK_TICKS,
+        })?;
+        if next.tick == obs.tick {
+            obs = next;
+            break "stopped early: the game's clock is standing still (a menu is open)".into();
+        }
+        obs = next;
+    };
+    set_yaw(s, 0.0)?;
+    let line = format!(
+        "TURN {:03} -> {:03}: {end}, {:.1} s, compass now {}; yaw lever at 0\n",
+        from as i32,
+        target.round() as i32 % 360,
+        (obs.tick - start_tick) as f64 / TICKS_PER_S as f64,
+        s.heading_deg()
+            .map_or("off".into(), |h| format!("{:03}", h as i32)),
+    );
+    Ok((line, obs))
+}
+
+/// Move the yaw lever only (nothing is sent if it is there already).
+fn set_yaw(s: &mut Session, yaw: f32) -> Result<(), String> {
+    if s.levers().yaw == yaw {
+        return Ok(());
+    }
+    let mut cmd = s.levers().clone();
+    cmd.yaw = yaw;
+    s.ok(&Request::Act {
+        pilot: Some(cmd.clone()),
+        ui: Vec::new(),
+    })?;
+    s.set_levers(&cmd);
+    Ok(())
 }
 
 /// The levers as one line.

@@ -69,6 +69,7 @@ pub struct Session {
     link: Option<Box<dyn GameLink>>,
     levers: PilotCommand,
     last_tick: Option<u64>,
+    heading_deg: Option<u16>,
     dead: Option<String>,
 }
 
@@ -103,6 +104,7 @@ impl Session {
             link: Some(link),
             levers: PilotCommand::default(),
             last_tick: None,
+            heading_deg: None,
             dead: None,
         }
     }
@@ -115,6 +117,13 @@ impl Session {
     /// The levers are now `cmd` (its actions fired once).
     pub fn set_levers(&mut self, cmd: &PilotCommand) {
         self.levers = cmd.held();
+    }
+
+    /// What the compass showed in the last observation (`None` outside a
+    /// dive). Time passes only with a request that answers one, so it is
+    /// what the compass shows now.
+    pub fn heading_deg(&self) -> Option<f32> {
+        self.heading_deg.map(f32::from)
     }
 
     /// Why the session is dead, if it is.
@@ -180,7 +189,11 @@ impl Session {
     /// server never asks for any, so it would be a bug in the game.
     pub fn observe(&mut self, req: &Request) -> Result<Observation, String> {
         match self.call(req)? {
-            Response::Observation(msg) => fair_only(*msg),
+            Response::Observation(msg) => {
+                let obs = fair_only(*msg)?;
+                self.heading_deg = obs.hud.as_ref().map(|h| h.heading_deg);
+                Ok(obs)
+            }
             other => Err(format!("unexpected answer from the game: {other:?}")),
         }
     }

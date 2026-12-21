@@ -187,6 +187,7 @@ fn agent_mcp_session_end_to_end() {
             "ping_and_listen",
             "start_session",
             "step",
+            "turn_to",
             "wait_until"
         ]
     );
@@ -250,6 +251,14 @@ fn agent_mcp_session_end_to_end() {
         hold.starts_with("[s1] tick") && hold.contains("RESULT ran"),
         "{hold}"
     );
+    // Turning by the compass, there and back; then a ping at a bearing.
+    for to in ["090", "350"] {
+        let turn = m.ok(
+            "turn_to",
+            json!({"heading_deg":to.parse::<f32>().expect("deg")}),
+        );
+        assert!(turn.contains(&format!("-> {to}: done")), "{turn}");
+    }
     m.ok(
         "wait_until",
         json!({"events":[{"event":"heard_new_cue"},
@@ -261,6 +270,11 @@ fn agent_mcp_session_end_to_end() {
         json!({"kind":"sweep","aim_deg":20,"seconds":1.5}),
     );
     assert!(ping.contains("RESULT ran"), "{ping}");
+    let ping = m.ok(
+        "ping_and_listen",
+        json!({"kind":"sweep","bearing_deg":45,"seconds":5}),
+    );
+    assert!(ping.contains("ahead on 04"), "{ping}");
     let note = m.ok(
         "note",
         json!({"text":"agent_mcp: the scope lit up to the north"}),

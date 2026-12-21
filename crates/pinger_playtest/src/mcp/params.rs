@@ -20,6 +20,8 @@ pub const TICKS_PER_S: u64 = 60;
 pub const MAX_STEP_TICKS: u64 = 300 * TICKS_PER_S;
 /// Longest `hold`, `wait_until` or `ping_and_listen`, game seconds.
 pub const MAX_MACRO_S: f32 = 300.0;
+/// Game seconds a `turn_to` without `max_seconds` may take.
+pub const TURN_TO_S: f32 = 20.0;
 /// Longest note, characters.
 pub const MAX_NOTE_CHARS: usize = 2000;
 
@@ -383,9 +385,13 @@ pub struct PingAndListenArgs {
     /// `tick` or `sweep`.
     pub kind: PingKind,
     /// Sweep aim, degrees clockwise from the heading (default straight
-    /// ahead).
+    /// ahead). Not together with `bearing_deg`.
     #[serde(default)]
     pub aim_deg: Option<f32>,
+    /// Sweep aim as a compass bearing, degrees (0 north, clockwise), as the
+    /// text gives bearings.
+    #[serde(default)]
+    pub bearing_deg: Option<f32>,
     /// Game seconds to listen (up to 300).
     pub seconds: f32,
     /// Attach the scope image.
@@ -399,18 +405,70 @@ impl PingAndListenArgs {
         if self.aim_deg.is_some_and(|a| !a.is_finite()) {
             return Err("aim_deg must be a number".into());
         }
+        if self.bearing_deg.is_some_and(|b| !b.is_finite()) {
+            return Err("bearing_deg must be a number".into());
+        }
+        if self.aim_deg.is_some() && self.bearing_deg.is_some() {
+            return Err("give aim_deg or bearing_deg, not both".into());
+        }
         check_seconds("seconds", self.seconds)
     }
 
-    /// The protocol request.
-    pub fn request(&self) -> Request {
+    /// The protocol request; `heading_deg` is what the compass shows now,
+    /// to aim at a `bearing_deg`.
+    pub fn request(&self, heading_deg: f32) -> Request {
         Request::Macro {
             action: MacroAction::PingAndListen {
                 ping: self.kind,
-                aim_deg: self.aim_deg,
+                aim_deg: self
+                    .aim_deg
+                    .or(self.bearing_deg.map(|b| turn_deg(heading_deg, b))),
                 seconds: self.seconds,
             },
         }
+    }
+}
+
+/// Degrees to turn from `from` to `to`, the short way: `-180..180`,
+/// positive to starboard.
+pub fn turn_deg(from: f32, to: f32) -> f32 {
+    (to - from + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// `turn_to`: turn to a compass heading, the short way, watching the
+/// compass, then let go of the yaw lever. The other levers stay as they
+/// are. New sounds do not stop it; a hit, a warning, the arm's result or a
+/// screen change does.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TurnToArgs {
+    /// Session id (absent: the only open session).
+    #[serde(default)]
+    pub session: Option<String>,
+    /// Compass heading to turn to, degrees (0 north, clockwise).
+    pub heading_deg: f32,
+    /// How far the yaw lever may go, above 0 to 1 (default 1, the fastest
+    /// turn).
+    #[serde(default)]
+    pub max_yaw: Option<f32>,
+    /// Give up after this many game seconds (default 20, up to 300).
+    #[serde(default)]
+    pub max_seconds: Option<f32>,
+    /// Attach the scope image.
+    #[serde(default)]
+    pub image: Option<bool>,
+}
+
+impl TurnToArgs {
+    /// Valid heading, lever and time.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.heading_deg.is_finite() {
+            return Err("heading_deg must be a number".into());
+        }
+        if self.max_yaw.is_some_and(|y| !(y > 0.0 && y <= 1.0)) {
+            return Err("max_yaw is outside (0, 1]".into());
+        }
+        check_seconds("max_seconds", self.max_seconds.unwrap_or(TURN_TO_S))
     }
 }
 
@@ -673,10 +731,41 @@ mod tests {
             parse(r#"{"kind":"sweep","aim_deg":30,"seconds":2}"#).expect("parse");
         assert!(args.validate().is_ok());
         assert_eq!(
-            encode_line(&args.request()).expect("encode").trim_end(),
+            encode_line(&args.request(0.0)).expect("encode").trim_end(),
             r#"{"type":"macro","action":{"kind":"ping_and_listen","ping":"sweep","aim_deg":30.0,"seconds":2.0}}"#
         );
         assert!(parse::<PingAndListenArgs>(r#"{"kind":"sonar","seconds":2}"#).is_err());
+        // A compass bearing becomes the aim from the heading, the short way.
+        let args: PingAndListenArgs =
+            parse(r#"{"kind":"sweep","bearing_deg":10,"seconds":2}"#).expect("parse");
+        assert!(args.validate().is_ok());
+        let aim = |heading| match args.request(heading) {
+            Request::Macro {
+                action: MacroAction::PingAndListen { aim_deg, .. },
+            } => aim_deg,
+            other => panic!("not a ping: {other:?}"),
+        };
+        assert_eq!(aim(350.0), Some(20.0));
+        assert_eq!(aim(100.0), Some(-90.0));
+        let both: PingAndListenArgs =
+            parse(r#"{"kind":"sweep","aim_deg":5,"bearing_deg":10,"seconds":2}"#).expect("parse");
+        assert!(both.validate().is_err());
+    }
+
+    #[test]
+    fn turns_go_the_short_way() {
+        assert_eq!(turn_deg(350.0, 10.0), 20.0);
+        assert_eq!(turn_deg(10.0, 350.0), -20.0);
+        assert_eq!(turn_deg(90.0, 90.0), 0.0);
+        let args = |json: &str| parse::<TurnToArgs>(json).expect("parse").validate();
+        assert!(args(r#"{"heading_deg":90}"#).is_ok());
+        assert!(args(r#"{"heading_deg":90,"max_yaw":0}"#).is_err());
+        assert!(args(r#"{"heading_deg":90,"max_yaw":1.5}"#).is_err());
+        assert!(args(r#"{"heading_deg":90,"max_seconds":0}"#).is_err());
+        assert!(
+            parse::<TurnToArgs>("{}").is_err(),
+            "heading_deg is required"
+        );
     }
 
     #[test]
@@ -706,6 +795,7 @@ mod tests {
             serde_json::to_string(&schemars::schema_for!(HoldArgs)),
             serde_json::to_string(&schemars::schema_for!(WaitUntilArgs)),
             serde_json::to_string(&schemars::schema_for!(PingAndListenArgs)),
+            serde_json::to_string(&schemars::schema_for!(TurnToArgs)),
             serde_json::to_string(&schemars::schema_for!(NoteArgs)),
             serde_json::to_string(&schemars::schema_for!(EndSessionArgs)),
         ];

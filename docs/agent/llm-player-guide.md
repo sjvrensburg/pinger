@@ -22,16 +22,16 @@ card shows the controls. Keep it next to you and look at it whenever you like."
 
 The card lists the default keys and what each control does. The last column says how to do the same
 with the tools. `act` sets levers and fires actions; time passes only with `step`, `hold`,
-`wait_until` and `ping_and_listen`.
+`wait_until`, `ping_and_listen` and `turn_to`.
 
 | Control | Key | With the tools |
 |---|---|---|
 | **Move** | | |
 | throttle ahead / astern | W / S | `act {"pilot":{"throttle":T}}`, T from -1 (astern) to 1 (ahead). The key springs back when released; this lever stays where you set it. |
-| turn left / right | A / D | `act {"pilot":{"yaw":Y}}`, Y from -1 (left) to 1 (right); 0 stops turning. |
+| turn left / right | A / D | `act {"pilot":{"yaw":Y}}`, Y from -1 (left) to 1 (right); 0 stops turning. Or `turn_to {"heading_deg":H}`, which holds the key until the compass shows H and lets go. |
 | **Sonar** | | |
 | Tick ping (short range, sharp) | 1 | action `{"type":"ping","kind":"tick"}`, or `ping_and_listen {"kind":"tick","seconds":S}` |
-| Sweep ping (forward cone, medium range) | 2 | action `{"type":"ping","kind":"sweep"}` (optional `"aim_deg"`, clockwise from the heading), or `ping_and_listen {"kind":"sweep",...}` |
+| Sweep ping (forward cone, medium range) | 2 | action `{"type":"ping","kind":"sweep"}` (optional `"aim_deg"`, clockwise from the heading), or `ping_and_listen {"kind":"sweep",...}`, which also takes `"bearing_deg"`, a compass bearing, for the aim |
 | **Depth** | | |
 | trim up / trim down (rise / sink slowly) | R / F | `act {"pilot":{"trim":"positive"}}` / `"negative"`; `"neutral"` holds depth |
 | re-trim: hold this depth | T | action `{"type":"retrim"}` |
@@ -65,6 +65,8 @@ The game stands still between your calls. 60 ticks make one game second.
   `{"event":"arrived_at_depth","depth_m":D,"tolerance_m":T}`,
   `{"event":"arrived_at_heading","heading_deg":H,"tolerance_deg":T}`, `{"event":"ping_faded"}`.
 - `ping_and_listen {"kind":K,"seconds":S}` pings, then lets S seconds pass.
+- `turn_to {"heading_deg":H}` turns the short way to compass heading H and lets go of the lever; the other
+  levers stay. Its first line (`TURN`) says whether it got there. A new sound does not stop it.
 
 `hold`, `wait_until` and `ping_and_listen` stop early when a new sound starts, a warning lights, the
 hull hits something, the arm finishes or gives up, or the screen changes. The first line of the answer (`RESULT`) says how long
