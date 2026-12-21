@@ -810,6 +810,37 @@ fn the_pilot_hears_the_warning_for_as_long_as_it_lasts() {
         .expect("the cue ends with the warning");
 }
 
+/// Q307: a Listener a few metres off is easily "above" by angle. Moss names
+/// its warning all the same.
+#[test]
+fn moss_names_a_near_warning_from_above() {
+    let mut s = careless(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
+        .expect("a careless sub is struck and warned");
+    let it = s.creature(1).body.pos;
+    s.place_sub(TrenchPos::new(it.x + 4.0, it.y, it.z + 3.0));
+    s.run_until(warned, 2 * HZ).expect("the call is heard");
+    let cue = s
+        .app
+        .world()
+        .resource::<pinger::perception::HearingState>()
+        .active()
+        .find(|c| c.signature_id == "listener.warning")
+        .cloned()
+        .expect("the cue");
+    assert_eq!(cue.elevation, pinger::perception::Elevation::Above);
+    let line = |s: &Scenario| {
+        let w = s.app.world();
+        let lines = &w.resource::<pinger::flow::GameText>().moss.lines;
+        w.resource::<pinger::perception::MossComms>()
+            .speaking
+            .as_ref()
+            .map(|sp| lines[sp.line].id.clone())
+    };
+    s.run_until(|s| line(s).as_deref() == Some("listener_warning"), 6 * HZ)
+        .expect("Moss names the warning");
+}
+
 /// Q240 with Q238's ping rule: a ping ends the warning, and the calls.
 #[test]
 fn a_ping_ends_the_warning_call() {

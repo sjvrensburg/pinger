@@ -11,7 +11,7 @@
 //! | [`MossTrigger::RecorderAboard`] | the cargo count rising (`RecorderState::aboard`, on the cargo panel) |
 //! | [`MossTrigger::RecorderInReach`] | the cargo lamp `in_reach` lit with the arm stowed (`HudCargo`, Q290); the line's `cooldown_s` keeps it from repeating |
 //! | [`MossTrigger::LinkBack`] | the comms link returning ([`CommsDropout`] ending) |
-//! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue that is not from above |
+//! | [`MossTrigger::ListenerWarning`] | a heard `listener.warning` cue, unless it is far off above: from above it must be at least `warning_near_db` loud (Q307) |
 //! | [`MossTrigger::Strike`] | a damaging impact within `strike_after_warning_s` of a heard warning |
 //! | [`MossTrigger::Struck`] | a damaging impact felt harder than the sub was moving, by `struck_over_tenths_mps` or more: something hit the sub (Q304). Whispered, like every call to go quiet |
 //! | [`MossTrigger::Latcher`] | a heard `latcher.scrape` cue (a Latcher scrapes only while attached) |
@@ -91,7 +91,7 @@ pub enum MossTrigger {
     RecorderInReach,
     /// The comms link came back after a thermocline crossing.
     LinkBack,
-    /// The Listener's warning call was heard (not from above).
+    /// The Listener's warning call was heard (from above only if near).
     ListenerWarning,
     /// A hit that hurt soon after a heard warning.
     Strike,
@@ -182,6 +182,11 @@ pub struct MossLine {
 pub struct MossLines {
     /// How long after a heard warning a damaging hit counts as a strike, s.
     pub strike_after_warning_s: u32,
+    /// Q307: a warning call heard from above counts only from this level,
+    /// dB. The call leaves the Listener at 120 dB, so 92 dB is about 25 m
+    /// of open water. At that range "above" may be a metre or two.
+    #[serde(default = "default_warning_near_db")]
+    pub warning_near_db: i16,
     /// How long a line may wait behind another, s.
     pub pending_max_s: u32,
     /// Level of the voice on the hull bus, dB (presentation only).
@@ -245,6 +250,17 @@ pub struct MossIdleClip {
     pub id: String,
     /// Frames in it.
     pub frames: u32,
+}
+
+fn default_warning_near_db() -> i16 {
+    92
+}
+
+/// Whether a heard warning call is one Moss speaks up about (Q307): any that
+/// is not from above, and from above one loud enough to be near. He goes by
+/// what the hydrophone tells the pilot, never by the true range.
+fn warning_counts(elevation: Elevation, level_db: i16, near_db: i16) -> bool {
+    elevation != Elevation::Above || level_db >= near_db
 }
 
 fn default_air_half_pct() -> u32 {
@@ -341,7 +357,8 @@ pub struct MossInputs {
     pub aboard: u32,
     /// The cargo lamp `in_reach` is lit and the arm is stowed.
     pub in_reach: bool,
-    /// A `listener.warning` cue not from above started this tick.
+    /// A `listener.warning` cue started this tick, not from above or loud
+    /// enough to be near (Q307).
     pub warning_heard: bool,
     /// A damaging impact was felt this tick.
     pub damaging_hit: bool,
@@ -718,14 +735,20 @@ pub(super) fn derive_moss(
     guidance_tuning: Res<crate::tuning::Tuned<super::guidance::GuidanceTuning>>,
 ) {
     let t = tick.0;
-    let started = |sig: &str, not_above: bool| {
-        hearing.as_deref().is_some_and(|h| {
-            h.started_on(t).any(|c| {
-                !c.is_self
-                    && c.signature_id == sig
-                    && !(not_above && c.elevation == Elevation::Above)
-            })
-        })
+    let fallback;
+    let lines = match text.as_deref() {
+        Some(g) => &g.moss,
+        None => {
+            fallback = GameText::default().moss;
+            &fallback
+        }
+    };
+    let started = |sig: &'static str| {
+        hearing
+            .as_deref()
+            .into_iter()
+            .flat_map(|h| h.started_on(t))
+            .filter(move |c| !c.is_self && c.signature_id == sig)
     };
     let called = guidance
         .as_deref()
@@ -744,11 +767,12 @@ pub(super) fn derive_moss(
             .as_deref()
             .and_then(|h| h.cargo)
             .is_some_and(|c| c.in_reach && c.arm == crate::recorders::ArmLamp::Idle),
-        warning_heard: started("listener.warning", true),
+        warning_heard: started("listener.warning")
+            .any(|c| warning_counts(c.elevation, c.level_db, lines.warning_near_db)),
         damaging_hit: impacts
             .last
             .is_some_and(|f| f.tick == t && f.severity == ImpactSeverity::Damaging),
-        scrape_heard: started("latcher.scrape", false),
+        scrape_heard: started("latcher.scrape").next().is_some(),
         hit: impacts.last.is_some_and(|f| f.tick == t),
         hit_speed_mps: impacts.last.filter(|f| f.tick == t).map(|f| f.speed_mps),
         speed_mps: hud.as_deref().map(|h| h.speed_mps),
@@ -784,14 +808,6 @@ pub(super) fn derive_moss(
         }),
         hull_pct: hud.as_deref().map(|h| h.hull_pct),
     };
-    let fallback;
-    let lines = match text.as_deref() {
-        Some(g) => &g.moss,
-        None => {
-            fallback = GameText::default().moss;
-            &fallback
-        }
-    };
     moss.step(t, inp, lines);
 }
 
@@ -814,6 +830,17 @@ mod tests {
 
     fn id(m: &MossComms) -> Option<&str> {
         m.speaking.as_ref().map(|s| s.id.as_str())
+    }
+
+    #[test]
+    fn a_near_warning_from_above_counts() {
+        let near = GameText::default().moss.warning_near_db;
+        assert_eq!(near, 92);
+        let counts = |e, db| warning_counts(e, db, near);
+        // Two skipped in the LLM round of 2026-12-21, at about 4 m.
+        assert!(counts(Elevation::Above, 108) && counts(Elevation::Above, 92));
+        assert!(!counts(Elevation::Above, 91), "far off above");
+        assert!(counts(Elevation::Level, 60) && counts(Elevation::Below, 60));
     }
 
     #[test]

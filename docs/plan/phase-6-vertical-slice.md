@@ -53,7 +53,7 @@ screen to the debrief using only the fair channel. The automated playtest report
    whispered "something hit you" (Q304). The six new takes need the lead's ear and the Listener's look the
    lead's eye. Open with the lead, each with its default in `docs/design/open-questions.md`: whether the hit
    should follow the drawn shape (Q305), whether the CO2 and battery lines should turn the legs too (Q306), the
-   Listener warning that was skipped as "from above" at 1.5 m (Q307), and whether the Listener's outline is
+   Listener warning that was skipped as "from above" at 1.5 m (Q307, fixed 2026-12-21), and whether the Listener's outline is
    plain enough (Q308).
    **After the merge (2026-12-20):** the recordings made before it no longer replay to their checksums and were
    removed (the lead's own dives are kept); `assets/` was checked against what the game loads and holds no
@@ -64,8 +64,8 @@ screen to the debrief using only the fair channel. The automated playtest report
    Q290, the in-reach tone and the oxygen breath; for the lead's eye: the vignette's strength.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
-4. ~~**P6-11:** the first automated LLM playtest round~~ done 2026-12-21: `docs/playtests/vs-01-agents.md`. It asks for
-   an answer to **Q307** before the human sessions, and raises Q313 and Q314.
+4. ~~**P6-11:** the first automated LLM playtest round~~ done 2026-12-21: `docs/playtests/vs-01-agents.md`. Q307
+   (its first finding) is fixed; Q313 and Q314 are open.
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed, the cost of a lost dive (Q249).
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):

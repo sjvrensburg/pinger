@@ -564,7 +564,7 @@ it shows only in `screenshot` frames). `haptics.enabled` (P5-07, bool, default o
 Moss's voice (2026-12-18): besides the leg calls, Moss says short voiced lines when something the pilot perceives
 happens, and each one raises a `moss_said` event `{line, text}` on the tick it starts: the same words the comms
 panel shows as the subtitle. Lines (`assets/text/moss_lines.ron`): `dive_start` (a few seconds in), `recorder_aboard`,
-`link_back` (the link returns after a layer), `listener_warning` (its warning call heard, not from above),
+`link_back` (the link returns after a layer), `listener_warning` (its warning call heard; from above only when it is loud, so near),
 `strike` (a hit that hurt soon after a heard warning) and `latcher` (a Latcher's scrape heard). He speaks only while
 the link is up; nothing in them is beyond what the observation already holds.
 

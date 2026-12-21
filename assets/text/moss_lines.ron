@@ -9,7 +9,7 @@
 // trigger: DiveStart (after_s into the dive), RecorderAboard (the cargo
 // count rises), RecorderInReach (the cargo lamp "in reach" lit with the arm
 // stowed, Q290; its cooldown_s keeps it to once a visit), LinkBack (the comms link returns after a layer crossing),
-// ListenerWarning (its warning call heard, not from above), Strike (a hit
+// ListenerWarning (its warning call heard; from above only at warning_near_db or louder, Q307), Strike (a hit
 // that hurt within strike_after_warning_s of a heard warning), Struck (Q304: a hit that hurt, felt
 // struck_over_tenths_mps or more harder than the sub was moving: something hit it), Latcher (a
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
@@ -30,6 +30,8 @@
 // variants the one said longest ago goes first.
 (
     strike_after_warning_s: 40,
+    // Q307: a warning from above counts from this level on, dB (92 dB: about 25 m of open water).
+    warning_near_db: 92,
     pending_max_s: 6,
     // The voice on the cabin speaker (hull bus), dB.
     voice_db: 4,
