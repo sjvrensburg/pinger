@@ -44,6 +44,7 @@ OPTIONS:
   --wave-threads N     CPU wave solver threads per game
   --max-sessions N     sessions open at once (default 4)
   --image-scale N      the scope image is scaled up N times (default 4)
+  --text-only          never attach an image, for a model that takes none
   -h, --help           this text
 
 Configure it in Claude Code with a .mcp.json at the repository root (docs/agent/mcp.md).
@@ -113,6 +114,7 @@ fn parse_args(argv: &[String]) -> Result<Option<Args>, String> {
             "--asset-root" => a.cfg.asset_root = Some(PathBuf::from(value()?)),
             "--tunables" => a.cfg.tunables_dir = Some(PathBuf::from(value()?)),
             "--set" => a.sets.push(value()?),
+            "--text-only" => a.cfg.text_only = true,
             "--tuning" => a.tuning = Some(PathBuf::from(value()?)),
             "--sector" => a.cfg.sector = SectorKind::parse(&value()?)?,
             "--seed" => a.cfg.default_seed = number(value()?)?,

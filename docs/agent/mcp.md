@@ -147,6 +147,7 @@ happened since the session's previous answer.
 | `--seed N` | 0 | the seed of a `start_session` without one |
 | `--wave-threads N` | the game's | CPU wave solver threads per game |
 | `--max-sessions N` | 4 | sessions open at once |
+| `--text-only` | off | never attach an image: for a model that takes none, whose provider would end the conversation at the first one |
 | `--image-scale N` | 4 | the scope image's scale (1–8) |
 
 The P6-11 playtests fix the variant here (`--set`, `--sector`), not in the prompt. The LLM cannot

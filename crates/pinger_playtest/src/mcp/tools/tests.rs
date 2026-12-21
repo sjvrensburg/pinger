@@ -514,6 +514,35 @@ fn srv_heading(text: &str) -> f32 {
 }
 
 #[test]
+fn a_text_only_server_sends_no_image() {
+    let png = |tick| {
+        let mut msg = ObservationMsg::fair(Observation {
+            tick,
+            screen: "dive".into(),
+            ..Default::default()
+        });
+        msg.fair.screenshot = Some(pinger_agent_protocol::ScreenshotFrame {
+            tick,
+            width: 1,
+            height: 1,
+            png: b"\x89PNG\r\n\x1a\n".to_vec(),
+        });
+        Response::Observation(Box::new(msg))
+    };
+    let ask = || -> ObserveArgs { serde_json::from_str(r#"{"image":true}"#).expect("args") };
+    let start = || -> StartSessionArgs { serde_json::from_str(r#"{"image":true}"#).expect("args") };
+    let (srv, _) = server("images", vec![vec![hello(), png(1), png(1)]]);
+    assert!(srv.start_session(start()).image.is_some());
+    assert!(srv.observe(ask()).image.is_some());
+    let (mut srv, _) = server("text-only", vec![vec![hello(), png(1), png(1)]]);
+    srv.cfg.text_only = true;
+    assert!(srv.start_session(start()).image.is_none());
+    let out = srv.observe(ask());
+    assert!(!out.is_error && out.image.is_none(), "{}", out.text);
+    assert!(out.text.contains("text only"), "{}", out.text);
+}
+
+#[test]
 fn turn_to_needs_a_compass() {
     let (srv, _) = server("no-compass", vec![vec![hello(), title_at(1), title_at(1)]]);
     assert!(!srv.start_session(StartSessionArgs::default()).is_error);

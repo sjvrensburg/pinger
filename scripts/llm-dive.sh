@@ -7,12 +7,13 @@
 # shell, no settings, no memory. It runs in a bubblewrap namespace where the repository is /mnt and
 # OUT_DIR is /srv, so no path of this machine is in what the model reads. The provider comes from the
 # environment (ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN, or ANTHROPIC_API_KEY).
+# For a model that takes no images (GLM) add --text-only.
 # PINGER_LLM_EFFORT (default high) and PINGER_LLM_TIMEOUT (default 60m) limit it.
 #
 # OUT_DIR gets stream.jsonl (every message and tool result), result.json and the session's folder
 # with its .pingrec. Needs: cargo build --release -p pinger -p pinger_playtest
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '2,15p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,16p' "$0"; exit 2; }
 model=$1 out=$2; shift 2
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out/config"

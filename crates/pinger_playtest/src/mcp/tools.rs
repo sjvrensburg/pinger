@@ -49,6 +49,9 @@ pub struct McpConfig {
     pub max_sessions: usize,
     /// How much the scope image is scaled up.
     pub image_scale: u32,
+    /// Never attach an image (`--text-only`): for a model that takes none,
+    /// whose provider would end the conversation at the first one.
+    pub text_only: bool,
 }
 
 impl Default for McpConfig {
@@ -64,6 +67,7 @@ impl Default for McpConfig {
             wave_threads: None,
             max_sessions: 4,
             image_scale: 4,
+            text_only: false,
         }
     }
 }
@@ -282,7 +286,7 @@ impl McpServer {
     ) -> Result<(Session, String, Option<(Vec<u8>, String)>), String> {
         let seed = args.seed.unwrap_or(self.cfg.default_seed);
         let backend = args.backend.unwrap_or_default();
-        let image = args.image.unwrap_or(false);
+        let image = args.image.unwrap_or(false) && !self.cfg.text_only;
         let dir = self.cfg.out.join(format!(
             "{}-pid{}-{id}-seed{seed}",
             utc_stamp(),
@@ -334,7 +338,10 @@ impl McpServer {
     ) -> ToolOutput {
         let mut text = s.render(obs, grid);
         let want = image.unwrap_or(s.image);
-        let img = if want {
+        let img = if want && self.cfg.text_only {
+            text.push_str("(no image: this server is text only)\n");
+            None
+        } else if want {
             let img = image_png(obs, self.cfg.image_scale);
             if img.is_none() {
                 text.push_str(if s.backend == Backend::Gpu && !s.image {
