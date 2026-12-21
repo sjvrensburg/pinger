@@ -232,13 +232,14 @@ fn draw_menu(
         _ => (28.0, 32.0, 0.0),
     };
     for l in &want.screen.body {
-        // An empty line still takes its height.
-        let s = if l.is_empty() {
-            " ".to_string()
+        // An empty line is a gap of under half a line, so that a full card
+        // (title, seven lines, items, hint) fits a 540-line screen (Q314).
+        let (s, size) = if l.is_empty() {
+            (" ".to_string(), if dense { body_px } else { 0.4 * body_px })
         } else {
-            l.clone()
+            (l.clone(), body_px)
         };
-        line(&mut commands, s, body_px, pal.screen_dim.color());
+        line(&mut commands, s, size, pal.screen_dim.color());
     }
     commands.spawn((
         Node {
@@ -303,7 +304,7 @@ fn draw_menu(
         text(20.0),
         TextColor(pal.screen_dim.color()),
         Node {
-            margin: UiRect::top(px(if dense { 8 } else { 36 })),
+            margin: UiRect::top(px(if dense { 8 } else { 14 })),
             ..default()
         },
         ChildOf(root),

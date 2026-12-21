@@ -1,6 +1,7 @@
 // The pre-dive briefing (P6-01): the contract the pilot reads before the descent.
 // Placeholder text, neutral on purpose: the story is still open (open questions Q1-Q5).
-// One string per line as shown; "" is a blank line. Substitutions:
+// One string per line as shown; "" is a blank line. At most 7 lines: an eighth
+// pushes the title off the top of the screen (Q314). Substitutions:
 // {recorders}: recorders the contract asks for (flow.ron `recorders_contract`);
 // {sector}: the generated sector's index, two digits (not in `campaign_sector`).
 // Read at start-up from assets/text/; a copy is built into the game as the fallback.
@@ -10,8 +11,7 @@
     test_sector: [
         "CONTRACT: TEST SECTOR",
         "",
-        "RECOVER THE {recorders} RECORDERS.",
-        "EXTRACT AT THE BUOY.",
+        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
@@ -21,8 +21,7 @@
     generated_sector: [
         "CONTRACT: SECTOR {sector}",
         "",
-        "RECOVER THE {recorders} RECORDERS.",
-        "EXTRACT AT THE BUOY.",
+        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
@@ -34,7 +33,6 @@
     campaign_sector: [
         "CONTRACT: SECTOR {number} OF {sectors}",
         "DIVES {dives}   SUBS LOST {lost}",
-        "",
         "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",

@@ -390,6 +390,10 @@ mod tests {
                     .any(|l| l.contains("DIVES 4") && l.contains("LOST 2")),
             "{campaign:?}"
         );
+        // An eighth line pushes the title off the top of the screen (Q314).
+        for body in [&test, &generated, &campaign] {
+            assert!(body.len() <= 7, "{body:?}");
+        }
         for line in [
             &debrief.campaign_cleared_line,
             &debrief.campaign_stands_line,

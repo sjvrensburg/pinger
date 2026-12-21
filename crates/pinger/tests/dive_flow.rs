@@ -597,6 +597,14 @@ fn gpu_briefing_and_debrief_screens_draw() {
         }
         (green, lit, (shot.width() * shot.height()) as usize)
     };
+    // Nothing is cut off: the top and bottom edges are dark (Q314).
+    let runs_off = |shot: &image::RgbImage| {
+        let (w, h) = shot.dimensions();
+        (0..4)
+            .chain(h - 4..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .any(|(x, y)| shot.get_pixel(x, y).0.iter().any(|c| *c > 60))
+    };
     let cards = |app: &mut App| {
         let w = app.world_mut();
         w.query_filtered::<Entity, With<MenuCard>>().iter(w).count()
@@ -623,6 +631,7 @@ fn gpu_briefing_and_debrief_screens_draw() {
     let (green, lit, total) = card_stats(&shot);
     assert!(green > 2000, "screen-colour text: {green} px");
     assert!(lit < total / 5, "a dark card: {lit} of {total} px lit");
+    assert!(!runs_off(&shot), "the card runs off the screen");
 
     push(
         &mut app,
@@ -656,4 +665,33 @@ fn gpu_briefing_and_debrief_screens_draw() {
     let (green, lit, total) = card_stats(&shot);
     assert!(green > 2000, "screen-colour text: {green} px");
     assert!(lit < total / 5, "a dark card: {lit} of {total} px lit");
+    assert!(!runs_off(&shot), "the card runs off the screen");
+
+    // A campaign's briefing is the fullest card (seven lines, one gap). It
+    // comes up once its sector is generated.
+    for (id, to) in [
+        ("title", AppState::Title),
+        ("new_campaign", AppState::Briefing),
+    ] {
+        push(&mut app, UiCommand::Select { id: id.into() });
+        run_until(
+            &mut app,
+            |w| *w.resource::<State<AppState>>().get() == to,
+            10,
+        )
+        .expect("the next screen");
+    }
+    let mut shot = shoot(&mut app, "briefing_campaign.png");
+    for _ in 0..100 {
+        if card_stats(&shot).0 > 2000 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        for _ in 0..5 {
+            update_once(&mut app);
+        }
+        shot = shoot(&mut app, "briefing_campaign.png");
+    }
+    assert!(card_stats(&shot).0 > 2000, "the campaign briefing is up");
+    assert!(!runs_off(&shot), "the card runs off the screen");
 }
