@@ -14,15 +14,17 @@
 //! ...
 //! ```
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::Serialize;
 
 use pinger_agent_protocol::{
-    ArmLamp, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerAhead, FathometerFrame,
-    GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal, HeardCue, HearingReadout, HudFrame,
-    HullSide, ImpactSeverity, MacroResult, MacroStop, Observation, PassiveReadout, ScopeFrame,
-    SettingRange, SettingValue, Severity, SwitchLamp, UiScreen, WarningKind,
+    ArmLamp, ArmOutcome, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerAhead,
+    FathometerFrame, GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal, HeardCue,
+    HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult, MacroStop, Observation,
+    PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity, SwitchLamp, UiScreen,
+    WarningKind,
 };
 
 use super::params::TICKS_PER_S;
@@ -40,6 +42,8 @@ pub const GRID_CELLS: u32 = 32;
 pub const MAX_EVENTS: usize = 12;
 /// Ended cues listed per observation (the newest).
 pub const MAX_ENDED_CUES: usize = 6;
+/// Metres per stretch of the printed look-ahead profile.
+pub const AHEAD_STRETCH_M: f32 = 10.0;
 
 /// How to render one observation.
 #[derive(Debug, Clone, Default)]
@@ -65,7 +69,7 @@ pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
         obs.screen
     );
     if let Some(m) = &obs.macro_result {
-        line(&mut out, &macro_line(m));
+        line(&mut out, &macro_line(m, obs.heard.as_ref()));
     }
     if let Some(ui) = &obs.ui
         && (obs.screen != "dive" || !ui.items.is_empty() || !ui.body.is_empty())
@@ -127,7 +131,7 @@ pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
     if let Some(p) = &obs.passive {
         line(&mut out, &passive_line(p));
     }
-    events_block(&mut out, &obs.events, opts.events_after);
+    events_block(&mut out, obs, opts.events_after);
     out
 }
 
@@ -150,9 +154,9 @@ fn name<T: Serialize>(v: &T) -> String {
     }
 }
 
-fn macro_line(m: &MacroResult) -> String {
+fn macro_line(m: &MacroResult, heard: Option<&HearingReadout>) -> String {
     let ran = format!("ran {} ticks ({})", m.ticks, secs(m.ticks));
-    let trigger = m.trigger.as_ref().map(event_text);
+    let trigger = m.trigger.as_ref().map(|e| event_text(e, heard));
     match (m.stop, trigger) {
         (MacroStop::Elapsed, _) => format!("RESULT {ran}, full time"),
         (MacroStop::UntilMet, Some(t)) => format!("RESULT {ran}, until met: {t}"),
@@ -579,8 +583,9 @@ fn fathometer_line(f: &FathometerFrame) -> String {
 }
 
 /// The look-ahead in words (Q257): the bearing its ping looked along, how
-/// far the way is known from the sub now and what ends it, and the lowest
-/// ceiling and highest floor still ahead with their ranges.
+/// far the way is known from the sub now and what ends it, the lowest ceiling
+/// and highest floor still ahead with their ranges, and the profile itself:
+/// the two lines the depth strip draws, in stretches of [`AHEAD_STRETCH_M`].
 fn ahead_text(a: &FathometerAhead, now_s: f64) -> String {
     let bearing = (a.bearing_deg.round() as i32).rem_euclid(360);
     let mut s = format!(
@@ -615,6 +620,32 @@ fn ahead_text(a: &FathometerAhead, now_s: f64) -> String {
     if let Some((fl, r)) = highest_floor {
         let _ = write!(s, ", highest floor {fl:.0} m at {:.0} m", from_here(r));
     }
+    // The narrowest of each stretch, so thinning never hides rock.
+    let mut stretches: BTreeMap<u32, (Option<f32>, Option<f32>)> = BTreeMap::new();
+    for x in still_ahead() {
+        let at = ((x.range_m - a.advanced_m) / AHEAD_STRETCH_M) as u32;
+        let (ceiling, floor) = stretches.entry(at).or_default();
+        *ceiling = [*ceiling, x.ceiling_m]
+            .into_iter()
+            .flatten()
+            .reduce(f32::max);
+        *floor = [*floor, x.floor_m].into_iter().flatten().reduce(f32::min);
+    }
+    if !stretches.is_empty() {
+        s.push_str(", profile (m ahead: ceiling/floor)");
+        let depth = |d: Option<f32>| d.map_or("open".into(), |d| format!("{d:.0}"));
+        for (i, (at, (ceiling, floor))) in stretches.into_iter().enumerate() {
+            let from = at * AHEAD_STRETCH_M as u32;
+            let _ = write!(
+                s,
+                "{} {from}-{}: {}/{}",
+                if i == 0 { "" } else { "," },
+                from + AHEAD_STRETCH_M as u32,
+                depth(ceiling),
+                depth(floor)
+            );
+        }
+    }
     s
 }
 
@@ -635,9 +666,19 @@ pub fn sound_name(c: &HeardCue) -> String {
     if c.is_self {
         return c.signature_id.clone();
     }
-    let known = match c.signature_id.as_str() {
+    known_sound(&c.signature_id).map_or_else(
+        || format!("unfamiliar {} sound", name(&c.band)),
+        str::to_owned,
+    )
+}
+
+/// How the signature sheet describes a sound of the water.
+fn known_sound(signature_id: &str) -> Option<&'static str> {
+    Some(match signature_id {
         "listener.presence" => "low breathing throb",
         "listener.warning" => "slow hollow knocks",
+        "listener.kill" => "heavy wet crunch, then scattering clicks",
+        "chatterer.click" => "busy chittering patter",
         "latcher.scrape" => "wet scraping over a double knock",
         "clatter.click" => "sharp metallic clicks",
         "recorder.beacon" => "regular high click",
@@ -645,21 +686,26 @@ pub fn sound_name(c: &HeardCue) -> String {
         "impact" => "thud",
         "hull_creak" => "groan",
         "ping.tick" | "ping.sweep" => "ping",
-        _ => "",
-    };
-    if known.is_empty() {
-        format!("unfamiliar {} sound", name(&c.band))
-    } else {
-        known.to_string()
-    }
+        _ => return None,
+    })
 }
 
-/// [`sound_name`] for the signature of a `heard` event (never a self cue).
-fn event_sound_name(signature_id: &str) -> String {
-    sound_name(&HeardCue {
-        signature_id: signature_id.to_owned(),
-        ..Default::default()
-    })
+/// [`sound_name`] for a `heard` event (never a self cue). The event carries
+/// no band, so an unknown sound takes the band of its cue in `heard` while
+/// that is listed, and is named without one after.
+fn event_sound_name(signature_id: &str, cue_id: u64, heard: Option<&HearingReadout>) -> String {
+    let cue = heard.and_then(|h| {
+        h.active
+            .iter()
+            .chain(&h.recent)
+            .find(|c| c.id == cue_id && c.signature_id == signature_id)
+    });
+    if let Some(c) = cue {
+        return sound_name(c);
+    }
+    known_sound(signature_id)
+        .unwrap_or("unfamiliar sound")
+        .to_owned()
 }
 
 /// `layer`: the sub's water layer (the fathometer's), if known.
@@ -911,7 +957,7 @@ fn passive_line(p: &PassiveReadout) -> String {
 }
 
 /// One event, without its time.
-pub fn event_text(e: &GameEvent) -> String {
+pub fn event_text(e: &GameEvent, heard: Option<&HearingReadout>) -> String {
     match &e.kind {
         GameEventKind::ScreenChanged { screen } => format!("screen -> {screen}"),
         GameEventKind::Warning { text, severity, .. } => {
@@ -937,7 +983,7 @@ pub fn event_text(e: &GameEvent) -> String {
                 .unwrap_or_default();
             format!(
                 "heard {} #{cue_id}{brg} {}",
-                event_sound_name(signature_id),
+                event_sound_name(signature_id, *cue_id, heard),
                 elevation(*el)
             )
         }
@@ -946,12 +992,18 @@ pub fn event_text(e: &GameEvent) -> String {
             name(direction)
         ),
         GameEventKind::MossSaid { text, .. } => format!("Moss on comms: \"{text}\""),
+        GameEventKind::Arm { outcome } => match outcome {
+            ArmOutcome::Recovered => "RECORDER SECURED: it is aboard".into(),
+            ArmOutcome::Cancelled => "ARM CANCELLED: the recorder is not aboard".into(),
+            ArmOutcome::NothingInReach => "NOTHING IN REACH: the arm found no recorder".into(),
+        },
         GameEventKind::DiveEnded { cause } => format!("DIVE OVER: {}", dive_over_text(*cause)),
     }
 }
 
-fn events_block(out: &mut String, events: &[GameEvent], after: Option<u64>) {
-    let new: Vec<&GameEvent> = events
+fn events_block(out: &mut String, obs: &Observation, after: Option<u64>) {
+    let new: Vec<&GameEvent> = obs
+        .events
         .iter()
         .filter(|e| after.is_none_or(|t| e.tick > t))
         .collect();
@@ -965,7 +1017,12 @@ fn events_block(out: &mut String, events: &[GameEvent], after: Option<u64>) {
         line(out, "EVENTS");
     }
     for e in new.into_iter().skip(skip) {
-        let _ = writeln!(out, "  [{}] {}", secs(e.tick), event_text(e));
+        let _ = writeln!(
+            out,
+            "  [{}] {}",
+            secs(e.tick),
+            event_text(e, obs.heard.as_ref())
+        );
     }
 }
 

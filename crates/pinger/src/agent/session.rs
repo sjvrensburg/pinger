@@ -41,7 +41,7 @@
 //! 2. any macro: when an event of a kind in the session's salient set fires
 //!    ([`MacroStop::Salient`], default [`SalientEvent::ALL`]: screen changes,
 //!    warnings, impacts, new heard cues (P3-10; not the sub's own sounds),
-//!    and from phase 3 contacts).
+//!    the arm's results (Q311), and from phase 3 contacts).
 //!
 //! Otherwise they run their time out ([`MacroStop::Elapsed`]). The event that
 //! stopped a macro is its `trigger`.

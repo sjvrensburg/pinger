@@ -229,7 +229,7 @@ impl PingerMcp {
 
     #[tool(
         description = "Set levers (cmd, as in act; actions fire at once) and let seconds pass, then look. \
-        Stops early when something happens: a new sound, a warning, a hit or a screen change. The levers stay set."
+        Stops early when something happens: a new sound, a warning, a hit, the arm's result or a screen change. The levers stay set."
     )]
     async fn hold(&self, Parameters(args): Parameters<HoldArgs>) -> CallToolResult {
         run(self.server.clone(), args, McpServer::hold).await
@@ -237,7 +237,7 @@ impl PingerMcp {
 
     #[tool(
         description = "Keep the levers and let time pass until one of events happens (or max_seconds), then look. \
-        A new sound, a warning, a hit or a screen change always stops it."
+        A new sound, a warning, a hit, the arm's result or a screen change always stops it."
     )]
     async fn wait_until(&self, Parameters(args): Parameters<WaitUntilArgs>) -> CallToolResult {
         run(self.server.clone(), args, McpServer::wait_until).await

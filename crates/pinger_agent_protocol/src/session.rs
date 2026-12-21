@@ -25,9 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame, GuidanceFrame,
-    HearingReadout, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig, OracleSector,
-    OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
+    ArmOutcome, CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame,
+    GuidanceFrame, HearingReadout, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig,
+    OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
 };
 use crate::oracle::{
     OracleCreature, OracleDecoy, OracleNav, OraclePoint, OraclePrey, OracleRecorder,
@@ -110,16 +110,20 @@ pub enum SalientEvent {
     HeardCue,
     /// A contact report (phase 3; never fires before then).
     Contact,
+    /// [`GameEventKind::Arm`]: the manipulator arm finished, stopped short
+    /// or found nothing (Q311).
+    Arm,
 }
 
 impl SalientEvent {
     /// Every salient kind: the default set.
-    pub const ALL: [SalientEvent; 5] = [
+    pub const ALL: [SalientEvent; 6] = [
         SalientEvent::ScreenChanged,
         SalientEvent::Warning,
         SalientEvent::Impact,
         SalientEvent::HeardCue,
         SalientEvent::Contact,
+        SalientEvent::Arm,
     ];
 
     /// The default set, [`SalientEvent::ALL`].
@@ -135,6 +139,7 @@ impl SalientEvent {
                 | (Self::Warning, GameEventKind::Warning { .. })
                 | (Self::Impact, GameEventKind::Impact { .. })
                 | (Self::HeardCue, GameEventKind::Heard { .. })
+                | (Self::Arm, GameEventKind::Arm { .. })
         )
     }
 }
@@ -359,6 +364,14 @@ pub enum GameEventKind {
         line: String,
         /// What he says.
         text: String,
+    },
+    /// The manipulator arm's attempt ended (Q311), as its lamp says for a
+    /// moment (`CargoFrame.arm`): a recorder secured, stopped short, or
+    /// nothing in reach. Fires on the tick the lamp changes, so a pilot who
+    /// looks later than the lamp still learns of it.
+    Arm {
+        /// How it ended.
+        outcome: ArmOutcome,
     },
     /// The dive ended (P3-06): the sub takes no more commands; a few seconds
     /// of death sequence follow, then the debrief (P6-01). Details in

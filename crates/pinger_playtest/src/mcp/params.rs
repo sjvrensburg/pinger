@@ -248,8 +248,8 @@ impl StepArgs {
 }
 
 /// `hold`: set levers (and fire actions) and let `seconds` pass. Stops
-/// early when something happens (a new sound, a warning, a hit, a screen
-/// change); the levers stay set afterwards.
+/// early when something happens (a new sound, a warning, a hit, the arm's
+/// result, a screen change); the levers stay set afterwards.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HoldArgs {

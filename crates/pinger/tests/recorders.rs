@@ -28,8 +28,9 @@ use pinger::trench::sector::attempt_seed;
 use pinger::trench::{SectorLayout, SectorSource};
 use pinger::tuning::Tuned;
 use pinger_agent_protocol::{
-    ArmLamp, CargoFrame, Channel, DiveOutcome, HeardCue, Observation, OracleNav, OracleObservation,
-    OracleVessel, PilotAction, PilotCommand, PingKind, PingRec, TrimSetting, UiCommand,
+    ArmLamp, ArmOutcome, CargoFrame, Channel, DiveOutcome, GameEventKind, HeardCue, MacroStop,
+    Observation, OracleNav, OracleObservation, OracleVessel, PilotAction, PilotCommand, PingKind,
+    PingRec, SalientEvent, TrimSetting, UiCommand,
 };
 use pinger_procgen::GenConfig;
 
@@ -187,6 +188,54 @@ fn a_recovery_in_reach_takes_three_seconds_and_counts() {
     s.step(1);
     assert_eq!(cargo(&s).arm, ArmLamp::NothingInReach);
     assert_eq!(cargo(&s).recorders_aboard, 1);
+}
+
+/// Q311: how the arm's attempt ended is an event, once, on its tick, and stops
+/// a macro, so a pilot who looks later than the lamp still learns of it.
+#[test]
+fn the_arms_result_is_an_event_that_stops_a_macro() {
+    let mut s = dive_at(2, OVER_B, 0.0, &[]);
+    s.set_salient(vec![SalientEvent::Arm]);
+    s.step(HZ);
+    let hold = |s: &mut AgentSession, pilot: PilotCommand, seconds| {
+        let r = s.hold(pilot, seconds).expect("hold").result;
+        let outcome = r.trigger.as_ref().map(|t| match &t.kind {
+            GameEventKind::Arm { outcome } => *outcome,
+            other => panic!("not the arm: {other:?}"),
+        });
+        (r.stop, r.ticks, outcome)
+    };
+    // The levers stop it.
+    assert_eq!(hold(&mut s, arm(), 1.0).0, MacroStop::Elapsed);
+    let turn = PilotCommand {
+        yaw: 0.5,
+        ..still()
+    };
+    assert_eq!(
+        hold(&mut s, turn, 5.0),
+        (MacroStop::Salient, 1, Some(ArmOutcome::Cancelled))
+    );
+    // Left alone it finishes, and the hold ends there.
+    assert_eq!(
+        hold(&mut s, arm(), 10.0),
+        (MacroStop::Salient, WORK_TICKS, Some(ArmOutcome::Recovered))
+    );
+    // Nothing else in reach: refused at once.
+    assert_eq!(
+        hold(&mut s, arm(), 10.0),
+        (MacroStop::Salient, 1, Some(ArmOutcome::NothingInReach))
+    );
+    // Long after the lamp went out, the events still say so, once each.
+    s.step(5 * HZ);
+    assert_eq!(cargo(&s).arm, ArmLamp::Idle);
+    let events: Vec<_> = s
+        .observe()
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, GameEventKind::Arm { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(events.len(), 3, "{events:?}");
 }
 
 #[test]

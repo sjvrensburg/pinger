@@ -201,7 +201,7 @@ SYSTEMS scrubber on, heater on, thrusters on | silent running off
 SONAR charge 3/5, ready: tick sweep | decoys 3
 RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH
-FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago) | water round the hull: 18 m above, 17 m below | ahead on 045 (pinged 2.0 s ago): rock closes the way 26 m ahead, lowest ceiling 3031 m at 16 m, highest floor 3052 m at 16 m
+FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago) | water round the hull: 18 m above, 17 m below | ahead on 045 (pinged 2.0 s ago): rock closes the way 26 m ahead, lowest ceiling 3031 m at 16 m, highest floor 3052 m at 16 m, profile (m ahead: ceiling/floor) 0-10: 3028/3060, 10-20: 3031/3052, 20-30: 3030/open
 HEARD
   low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, dashed on the scope in the strip's cold tint, for 2.0 s
   own: scrubber 55 dB
@@ -279,6 +279,65 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     let text = render(&obs, &opts(None));
     let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("no {s} in {text}"));
     assert!(at("\nWARNINGS") < at("\nGUIDANCE") && at("\nGUIDANCE") < at("\nFATHOMETER"));
+}
+
+#[test]
+fn the_arm_says_how_its_attempt_ended() {
+    // Q311: the lamp goes out after two seconds; the event does not.
+    for (outcome, want) in [
+        (ArmOutcome::Recovered, "RECORDER SECURED: it is aboard"),
+        (
+            ArmOutcome::Cancelled,
+            "ARM CANCELLED: the recorder is not aboard",
+        ),
+        (
+            ArmOutcome::NothingInReach,
+            "NOTHING IN REACH: the arm found no recorder",
+        ),
+    ] {
+        let mut obs = dive_obs();
+        obs.events.push(GameEvent {
+            tick: 3710,
+            kind: GameEventKind::Arm { outcome },
+        });
+        let text = render(&obs, &opts(Some(3600)));
+        assert!(text.contains(want), "{text}");
+    }
+}
+
+#[test]
+fn an_event_names_a_sound_as_the_hydrophone_line_does() {
+    let mut obs = dive_obs();
+    let event = |sig: &str, cue_id| GameEvent {
+        tick: 3710,
+        kind: GameEventKind::Heard {
+            cue_id,
+            signature_id: sig.into(),
+            bearing_deg: Some(90),
+            elevation: CueElevation::Level,
+        },
+    };
+    obs.heard.as_mut().expect("heard").active.push(HeardCue {
+        id: 21,
+        signature_id: "something.new".into(),
+        band: SoundBand::Mid,
+        ..Default::default()
+    });
+    obs.events = vec![
+        event("something.new", 21),
+        event("something.new", 22),
+        event("chatterer.click", 23),
+        event("listener.kill", 24),
+    ];
+    let text = render(&obs, &opts(None));
+    for want in [
+        "heard unfamiliar mid sound #21",
+        "heard unfamiliar sound #22",
+        "heard busy chittering patter #23",
+        "heard heavy wet crunch, then scattering clicks #24",
+    ] {
+        assert!(text.contains(want), "no `{want}` in\n{text}");
+    }
 }
 
 #[test]

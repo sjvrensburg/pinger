@@ -50,13 +50,13 @@ pub use command::{
 };
 pub use log::{CommandLog, CommandRun};
 pub use observation::{
-    ArmLamp, BuoyBearing, CargoFrame, CrossingDirection, CueElevation, DiveEnd, DiveEndCause,
-    EchoSurface, FathometerAhead, FathometerAheadSample, FathometerBlip, FathometerFrame,
-    FathometerSample, FaultReadout, GuidanceFrame, GuidanceGoal, HeardCue, HearingReadout,
-    HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout,
-    ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveDot, PassiveReadout,
-    PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady, SoundBand, SwitchLamp,
-    WarningKind,
+    ArmLamp, ArmOutcome, BuoyBearing, CargoFrame, CrossingDirection, CueElevation, DiveEnd,
+    DiveEndCause, EchoSurface, FathometerAhead, FathometerAheadSample, FathometerBlip,
+    FathometerFrame, FathometerSample, FaultReadout, GuidanceFrame, GuidanceGoal, HeardCue,
+    HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt,
+    ImpactReadout, ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveDot,
+    PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout, SonarReady,
+    SoundBand, SwitchLamp, WarningKind,
 };
 pub use oracle::{
     OracleCreature, OracleDecoy, OracleEstimate, OracleFootprint, OracleNav, OracleNavEdge,

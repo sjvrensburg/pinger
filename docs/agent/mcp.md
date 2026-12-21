@@ -75,7 +75,7 @@ back in the windowed game. To do it:
 | `observe` | `session?`, `image?`, `grid?` | Shows the screen again; time does not pass. `grid` adds the scope as a character grid. |
 | `act` | `session?`, `pilot?` (levers and `actions`), `ui?` (menu commands) | Moves levers, fires one-shot actions on the next tick, or uses the menus. Only the levers named change (Q196). |
 | `step` | `session?`, `ticks` (1–18000), `image?` | Lets time pass (60 ticks per game second), then observes. |
-| `hold` | `session?`, `cmd` (levers and actions), `seconds` (≤ 300), `image?` | Sets the levers and lets `seconds` pass. Stops early on a new sound, a warning, an impact or a screen change. |
+| `hold` | `session?`, `cmd` (levers and actions), `seconds` (≤ 300), `image?` | Sets the levers and lets `seconds` pass. Stops early on a new sound, a warning, an impact, the arm's result or a screen change. |
 | `wait_until` | `session?`, `events` (any of `heard_new_cue`, `warning_raised`, `impact`, `screen_changed`, plus at most one of `arrived_at_depth`, `arrived_at_heading`, `ping_faded`), `max_seconds`, `image?` | Lets time pass until one of the events happens. |
 | `ping_and_listen` | `session?`, `kind`, `aim_deg?`, `seconds`, `image?` | Pings, then listens. |
 | `note` | `session?`, `text` (≤ 2000 characters) | Stores a think-aloud note in the replay at the current tick. |

@@ -17,6 +17,7 @@
 //! | `impact` | [`ImpactObservation`] | on the tick of the hit |
 //! | `heard` | [`HearingState`] (P3-10) | on the onset tick of each new cue that is not one of the sub's own (`is_self` cues never fire) |
 //! | `thermocline_crossed` | [`ThermoclineCrossed`] (P5-04) | on the tick the sub crosses a layer (one per layer, in travel order) |
+//! | `arm` | the arm's [`ArmNotice`](crate::recorders::ArmNotice), which its lamp shows (Q311) | on the tick an attempt ends: recovered, cancelled or nothing in reach |
 //! | `dive_ended` | [`DiveEnded`] (P3-06) | once, when the dive ends (the hull breached) |
 //!
 //! It also remembers the tick of the last own ping (from [`CurrentCommands`]:
@@ -35,6 +36,7 @@ use crate::command::CurrentCommands;
 use crate::perception::{
     CrossingDirection, Fathometer, HearingState, ImpactObservation, ThermoclineCrossed,
 };
+use crate::recorders::{ArmOutcome, RecorderState};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -167,6 +169,7 @@ pub fn collect_events(
     resources: Res<Tuned<ResourceTuning>>,
     ended: Option<Res<DiveEnded>>,
     moss: Option<Res<crate::perception::MossComms>>,
+    recorders: Option<Res<RecorderState>>,
     mut events: ResMut<AgentEvents>,
 ) {
     let t = tick.0;
@@ -282,12 +285,32 @@ pub fn collect_events(
         );
     }
 
+    if let Some(n) = recorders.as_deref().and_then(|r| r.notice)
+        && n.tick == t
+    {
+        events.push(
+            t,
+            GameEventKind::Arm {
+                outcome: arm_outcome(n.outcome),
+            },
+        );
+    }
+
     if let Some(end) = ended.as_deref()
         && !events.dive_ended
     {
         events.push(end.tick, GameEventKind::DiveEnded { cause: end.cause });
     }
     events.dive_ended = ended.is_some();
+}
+
+/// The arm's result as the protocol names it.
+fn arm_outcome(o: ArmOutcome) -> pinger_agent_protocol::ArmOutcome {
+    match o {
+        ArmOutcome::Recovered => pinger_agent_protocol::ArmOutcome::Recovered,
+        ArmOutcome::Cancelled => pinger_agent_protocol::ArmOutcome::Cancelled,
+        ArmOutcome::NothingInReach => pinger_agent_protocol::ArmOutcome::NothingInReach,
+    }
 }
 
 /// A crossing's direction as the protocol names it.

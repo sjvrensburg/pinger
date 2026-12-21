@@ -3,11 +3,11 @@
 
 use pinger_agent_protocol::codec::{decode_line, encode_line};
 use pinger_agent_protocol::{
-    Backend, Channel, CueElevation, DiveEndCause, DiveOutcome, GameEvent, GameEventKind, HeardCue,
-    HullSide, MacroAction, MacroStop, ObsConfig, Observation, PilotAction, PilotCommand, PingKind,
-    Request, Response, SalientEvent, SandboxAction, ScopeFrame, ScopeOrientation, ScreenshotFrame,
-    SettingRange, SettingValue, Severity, SoundBand, SwitchLamp, TrimSetting, UiCommand, WaitEvent,
-    WarningKind,
+    ArmOutcome, Backend, Channel, CueElevation, DiveEndCause, DiveOutcome, GameEvent,
+    GameEventKind, HeardCue, HullSide, MacroAction, MacroStop, ObsConfig, Observation, PilotAction,
+    PilotCommand, PingKind, Request, Response, SalientEvent, SandboxAction, ScopeFrame,
+    ScopeOrientation, ScreenshotFrame, SettingRange, SettingValue, Severity, SoundBand, SwitchLamp,
+    TrimSetting, UiCommand, WaitEvent, WarningKind,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -169,6 +169,17 @@ fn golden_responses_parse() {
     assert_eq!(*cue_id, cue.id);
     assert!(SalientEvent::HeardCue.matches(&obs.events[0].kind));
     assert!(!SalientEvent::Impact.matches(&obs.events[0].kind));
+    // Q311: the arm's result, which stops a macro.
+    let Response::Observation(obs) = &resps[16] else {
+        panic!("expected an observation with the arm's result")
+    };
+    assert_eq!(
+        obs.events[0].kind,
+        GameEventKind::Arm {
+            outcome: ArmOutcome::Cancelled
+        }
+    );
+    assert!(SalientEvent::Arm.matches(&obs.events[0].kind));
     // Missing fields take defaults; unknown ones are ignored.
     let sparse: HeardCue =
         serde_json::from_str(r#"{"id":1,"signature_id":"pump","future":true}"#).expect("parse");

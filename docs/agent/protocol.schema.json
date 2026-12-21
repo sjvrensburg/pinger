@@ -53,6 +53,26 @@
         }
       ]
     },
+    "ArmOutcome": {
+      "description": "How an attempt of the manipulator arm ended (Q311): the three results\n[`ArmLamp`] shows for a moment.",
+      "oneOf": [
+        {
+          "description": "A recorder is aboard.",
+          "type": "string",
+          "const": "recovered"
+        },
+        {
+          "description": "It stopped short: the pilot moved the levers or acted, or the\nrecorder drifted out of reach.",
+          "type": "string",
+          "const": "cancelled"
+        },
+        {
+          "description": "`Manipulator` with no recorder in reach.",
+          "type": "string",
+          "const": "nothing_in_reach"
+        }
+      ]
+    },
     "Backend": {
       "description": "Which wave backend a session runs on (ADR 0008 decision 3).",
       "oneOf": [
@@ -1066,6 +1086,24 @@
             "type",
             "line",
             "text"
+          ]
+        },
+        {
+          "description": "The manipulator arm's attempt ended (Q311), as its lamp says for a\nmoment (`CargoFrame.arm`): a recorder secured, stopped short, or\nnothing in reach. Fires on the tick the lamp changes, so a pilot who\nlooks later than the lamp still learns of it.",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "description": "How it ended.",
+              "$ref": "#/$defs/ArmOutcome"
+            },
+            "type": {
+              "type": "string",
+              "const": "arm"
+            }
+          },
+          "required": [
+            "type",
+            "outcome"
           ]
         },
         {
@@ -3451,7 +3489,8 @@
                 "warning",
                 "impact",
                 "heard_cue",
-                "contact"
+                "contact",
+                "arm"
               ],
               "items": {
                 "$ref": "#/$defs/SalientEvent"
@@ -3763,6 +3802,11 @@
           "description": "A contact report (phase 3; never fires before then).",
           "type": "string",
           "const": "contact"
+        },
+        {
+          "description": "[`GameEventKind::Arm`]: the manipulator arm finished, stopped short\nor found nothing (Q311).",
+          "type": "string",
+          "const": "arm"
         }
       ]
     },

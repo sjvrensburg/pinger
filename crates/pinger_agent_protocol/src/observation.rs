@@ -310,6 +310,20 @@ pub enum ArmLamp {
     NothingInReach,
 }
 
+/// How an attempt of the manipulator arm ended (Q311): the three results
+/// [`ArmLamp`] shows for a moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArmOutcome {
+    /// A recorder is aboard.
+    Recovered,
+    /// It stopped short: the pilot moved the levers or acted, or the
+    /// recorder drifted out of reach.
+    Cancelled,
+    /// `Manipulator` with no recorder in reach.
+    NothingInReach,
+}
+
 /// What the current leg of Moss's guidance ends at (Q255).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
