@@ -89,6 +89,12 @@
 //! ([`TurnBack`]). Only while the link is up: a sub in a dropout gets the
 //! call when the link returns.
 //!
+//! **The CO2 and the battery turn them too** (Q306): while either alarm is
+//! critical (`resources.ron`, latched with its hysteresis), the legs lead to
+//! the buoy, as Moss's line for it says. That turn lasts only as long as the
+//! alarm: with the scrubber back on the CO2 recovers, and the legs go back to
+//! the recorders. Air that runs short meanwhile takes over, for good.
+//!
 //! (On the lead's third dive the legs led to the buoy only once no
 //! recorder waited. With one aboard and five minutes of air Moss said
 //! "return to the buoy" twice while his legs led to the next recorder, and
@@ -126,7 +132,7 @@ use pinger_agent_protocol::{BuoyBearing, GuidanceFrame, GuidanceGoal};
 use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{DensityField, Emission, EmissionKind, TrenchPos};
 use pinger_fauna::nav::{NavGraph, distance};
-use pinger_vessel::ResourceTuning;
+use pinger_vessel::{ResourceKind, ResourceTuning};
 use serde::{Deserialize, Serialize};
 
 use super::thermocline::CommsDropout;
@@ -646,9 +652,22 @@ pub enum TurnBackCause {
     Air,
     /// The oxygen alarm went critical first (the buoy is near).
     Critical,
+    /// The CO2 alarm is critical (Q306).
+    Co2,
+    /// The battery alarm is critical (Q306).
+    Battery,
 }
 
-/// Moss turned the legs to the buoy (Q300): for the rest of the dive.
+impl TurnBackCause {
+    /// Whether the turn holds for the rest of the dive: oxygen does not come
+    /// back. The others last as long as their alarm.
+    pub fn for_good(self) -> bool {
+        matches!(self, Self::Air | Self::Critical)
+    }
+}
+
+/// Moss turned the legs to the buoy (Q300, Q306): for the rest of the dive
+/// if its cause is [for good](TurnBackCause::for_good).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnBack {
     /// The tick he did.
@@ -722,7 +741,8 @@ pub struct Guidance {
     /// Where the buoy hangs, from the last fix (Q301); `None` outside a
     /// dive, before the first fix and in a sector without a buoy.
     pub buoy: Option<BuoyMark>,
-    /// Moss turned the legs to the buoy (Q300); `None` until he does.
+    /// Moss turned the legs to the buoy (Q300, Q306); `None` while they lead
+    /// to recorders.
     pub turn_back: Option<TurnBack>,
 }
 
@@ -739,28 +759,32 @@ impl Guidance {
 
     /// One fixed tick of the turn for the buoy (Q300): `way_m` is the way
     /// from the [fix](Self::sub_fix) to the buoy through the passages
-    /// (`None`: no fix or no buoy). Once turned, always turned. Returns
-    /// whether the legs lead to the buoy.
+    /// (`None`: no fix or no buoy). Once the oxygen turned them they stay
+    /// turned; `alarm`, the CO2 or battery alarm that is critical now, turns
+    /// them while it lasts (Q306). Returns whether the legs lead to the buoy.
     pub fn turn(
         &mut self,
         air: Option<AirLeft>,
+        alarm: Option<TurnBackCause>,
         way_m: Option<f32>,
         link: bool,
         tick: u64,
         tuning: &GuidanceTuning,
     ) -> bool {
-        if self.turn_back.is_none()
-            && link
-            && let (Some(air), Some(way_m)) = (air, way_m)
-        {
-            let cause = if air.left_s <= tuning.air_needed_s(way_m) {
-                Some(TurnBackCause::Air)
-            } else if air.critical {
-                Some(TurnBackCause::Critical)
-            } else {
-                None
-            };
-            self.turn_back = cause.map(|cause| TurnBack { tick, cause });
+        if link && !self.turn_back.is_some_and(|t| t.cause.for_good()) {
+            let oxygen = air.zip(way_m).and_then(|(air, way_m)| {
+                if air.left_s <= tuning.air_needed_s(way_m) {
+                    Some(TurnBackCause::Air)
+                } else if air.critical {
+                    Some(TurnBackCause::Critical)
+                } else {
+                    None
+                }
+            });
+            let cause = oxygen.or(alarm.filter(|_| way_m.is_some()));
+            if cause != self.turn_back.map(|t| t.cause) {
+                self.turn_back = cause.map(|cause| TurnBack { tick, cause });
+            }
         }
         self.turn_back.is_some()
     }
@@ -898,7 +922,16 @@ pub(super) fn derive_guidance(
         .sub_fix
         .zip(recorders.buoy)
         .map(|(fix, buoy)| way(&layout.sub_nav, fix.pos, buoy).1);
-    if next.turn(air, way_m, link, tick.0, &tuning) {
+    // Q306: the CO2 or the battery critical turns them while it lasts.
+    let critical = |kind| vessel.resources.latch(kind).critical;
+    let alarm = if critical(ResourceKind::Co2) {
+        Some(TurnBackCause::Co2)
+    } else if critical(ResourceKind::Battery) {
+        Some(TurnBackCause::Battery)
+    } else {
+        None
+    };
+    if next.turn(air, alarm, way_m, link, tick.0, &tuning) {
         waiting.clear();
     }
     let leg = link
@@ -992,6 +1025,42 @@ mod tests {
         z: 3004.0,
     };
 
+    /// Q306: the CO2 and the battery turn the legs while their alarm is
+    /// critical; oxygen running short meanwhile takes over for good.
+    #[test]
+    fn a_critical_alarm_turns_the_legs_while_it_lasts() {
+        let t = GuidanceTuning::default();
+        let air = |left_s| {
+            Some(AirLeft {
+                left_s,
+                critical: false,
+            })
+        };
+        let (co2, battery) = (Some(TurnBackCause::Co2), Some(TurnBackCause::Battery));
+        let mut g = Guidance::default();
+        assert!(!g.turn(air(900.0), co2, None, true, 1, &t), "no buoy");
+        assert!(
+            !g.turn(air(900.0), co2, Some(200.0), false, 2, &t),
+            "no link"
+        );
+        assert!(g.turn(air(900.0), co2, Some(200.0), true, 3, &t));
+        assert!(g.turn(air(900.0), co2, Some(200.0), true, 4, &t));
+        assert_eq!(g.turn_back.map(|b| b.tick), Some(3), "one turn");
+        // With the link down nothing changes; then it is over.
+        assert!(g.turn(air(900.0), None, Some(200.0), false, 5, &t));
+        assert!(!g.turn(air(900.0), None, Some(200.0), true, 6, &t));
+        assert_eq!(g.turn_back, None);
+        // The air runs short during the turn, and it holds.
+        assert!(g.turn(air(900.0), battery, Some(200.0), true, 7, &t));
+        assert!(g.turn(air(270.0), battery, Some(200.0), true, 8, &t));
+        assert!(g.turn(air(269.0), None, Some(10.0), true, 9, &t));
+        let turned = TurnBack {
+            tick: 8,
+            cause: TurnBackCause::Air,
+        };
+        assert_eq!(g.turn_back, Some(turned));
+    }
+
     /// Q300: Moss turns the legs to the buoy when the air left only just
     /// covers the way, at the latest when the oxygen goes critical, only
     /// with the link up, and for good.
@@ -1002,29 +1071,32 @@ mod tests {
         assert_eq!(t.air_needed_s(200.0), 270.0);
         let air = |left_s: f32, critical: bool| Some(AirLeft { left_s, critical });
         let mut g = Guidance::default();
-        assert!(!g.turn(air(271.0, false), Some(200.0), true, 10, &t));
-        assert!(!g.turn(air(100.0, false), None, true, 11, &t), "no buoy");
-        assert!(!g.turn(None, Some(200.0), true, 12, &t), "no gauges");
+        assert!(!g.turn(air(271.0, false), None, Some(200.0), true, 10, &t));
         assert!(
-            !g.turn(air(100.0, true), Some(200.0), false, 13, &t),
+            !g.turn(air(100.0, false), None, None, true, 11, &t),
+            "no buoy"
+        );
+        assert!(!g.turn(None, None, Some(200.0), true, 12, &t), "no gauges");
+        assert!(
+            !g.turn(air(100.0, true), None, Some(200.0), false, 13, &t),
             "no link"
         );
         assert_eq!(g.turn_back, None);
-        assert!(g.turn(air(270.0, false), Some(200.0), true, 14, &t));
+        assert!(g.turn(air(270.0, false), None, Some(200.0), true, 14, &t));
         let turned = TurnBack {
             tick: 14,
             cause: TurnBackCause::Air,
         };
         assert_eq!(g.turn_back, Some(turned));
         // For good: a shorter way or the link down does not take it back.
-        assert!(g.turn(air(269.0, false), Some(10.0), true, 15, &t));
-        assert!(g.turn(air(268.0, true), Some(10.0), false, 16, &t));
+        assert!(g.turn(air(269.0, false), None, Some(10.0), true, 15, &t));
+        assert!(g.turn(air(268.0, true), None, Some(10.0), false, 16, &t));
         assert_eq!(g.turn_back, Some(turned));
         assert!(g.frame().is_none(), "no call yet, no frame");
         // Near the buoy the critical alarm comes first.
         let mut g = Guidance::default();
-        assert!(!g.turn(air(181.0, false), Some(40.0), true, 20, &t));
-        assert!(g.turn(air(180.0, true), Some(40.0), true, 21, &t));
+        assert!(!g.turn(air(181.0, false), None, Some(40.0), true, 20, &t));
+        assert!(g.turn(air(180.0, true), None, Some(40.0), true, 21, &t));
         assert_eq!(
             g.turn_back,
             Some(TurnBack {

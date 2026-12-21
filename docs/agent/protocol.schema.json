@@ -1210,7 +1210,7 @@
           "default": false
         },
         "turn_back": {
-          "description": "Moss has turned the legs to the buoy (Q300): the sub's air only\njust covers the way there (or the oxygen alarm went critical), and\nfrom then on the legs lead to the buoy whatever recorders wait.",
+          "description": "Moss has turned the legs to the buoy (Q300): the sub's air only\njust covers the way there (or the oxygen alarm went critical), and\nfrom then on the legs lead to the buoy whatever recorders wait. Or\nthe CO2 or battery alarm is critical (Q306): then only until it is\nnot.",
           "type": "boolean",
           "default": false
         }

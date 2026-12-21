@@ -543,12 +543,13 @@ The buoy's beacon (`buoy.beacon`) also sounds from the start. Where the buoy han
 test sector: about 1.4 s into the dive) that is one heard cue, which stops a macro once while `heard_cue` is in the
 salient set.
 A generated sector hangs the buoy in a chamber other than the one the dive starts in.
-`turn_back` (Q300) turns true once and stays true: at a fix Moss measured the way to the buoy by the passages and
+`turn_back` (Q300) turns true, for oxygen for good: at a fix Moss measured the way to the buoy by the passages and
 the oxygen left only just covered it (`guidance.ron`: the way at `turn_back_speed_mps`, times `turn_back_margin`,
 plus `turn_back_reserve_s`), or the oxygen alarm went critical. From then on every leg leads to the buoy,
 whatever recorders still wait, and Moss says so once (`moss.line` `turn_back`: "YOU'VE AIR TO REACH THE BUOY AND NO
 MORE. GO NOW. I'LL CALL THE LEGS."). The buoy takes up a sub with nothing aboard (Q302), so turning back empty-handed
-ends the dive alive.
+ends the dive alive. It is also true while the CO2 or battery alarm is critical (Q306): the legs lead to the buoy then
+too, and go back to the recorders once that alarm clears (CO2: a while with the scrubber on).
 A creature's outline on the scope (Q303): where a ping's front passes a creature's body in the sub's slice (the
 Listener, a Latcher, the fish of a shoal), the scope draws its outline in its own colour (yellow), not the walls'.
 `scope.contact` is that plane: the same layout as `green`, left out while no such outline glows; `green` still

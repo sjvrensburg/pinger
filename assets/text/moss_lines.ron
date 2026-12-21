@@ -15,7 +15,7 @@
 // Latcher's scrape heard: it scrapes only while attached), Bump (any hull
 // impact felt; one of several remarks by mood, Q295), AirHalf (O2 at air_half_pct), AirWarning / AirCritical (an O2
 // alarm lighting / going critical; CO2 has its own scrubber advice), TurnBack (Q300: the air left only just covers
-// the way to the buoy and Moss's legs now lead there; guidance.ron `turn_back_*`), LowBattery (the battery alarm),
+// the way to the buoy and Moss's legs now lead there; guidance.ron `turn_back_*`), LowBattery (the battery alarm), BatteryCritical (it went critical, Q306),
 // NoProgress (the called leg no no_progress_m shorter for no_progress_s;
 // Q292: NoProgressHigh / NoProgressLow instead when the fix is within
 // no_progress_over_m of a recorder on the ground but no_progress_height_m
@@ -216,11 +216,21 @@
         (
             id: "low_battery",
             trigger: LowBattery,
-            text: "YOUR BATTERY'S LOW. CUT WHAT YOU DON'T NEED AND HEAD FOR THE BUOY.",
-            ms: 3470,
-            frames: 34,
+            // Q306: the buoy comes with the critical alarm, when his legs turn.
+            text: "YOUR BATTERY'S LOW. CUT WHAT YOU DON'T NEED.",
+            ms: 2493,
+            frames: 24,
             priority: 2,
             once_per_dive: true,
+        ),
+        (
+            id: "battery_critical",
+            trigger: BatteryCritical,
+            text: "BATTERY'S CRITICAL. HEAD FOR THE BUOY. I'LL CALL THE LEGS.",
+            ms: 4193,
+            frames: 40,
+            priority: 3,
+            cooldown_s: 120,
         ),
         (
             id: "no_progress",

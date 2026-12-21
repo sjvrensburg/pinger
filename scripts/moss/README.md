@@ -37,6 +37,9 @@ urgency** (`moss_whisper`, pauses of a quarter second or less), never spoken alo
 Q314 (2026-12-21): `render-q314.py` writes the line about the amber contours (`amber_lines`) to `out/moss-q314/`;
 `render-q314-clips.sh` renders its clip and bakes both.
 
+Q306 (2026-12-21): `render-q306.py` writes the reworded `low_battery` and the new `battery_critical` to
+`out/moss-q306/`; `render-q306-clips.sh` renders their clips and bakes both.
+
 Q300 and Q304 (the lead's third dive, 2026-12-20): `render-q300-q304.py` writes the turn for the buoy
 (`turn_back`), the two reworded air lines (`air_warning`, `air_critical`) and the three whispered "something hit
 you" lines (`struck_1`..`3`) to `out/moss-q300/`; `render-q300-q304-clips.sh` renders their clips and bakes takes

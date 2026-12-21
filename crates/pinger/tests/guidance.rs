@@ -596,6 +596,70 @@ fn moss_turns_the_legs_to_the_buoy_when_the_air_just_covers_the_way() {
     );
 }
 
+/// Q306: "return to the buoy" for the CO2 and the battery used to come with
+/// legs that led on to a recorder. Now the legs turn with the critical alarm,
+/// and go back to the recorders when the scrubber has cleared the CO2.
+#[test]
+fn a_critical_co2_or_battery_alarm_turns_the_legs_while_it_lasts() {
+    let said = |s: &AgentSession| -> Vec<String> {
+        let lines = pinger::flow::GameText::default().moss.lines;
+        let moss = s.world().resource::<MossComms>();
+        moss.said
+            .iter()
+            .map(|(_, l)| lines[*l].id.clone())
+            .collect()
+    };
+    let cause = |s: &AgentSession| {
+        let turn = s.world().resource::<Guidance>().turn_back;
+        turn.map(|t| t.cause)
+    };
+    let until = |s: &mut AgentSession, turned: bool| {
+        for _ in 0..90 * HZ {
+            if guidance(s).turn_back == turned {
+                break;
+            }
+            s.step(1);
+        }
+        let g = guidance(s);
+        assert_eq!(g.turn_back, turned, "{g:?}");
+        assert_eq!(g.goal != GuidanceGoal::Recorder, turned, "{g:?}");
+    };
+    // Breath fouls the air ten times as fast, and the scrubber keeps up.
+    let co2 = "(co2_production_pct_per_min: 8.0, scrubber_removal_pct_per_min: 12.0)";
+    let mut s = dive_at(7, OVER_B, &[("resources", co2)]);
+    let scrub = |on| PilotCommand {
+        scrubber: on,
+        ..PilotCommand::default()
+    };
+    s.act(scrub(false));
+    s.step(5);
+    until(&mut s, false);
+    until(&mut s, true);
+    assert_eq!(cause(&s), Some(TurnBackCause::Co2));
+    assert!(s.observe().hud.expect("hud").co2_pct >= 3.4);
+    s.step(5 * HZ);
+    assert!(
+        said(&s).contains(&"co2_critical".to_string()),
+        "{:?}",
+        said(&s)
+    );
+    s.act(scrub(true));
+    until(&mut s, false);
+    assert_eq!(cause(&s), None);
+
+    // A battery for a minute or so. It does not come back.
+    let small = "(battery_capacity_wh: 12.0)";
+    let mut s = dive_at(7, OVER_B, &[("resources", small)]);
+    s.step(5);
+    until(&mut s, false);
+    until(&mut s, true);
+    assert_eq!(cause(&s), Some(TurnBackCause::Battery));
+    s.step(2 * HZ);
+    let said = said(&s);
+    assert!(said.contains(&"low_battery".to_string()), "{said:?}");
+    assert!(said.contains(&"battery_critical".to_string()), "{said:?}");
+}
+
 /// Q301 (the lead's third dive: the buoy hung 171 m from the start in a
 /// chamber the sub never entered, and nothing marked it). From the first
 /// tick of a dive the frame says which way the buoy hangs from the last

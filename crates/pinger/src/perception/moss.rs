@@ -23,6 +23,7 @@
 //! | [`MossTrigger::Co2Warning`] | CO2 warning: check the scrubber |
 //! | [`MossTrigger::Co2Critical`] | critical CO2: scrubber on and return |
 //! | [`MossTrigger::LowBattery`] | the battery alarm lighting (P6-03) |
+//! | [`MossTrigger::BatteryCritical`] | the battery alarm reaching critical; the legs turn to the buoy with it (Q306) |
 //! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285), and none of the causes below |
 //! | [`MossTrigger::NoProgressHigh`] / [`MossTrigger::NoProgressLow`] | the same, with the last fix over a recorder (within `no_progress_over_m` on the ground) but `no_progress_height_m` or more above / below it (Q292) |
 //! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
@@ -124,6 +125,8 @@ pub enum MossTrigger {
     Co2Critical,
     /// The battery alarm lit.
     LowBattery,
+    /// The battery alarm went critical: the legs lead to the buoy (Q306).
+    BatteryCritical,
     /// No headway toward the called leg for `no_progress_s`, for no
     /// reason Moss can name: check the approach.
     NoProgress,
@@ -531,6 +534,8 @@ impl MossComms {
         let co2_critical = self.last_co2.is_none_or(|a| a < Severity::Critical)
             && inp.co2.is_some_and(|a| a >= Severity::Critical);
         let low_battery = self.last_battery.is_none() && inp.battery.is_some();
+        let battery_critical = self.last_battery.is_none_or(|a| a < Severity::Critical)
+            && inp.battery.is_some_and(|a| a >= Severity::Critical);
         let extract = inp.docked && !self.last_docked;
         let knock = inp.faults > self.last_faults;
         let stuck = self.headway(tick, &inp, more_aboard, lines);
@@ -581,6 +586,7 @@ impl MossComms {
             MossTrigger::Co2Warning => co2_warning,
             MossTrigger::Co2Critical => co2_critical,
             MossTrigger::LowBattery => low_battery,
+            MossTrigger::BatteryCritical => battery_critical,
             MossTrigger::NoProgress => stuck == Some(Stuck::Approach),
             MossTrigger::NoProgressHigh => stuck == Some(Stuck::High),
             MossTrigger::NoProgressLow => stuck == Some(Stuck::Low),
@@ -710,6 +716,8 @@ fn relevant(trigger: MossTrigger, inp: &MossInputs) -> bool {
     match trigger {
         MossTrigger::AirWarning => inp.air == Some(Severity::Warning),
         MossTrigger::AirCritical => inp.air.is_some_and(|s| s >= Severity::Critical),
+        MossTrigger::LowBattery => inp.battery == Some(Severity::Warning),
+        MossTrigger::BatteryCritical => inp.battery.is_some_and(|s| s >= Severity::Critical),
         MossTrigger::Co2Warning => inp.co2 == Some(Severity::Warning),
         MossTrigger::Co2Critical => inp.co2.is_some_and(|s| s >= Severity::Critical),
         MossTrigger::NoProgress
@@ -907,6 +915,7 @@ mod tests {
             MossTrigger::Co2Warning,
             MossTrigger::Co2Critical,
             MossTrigger::LowBattery,
+            MossTrigger::BatteryCritical,
             MossTrigger::NoProgress,
             MossTrigger::NoProgressHigh,
             MossTrigger::NoProgressLow,
@@ -1456,6 +1465,14 @@ mod tests {
         assert_eq!(run(&mut m, 6, 6, low, &l), ["low_battery"]);
         let end = m.speaking.as_ref().expect("speaking").end_tick;
         run(&mut m, 7, end, low, &l);
+        // Q306: critical, and the legs lead to the buoy.
+        let low = MossInputs {
+            battery: Some(Severity::Critical),
+            ..up()
+        };
+        assert_eq!(run(&mut m, end + 1, end + 1, low, &l), ["battery_critical"]);
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        run(&mut m, end, end, low, &l);
         let docked = MossInputs {
             docked: true,
             ..low

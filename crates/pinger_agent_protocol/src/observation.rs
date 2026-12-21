@@ -388,7 +388,9 @@ pub struct GuidanceFrame {
     pub buoy_mark: Option<BuoyBearing>,
     /// Moss has turned the legs to the buoy (Q300): the sub's air only
     /// just covers the way there (or the oxygen alarm went critical), and
-    /// from then on the legs lead to the buoy whatever recorders wait.
+    /// from then on the legs lead to the buoy whatever recorders wait. Or
+    /// the CO2 or battery alarm is critical (Q306): then only until it is
+    /// not.
     pub turn_back: bool,
 }
 

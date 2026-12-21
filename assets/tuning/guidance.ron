@@ -48,6 +48,7 @@
     turn_back_margin: 1.25,
     // ... plus this for the dock itself, seconds. A buoy 200 m off by the
     // passages: 270 s, called at 22.5 % oxygen. And at the latest when the
-    // oxygen alarm goes critical (resources.ron `oxygen_alarms`, 15 %).
+    // oxygen alarm goes critical (resources.ron `oxygen_alarms`, 15 %). (A
+    // critical CO2 or battery alarm turns the legs too, while it lasts: Q306.)
     turn_back_reserve_s: 20.0,
 )
