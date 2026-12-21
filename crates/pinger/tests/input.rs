@@ -111,11 +111,14 @@ fn menu_keys_select_the_highlighted_item() {
     assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("new_dive")]);
     assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
     assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select(DIVE_SELECT_ID)]);
-    // Up past the top wraps to the last item (the sandbox).
+    // Up past the top wraps to the last item (exit to desktop).
     tap_ui(&mut app, KeyCode::ArrowUp);
     tap_ui(&mut app, KeyCode::ArrowUp);
     tap_ui(&mut app, KeyCode::ArrowUp);
-    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("sandbox")]);
+    assert_eq!(
+        tap_ui(&mut app, KeyCode::Enter),
+        [select("exit_to_desktop")]
+    );
 
     // On the briefing the highlight starts at the top again; Esc is Back.
     go(&mut app, AppState::Briefing);

@@ -6,7 +6,7 @@
 //!
 //! | Screen | Title | Body | Items | `Back` |
 //! |---|---|---|---|---|
-//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox` | no |
+//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox`, `exit_to_desktop` | no |
 //! | `briefing` | `briefing.ron` `title` | the contract for the sector (a campaign's: its sector of how many, dives, subs lost) | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
@@ -34,7 +34,7 @@ use pinger_agent_protocol::{CampaignStatus, DiveOutcome, UiItem, UiScreen};
 use crate::agent::observe::screen_id;
 use crate::campaign::{CONTINUE_CAMPAIGN_ID, Campaign, NEW_CAMPAIGN_ID};
 use crate::flow::menu::{
-    ABANDON_ID, CONTROLS_ID, CREDITS_ID, MENU_BACK_ID, Menu, MenuOverlay, QUIT_ID,
+    ABANDON_ID, CONTROLS_ID, CREDITS_ID, EXIT_ID, MENU_BACK_ID, Menu, MenuOverlay, QUIT_ID,
     RESET_CONTROLS_ID, RESET_SETTINGS_ID, RESUME_ID, RebindCapture, SETTINGS_ID,
 };
 use crate::flow::text::fill_campaign;
@@ -165,6 +165,7 @@ pub fn screen_model(world: &World) -> UiScreen {
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
                 UiItem::new(CREDITS_ID, "CREDITS"),
                 UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
+                UiItem::new(EXIT_ID, "EXIT TO DESKTOP"),
             ]);
         }
         AppState::Briefing => {

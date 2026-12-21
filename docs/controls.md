@@ -29,7 +29,7 @@ select the highlighted one; agents select by id.
 
 | Screen | Items (first = `Advance`) | `Back` |
 |---|---|---|
-| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `sandbox` | nothing |
+| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `sandbox`, `exit_to_desktop` (closes the game) | nothing |
 | Briefing | `start_dive` (begin the descent), `back` | the title |
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |

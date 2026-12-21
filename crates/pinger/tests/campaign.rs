@@ -131,7 +131,8 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
             "dive",
             "settings",
             "credits",
-            "sandbox"
+            "sandbox",
+            "exit_to_desktop"
         ]
     );
     assert_eq!(title.campaign, None);

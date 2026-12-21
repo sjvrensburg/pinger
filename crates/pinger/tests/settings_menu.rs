@@ -108,6 +108,33 @@ fn body(obs: &Observation) -> String {
     obs.ui.as_ref().expect("ui").body.join("\n")
 }
 
+#[test]
+fn exit_to_desktop_closes_the_game_from_the_title_only_and_is_not_recorded() {
+    let mut s = session(1);
+    to_title(&mut s);
+    let t0 = s.tick();
+    s.act(UiCommand::Select {
+        id: "exit_to_desktop".into(),
+    });
+    s.step(5);
+    assert!(s.exited().is_some_and(|e| e.is_success()));
+    assert!(s.tick() <= t0 + 1, "no time passes afterwards");
+    let log = format!("{:?}", s.recording().commands);
+    assert!(
+        !log.contains("exit_to_desktop"),
+        "a replay must not close the viewer: {log}"
+    );
+
+    // Elsewhere the id means nothing.
+    let mut s = session(1);
+    to_title(&mut s);
+    select(&mut s, "new_dive");
+    s.step(1);
+    assert_eq!(s.observe().screen, "briefing");
+    select(&mut s, "exit_to_desktop");
+    assert!(s.exited().is_none());
+}
+
 // --- the title's menus --------------------------------------------------------
 
 #[test]
@@ -123,7 +150,8 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
             "dive",
             "settings",
             "credits",
-            "sandbox"
+            "sandbox",
+            "exit_to_desktop"
         ]
     );
     let t0 = s.tick();

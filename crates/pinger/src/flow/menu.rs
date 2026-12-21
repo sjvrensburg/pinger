@@ -36,6 +36,10 @@
 //! | `controls` | `Select("controls")` on the settings | `back`, `reset_controls` | back |
 //! | `credits` | `Select("credits")` on the title or the settings | `back` | back |
 //!
+//! The title's `exit_to_desktop` is handled here too: it closes the game
+//! before the tick, so it is never latched or recorded, and a replay cannot
+//! close the viewer. An agent's session ends with it (`exited`).
+//!
 //! `Advance` selects the first item. `SetSetting` works on every menu
 //! (the `settings` screen lists [`Settings`](crate::settings::Settings), the
 //! `controls` screen the [`KeyBindings`] with the `Key` range); a refused
@@ -62,6 +66,8 @@ pub const SETTINGS_ID: &str = "settings";
 pub const CONTROLS_ID: &str = "controls";
 /// Title, settings: the credits and third-party notices.
 pub const CREDITS_ID: &str = "credits";
+/// Title: close the game.
+pub const EXIT_ID: &str = "exit_to_desktop";
 /// Pause menu: end the dive and go to the debrief (outcome `abandoned`).
 pub const ABANDON_ID: &str = "abandon_dive";
 /// Pause menu: end the dive and go to the title (no debrief).
@@ -206,6 +212,11 @@ pub fn menu_layer(world: &mut World) {
                 let mut overlay = world.resource_mut::<MenuOverlay>();
                 out.append(&mut overlay.deferred);
             }
+        } else if state == AppState::Title
+            && matches!(&cmd, UiCommand::Select { id } if id == EXIT_ID)
+        {
+            info!("exit to desktop");
+            world.write_message(AppExit::Success);
         } else if let Some(menu) = opens(world, state, &cmd) {
             debug!("menu: open {}", menu.id());
             world.resource_mut::<MenuOverlay>().push(menu);

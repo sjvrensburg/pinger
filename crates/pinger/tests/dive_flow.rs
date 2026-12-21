@@ -95,7 +95,8 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
             "dive",
             "settings",
             "credits",
-            "sandbox"
+            "sandbox",
+            "exit_to_desktop"
         ]
     );
     assert!(!model.back);
