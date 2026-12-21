@@ -20,9 +20,9 @@ use serde::Serialize;
 
 use pinger_agent_protocol::{
     ArmLamp, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerAhead, FathometerFrame,
-    GameEvent, GameEventKind, HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity,
-    MacroResult, MacroStop, Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue,
-    Severity, SwitchLamp, UiScreen, WarningKind,
+    GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal, HeardCue, HearingReadout, HudFrame,
+    HullSide, ImpactSeverity, MacroResult, MacroStop, Observation, PassiveReadout, ScopeFrame,
+    SettingRange, SettingValue, Severity, SwitchLamp, UiScreen, WarningKind,
 };
 
 use super::params::TICKS_PER_S;
@@ -103,6 +103,9 @@ pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
     if let Some(hud) = &obs.hud {
         hud_block(&mut out, obs, hud);
     }
+    if let Some(g) = &obs.guidance {
+        line(&mut out, &guidance_line(obs.tick, g));
+    }
     if let Some(f) = &obs.fathometer {
         line(&mut out, &fathometer_line(f));
     }
@@ -158,6 +161,64 @@ fn macro_line(m: &MacroResult) -> String {
         (MacroStop::Salient, None) => format!("RESULT {ran}, stopped early"),
         (MacroStop::Exited, _) => format!("RESULT {ran}, the game exited"),
     }
+}
+
+/// `brg 045, about 220 m`, as Moss calls a place from the last fix; within
+/// his rounding there is no direction to give.
+fn called_place(bearing_deg: u16, distance_m: u32) -> String {
+    if distance_m == 0 {
+        "right at that fix".into()
+    } else {
+        format!("brg {bearing_deg:03}, about {distance_m} m")
+    }
+}
+
+/// `about 15 m below it`: the height against the last fix.
+fn called_height(down_m: i32) -> String {
+    match down_m {
+        0 => "level with it".into(),
+        d if d > 0 => format!("about {d} m below it"),
+        d => format!("about {} m above it", d.unsigned_abs()),
+    }
+}
+
+/// Moss's guidance (Q255, Q259, Q301): the leg and the two marks on the
+/// scope's rim, as one line. Everything in it is from the sub's **last
+/// fix**, never from where the sub is now, and the line says so. While the
+/// link is down the cockpit draws no marks, so none are given.
+fn guidance_line(tick: u64, g: &GuidanceFrame) -> String {
+    if !g.link {
+        return "GUIDANCE no link to Moss: no fix, no marks".into();
+    }
+    let goal = match g.goal {
+        GuidanceGoal::Waypoint => "the next point on the way",
+        GuidanceGoal::Recorder => "a recorder",
+        GuidanceGoal::Buoy => "the buoy",
+    };
+    let mut s = format!(
+        "GUIDANCE from your last fix, {} ago: leg {} to {goal} {}, ",
+        secs(tick.saturating_sub(g.fix_tick)),
+        g.leg,
+        called_place(g.bearing_deg, g.distance_m)
+    );
+    match g.down_m {
+        Some(d) => s.push_str(&called_height(d)),
+        None => {
+            let _ = write!(s, "depth {} m", g.depth_m);
+        }
+    }
+    if let Some(b) = &g.buoy_mark {
+        let _ = write!(
+            s,
+            " | buoy {}, {}",
+            called_place(b.bearing_deg, b.distance_m),
+            called_height(b.down_m)
+        );
+    }
+    if g.turn_back {
+        s.push_str(" | Moss has turned you back to the buoy");
+    }
+    s
 }
 
 fn screen_block(out: &mut String, ui: &UiScreen) {

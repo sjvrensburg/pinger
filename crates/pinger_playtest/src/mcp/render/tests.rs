@@ -1,8 +1,8 @@
 use super::*;
 use pinger_agent_protocol::{
-    DebriefReport, DiveEnd, DiveOutcome, FathometerAhead, FathometerAheadSample, FathometerBlip,
-    FathometerSample, HudSystems, HudWarning, ImpactReadout, PassiveDot, ScreenshotFrame,
-    SonarGauge, SonarReadout, SonarReady, SoundBand, TrimSetting, UiItem,
+    BuoyBearing, DebriefReport, DiveEnd, DiveOutcome, FathometerAhead, FathometerAheadSample,
+    FathometerBlip, FathometerSample, HudSystems, HudWarning, ImpactReadout, PassiveDot,
+    ScreenshotFrame, SonarGauge, SonarReadout, SonarReady, SoundBand, TrimSetting, UiItem,
 };
 
 fn opts(after: Option<u64>) -> RenderOpts<'static> {
@@ -213,6 +213,72 @@ EVENTS
     assert_eq!(text, want, "\n--- got ---\n{text}");
     // Stable: the same observation renders the same text.
     assert_eq!(render(&dive_obs(), &opts(Some(3600))), text);
+}
+
+#[test]
+fn guidance_reads_as_the_cockpit_marks_it() {
+    let leg = GuidanceFrame {
+        leg: 1,
+        goal: GuidanceGoal::Waypoint,
+        bearing_deg: 45,
+        distance_m: 220,
+        depth_m: 3070,
+        fix_tick: 3600,
+        link: true,
+        buoy_mark: Some(BuoyBearing {
+            bearing_deg: 225,
+            distance_m: 10,
+            down_m: -10,
+            fix_tick: 3600,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        guidance_line(3720, &leg),
+        "GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 045, \
+         about 220 m, depth 3070 m | buoy brg 225, about 10 m, about 10 m above it"
+    );
+    // A recorder is called by its height (Q291); right over it there is no
+    // direction.
+    let recorder = GuidanceFrame {
+        goal: GuidanceGoal::Recorder,
+        distance_m: 0,
+        down_m: Some(15),
+        buoy_mark: None,
+        ..leg.clone()
+    };
+    assert_eq!(
+        guidance_line(3600, &recorder),
+        "GUIDANCE from your last fix, 0.0 s ago: leg 1 to a recorder right at that fix, about \
+         15 m below it"
+    );
+    let back = GuidanceFrame {
+        goal: GuidanceGoal::Buoy,
+        turn_back: true,
+        ..leg.clone()
+    };
+    let text = guidance_line(3720, &back);
+    assert!(text.contains("to the buoy brg 045"), "{text}");
+    assert!(
+        text.ends_with("| Moss has turned you back to the buoy"),
+        "{text}"
+    );
+    // Without a link the cockpit draws no marks.
+    let down = GuidanceFrame {
+        link: false,
+        ..leg.clone()
+    };
+    assert_eq!(
+        guidance_line(3720, &down),
+        "GUIDANCE no link to Moss: no fix, no marks"
+    );
+    // It is in the observation's text, under the gauges.
+    let mut obs = dive_obs();
+    assert!(!render(&obs, &opts(None)).contains("GUIDANCE"));
+    obs.guidance = Some(leg);
+    let text = render(&obs, &opts(None));
+    let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("no {s} in {text}"));
+    assert!(at("\nWARNINGS") < at("\nGUIDANCE") && at("\nGUIDANCE") < at("\nFATHOMETER"));
 }
 
 #[test]
