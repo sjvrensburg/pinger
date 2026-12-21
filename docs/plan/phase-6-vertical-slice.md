@@ -65,7 +65,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
 4. ~~**P6-11:** the first automated LLM playtest round~~ done 2026-12-21: `docs/playtests/vs-01-agents.md`. Q307
-   (its first finding) is fixed; Q313 and Q314 are open.
+   (its first finding) and Q313 (a dock that has begun saves the pilot) are fixed; Q314 is open.
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed, the cost of a lost dive (Q249).
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):

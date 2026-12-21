@@ -71,7 +71,7 @@ Found by this round and closed after it, so **these dives were flown with them**
 | Finding | Goes to |
 |---|---|
 | Warning skipped from above | Q307: decided and fixed the same day |
-| The line before the dock holds | Q313 |
+| The line before the dock holds | Q313, decided and fixed 2026-12-21: a dock that has begun saves the pilot |
 | Scope colours unexplained | Q314 |
 | Air, the buoy's ping, the arm at the buoy, the recorder below the rating | the tuning list ("Next up" item 5 of phase 6) and the briefing text |
 | Harness gaps | closed; the next round checks them |

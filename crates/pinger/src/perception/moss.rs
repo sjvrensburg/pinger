@@ -795,7 +795,7 @@ pub(super) fn derive_moss(
         battery: hud.as_deref().and_then(|h| h.warning(WarningKind::Battery)),
         leg: called.map(|f| (f.leg, f.called.distance_m as f32)),
         leg_down_m: called.and_then(|f| f.called.down_m),
-        docked: recorders.as_deref().is_some_and(|r| r.dock_ticks > 0),
+        docked: recorders.as_deref().is_some_and(|r| r.docking()),
         faults: hud.as_deref().map_or(0, |h| {
             [
                 WarningKind::SonarFault,

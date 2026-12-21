@@ -436,7 +436,8 @@ FILE` does the same for a headless run). It is refused off the title.
 **The dive ends** (`dive_end.cause`, Q108, Q109) when a resource's failure
 alarm fires (`resources.ron`): `hull_breached` (hull 0 %: rock, depth, a
 Latcher), `listener` (the hull breached within 3 s of a Listener's ram),
-`o2_exhausted` (O2 0 %), `co2_blackout` (CO2 5 %: keep the scrubber on),
+`o2_exhausted` (O2 0 %; not while the dock is counting, `cargo.docking_pct`: a dock that has begun
+brings the sub up, but breaking it with the air out ends the dive), `co2_blackout` (CO2 5 %: keep the scrubber on),
 `battery_dead` (battery 0 %). During the death sequence `ui.title` is
 `DIVE OVER` and `ui.body` the cause's headline. On the `extraction` and
 `debrief` screens `debrief` carries the numbers:

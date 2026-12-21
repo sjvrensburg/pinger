@@ -28,9 +28,9 @@ use pinger::trench::sector::attempt_seed;
 use pinger::trench::{SectorLayout, SectorSource};
 use pinger::tuning::Tuned;
 use pinger_agent_protocol::{
-    ArmLamp, ArmOutcome, CargoFrame, Channel, DiveOutcome, GameEventKind, HeardCue, MacroStop,
-    Observation, OracleNav, OracleObservation, OracleVessel, PilotAction, PilotCommand, PingKind,
-    PingRec, SalientEvent, TrimSetting, UiCommand,
+    ArmLamp, ArmOutcome, CargoFrame, Channel, DiveEndCause, DiveOutcome, GameEventKind, HeardCue,
+    MacroStop, Observation, OracleNav, OracleObservation, OracleVessel, PilotAction, PilotCommand,
+    PingKind, PingRec, SalientEvent, TrimSetting, UiCommand,
 };
 use pinger_procgen::GenConfig;
 
@@ -624,6 +624,60 @@ fn moving_at_the_buoy_does_not_dock() {
     s.step(DOCK_TICKS + 3 * HZ);
     let c = cargo(&s);
     assert_eq!(s.observe().screen, "dive", "{c:?}");
+}
+
+/// Q313: Moss says "bringing you up" when the dock begins, so air that runs
+/// out before it holds does not end the dive; with the dock broken it does.
+/// The air here lasts 3.5 s of the 5 s dock.
+#[test]
+fn a_dock_that_has_begun_saves_a_pilot_whose_air_runs_out() {
+    const AIR: &str = "(o2_use_pct_per_min: 1700.0)";
+    let start = || {
+        let at_buoy = [100.0, 250.0, 3033.0];
+        let mut s = dive_at(12, at_buoy, 0.0, &[("resources", AIR)]);
+        s.act(arm());
+        s.step(1);
+        s.act(still());
+        assert!(cargo(&s).dock_ready);
+        s
+    };
+    let air_out = |s: &mut AgentSession| {
+        s.step(4 * HZ);
+        let obs = s.observe();
+        assert_eq!(obs.hud.as_ref().expect("hud").o2_pct, 0.0);
+        assert!(obs.dive_end.is_none(), "the dock holds the end off");
+        assert!(cargo(s).docking_pct.is_some());
+    };
+
+    // Still at the buoy: up, alive.
+    let mut s = start();
+    air_out(&mut s);
+    let r = to_debrief(&mut s).debrief.expect("report");
+    assert_eq!(r.outcome, DiveOutcome::Extracted);
+    assert_eq!(r.cause, None);
+    replay_through_binary(&s, "dock_without_air");
+
+    // Driving off breaks the dock, and the dive ends then.
+    let mut s = start();
+    air_out(&mut s);
+    s.act(PilotCommand {
+        throttle: 1.0,
+        ..Default::default()
+    });
+    for _ in 0..HZ {
+        if s.observe().dive_end.is_some() {
+            break;
+        }
+        s.step(1);
+    }
+    let end = s.observe().dive_end.expect("the dock broke");
+    assert_eq!(end.cause, DiveEndCause::O2Exhausted);
+
+    // Not docking: the air ends the dive on its tick, as ever.
+    let mut s = dive_at(12, [100.0, 250.0, 3033.0], 0.0, &[("resources", AIR)]);
+    s.step(4 * HZ);
+    let end = s.observe().dive_end.expect("no dock, no grace");
+    assert_eq!(end.cause, DiveEndCause::O2Exhausted);
 }
 
 // --- determinism and replay ------------------------------------------------------

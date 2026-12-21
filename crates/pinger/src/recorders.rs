@@ -75,6 +75,8 @@
 //! (5 s) of that in a row ends the dive by extraction ([`ExtractionRequested`] with the
 //! recorders aboard), and P6-01's flow shows the extraction screen and the
 //! debrief. Leaving the dock or speeding up starts the count again.
+//! While it counts, air that runs out does not end the dive (Q313,
+//! [`crate::vessel::dive_end`]).
 //!
 //! The dock is ready by itself only with the **whole contract** aboard
 //! (Q242). With part of it, or with nothing (Q302), leaving early is the
@@ -650,9 +652,16 @@ impl RecorderState {
         false
     }
 
+    /// Whether the dock is counting (as of the last [`Self::dock_step`]).
+    /// Moss says he has the sub, and the air running out no longer ends the
+    /// dive (Q313).
+    pub fn docking(&self) -> bool {
+        self.dock_ticks > 0
+    }
+
     /// The dock's progress, `[0, 1]`, while docking.
     pub fn dock_progress(&self, tuning: &RecorderTuning) -> Option<f32> {
-        (self.dock_ticks > 0)
+        self.docking()
             .then(|| (self.dock_ticks as f32 / tuning.dock_ticks() as f32).clamp(0.0, 1.0))
     }
 

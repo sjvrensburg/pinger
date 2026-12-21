@@ -73,8 +73,8 @@ use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{PingKind, StableHasher};
 use pinger_vessel::{
     FaultKind, Faults, MotionInput, MotionTuning, NoiseInput, NoiseState, NoiseTuning, PingFired,
-    ResourceEvent, ResourceInput, ResourceState, ResourceTuning, SonarState, SonarTuning,
-    StepEvents, SystemSwitches, TrimState, VesselState,
+    ResourceEvent, ResourceInput, ResourceKind, ResourceState, ResourceTuning, SonarState,
+    SonarTuning, StepEvents, SystemSwitches, TrimState, VesselState,
 };
 
 pub use clatter::{ClatterCharge, ClatterPlugin, ClatterState, ClatterSystems, ClatterTuning};
@@ -526,10 +526,12 @@ fn step_vessel(
             .as_ref()
             .is_some_and(|b| b.listener_at(tick.0, flow.listener_blame_ticks()));
         if ended.is_none()
-            && let Some(cause) = out
-                .alarms
-                .iter()
-                .find_map(|a| dive_end::ends_dive(a, listener))
+            && let Some(cause) = dive_end::dive_ends(
+                &out.alarms,
+                listener,
+                vessel.resources.latch(ResourceKind::Oxygen).failure,
+                arm.as_ref().is_some_and(|a| a.docking()),
+            )
         {
             info!("tick {}: the dive is over ({cause:?})", tick.0);
             commands.insert_resource(DiveEnded {

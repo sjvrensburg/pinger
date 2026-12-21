@@ -18,6 +18,15 @@
 //! resources model's order (battery, O2, CO2, hull) names the cause.
 //! Decisions: open questions Q52, Q108, Q109.
 //!
+//! **A dock that has begun saves a pilot whose air runs out** (Q313): while
+//! the buoy's dock is counting ([`RecorderState::docking`]) the O2 failure
+//! does not end the dive, so Moss's "bringing you up" is true. If the dock
+//! breaks (the sub leaves or speeds up) with the air still out, the dive
+//! ends on the next tick ([`dive_ends`]). Only the air waits: the hull, the
+//! CO2 and the battery end the dive at the buoy as anywhere else.
+//!
+//! [`RecorderState::docking`]: crate::recorders::RecorderState::docking
+//!
 //! # On the tick it dies
 //! * [`DiveEnded`] (a resource: the cause and the tick) is inserted by the
 //!   vessel step on the tick the alarm fires, and stays until a new dive or
@@ -100,6 +109,24 @@ pub fn ends_dive(event: &ResourceEvent, listener: bool) -> Option<DiveEndCause> 
         ResourceKind::Battery => Some(DiveEndCause::BatteryDead),
         ResourceKind::Temperature => None,
     }
+}
+
+/// The cause the dive ends with on this tick, if it does: the first of this
+/// tick's `alarms` that ends it, or the air that ran out while a dock that has
+/// since broken was holding the end off (Q313, see the
+/// [module docs](self#fail-triggers)). `air_out` says whether the O2 failure
+/// alarm has fired this dive, `docking` whether the dock is counting.
+pub fn dive_ends(
+    alarms: &[ResourceEvent],
+    listener: bool,
+    air_out: bool,
+    docking: bool,
+) -> Option<DiveEndCause> {
+    alarms
+        .iter()
+        .filter_map(|a| ends_dive(a, listener))
+        .find(|c| !(docking && *c == DiveEndCause::O2Exhausted))
+        .or_else(|| (air_out && !docking).then_some(DiveEndCause::O2Exhausted))
 }
 
 /// The command a sub whose dive has ended steps with: everything off and
@@ -188,6 +215,29 @@ mod tests {
                     assert_eq!(ends_dive(&e, listener), want, "{e:?} {listener}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_dock_that_counts_holds_off_the_air_and_nothing_else() {
+        let fail = |kind| ResourceEvent {
+            kind,
+            severity: Severity::Failure,
+        };
+        let o2 = [fail(ResourceKind::Oxygen)];
+        let o2_end = Some(DiveEndCause::O2Exhausted);
+        assert_eq!(dive_ends(&o2, false, true, false), o2_end);
+        assert_eq!(dive_ends(&o2, false, true, true), None, "docking");
+        assert_eq!(dive_ends(&[], false, true, true), None, "still docking");
+        assert_eq!(dive_ends(&[], false, true, false), o2_end, "it broke");
+        assert_eq!(dive_ends(&[], false, false, false), None);
+        for (kind, cause) in [
+            (ResourceKind::Hull, DiveEndCause::HullBreached),
+            (ResourceKind::Co2, DiveEndCause::Co2Blackout),
+            (ResourceKind::Battery, DiveEndCause::BatteryDead),
+        ] {
+            let both = [fail(ResourceKind::Oxygen), fail(kind)];
+            assert_eq!(dive_ends(&both, false, true, true), Some(cause));
         }
     }
 
