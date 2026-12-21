@@ -17,6 +17,7 @@ use pinger::testing::{headless_app_with, run_until, sim_tick, step_fixed};
 use pinger::trench::CurrentSector;
 use pinger::tuning::Tuned;
 use pinger::vessel::Vessel;
+use pinger::wave::PhosphorField;
 use pinger::{AppState, LaunchOptions};
 use pinger_agent_protocol::{GameEventKind, PilotAction, PilotCommand, PingKind, TrimSetting};
 use pinger_core::TrenchPos;
@@ -24,6 +25,17 @@ use pinger_trench::shared_test_sector;
 use pinger_vessel::{MotionTuning, ResourceTuning};
 
 const HZ: u64 = 60;
+
+/// Places in the test sector, the ping fired there (due north) and whether it
+/// lights enough of the amber contours near the sub to point at.
+const AMBER_PLACES: [([f32; 3], PingKind, bool); 6] = [
+    ([110.0, 256.0, 3040.0], PingKind::Tick, true),
+    ([147.0, 282.0, 3045.0], PingKind::Tick, true),
+    ([335.0, 300.0, 3145.0], PingKind::Tick, true),
+    ([110.0, 256.0, 3040.0], PingKind::Sweep, true),
+    ([205.0, 312.5, 3058.5], PingKind::Sweep, false),
+    ([335.0, 300.0, 3145.0], PingKind::Sweep, false),
+];
 
 fn launch() -> App {
     let mut app = headless_app_with(&LaunchOptions {
@@ -456,6 +468,70 @@ fn moss_says_when_a_recorder_is_in_reach() {
         lines_said(&app),
         ["dive_start", "recorder_in_reach", "recorder_aboard"]
     );
+}
+
+/// Q314: the first ping that lights amber contours gets Moss's line about
+/// them, once a dive, and the amber he points at is on the scope then. He
+/// says nothing of it before a ping, or where a ping lights none.
+#[test]
+fn moss_explains_the_amber_lines_once_when_a_ping_lights_some() {
+    let bright = |app: &App| {
+        app.world()
+            .resource::<PhosphorField>()
+            .texels()
+            .iter()
+            .filter(|t| t.amber > 0.3)
+            .count()
+    };
+    let ping = |app: &mut App, kind: PingKind| {
+        act(
+            app,
+            TrimSetting::default(),
+            PilotAction::Ping {
+                kind,
+                aim_deg: None,
+            },
+        );
+        step_fixed(app, 1);
+        app.world_mut()
+            .resource_mut::<PendingCommands>()
+            .set_pilot(PilotCommand::default());
+        let mut most = 0;
+        for _ in 0..HZ {
+            step_fixed(app, 1);
+            most = most.max(bright(app));
+        }
+        most
+    };
+    let count = |app: &App| {
+        lines_said(app)
+            .iter()
+            .filter(|l| *l == "amber_lines")
+            .count()
+    };
+    let lines = GameText::default().moss;
+    let least = lines.amber_min_cells as usize;
+    for (at, kind, lit) in AMBER_PLACES {
+        let mut app = launch();
+        place(&mut app, TrenchPos::new(at[0], at[1], at[2]));
+        // Past the opening line; no ping yet, so nothing is amber.
+        step_fixed(&mut app, 10 * HZ);
+        assert_eq!((count(&app), bright(&app)), (0, 0), "{at:?}");
+        place(&mut app, TrenchPos::new(at[0], at[1], at[2]));
+        step_fixed(&mut app, 2);
+        let seen = ping(&mut app, kind);
+        assert_eq!(count(&app), usize::from(lit), "{at:?}: {seen} cells lit");
+        if lit {
+            assert!(seen >= least, "{at:?}: only {seen} cells lit");
+        }
+        if lit {
+            step_fixed(&mut app, 20 * HZ);
+            ping(&mut app, kind);
+            assert_eq!(count(&app), 1, "once a dive");
+            let (_, _, text) = said_line(&app, "amber_lines");
+            assert!(text.contains("ROCK ABOVE YOU, OR BELOW"), "{text}");
+        }
+    }
 }
 
 /// Catch missing takes and stale durations whenever a line is re-recorded.

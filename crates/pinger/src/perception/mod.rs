@@ -23,6 +23,7 @@
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
 //! | [`moss`] | [`MossComms`]: the voiced line Moss is saying (id, text, start), from perceived triggers and `moss_lines.ron` | 2026-12-18 |
 
+pub mod amber;
 pub mod bearing;
 pub mod console;
 pub mod fathometer;
@@ -123,7 +124,8 @@ pub enum PerceptionSystems {
     /// [`moss::derive_moss`]: what Moss says ([`MossComms`]), in a dive,
     /// after [`PerceptionSystems::Guidance`] and
     /// [`PerceptionSystems::Hearing`] and [`PerceptionSystems::Hud`] (this
-    /// tick's cues, impacts, gauges, cargo and dropout).
+    /// tick's cues, impacts, gauges, cargo and dropout), and
+    /// [`WaveSystems::Emit`] (the ping fronts, for the amber contours).
     Moss,
 }
 
@@ -338,7 +340,8 @@ impl Plugin for PerceptionPlugin {
                     .after(PerceptionSystems::Guidance)
                     .after(PerceptionSystems::Hearing)
                     .after(PerceptionSystems::Impact)
-                    .after(PerceptionSystems::Hud),
+                    .after(PerceptionSystems::Hud)
+                    .after(WaveSystems::Emit),
             )
             .add_systems(OnEnter(AppState::Dive), moss::reset_moss)
             .add_systems(OnExit(AppState::Dive), moss::clear_moss)

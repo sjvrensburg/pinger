@@ -15,6 +15,7 @@
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
+        "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
     ],
     // A generated sector (`--sector generated`).
     generated_sector: [
@@ -25,6 +26,7 @@
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
+        "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
     ],
     // A campaign's sector (Q248). More substitutions: {number}: the sector, counted
     // from 1; {sectors}: sectors in the campaign (flow.ron `campaign_sectors`);
@@ -37,5 +39,6 @@
         "",
         "EVERY PING YOU SEND CAN BE HEARD.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
+        "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
     ],
 )

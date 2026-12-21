@@ -556,6 +556,8 @@ holds those pixels, so a pixel is a creature's where `contact` is at least `gree
 swimming shape (a broad body, two head lobes, a whipping tail) lying in its 30 m by 12 m footprint; from just out of
 the slice to 40 m above or below it shows as amber dashes (`amber`) instead, with no depth in between at which it
 draws nothing. Nothing shows between pings.
+Otherwise amber is the dashed outline of the rock 15 m above (long dashes) and below (dots) the sub. The briefing says
+so, and Moss once a dive when a ping lights some near the sub (`moss.line` `amber_lines`, Q314).
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;

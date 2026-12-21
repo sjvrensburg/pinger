@@ -26,6 +26,7 @@
 //! | [`MossTrigger::NoProgress`] | no headway toward the leg Moss called (its distance not `no_progress_m` shorter) for `no_progress_s` (Q285), and none of the causes below |
 //! | [`MossTrigger::NoProgressHigh`] / [`MossTrigger::NoProgressLow`] | the same, with the last fix over a recorder (within `no_progress_over_m` on the ground) but `no_progress_height_m` or more above / below it (Q292) |
 //! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
+//! | [`MossTrigger::AmberLines`] | a ping's front has just lit `amber_min_cells` or more cells of the amber ghost contours within `amber_reach_m`, in plain view (Q314, [`super::amber`]). Not kept waiting behind another line: the amber fades in a second and a half, and the next ping lights it again |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
 //!
@@ -66,11 +67,15 @@
 //! `console`). Not hashed: it follows from hashed state and the text files.
 
 use bevy::prelude::*;
+use pinger_acoustics::phosphor::PhosphorTuning;
+use pinger_acoustics::waveform::PingTuning;
+use pinger_core::PingKind;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::Deserialize;
 
 use pinger_vessel::Severity;
 
+use super::amber::{Cone, contour_cells_lit};
 use super::guidance::{Guidance, TurnBackCause};
 use super::hearing::{Elevation, HearingState};
 use super::hud::{HudState, SwitchLamp, WarningKind};
@@ -79,6 +84,8 @@ use super::thermocline::CommsDropout;
 use crate::flow::GameText;
 use crate::recorders::RecorderState;
 use crate::sim::SimTick;
+use crate::tuning::Tuned;
+use crate::wave::{PendingEmissions, WaveTick};
 
 /// What makes Moss say a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -126,6 +133,8 @@ pub enum MossTrigger {
     NoProgressLow,
     /// No headway: the range to the leg's end is opening (Q292).
     NoProgressAway,
+    /// A ping lit the amber contours of the rock above or below (Q314).
+    AmberLines,
     /// The hull docked at the buoy.
     Extract,
     /// A hard hit knocked out a system (a fault lamp lit).
@@ -224,6 +233,14 @@ pub struct MossLines {
     /// is [`MossTrigger::Struck`], tenths of a m/s.
     #[serde(default = "default_struck_over_tenths_mps")]
     pub struck_over_tenths_mps: u32,
+    /// Q314: [`MossTrigger::AmberLines`] looks for amber contours this far
+    /// from where a ping was fired, metres (a ping lights them well past it).
+    #[serde(default = "default_amber_reach_m")]
+    pub amber_reach_m: u32,
+    /// Q314: fewer lit contour cells (1 m each) than this are too little to
+    /// point at.
+    #[serde(default = "default_amber_min_cells")]
+    pub amber_min_cells: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
     /// Silent idle loops between lines (Q287; presentation only).
@@ -289,6 +306,14 @@ fn default_no_progress_away_m() -> u32 {
 
 fn default_struck_over_tenths_mps() -> u32 {
     15
+}
+
+fn default_amber_reach_m() -> u32 {
+    45
+}
+
+fn default_amber_min_cells() -> u32 {
+    12
 }
 
 fn default_tense_hull_pct() -> u32 {
@@ -388,6 +413,8 @@ pub struct MossInputs {
     /// On a recorder leg: how far the recorder lies below the fix, metres
     /// (negative: above it), as called (Q291).
     pub leg_down_m: Option<i32>,
+    /// A ping has just lit enough of the amber contours to point at (Q314).
+    pub amber_lit: bool,
     /// The hull is docked at the buoy.
     pub docked: bool,
     /// System fault lamps lit (sonar, thrusters, scrubber).
@@ -558,6 +585,7 @@ impl MossComms {
             MossTrigger::NoProgressHigh => stuck == Some(Stuck::High),
             MossTrigger::NoProgressLow => stuck == Some(Stuck::Low),
             MossTrigger::NoProgressAway => stuck == Some(Stuck::Away),
+            MossTrigger::AmberLines => inp.amber_lit,
             MossTrigger::Extract => extract,
             MossTrigger::Knock => knock,
         };
@@ -591,9 +619,11 @@ impl MossComms {
                 self.start(b, tick, lines);
                 return self.speaking.as_ref();
             }
-            let better = self
-                .pending
-                .is_none_or(|(p, _)| lines.lines[b].priority > lines.lines[p].priority);
+            // The amber is gone before a waiting line could point at it.
+            let better = lines.lines[b].trigger != MossTrigger::AmberLines
+                && self
+                    .pending
+                    .is_none_or(|(p, _)| lines.lines[b].priority > lines.lines[p].priority);
             if better {
                 self.pending = Some((b, tick));
             }
@@ -699,6 +729,7 @@ fn routine(trigger: MossTrigger) -> bool {
             | MossTrigger::RecorderInReach
             | MossTrigger::LinkBack
             | MossTrigger::AirHalf
+            | MossTrigger::AmberLines
             | MossTrigger::NoProgress
             | MossTrigger::NoProgressHigh
             | MossTrigger::NoProgressLow
@@ -732,7 +763,13 @@ pub(super) fn derive_moss(
     hearing: Option<Res<HearingState>>,
     recorders: Option<Res<RecorderState>>,
     (hud, guidance): (Option<Res<HudState>>, Option<Res<Guidance>>),
-    guidance_tuning: Res<crate::tuning::Tuned<super::guidance::GuidanceTuning>>,
+    guidance_tuning: Res<Tuned<super::guidance::GuidanceTuning>>,
+    (wave, pings, phosphor, ping_tuning): (
+        Res<WaveTick>,
+        Res<PendingEmissions>,
+        Res<Tuned<PhosphorTuning>>,
+        Res<Tuned<PingTuning>>,
+    ),
 ) {
     let t = tick.0;
     let fallback;
@@ -795,6 +832,13 @@ pub(super) fn derive_moss(
         battery: hud.as_deref().and_then(|h| h.warning(WarningKind::Battery)),
         leg: called.map(|f| (f.leg, f.called.distance_m as f32)),
         leg_down_m: called.and_then(|f| f.called.down_m),
+        amber_lit: contour_cells_lit(&wave, &phosphor.ghost, lines.amber_reach_m as f32, |id| {
+            let (_, p) = pings.recent.iter().find(|(i, _)| *i == id)?;
+            (p.kind() == PingKind::Sweep).then(|| Cone {
+                heading: p.heading(),
+                cos_half: ping_tuning.sweep_half_angle_deg.to_radians().cos(),
+            })
+        }) >= lines.amber_min_cells.max(1),
         docked: recorders.as_deref().is_some_and(|r| r.docking()),
         faults: hud.as_deref().map_or(0, |h| {
             [
@@ -867,6 +911,7 @@ mod tests {
             MossTrigger::NoProgressHigh,
             MossTrigger::NoProgressLow,
             MossTrigger::NoProgressAway,
+            MossTrigger::AmberLines,
             MossTrigger::Extract,
             MossTrigger::Knock,
         ] {

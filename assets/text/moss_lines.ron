@@ -21,6 +21,7 @@
 // no_progress_over_m of a recorder on the ground but no_progress_height_m
 // or more above / below it, NoProgressAway when the called distance is
 // no_progress_away_m or more longer than its best),
+// AmberLines (Q314: a ping has just lit amber_min_cells or more of the amber contours within amber_reach_m, in view),
 // Extract (docked at the buoy), Knock (a fault lamp lit by a hard hit). Q285,
 // Q286, P6-03.
 // ms: the take's length. frames: the clip's frames (0: no clip).
@@ -54,6 +55,10 @@
     // damaging hit felt this much harder (tenths of a m/s; the Listener's
     // contact feels like 4 m/s, full speed is 3) is something hitting the sub.
     struck_over_tenths_mps: 15,
+    // Q314: the amber contours count within this of a ping, metres (a ping
+    // lights them well past it), and from this many lit 1 m cells on.
+    amber_reach_m: 45,
+    amber_min_cells: 12,
     lines: [
         (
             id: "co2_critical",
@@ -358,6 +363,16 @@
             frames: 18,
             priority: 2,
             cooldown_s: 30,
+        ),
+        // Q314: five of six LLM pilots never learned what the amber lines are.
+        (
+            id: "amber_lines",
+            trigger: AmberLines,
+            text: "SEE THE AMBER LINES? THAT'S ROCK ABOVE YOU, OR BELOW. MIND IT WHEN YOU CHANGE DEPTH.",
+            ms: 5250,
+            frames: 52,
+            priority: 1,
+            once_per_dive: true,
         ),
         (
             id: "extract",
