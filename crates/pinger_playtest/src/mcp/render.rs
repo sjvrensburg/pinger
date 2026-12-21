@@ -177,12 +177,12 @@ fn called_place(bearing_deg: u16, distance_m: u32) -> String {
     }
 }
 
-/// `about 15 m below it`: the height against the last fix.
+/// `about 15 m deeper than that fix`: the height against the last fix.
 fn called_height(down_m: i32) -> String {
     match down_m {
-        0 => "level with it".into(),
-        d if d > 0 => format!("about {d} m below it"),
-        d => format!("about {} m above it", d.unsigned_abs()),
+        0 => "level with that fix".into(),
+        d if d > 0 => format!("about {d} m deeper than that fix"),
+        d => format!("about {} m shallower than that fix", d.unsigned_abs()),
     }
 }
 

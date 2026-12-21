@@ -236,7 +236,7 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     assert_eq!(
         guidance_line(3720, &leg),
         "GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 045, \
-         about 220 m, depth 3070 m | buoy brg 225, about 10 m, about 10 m above it"
+         about 220 m, depth 3070 m | buoy brg 225, about 10 m, about 10 m shallower than that fix"
     );
     // A recorder is called by its height (Q291); right over it there is no
     // direction.
@@ -250,7 +250,7 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     assert_eq!(
         guidance_line(3600, &recorder),
         "GUIDANCE from your last fix, 0.0 s ago: leg 1 to a recorder right at that fix, about \
-         15 m below it"
+         15 m deeper than that fix"
     );
     let back = GuidanceFrame {
         goal: GuidanceGoal::Buoy,
