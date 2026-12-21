@@ -633,17 +633,26 @@ fn ahead_text(a: &FathometerAhead, now_s: f64) -> String {
     }
     if !stretches.is_empty() {
         s.push_str(", profile (m ahead: ceiling/floor)");
+        let wall = a.blocked_m.map(|w| from_here(w) as u32);
         let depth = |d: Option<f32>| d.map_or("open".into(), |d| format!("{d:.0}"));
         for (i, (at, (ceiling, floor))) in stretches.into_iter().enumerate() {
             let from = at * AHEAD_STRETCH_M as u32;
+            // The profile ends at the wall, not at the stretch's round end:
+            // the last ceiling and floor say nothing of what is beyond.
+            let to = wall
+                .unwrap_or(u32::MAX)
+                .min(from + AHEAD_STRETCH_M as u32)
+                .max(from);
             let _ = write!(
                 s,
-                "{} {from}-{}: {}/{}",
+                "{} {from}-{to}: {}/{}",
                 if i == 0 { "" } else { "," },
-                from + AHEAD_STRETCH_M as u32,
                 depth(ceiling),
                 depth(floor)
             );
+        }
+        if let Some(w) = wall {
+            let _ = write!(s, ", from {w} solid rock at the depth you pinged from");
         }
     }
     s

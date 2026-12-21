@@ -201,7 +201,7 @@ SYSTEMS scrubber on, heater on, thrusters on | silent running off
 SONAR charge 3/5, ready: tick sweep | decoys 3
 RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH
-FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago) | water round the hull: 18 m above, 17 m below | ahead on 045 (pinged 2.0 s ago): rock closes the way 26 m ahead, lowest ceiling 3031 m at 16 m, highest floor 3052 m at 16 m, profile (m ahead: ceiling/floor) 0-10: 3028/3060, 10-20: 3031/3052, 20-30: 3030/open
+FATHOMETER rock above 3020.5 m, below 3059.5 m | sinking 0.48 m/s | strip 2990-3090 m, crush 3150 m, amber band at 3100 m (the strip changes tint there), tint at the caret: warm, amber marker on the bottom edge: LAYER 60 m | echoes: floor 3059.4 m (1.5 s ago) | water round the hull: 18 m above, 17 m below | ahead on 045 (pinged 2.0 s ago): rock closes the way 26 m ahead, lowest ceiling 3031 m at 16 m, highest floor 3052 m at 16 m, profile (m ahead: ceiling/floor) 0-10: 3028/3060, 10-20: 3031/3052, 20-26: 3030/open, from 26 solid rock at the depth you pinged from
 HEARD
   low breathing throb #12: brg 095 below, 72 dB (snr +12), low, muffled 6 dB, dashed on the scope in the strip's cold tint, for 2.0 s
   own: scrubber 55 dB
