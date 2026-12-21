@@ -19,7 +19,7 @@ use ai_scenario::*;
 use pinger::acoustics::SoundsInFlight;
 use pinger::agent::observe::observation;
 use pinger::ai::{
-    CreatureEventKind, CreatureTuning, DETERRENT_SELECT_ID, SpawnPoint, Species,
+    Creature, CreatureEventKind, CreatureTuning, DETERRENT_SELECT_ID, SpawnPoint, Species,
     TEST_SECTOR_LATCHER_HOME,
 };
 use pinger::determinism::{WorldChecksum, install_replay, recording};
@@ -176,6 +176,48 @@ fn detach_a_dark_and_still_for_eight_seconds() {
             .count(),
         1
     );
+}
+
+/// Q309 (the GLM-5.3 dive of 2026-12-21): the sub went dark while the Latcher
+/// was on its way, and it arrived more than 8 s later. It used to hold on for
+/// the rest of the dive.
+#[test]
+fn a_latcher_that_reaches_a_sub_already_dark_still_lets_go() {
+    let mut s = Scenario::new(5, &near());
+    s.pilot(idle());
+    s.run_until(
+        |s| matches!(s.creature(1).brain.state(), BrainState::Hunt { .. }),
+        60 * HZ,
+    )
+    .expect("it hunts the humming sub");
+    s.pilot(dark());
+    s.step(10 * HZ);
+    assert!(s.creature(1).attached.is_none(), "still on its way");
+    assert!(s.creature(1).brain.state().engaged(), "still hunting");
+    // It touches the dark hull.
+    let hull = s.sub().state.pos;
+    {
+        let w = s.app.world_mut();
+        let mut q = w.query::<&mut Creature>();
+        let mut c = q.single_mut(w).expect("one creature");
+        c.body.pos = TrenchPos::new(hull.x, hull.y + 2.5, hull.z);
+    }
+    s.run_until(|s| s.creature(1).attached.is_some(), 2 * HZ)
+        .expect("it takes hold");
+    let took = s.tick();
+    assert_eq!(s.creature(1).brain.state(), BrainState::Attack);
+    s.run_until(|s| s.creature(1).attached.is_none(), 12 * HZ)
+        .expect("lets go");
+    let held = s.tick() - took;
+    assert!(
+        (8 * HZ - 2..=8 * HZ + 2).contains(&held),
+        "8 s dark and still: {held} ticks"
+    );
+    // ... and leaves the dark sub alone.
+    for _ in 0..30 {
+        s.step(HZ);
+        assert!(s.creature(1).attached.is_none());
+    }
 }
 
 #[test]

@@ -727,6 +727,42 @@ fn attach_holds_until_quiet_or_dislodged() {
     assert_eq!(sim.brain.state(), BrainState::LoseInterest);
 }
 
+/// Q309: it reaches a sub that has been silent for longer than
+/// `release_after_s`. It must not attach and let go in one tick (the game
+/// then held the body on the hull while the brain had given up, for good).
+#[test]
+fn attaching_to_a_long_silent_hull_holds_then_lets_go() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        contact: ContactMode::Attach,
+        attack_hold_s: None,
+        lose_interest_after_s: 60.0,
+        ..BrainTuning::default()
+    };
+    let hold = sim.tuning.release_after_s;
+    for _ in 0..4 {
+        sim.hear(ping_from(
+            TrenchPos::new(20.0, 0.0, 3050.0),
+            40.0,
+            sim.time(),
+        ));
+    }
+    sim.run(hold + 4.0);
+    assert!(sim.brain.memory().since_heard_s > hold);
+    assert!(sim.brain.state().engaged(), "{:?}", sim.brain.state());
+    let took = sim.step(&[], Touch::Contact).actions;
+    assert!(took.attach && !took.release, "{took:?}");
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+    let mut ticks = 0;
+    while !sim.step(&[], Touch::None).actions.release {
+        ticks += 1;
+        assert!(ticks < 60 * 20, "it never lets go");
+    }
+    let held = ticks as f32 * DT;
+    assert!((held - hold).abs() < 0.1, "held {held} s");
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+}
+
 #[test]
 fn hunt_follows_every_new_sound() {
     let mut sim = Sim::new(Territory::home(home()), home());

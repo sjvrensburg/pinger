@@ -893,6 +893,12 @@ impl Brain for CreatureBrain {
         // 4. Silence.
         let quiet = self.memory.since_heard_s;
         let silent = match self.state {
+            // An attached creature waits out the silence on the hull (Q309): one
+            // that took hold of a sub already quiet for this long would let go
+            // in the tick it attached.
+            BrainState::Attack if t.contact == ContactMode::Attach => {
+                quiet.min(self.state_time_s) >= t.release_after_s
+            }
             BrainState::Attack => quiet >= t.release_after_s,
             BrainState::Hunt { .. } => quiet >= t.lose_interest_after_s,
             BrainState::Investigate { .. } => quiet.min(self.at_goal_s) >= t.lose_interest_after_s,
