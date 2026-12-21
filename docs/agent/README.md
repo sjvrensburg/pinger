@@ -171,7 +171,7 @@ A dive is in the hand-built test sector unless `dive.ron` says otherwise
 `Generated(campaign: Some(N), index: I, retries: R)`, every field optional:
 the campaign seed (default: derived from the reset's `seed`, so the seed picks
 the sector), the sector index (default 0) and how many rejected seeds are
-retried before the dive falls back to the test sector (default 8). The
+retried before the dive falls back to the test sector (default 16). The
 generator reads `procgen.ron`, which a `procgen` override changes too. The
 sector is generated synchronously when the dive is entered (`ui` `select`
 `dive`), between ticks, so it never costs game time. Both tunables are in the

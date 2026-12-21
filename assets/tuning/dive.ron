@@ -12,7 +12,7 @@
     // (pinger_procgen, procgen.ron): sector `index` of campaign `campaign`
     // (None: derived from the run seed, --seed), a rejected seed retried
     // `retries` times with derived seeds before falling back to Test. For example:
-    // sector: Generated(campaign: Some(42), index: 0, retries: 8),
+    // sector: Generated(campaign: Some(42), index: 0, retries: 16),
     // `--sector generated[:N]` sets this for one run.
     sector: Test,
 )

@@ -100,12 +100,22 @@ fn same_seed_same_sector_bit_for_bit() {
     // whatever placement it finds.
     let mut cfg = GenConfig::default();
     cfg.threat.reject = false;
-    for seed in [0, 1234, u64::MAX] {
-        let a = generate(Seed(seed), 3, &cfg).expect("a");
-        let b = generate(Seed(seed), 3, &cfg).expect("b");
+    let mut made = 0;
+    for seed in [0, 1, 2, 3, 4, 5, 6, 7] {
+        let (a, b) = (generate(Seed(seed), 3, &cfg), generate(Seed(seed), 3, &cfg));
+        let (a, b) = match (a, b) {
+            (Ok(a), Ok(b)) => (a, b),
+            // Rejected: the same way both times.
+            (a, b) => {
+                assert_eq!(a, b);
+                continue;
+            }
+        };
+        made += 1;
         assert_eq!(a, b);
         assert_eq!(a.content_hash(), b.content_hash());
     }
+    assert!(made >= 3, "only {made} sectors made");
 }
 
 /// Generating on another thread (so another rayon caller) changes nothing.

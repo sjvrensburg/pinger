@@ -163,7 +163,7 @@ impl SectorKind {
 
 /// Retries of a rejected generated seed: the game's default for
 /// `--sector generated` (`trench::sector::DEFAULT_RETRIES`).
-pub const GENERATED_RETRIES: u32 = 8;
+pub const GENERATED_RETRIES: u32 = 16;
 
 /// Parse a seed list: `1..50` (end excluded, as in Rust), `1..=50`, `7`,
 /// or comma-separated parts of those (`1..=5,9,20..22`). Duplicates are
@@ -324,7 +324,7 @@ mod tests {
         assert!(SectorKind::parse("generated:x").is_err());
         assert_eq!(
             SectorKind::GeneratedAt(2).dive_override(5).as_deref(),
-            Some("(sector: Generated(campaign: Some(5), index: 2, retries: 8))")
+            Some("(sector: Generated(campaign: Some(5), index: 2, retries: 16))")
         );
         assert!(SectorKind::parse("random").is_err());
     }
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(runs[0].id(), "cautious_speed60_gen_s0005");
         assert_eq!(
             runs[0].tunables()["dive"],
-            "(sector: Generated(campaign: Some(5), index: 0, retries: 8))"
+            "(sector: Generated(campaign: Some(5), index: 0, retries: 16))"
         );
     }
 }

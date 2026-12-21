@@ -6,7 +6,8 @@
 //! 1. [`graph`] *(P4-02)*: 3D macro graph of chambers, tunnels and chimneys
 //!    with guaranteed loops ([`build_graph`]).
 //! 2. [`carve`](mod@carve) *(P4-03)*: SDF + noise + cellular automata carving
-//!    into slices, rayon over slices ([`carve()`]).
+//!    into slices, rayon over slices ([`carve()`]). The [`spurs`] (Q315),
+//!    blind side passages, are placed here.
 //! 3. [`thermal`] *(P4-05)*: thermocline and SOFAR channel placement, and the
 //!    Listener constraint ([`place_thermoclines`], [`listener_ok`]).
 //! 4. [`materials`] *(P4-04)*: silt floors and vent faults
@@ -27,7 +28,8 @@
 //! [`heatmap`] *(P6-05)* draws a dive's playtest telemetry summary over the
 //! sector's slices (`trenchgen --heatmap`).
 //!
-//! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`.
+//! Configuration: [`GenConfig`], from `assets/tuning/procgen.ron`. Each sector
+//! is made as one of its characters ([`GenConfig::for_sector`], Q315).
 //! Output: [`GeneratedSector`]. Carving and the material pass use threads
 //! (rayon over slices, each slice a pure function of its index) and the
 //! readability check runs its (chamber, ping) simulations in parallel (each
@@ -47,6 +49,7 @@ mod noise;
 pub mod output;
 pub mod placement;
 pub mod readability;
+pub mod spurs;
 pub mod thermal;
 pub mod threat;
 
@@ -55,10 +58,11 @@ use pinger_vessel::ResourceTuning;
 
 pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
 pub use config::{
-    BandConfig, CarveConfig, ChamberConfig, GenConfig, MaterialConfig, NoiseOctave, PassageConfig,
-    PlacementConfig, ReadabilityConfig, SofarConfig, Span, ThermalConfig, ThermoclineSlot,
+    BandConfig, CarveConfig, ChamberConfig, CharacterConfig, GenConfig, MaterialConfig,
+    NoiseOctave, PassageConfig, PlacementConfig, ReadabilityConfig, RoomMix, SofarConfig, Span,
+    SpurConfig, ThermalConfig, ThermoclineSlot, WidthMix,
 };
-pub use graph::{Chamber, MacroGraph, Passage, PassageKind, build_graph};
+pub use graph::{Chamber, MacroGraph, Passage, PassageKind, PassageWidth, Room, build_graph};
 pub use materials::{
     EntryZone, FaultLine, Faults, MaterialMetrics, Wreck, WreckPiece, check_proportions,
     paint_materials, paint_wrecks,
@@ -71,6 +75,7 @@ pub use placement::{
 pub use readability::{
     ChamberReadability, ReadabilityAcoustics, ReadabilityFailure, ReadabilityMetrics,
 };
+pub use spurs::{Spur, SpurRoot};
 pub use thermal::{Thermal, ThermalMetrics, listener_chambers, listener_ok, place_thermoclines};
 pub use threat::{ThreatConfig, ThreatMetrics};
 
@@ -105,6 +110,10 @@ pub fn stage_seed(campaign: Seed, sector: u32, stage: &str) -> Seed {
 /// Deterministic: the same seed, sector and config give the same sector,
 /// bit for bit, on any number of threads. An `Err` rejects the seed; the
 /// caller retries with a derived seed (P4-10).
+///
+/// The sector is one of `cfg`'s characters ([`GenConfig::for_sector`]). A
+/// caller that retries resolves `cfg` itself first, so the retries keep the
+/// character.
 pub fn generate(campaign: Seed, sector: u32, cfg: &GenConfig) -> Result<GeneratedSector, GenError> {
     generate_with(campaign, sector, cfg, &ReadabilityAcoustics::default())
 }
@@ -118,6 +127,7 @@ pub fn generate_with(
     acoustics: &ReadabilityAcoustics,
 ) -> Result<GeneratedSector, GenError> {
     cfg.validate()?;
+    let cfg = &cfg.for_sector(campaign, sector);
     let seed = |stage: &str| stage_seed(campaign, sector, stage);
     let graph = build_graph(seed("graph"), cfg)?;
     let (mut volume, carving, carve_metrics) = carve(seed("carve"), cfg, &graph)?;
@@ -140,6 +150,9 @@ pub fn generate_with(
             sofar: &thermal.sofar,
         },
     )?;
+    if !nav::sites_in_sight(&nav, &volume, &placements) {
+        return Err(GenError::HiddenSite);
+    }
     paint_wrecks(&mut volume, &placements.wrecks, &mut materials);
     check_proportions(&cfg.materials, &materials)?;
     volume.compact();
@@ -149,6 +162,7 @@ pub fn generate_with(
         readability::check(&cfg.readability, &readability)?;
     }
     let metrics = SectorMetrics {
+        character: cfg.character_name().to_owned(),
         graph: GraphMetrics::of(&graph),
         carve: carve_metrics,
         thermal: thermal.metrics,
@@ -229,12 +243,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recorder_behind_the_wall_of_its_nearest_node_is_rejected() {
+        // Q315: campaign 42's first sector put a recorder where the nearest
+        // node was a tunnel's, behind 19 m of rock; Moss's way and the bots
+        // ended in the wall.
+        assert!(matches!(
+            generate(Seed(42), 0, &GenConfig::default()),
+            Err(GenError::HiddenSite)
+        ));
+    }
+
+    #[test]
     fn sectors_of_one_campaign_differ() {
         // Not about the threat dial: keep whatever it finds.
         let mut cfg = GenConfig::default();
         cfg.threat.reject = false;
-        let a = generate(Seed(5), 0, &cfg).expect("sector 0");
-        let b = generate(Seed(5), 1, &cfg).expect("sector 1");
+        let (a, b) = (0..40)
+            .map(Seed)
+            .find_map(|s| Some((generate(s, 0, &cfg).ok()?, generate(s, 1, &cfg).ok()?)))
+            .expect("a campaign whose first two sectors are accepted");
         assert_ne!(a.graph, b.graph);
         assert_ne!(a.content_hash(), b.content_hash());
     }

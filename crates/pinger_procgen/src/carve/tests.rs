@@ -4,6 +4,7 @@ use super::*;
 fn ellipsoid_is_zero_on_its_surface_and_shears_with_depth() {
     let e = Shape::Ellipsoid {
         centre: Vec3::new(100.0, 100.0, 3050.0),
+        axis: Vec2::X,
         radii: Vec3::new(40.0, 40.0, 20.0),
         pivot: 3050.0,
         shear_h: 20.0,
@@ -26,6 +27,7 @@ fn ellipsoid_is_zero_on_its_surface_and_shears_with_depth() {
     };
     let leaning = Shape::Ellipsoid {
         centre,
+        axis: Vec2::X,
         radii,
         pivot,
         shear_h,
@@ -201,4 +203,72 @@ fn vertical_segments_measure_both_horizontal_axes() {
     };
     let c = path_clearance(&v, &path, 5.0);
     assert!((c.horizontal_m - 10.0).abs() <= 0.5, "{c:?}");
+}
+
+#[test]
+fn a_rift_is_long_along_its_axis() {
+    let rift = Shape::Ellipsoid {
+        centre: Vec3::new(100.0, 100.0, 3050.0),
+        axis: Vec2::new(0.6, 0.8),
+        radii: Vec3::new(50.0, 15.0, 25.0),
+        pivot: 3050.0,
+        shear_h: 25.0,
+        lean: Vec2::ZERO,
+        bend: Vec2::ZERO,
+    };
+    let centre = Vec3::new(100.0, 100.0, 3050.0);
+    let along = Vec3::new(0.6, 0.8, 0.0);
+    let across = Vec3::new(-0.8, 0.6, 0.0);
+    assert!(rift.sdf(centre + along * 50.0).abs() < 1e-3);
+    assert!(rift.sdf(centre + across * 15.0).abs() < 1e-3);
+    assert!(rift.sdf(centre + along * 40.0) < 0.0);
+    assert!(rift.sdf(centre + across * 40.0) > 0.0);
+    let (min, max) = rift.bounds();
+    assert!(min.y <= 100.0 - 0.8 * 50.0 && max.y >= 100.0 + 0.8 * 50.0);
+}
+
+#[test]
+fn a_pillar_is_rock_and_widens_to_the_roof_and_floor() {
+    let p = Pillar {
+        at: Vec2::new(50.0, 50.0),
+        radius_m: 6.0,
+        flare: 0.5,
+        mid: 3050.0,
+        half_height: 20.0,
+    };
+    assert!((p.sdf(Vec3::new(56.0, 50.0, 3050.0))).abs() < 1e-4);
+    assert!((p.sdf(Vec3::new(59.0, 50.0, 3070.0))).abs() < 1e-4);
+    assert!((p.sdf(Vec3::new(59.0, 50.0, 3030.0))).abs() < 1e-4);
+    assert!(p.sdf(Vec3::new(50.0, 50.0, 3050.0)) < 0.0);
+    assert!(p.touches(32, 64, 32, 64, 3050.0, 4.0));
+    assert!(!p.touches(64, 96, 32, 64, 3050.0, 4.0));
+    assert!(!p.touches(32, 64, 32, 64, 3090.0, 4.0));
+}
+
+/// Halls keep their pillars: with the noise off, rock stands inside the room.
+#[test]
+fn halls_have_pillars_standing_in_them() {
+    let mut cfg = GenConfig::default();
+    cfg.characters.clear();
+    cfg.chambers.rooms = crate::RoomMix {
+        cavern: 0.0,
+        rift: 0.0,
+        low: 0.0,
+        hall: 1.0,
+    };
+    cfg.carve.noise.clear();
+    cfg.carve.warp_m = 0.0;
+    let (mut standing, mut rooms) = (0, 0);
+    for seed in 0..4 {
+        let graph = crate::build_graph(Seed(seed), &cfg).expect("graph");
+        let (plan, _) = Plan::new(Seed(seed), &cfg, &graph);
+        let (v, _, _) = carve(Seed(seed), &cfg, &graph).expect("carve");
+        rooms += graph.chambers.len();
+        standing += plan
+            .pillars
+            .iter()
+            .filter(|p| v.is_solid(TrenchPos::new(p.at.x, p.at.y, p.mid)))
+            .count();
+    }
+    assert!(standing >= rooms, "{standing} pillars in {rooms} halls");
 }

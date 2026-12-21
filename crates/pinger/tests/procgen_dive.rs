@@ -188,7 +188,7 @@ fn campaign_seeds_give_different_sectors() {
     );
 }
 
-/// Every seed rejected (the band cannot hold 40 chambers): 1 + 8 attempts,
+/// Every seed rejected (the band cannot hold 40 chambers): 1 + 16 attempts,
 /// then the test sector. A bad config falls back at once.
 #[test]
 fn rejected_seeds_are_retried_then_fall_back_to_the_test_sector() {
@@ -196,13 +196,13 @@ fn rejected_seeds_are_retried_then_fall_back_to_the_test_sector() {
     apply_tunable_text(
         app.world_mut(),
         GenConfig::NAME,
-        "(chambers: (count: (min: 40, max: 40), placement_attempts: 400))",
+        "(chambers: (count: (min: 40, max: 40), placement_attempts: 400), characters: [])",
     )
     .expect("valid config, impossible sector");
     run_until(&mut app, in_dive, 10).expect("dive entered");
     let l = layout(&app).clone();
     assert!(
-        matches!(l.source, SectorSource::Fallback { attempts: 9, .. }),
+        matches!(l.source, SectorSource::Fallback { attempts: 17, .. }),
         "{:?}",
         l.source
     );
@@ -603,7 +603,7 @@ fn gpu_the_loading_screen_draws_while_the_sector_generates() {
     assert!(
         matches!(
             layout(&app).source,
-            SectorSource::Fallback { attempts: 9, .. }
+            SectorSource::Fallback { attempts: 17, .. }
         ),
         "{:?}",
         layout(&app).source

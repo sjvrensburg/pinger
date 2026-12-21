@@ -381,6 +381,7 @@ pub fn oracle_nav(nav: &NavGraph) -> OracleNav {
                     EdgeKind::Chamber => "chamber",
                     EdgeKind::Tunnel => "tunnel",
                     EdgeKind::Chimney => "chimney",
+                    EdgeKind::Squeeze => "squeeze",
                 }
                 .into(),
                 length_m: e.length_m,

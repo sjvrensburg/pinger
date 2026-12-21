@@ -32,6 +32,12 @@
 //! 4. **Extra loops**: `extra_loops` more passages, each drawn among the
 //!    `extra_loop_choices` cheapest that cut through no chamber, are no longer
 //!    than `max_length_m` and keep both ends under `max_degree`.
+//! 5. **Widths** (Q315): every tunnel is drawn as a squeeze, an ordinary
+//!    tunnel or a gallery. The chambers stay connected without the squeezes.
+//!
+//! The graph has no dead ends, so no recorder ever has only one way out. The
+//! wrong turns are blind side passages added while carving
+//! ([`spurs`](crate::spurs)).
 //!
 //! A passage's cost is its length plus `avoid_penalty_m` per chamber its
 //! centreline cuts through and once more if it exceeds `max_length_m`.
@@ -60,6 +66,26 @@ use serde::{Deserialize, Serialize};
 use crate::config::{GenConfig, Span, ThermoclineSlot};
 use crate::output::GenError;
 
+/// What kind of room a chamber is (Q315): how carving shapes it inside its
+/// radius and height.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum Room {
+    /// A rounded cavern with alcoves.
+    #[default]
+    Cavern,
+    /// A long cleft: `radius_m` is its half length.
+    Rift {
+        /// Horizontal unit vector along its length.
+        axis: Vec2,
+        /// Half width, as a fraction of the half length.
+        aspect: f32,
+    },
+    /// Wide, under a low roof.
+    Low,
+    /// Big, with rock pillars standing in it.
+    Hall,
+}
+
 /// A chamber: a vertical ellipsoid of open water.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Chamber {
@@ -69,6 +95,9 @@ pub struct Chamber {
     pub radius_m: f32,
     /// Half the open height, metres.
     pub half_height_m: f32,
+    /// What kind of room it is.
+    #[serde(default)]
+    pub room: Room,
 }
 
 impl Chamber {
@@ -112,6 +141,18 @@ pub enum PassageKind {
     Chimney,
 }
 
+/// How wide a passage is meant to feel (Q315).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PassageWidth {
+    /// The sub fits; the Listener does not.
+    Squeeze,
+    /// An ordinary tunnel or chimney.
+    #[default]
+    Tunnel,
+    /// A wide gallery.
+    Gallery,
+}
+
 /// A passage between two chambers: a capsule of open water along `a`–`b`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Passage {
@@ -127,9 +168,20 @@ pub struct Passage {
     pub radius_m: f32,
     /// Tunnel or chimney.
     pub kind: PassageKind,
+    /// Squeeze, ordinary or gallery.
+    #[serde(default)]
+    pub width: PassageWidth,
 }
 
 impl Passage {
+    /// The open width carving guarantees along it, metres.
+    pub fn guaranteed_clearance_m(&self, cfg: &GenConfig) -> f32 {
+        match self.width {
+            PassageWidth::Squeeze => cfg.passages.squeeze_clearance_m,
+            PassageWidth::Tunnel | PassageWidth::Gallery => cfg.passages.min_clearance_m,
+        }
+    }
+
     /// Centreline length, metres.
     pub fn length_m(&self) -> f32 {
         to_vec(self.a).distance(to_vec(self.b))
@@ -242,6 +294,16 @@ impl MacroGraph {
         for c in &self.chambers {
             write_pos(h, c.centre);
             h.write_f32(c.radius_m).write_f32(c.half_height_m);
+            match c.room {
+                Room::Cavern => h.write_u64(0),
+                Room::Rift { axis, aspect } => h
+                    .write_u64(1)
+                    .write_f32(axis.x)
+                    .write_f32(axis.y)
+                    .write_f32(aspect),
+                Room::Low => h.write_u64(2),
+                Room::Hall => h.write_u64(3),
+            };
         }
         h.write_u64(self.passages.len() as u64);
         for p in &self.passages {
@@ -249,18 +311,31 @@ impl MacroGraph {
             write_pos(h, p.a);
             write_pos(h, p.b);
             h.write_f32(p.radius_m)
-                .write_bool(p.kind == PassageKind::Chimney);
+                .write_bool(p.kind == PassageKind::Chimney)
+                .write_u64(p.width as u64);
         }
+    }
+
+    /// Whether every chamber can reach every other without a squeeze.
+    pub fn is_connected_without_squeezes(&self) -> bool {
+        self.reach(0, |k| self.passages[k].width == PassageWidth::Squeeze)
+            .iter()
+            .all(|&r| r)
     }
 
     /// Chambers reachable from `start` without using passage `skip`.
     fn side_of(&self, start: usize, skip: usize) -> Vec<bool> {
+        self.reach(start, |k| k == skip)
+    }
+
+    /// Chambers reachable from `start` without the passages `closed` picks.
+    fn reach(&self, start: usize, closed: impl Fn(usize) -> bool) -> Vec<bool> {
         let mut seen = vec![false; self.chambers.len()];
         seen[start] = true;
         let mut stack = vec![start];
         while let Some(i) = stack.pop() {
             for (k, p) in self.passages.iter().enumerate() {
-                if k == skip {
+                if closed(k) {
                     continue;
                 }
                 let next = if p.from == i {
@@ -310,6 +385,7 @@ pub fn build_graph(seed: Seed, cfg: &GenConfig) -> Result<MacroGraph, GenError> 
             b: TrenchPos::new(s.xy.x, s.xy.y, lower.centre.z),
             radius_m: s.radius_m,
             kind: PassageKind::Chimney,
+            width: PassageWidth::Tunnel,
         });
     }
 
@@ -381,7 +457,37 @@ pub fn build_graph(seed: Seed, cfg: &GenConfig) -> Result<MacroGraph, GenError> 
         graph.passages.push(p);
     }
 
+    // 5. Widths.
+    draw_widths(&mut draw, cfg, &mut graph);
     Ok(graph)
+}
+
+/// Give every tunnel its width (Q315), in passage order. A drawn squeeze that
+/// would leave some chamber reachable only through squeezes stays an ordinary
+/// tunnel, so the Listener can get everywhere and nothing it cannot enter is
+/// ever the only way.
+fn draw_widths(draw: &mut Draw, cfg: &GenConfig, graph: &mut MacroGraph) {
+    let p = &cfg.passages;
+    let w = &p.widths;
+    for k in 0..graph.passages.len() {
+        if graph.passages[k].kind != PassageKind::Tunnel {
+            continue;
+        }
+        let pick = draw.weighted(&[w.squeeze, w.tunnel, w.gallery]);
+        let t = draw.unit();
+        let at = |s: Span<f32>| s.min + (s.max - s.min) * t;
+        let (width, radius_m) = match pick {
+            0 => (PassageWidth::Squeeze, at(p.squeeze_radius_m)),
+            2 => (PassageWidth::Gallery, at(p.gallery_radius_m)),
+            _ => continue,
+        };
+        let before = graph.passages[k];
+        graph.passages[k].width = width;
+        graph.passages[k].radius_m = radius_m;
+        if width == PassageWidth::Squeeze && !graph.is_connected_without_squeezes() {
+            graph.passages[k] = before;
+        }
+    }
 }
 
 /// The deterministic random draws of a stage: one [`ChaCha8Rng`] drawn in a
@@ -415,6 +521,19 @@ impl Draw {
 
     pub(crate) fn index(&mut self, n: usize) -> usize {
         (self.0.next_u64() % n as u64) as usize
+    }
+
+    /// An index drawn by weight (weights >= 0, not all 0).
+    pub(crate) fn weighted(&mut self, weights: &[f32]) -> usize {
+        let mut left = self.unit() * weights.iter().sum::<f32>();
+        for (i, &w) in weights.iter().enumerate() {
+            if left < w {
+                return i;
+            }
+            left -= w;
+        }
+        // Rounding ran past the end: the last one that can be drawn.
+        weights.iter().rposition(|&w| w > 0.0).unwrap_or(0)
     }
 
     /// A random horizontal unit vector (rejection sampled, no trigonometry).
@@ -458,6 +577,24 @@ fn shaft_site(upper: &Chamber, lower: &Chamber) -> (Vec2, f32) {
     let lo = (-upper.radius_m).max(d - lower.radius_m);
     let hi = upper.radius_m.min(d + lower.radius_m);
     (upper.centre.xy() + dir * (0.5 * (lo + hi)), hi - lo)
+}
+
+/// Draw a room: its kind and half height.
+fn draw_room(draw: &mut Draw, cfg: &GenConfig) -> (Room, f32) {
+    let c = &cfg.chambers;
+    let m = &c.rooms;
+    match draw.weighted(&[m.cavern, m.rift, m.low, m.hall]) {
+        1 => {
+            let room = Room::Rift {
+                axis: draw.direction(),
+                aspect: draw.span(c.rift_aspect),
+            };
+            (room, draw.span(c.rift_half_height_m))
+        }
+        2 => (Room::Low, draw.span(c.low_half_height_m)),
+        3 => (Room::Hall, draw.span(c.hall_half_height_m)),
+        _ => (Room::Cavern, draw.span(c.half_height_m)),
+    }
 }
 
 fn place_chambers(
@@ -504,13 +641,14 @@ fn place_chambers(
 
     // 1. The entry, near the top.
     let r = draw.span(c.radius_m);
-    let h = draw.span(c.half_height_m);
+    let (room, h) = draw_room(draw, cfg);
     let xy = random_xy(draw, r);
     let z = (b.top_m + draw.span(c.entry_centre_below_top_m)).max(z_lo + h);
     let entry = Chamber {
         centre: TrenchPos::new(xy.x, xy.y, z),
         radius_m: r,
         half_height_m: h,
+        room,
     };
     if !(fits(&entry) && clear_of_slots(&entry)) {
         return Err(GenError::ChamberPlacement {
@@ -524,8 +662,8 @@ fn place_chambers(
     for (slot_index, slot) in cfg.thermoclines.iter().enumerate() {
         let mut placed = false;
         for _ in 0..c.placement_attempts {
-            let (r_u, h_u) = (draw.span(c.radius_m), draw.span(c.half_height_m));
-            let (r_l, h_l) = (draw.span(c.radius_m), draw.span(c.half_height_m));
+            let (r_u, (room_u, h_u)) = (draw.span(c.radius_m), draw_room(draw, cfg));
+            let (r_l, (room_l, h_l)) = (draw.span(c.radius_m), draw_room(draw, cfg));
             let shaft_r = draw.span(p.chimney_radius_m);
             let rock = draw.span(p.chimney_rock_m);
             let mid = slot.depth_m.mid() + p.chimney_jitter_m * (2.0 * draw.unit() - 1.0);
@@ -539,11 +677,13 @@ fn place_chambers(
                 centre: TrenchPos::new(xy_u.x, xy_u.y, mid - 0.5 * rock - h_u),
                 radius_m: r_u,
                 half_height_m: h_u,
+                room: room_u,
             };
             let lower = Chamber {
                 centre: TrenchPos::new(xy_l.x, xy_l.y, mid + 0.5 * rock + h_l),
                 radius_m: r_l,
                 half_height_m: h_l,
+                room: room_l,
             };
             let spans = upper.middle_third().max < slot.depth_m.min
                 && lower.middle_third().min > slot.depth_m.max;
@@ -581,13 +721,14 @@ fn place_chambers(
             break;
         }
         let r = draw.span(c.radius_m);
-        let h = draw.span(c.half_height_m);
+        let (room, h) = draw_room(draw, cfg);
         let xy = random_xy(draw, r);
         let z = z_lo + h + (z_hi - z_lo - 2.0 * h) * draw.unit();
         let ch = Chamber {
             centre: TrenchPos::new(xy.x, xy.y, z),
             radius_m: r,
             half_height_m: h,
+            room,
         };
         if fits(&ch)
             && clear_of_slots(&ch)
@@ -710,12 +851,13 @@ impl Builder<'_> {
             b,
             radius_m,
             kind,
+            width: PassageWidth::Tunnel,
         }
     }
 }
 
 /// Whether segment `a`–`b` passes through chamber `c` grown by `inflate` metres.
-fn segment_cuts(c: &Chamber, inflate: f32, a: TrenchPos, b: TrenchPos) -> bool {
+pub(crate) fn segment_cuts(c: &Chamber, inflate: f32, a: TrenchPos, b: TrenchPos) -> bool {
     // Scale so the grown ellipsoid is the unit sphere at the origin.
     let scale = Vec3::new(
         1.0 / (c.radius_m + inflate),

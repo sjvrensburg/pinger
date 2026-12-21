@@ -41,6 +41,7 @@ fn graph(radius: f32) -> MacroGraph {
             centre: TrenchPos::new(CENTRE, CENTRE, DEPTH),
             radius_m: radius,
             half_height_m: 20.0,
+            room: crate::Room::Cavern,
         }],
         passages: Vec::new(),
     }
@@ -196,6 +197,7 @@ fn result_does_not_depend_on_the_thread_count() {
         centre: TrenchPos::new(CENTRE + 5.0, CENTRE - 5.0, DEPTH + 2.5),
         radius_m: 20.0,
         half_height_m: 10.0,
+        room: crate::Room::Cavern,
     });
     let cfg = ReadabilityConfig::default();
     let ac = ReadabilityAcoustics::default();

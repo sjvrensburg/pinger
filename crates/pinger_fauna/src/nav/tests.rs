@@ -129,6 +129,51 @@ fn trivial_and_impossible_paths() {
     assert_eq!(g.path(NodeId(7), NodeId(0)), None, "unknown");
 }
 
+/// Q315: a node cut off from the graph (a squeeze the Listener does not fit)
+/// is no place to head for: the nearest one that leads somewhere is.
+#[test]
+fn nearest_passes_over_nodes_that_lead_nowhere() {
+    let mut g = graph(&[
+        (0.0, 0.0, 3050.0),
+        (50.0, 0.0, 3050.0),
+        (100.0, 0.0, 3050.0),
+    ]);
+    let at = TrenchPos::new(98.0, 0.0, 3050.0);
+    assert_eq!(g.nearest(at), Some(NodeId(2)), "no edges: any node will do");
+    g.add_edge(NodeId(0), NodeId(1), EdgeKind::Tunnel)
+        .expect("edge");
+    assert_eq!(g.nearest(at), Some(NodeId(1)));
+    let path = g.path_toward(TrenchPos::new(0.0, 0.0, 3050.0), at);
+    assert_eq!(path.map(|p| p.nodes), Some(vec![NodeId(0), NodeId(1)]));
+}
+
+/// Q315: the way round a squeeze is taken until it is `SQUEEZE_COST` times as
+/// long, and the path's length is the real one either way.
+#[test]
+fn a_path_goes_round_a_squeeze_unless_that_is_far_longer() {
+    let route = |detour_y: f32| {
+        let mut g = graph(&[
+            (0.0, 0.0, 3050.0),
+            (100.0, 0.0, 3050.0),
+            (50.0, detour_y, 3050.0),
+        ]);
+        for (a, b, kind) in [
+            (0, 1, EdgeKind::Squeeze),
+            (0, 2, EdgeKind::Tunnel),
+            (2, 1, EdgeKind::Tunnel),
+        ] {
+            g.add_edge(NodeId(a), NodeId(b), kind).expect("edge");
+        }
+        g.path(NodeId(0), NodeId(1)).expect("path")
+    };
+    let round = route(120.0);
+    assert_eq!(round.nodes, vec![NodeId(0), NodeId(2), NodeId(1)]);
+    assert!((round.length_m - 260.0).abs() < 1e-3);
+    let through = route(300.0);
+    assert_eq!(through.nodes, vec![NodeId(0), NodeId(1)]);
+    assert!((through.length_m - 100.0).abs() < 1e-3);
+}
+
 #[test]
 fn nearest_breaks_ties_by_id() {
     let g = graph(&[

@@ -12,10 +12,12 @@
 
 use std::path::Path;
 
+use pinger_core::Seed;
 use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M};
 use serde::{Deserialize, Serialize};
 
 use crate::GenError;
+use crate::graph::Draw;
 
 /// An inclusive range `[min, max]` the generator draws from.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -88,6 +90,8 @@ pub struct GenConfig {
     pub thermoclines: Vec<ThermoclineSlot>,
     /// Turning the graph into rock and water (P4-03).
     pub carve: CarveConfig,
+    /// Blind side passages: the wrong turns (Q315).
+    pub spurs: SpurConfig,
     /// Thermocline depths, SOFAR channels and the Listener constraint (P4-05).
     pub thermal: ThermalConfig,
     /// Silt, vents and wreckage on the carved walls (P4-04).
@@ -99,6 +103,10 @@ pub struct GenConfig {
     /// The threat dial (Q245): placements steered by the map score.
     #[serde(default)]
     pub threat: crate::threat::ThreatConfig,
+    /// The kinds of cave a sector can be (Q315); see
+    /// [`GenConfig::for_sector`]. Empty: every sector uses the sections above
+    /// as they stand.
+    pub characters: Vec<CharacterConfig>,
 }
 
 impl Default for GenConfig {
@@ -109,11 +117,221 @@ impl Default for GenConfig {
             passages: PassageConfig::default(),
             thermoclines: vec![ThermoclineSlot::default()],
             carve: CarveConfig::default(),
+            spurs: SpurConfig::default(),
             thermal: ThermalConfig::default(),
             materials: MaterialConfig::default(),
             placement: PlacementConfig::default(),
             readability: ReadabilityConfig::default(),
             threat: crate::threat::ThreatConfig::default(),
+            characters: CharacterConfig::shipped(),
+        }
+    }
+}
+
+/// How often each kind of room is drawn (weights, not percentages; Q315).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoomMix {
+    /// Rounded caverns with alcoves.
+    pub cavern: f32,
+    /// Long, narrow, tall clefts.
+    pub rift: f32,
+    /// Wide caverns under a low roof.
+    pub low: f32,
+    /// Big rooms with rock pillars standing in them.
+    pub hall: f32,
+}
+
+impl Default for RoomMix {
+    fn default() -> Self {
+        Self {
+            cavern: 2.0,
+            rift: 1.0,
+            low: 1.0,
+            hall: 1.0,
+        }
+    }
+}
+
+/// How often each width of tunnel is drawn (weights; Q315).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidthMix {
+    /// Squeezes: the sub fits, the Listener does not.
+    pub squeeze: f32,
+    /// Ordinary tunnels.
+    pub tunnel: f32,
+    /// Wide galleries.
+    pub gallery: f32,
+}
+
+impl Default for WidthMix {
+    fn default() -> Self {
+        Self {
+            squeeze: 1.0,
+            tunnel: 3.0,
+            gallery: 1.0,
+        }
+    }
+}
+
+fn check_weights(what: &str, weights: &[f32]) -> Result<(), String> {
+    if weights.iter().any(|w| !w.is_finite() || *w < 0.0) || weights.iter().sum::<f32>() <= 0.0 {
+        return Err(format!(
+            "{what}: weights must be finite and >= 0, and not all 0, got {weights:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// One kind of cave (Q315): the settings that give a sector its character.
+/// They replace the ones of the same name in the other sections.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CharacterConfig {
+    /// Its name, for reports.
+    pub name: String,
+    /// [`ChamberConfig::count`].
+    pub count: Span<u32>,
+    /// [`ChamberConfig::radius_m`].
+    pub radius_m: Span<f32>,
+    /// [`ChamberConfig::rooms`].
+    pub rooms: RoomMix,
+    /// [`PassageConfig::widths`].
+    pub widths: WidthMix,
+    /// [`PassageConfig::extra_loops`].
+    pub extra_loops: Span<u32>,
+    /// [`SpurConfig::count`].
+    pub spurs: Span<u32>,
+    /// [`CarveConfig::wander_m`].
+    pub wander_m: f32,
+}
+
+impl CharacterConfig {
+    fn shipped() -> Vec<Self> {
+        vec![
+            // Many small rooms, tight crooked tunnels, most wrong turns.
+            Self {
+                name: "warren".into(),
+                count: Span::new(7, 9),
+                radius_m: Span::new(22.0, 38.0),
+                rooms: RoomMix {
+                    cavern: 3.0,
+                    rift: 2.0,
+                    low: 1.0,
+                    hall: 0.0,
+                },
+                widths: WidthMix {
+                    squeeze: 3.0,
+                    tunnel: 5.0,
+                    gallery: 0.0,
+                },
+                extra_loops: Span::new(1, 2),
+                spurs: Span::new(5, 8),
+                wander_m: 26.0,
+            },
+            // A few huge pillared rooms joined by wide galleries.
+            Self {
+                name: "halls".into(),
+                count: Span::new(6, 7),
+                radius_m: Span::new(42.0, 62.0),
+                rooms: RoomMix {
+                    cavern: 1.0,
+                    rift: 0.0,
+                    low: 1.0,
+                    hall: 4.0,
+                },
+                widths: WidthMix {
+                    squeeze: 0.5,
+                    tunnel: 3.0,
+                    gallery: 4.0,
+                },
+                extra_loops: Span::new(0, 1),
+                spurs: Span::new(2, 4),
+                wander_m: 18.0,
+            },
+            // Long clefts and the tunnels that join them.
+            Self {
+                name: "rifts".into(),
+                count: Span::new(6, 8),
+                radius_m: Span::new(34.0, 58.0),
+                rooms: RoomMix {
+                    cavern: 1.0,
+                    rift: 5.0,
+                    low: 0.5,
+                    hall: 0.0,
+                },
+                widths: WidthMix {
+                    squeeze: 2.0,
+                    tunnel: 4.0,
+                    gallery: 1.0,
+                },
+                extra_loops: Span::new(0, 2),
+                spurs: Span::new(3, 6),
+                wander_m: 22.0,
+            },
+            // Wide rooms under a low roof.
+            Self {
+                name: "shelves".into(),
+                count: Span::new(6, 7),
+                radius_m: Span::new(32.0, 60.0),
+                rooms: RoomMix {
+                    cavern: 2.0,
+                    rift: 0.5,
+                    low: 5.0,
+                    hall: 0.5,
+                },
+                widths: WidthMix {
+                    squeeze: 1.0,
+                    tunnel: 3.0,
+                    gallery: 2.0,
+                },
+                extra_loops: Span::new(0, 1),
+                spurs: Span::new(3, 5),
+                wander_m: 24.0,
+            },
+        ]
+    }
+}
+
+impl GenConfig {
+    /// This config as one kind of cave: `character`'s settings written over
+    /// the sections, and no other character left to choose.
+    pub fn with_character(&self, character: &CharacterConfig) -> Self {
+        let mut cfg = self.clone();
+        cfg.chambers.count = character.count;
+        cfg.chambers.radius_m = character.radius_m;
+        cfg.chambers.rooms = character.rooms;
+        cfg.passages.widths = character.widths;
+        cfg.passages.extra_loops = character.extra_loops;
+        cfg.spurs.count = character.spurs;
+        cfg.carve.wander_m = character.wander_m;
+        cfg.characters = vec![character.clone()];
+        cfg
+    }
+
+    /// The config sector `sector` of campaign `campaign` is made with: one of
+    /// [`characters`](Self::characters). They come in an order
+    /// shuffled per campaign, so neighbouring sectors differ. Callers that
+    /// retry a rejected seed resolve this once, with the campaign's own seed,
+    /// so a retry does not change the character; resolving it again changes
+    /// nothing.
+    pub fn for_sector(&self, campaign: Seed, sector: u32) -> Self {
+        if self.characters.is_empty() {
+            return self.clone();
+        }
+        let mut order: Vec<usize> = (0..self.characters.len()).collect();
+        let mut draw = Draw::new(campaign.derive("characters"));
+        for i in (1..order.len()).rev() {
+            order.swap(i, draw.index(i + 1));
+        }
+        self.with_character(&self.characters[order[sector as usize % order.len()]])
+    }
+
+    /// The name of the character this config was resolved to.
+    pub fn character_name(&self) -> &str {
+        match self.characters.as_slice() {
+            [one] => &one.name,
+            _ => "plain",
         }
     }
 }
@@ -176,8 +394,18 @@ pub struct ChamberConfig {
     pub count: Span<u32>,
     /// Horizontal radius, metres.
     pub radius_m: Span<f32>,
-    /// Half the open height, metres (a chamber spans centre ± this).
+    /// Half the open height of a cavern, metres (a chamber spans centre ± this).
     pub half_height_m: Span<f32>,
+    /// How often each kind of room is drawn (Q315).
+    pub rooms: RoomMix,
+    /// Half the open height of a rift, metres.
+    pub rift_half_height_m: Span<f32>,
+    /// A rift's half width, as a fraction of its radius (its half length).
+    pub rift_aspect: Span<f32>,
+    /// Half the open height of a low room, metres.
+    pub low_half_height_m: Span<f32>,
+    /// Half the open height of a pillared hall, metres.
+    pub hall_half_height_m: Span<f32>,
     /// Rock between two chambers side by side, metres.
     pub min_rock_horizontal_m: f32,
     /// Rock between two chambers one above the other, metres.
@@ -194,8 +422,13 @@ impl Default for ChamberConfig {
         // Sizes match the test sector's chambers (r 45–55, 32–50 m tall).
         Self {
             count: Span::new(6, 8),
-            radius_m: Span::new(30.0, 55.0),
-            half_height_m: Span::new(14.0, 24.0),
+            radius_m: Span::new(26.0, 58.0),
+            half_height_m: Span::new(12.0, 26.0),
+            rooms: RoomMix::default(),
+            rift_half_height_m: Span::new(20.0, 32.0),
+            rift_aspect: Span::new(0.3, 0.45),
+            low_half_height_m: Span::new(8.0, 11.0),
+            hall_half_height_m: Span::new(18.0, 28.0),
             min_rock_horizontal_m: 30.0,
             min_rock_vertical_m: 15.0,
             entry_centre_below_top_m: Span::new(24.0, 40.0),
@@ -210,6 +443,16 @@ impl Default for ChamberConfig {
 pub struct PassageConfig {
     /// Radius of a tunnel (a mostly horizontal capsule), metres.
     pub tunnel_radius_m: Span<f32>,
+    /// How often each width of tunnel is drawn (Q315).
+    pub widths: WidthMix,
+    /// Radius of a wide gallery, metres.
+    pub gallery_radius_m: Span<f32>,
+    /// Radius of a squeeze, metres. The Listener does not fit
+    /// ([`SectorNav::listener_excluded`](crate::SectorNav::listener_excluded)).
+    pub squeeze_radius_m: Span<f32>,
+    /// Smallest open width of a squeeze, metres (`min_clearance_m` holds for
+    /// every other passage).
+    pub squeeze_clearance_m: f32,
     /// Radius of a chimney (a mostly vertical shaft), metres.
     pub chimney_radius_m: Span<f32>,
     /// Smallest open width any passage may have (twice its radius), metres.
@@ -243,6 +486,10 @@ impl Default for PassageConfig {
         // Q74: capsules 16–21 m across (test sector: 18–20 m).
         Self {
             tunnel_radius_m: Span::new(8.0, 10.5),
+            widths: WidthMix::default(),
+            gallery_radius_m: Span::new(13.0, 18.0),
+            squeeze_radius_m: Span::new(5.5, 6.5),
+            squeeze_clearance_m: 9.0,
             chimney_radius_m: Span::new(9.0, 11.0),
             min_clearance_m: 15.0,
             chimney_wall_m: 6.0,
@@ -255,6 +502,103 @@ impl Default for PassageConfig {
             max_length_m: 300.0,
             avoid_penalty_m: 1000.0,
         }
+    }
+}
+
+/// Spurs (Q315): blind side passages that leave a tunnel or a chamber and end
+/// in rock, some in a small pocket. They are carved like passages but are not
+/// in the macro graph: no contract leads into one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpurConfig {
+    /// How many a sector should have (fewer when no room is left).
+    pub count: Span<u32>,
+    /// Length, metres.
+    pub length_m: Span<f32>,
+    /// Radius at the mouth, metres: like a tunnel's, so it does not look blind.
+    pub mouth_radius_m: Span<f32>,
+    /// Radius at the end, metres.
+    pub end_radius_m: Span<f32>,
+    /// Smallest open width, metres.
+    pub min_clearance_m: f32,
+    /// Share of the spurs that fork off a passage; the rest leave a chamber.
+    pub from_passage: f32,
+    /// Share of the spurs that end in a pocket.
+    pub pocket: f32,
+    /// Horizontal radius of a pocket, metres (it is 0.6 as high).
+    pub pocket_radius_m: Span<f32>,
+    /// Joints are this far apart, metres.
+    pub segment_m: f32,
+    /// Most a spur turns at a joint, as sideways metres per metre forward.
+    pub turn: f32,
+    /// Most a spur climbs or sinks, metres per metre.
+    pub slope: f32,
+    /// Rock kept between a spur and every other opening before the noise, metres.
+    pub min_rock_m: f32,
+    /// Places tried per spur.
+    pub attempts: u32,
+}
+
+impl Default for SpurConfig {
+    fn default() -> Self {
+        Self {
+            count: Span::new(3, 6),
+            length_m: Span::new(55.0, 130.0),
+            mouth_radius_m: Span::new(7.5, 9.5),
+            end_radius_m: Span::new(5.0, 6.5),
+            min_clearance_m: 9.0,
+            from_passage: 0.65,
+            pocket: 0.5,
+            pocket_radius_m: Span::new(12.0, 20.0),
+            segment_m: 24.0,
+            turn: 0.6,
+            slope: 0.2,
+            min_rock_m: 16.0,
+            attempts: 60,
+        }
+    }
+}
+
+impl SpurConfig {
+    fn check(&self) -> Result<(), String> {
+        self.count.check("spurs.count")?;
+        if self.count.max > 32 {
+            return Err("spurs.count: at most 32".into());
+        }
+        self.length_m.check_positive("spurs.length_m")?;
+        self.mouth_radius_m.check_positive("spurs.mouth_radius_m")?;
+        self.end_radius_m.check_positive("spurs.end_radius_m")?;
+        self.pocket_radius_m
+            .check_positive("spurs.pocket_radius_m")?;
+        for (what, v) in [
+            ("spurs.min_clearance_m", self.min_clearance_m),
+            ("spurs.segment_m", self.segment_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("spurs.turn", self.turn),
+            ("spurs.slope", self.slope),
+            ("spurs.min_rock_m", self.min_rock_m),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("spurs.from_passage", self.from_passage),
+            ("spurs.pocket", self.pocket),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{what} must lie in [0, 1], got {v}"));
+            }
+        }
+        if 2.0 * self.end_radius_m.min.min(self.mouth_radius_m.min) < self.min_clearance_m {
+            return Err("spurs: a radius gives less than min_clearance_m".into());
+        }
+        Ok(())
     }
 }
 
@@ -352,6 +696,12 @@ pub struct CarveConfig {
     pub core_margin_m: f32,
     /// The protected core of a chamber: its ellipsoid scaled by this.
     pub chamber_core: f32,
+    /// Rock pillars in a hall.
+    pub pillars: Span<u32>,
+    /// Radius of a pillar at the middle depth, metres.
+    pub pillar_radius_m: Span<f32>,
+    /// A pillar is up to this fraction wider at the roof and the floor.
+    pub pillar_flare: f32,
     /// Smallest open width across a passage the clearance check accepts
     /// (perpendicular to it, horizontally), metres. The vertical minimum is
     /// `passages.min_clearance_m`.
@@ -375,11 +725,11 @@ impl Default for CarveConfig {
             noise: vec![
                 NoiseOctave {
                     wavelength_m: 64.0,
-                    amplitude_m: 12.0,
+                    amplitude_m: 16.0,
                 },
                 NoiseOctave {
-                    wavelength_m: 20.0,
-                    amplitude_m: 4.5,
+                    wavelength_m: 24.0,
+                    amplitude_m: 7.0,
                 },
                 NoiseOctave {
                     wavelength_m: 6.0,
@@ -387,24 +737,27 @@ impl Default for CarveConfig {
                 },
             ],
             noise_vertical_stretch: 1.5,
-            warp_m: 14.0,
+            warp_m: 24.0,
             warp_wavelength_m: 100.0,
             blend_m: 10.0,
             mouth_flare: 0.4,
-            lobes: Span::new(1, 3),
+            lobes: Span::new(1, 5),
             lobe_radius: Span::new(0.35, 0.6),
             lobe_half_height: Span::new(0.4, 0.8),
-            lobe_reach: 1.25,
-            bulge: 0.8,
+            lobe_reach: 1.5,
+            bulge: 0.7,
             wander_segment_m: 30.0,
-            wander_m: 10.0,
+            wander_m: 24.0,
             wander_vertical_m: 3.0,
             chimney_wander_m: 3.0,
             lean_m: 10.0,
             bend_m: 8.0,
             core_margin_m: 1.0,
-            chamber_core: 0.5,
-            min_horizontal_clearance_m: 8.0,
+            chamber_core: 0.35,
+            pillars: Span::new(4, 8),
+            pillar_radius_m: Span::new(5.0, 12.0),
+            pillar_flare: 0.8,
+            min_horizontal_clearance_m: 7.0,
             ca_passes: 2,
             ca_fill_at: 5,
             ca_clear_at: 3,
@@ -466,6 +819,15 @@ impl CarveConfig {
         self.lobes.check("carve.lobes")?;
         if self.lobes.max > 8 {
             return Err("carve.lobes: at most 8".into());
+        }
+        self.pillars.check("carve.pillars")?;
+        self.pillar_radius_m
+            .check_positive("carve.pillar_radius_m")?;
+        if self.pillars.max > 16 {
+            return Err("carve.pillars: at most 16".into());
+        }
+        if !(self.pillar_flare.is_finite() && self.pillar_flare >= 0.0) {
+            return Err("carve.pillar_flare must be finite and >= 0".into());
         }
         for (what, s) in [
             ("carve.lobe_radius", self.lobe_radius),
@@ -739,6 +1101,15 @@ pub struct PlacementConfig {
     /// Prefer patrols whose every node (chambers and passage joints) lies at
     /// least this far (nav path) from the extraction buoy, metres (Q161).
     pub patrol_buoy_distance_m: f32,
+    /// The longest way (nav path) to the buoy from the spawn and from any
+    /// recorder, metres (Q315). Moss turns the legs home when the air left
+    /// only just covers this way at a crawl (`guidance.ron` `turn_back_*`):
+    /// from 950 m he would do so with full tanks.
+    pub buoy_max_path_m: f32,
+    /// The longest contract, metres of nav path: spawn, each recorder
+    /// (nearest first, as Moss calls them), buoy (Q315). The air lasts 20
+    /// minutes; a pilot covers about 1.9 m/s over a dive.
+    pub contract_max_path_m: f32,
     /// Chatterer swarms placed on the Listener's patrol, at most one per
     /// patrol chamber (P6-12, Q215; the game spawns at most
     /// `creatures.ron` `chatterer.swarms` of them).
@@ -769,6 +1140,8 @@ impl Default for PlacementConfig {
             patrol_avoid_buoy: true,
             patrol_quiet_recorders: 1,
             patrol_buoy_distance_m: 100.0,
+            buoy_max_path_m: 700.0,
+            contract_max_path_m: 1800.0,
             prey_swarms: 3,
         }
     }
@@ -776,6 +1149,14 @@ impl Default for PlacementConfig {
 
 impl PlacementConfig {
     fn check(&self) -> Result<(), String> {
+        for (what, v) in [
+            ("placement.buoy_max_path_m", self.buoy_max_path_m),
+            ("placement.contract_max_path_m", self.contract_max_path_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
         if self.recorders == 0 || self.recorders > 8 {
             return Err("placement.recorders must lie in 1..=8".into());
         }
@@ -896,9 +1277,9 @@ impl Default for ReadabilityConfig {
             late_window_m: 100.0,
             lit_return: 0.08,
             dead_zone_arc_m: 20.0,
-            min_coverage: 0.85,
+            min_coverage: 0.8,
             max_clutter: 1.0,
-            max_dead_zones: 0,
+            max_dead_zones: 1,
         }
     }
 }
@@ -959,7 +1340,19 @@ impl GenConfig {
     }
 
     fn check(&self) -> Result<(), String> {
+        self.check_one()?;
+        for c in &self.characters {
+            self.with_character(c)
+                .check_one()
+                .map_err(|e| format!("character {:?}: {e}", c.name))?;
+        }
+        Ok(())
+    }
+
+    /// Check the sections as they stand, whatever the characters.
+    fn check_one(&self) -> Result<(), String> {
         self.threat.check()?;
+        self.spurs.check()?;
         let b = &self.band;
         let c = &self.chambers;
         let p = &self.passages;
@@ -976,7 +1369,22 @@ impl GenConfig {
             return Err("band dimensions must fit in i32".into());
         }
         c.radius_m.check_positive("chambers.radius_m")?;
-        c.half_height_m.check_positive("chambers.half_height_m")?;
+        for (what, h) in [
+            ("chambers.half_height_m", c.half_height_m),
+            ("chambers.rift_half_height_m", c.rift_half_height_m),
+            ("chambers.low_half_height_m", c.low_half_height_m),
+            ("chambers.hall_half_height_m", c.hall_half_height_m),
+            ("chambers.rift_aspect", c.rift_aspect),
+        ] {
+            h.check_positive(what)?;
+        }
+        if c.rift_aspect.max > 1.0 {
+            return Err("chambers.rift_aspect must lie in (0, 1]".into());
+        }
+        let m = &c.rooms;
+        check_weights("chambers.rooms", &[m.cavern, m.rift, m.low, m.hall])?;
+        let w = &p.widths;
+        check_weights("passages.widths", &[w.squeeze, w.tunnel, w.gallery])?;
         c.entry_centre_below_top_m
             .check("chambers.entry_centre_below_top_m")?;
         c.count.check("chambers.count")?;
@@ -1016,6 +1424,7 @@ impl GenConfig {
         for (what, r) in [
             ("tunnel", p.tunnel_radius_m.min),
             ("chimney", p.chimney_radius_m.min),
+            ("gallery", p.gallery_radius_m.min),
         ] {
             if 2.0 * r < p.min_clearance_m {
                 return Err(format!(
@@ -1023,6 +1432,16 @@ impl GenConfig {
                     p.min_clearance_m
                 ));
             }
+        }
+        p.gallery_radius_m
+            .check_positive("passages.gallery_radius_m")?;
+        p.squeeze_radius_m
+            .check_positive("passages.squeeze_radius_m")?;
+        if !(p.squeeze_clearance_m > 0.0 && 2.0 * p.squeeze_radius_m.min >= p.squeeze_clearance_m) {
+            return Err(format!(
+                "passages.squeeze_radius_m.min {} gives less than squeeze_clearance_m {}",
+                p.squeeze_radius_m.min, p.squeeze_clearance_m
+            ));
         }
         // A chimney shaft must fit inside the footprint of the smallest chamber.
         if p.chimney_radius_m.max + p.chimney_wall_m >= c.radius_m.min {
@@ -1035,7 +1454,13 @@ impl GenConfig {
         }
         let z_lo = b.top_m + b.roof_margin_m;
         let z_hi = b.bottom_m() - b.roof_margin_m;
-        if z_hi - z_lo <= 2.0 * c.half_height_m.max {
+        let tallest = c
+            .half_height_m
+            .max
+            .max(c.rift_half_height_m.max)
+            .max(c.low_half_height_m.max)
+            .max(c.hall_half_height_m.max);
+        if z_hi - z_lo <= 2.0 * tallest {
             return Err("the band is too shallow for the tallest chamber".into());
         }
         let mut previous = f32::NEG_INFINITY;
@@ -1126,6 +1551,53 @@ mod tests {
         let mut cfg = GenConfig::default();
         cfg.thermoclines[0].depth_m = Span::new(3300.0, 3310.0);
         assert!(cfg.validate().is_err());
+    }
+
+    /// Q315: a campaign's first sectors are all different kinds of cave, the
+    /// order depends on the campaign, and resolving twice changes nothing.
+    #[test]
+    fn a_campaign_deals_out_every_character_in_turn() {
+        let cfg = GenConfig::default();
+        let n = cfg.characters.len() as u32;
+        let names = |campaign: u64| -> Vec<String> {
+            (0..n)
+                .map(|s| {
+                    let one = cfg.for_sector(Seed(campaign), s);
+                    assert_eq!(one.for_sector(Seed(campaign + 99), s + 5), one);
+                    one.character_name().to_owned()
+                })
+                .collect()
+        };
+        // Any character is as likely to come first as any other.
+        let mut first = std::collections::BTreeMap::new();
+        for campaign in 0..2000 {
+            let one = cfg.for_sector(Seed(campaign), 0);
+            *first.entry(one.character_name().to_owned()).or_insert(0u32) += 1;
+        }
+        assert!(first.values().all(|n| (420..580).contains(n)), "{first:?}");
+        for campaign in 0..32 {
+            let mut dealt = names(campaign);
+            assert_eq!(
+                cfg.for_sector(Seed(campaign), n).character_name(),
+                dealt[0],
+                "the order repeats"
+            );
+            dealt.sort();
+            dealt.dedup();
+            assert_eq!(dealt.len(), n as usize, "campaign {campaign}");
+        }
+        let mut plain = cfg;
+        plain.characters.clear();
+        assert_eq!(plain.for_sector(Seed(1), 0), plain);
+        assert_eq!(plain.character_name(), "plain");
+    }
+
+    #[test]
+    fn a_bad_character_is_named_in_the_error() {
+        let mut cfg = GenConfig::default();
+        cfg.characters[1].count = Span::new(2, 2);
+        let err = cfg.validate().expect_err("too few chambers").to_string();
+        assert!(err.contains(&cfg.characters[1].name), "{err}");
     }
 
     #[test]

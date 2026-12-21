@@ -155,6 +155,7 @@ mod tests {
             centre: TrenchPos::new(100.0, 100.0, z),
             radius_m: 40.0,
             half_height_m: h,
+            room: crate::Room::Cavern,
         }
     }
 
@@ -175,6 +176,7 @@ mod tests {
                 b: TrenchPos::new(100.0, 100.0, 3130.0),
                 radius_m: 9.0,
                 kind: PassageKind::Chimney,
+                width: crate::PassageWidth::Tunnel,
             }],
         };
         let layer = |d: f32| {

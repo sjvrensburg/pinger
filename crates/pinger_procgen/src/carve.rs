@@ -17,12 +17,18 @@
 //!   (and, for tunnels, a little up or down), most in the middle. Each segment
 //!   is a tapered capsule; the radius flares towards both mouths and bulges
 //!   at random joints.
+//! * **Rooms** (Q315): a rift is the same ellipsoid squeezed to a fraction of
+//!   its width along a random axis, a low room only a low one, and a hall has
+//!   rock pillars subtracted from it, clear of every passage's line.
+//! * **Spurs** ([`spurs`](crate::spurs)): blind side passages, tapered
+//!   capsules like the passages, some ending in a flat pocket.
 //! * The pieces are joined with a smooth union (`blend_m`), sampled through a
 //!   horizontal domain warp (`warp_m`, so outlines meander), then fractal
 //!   gradient noise ([`CarveConfig::noise`](crate::CarveConfig::noise)) is
 //!   added, so walls bulge and recede.
 //! * **Protected cores**: every passage segment also has a capsule of radius
-//!   `passages.min_clearance_m / 2 + core_margin_m` and every chamber its
+//!   `passages.min_clearance_m / 2 + core_margin_m` (squeezes and spurs a
+//!   narrower one, from their own clearance) and every chamber its
 //!   ellipsoid scaled by `chamber_core`. The field is the minimum of the noisy
 //!   field and the cores, so noise never closes a main passage or a chamber's
 //!   heart (open question Q78).
@@ -53,9 +59,10 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::config::GenConfig;
-use crate::graph::{Draw, MacroGraph, PassageKind};
+use crate::graph::{Draw, MacroGraph, PassageKind, PassageWidth, Room};
 use crate::noise::Fractal;
 use crate::output::GenError;
+use crate::spurs::{POCKET_FLATNESS, Spur, place_spurs};
 
 /// The carved centreline of one passage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,7 +70,8 @@ pub struct PassagePath {
     /// Index into [`MacroGraph::passages`].
     pub passage: usize,
     /// Joints, from the `from` chamber's centre to the `to` chamber's centre.
-    /// The open water around them is at least [`Carving::core_radius_m`].
+    /// The open water around them is at least [`Carving::core_radius_m`]
+    /// (less for a squeeze).
     pub points: Vec<TrenchPos>,
     /// Carved radius at each joint, before noise, metres.
     pub radii_m: Vec<f32>,
@@ -83,10 +91,15 @@ impl PassagePath {
 /// (for the nav graph, P4-06) and the guaranteed open radius around them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Carving {
-    /// Radius of the protected core around every path, metres.
+    /// Radius of the protected core around every path that is not a squeeze
+    /// (a squeeze's is
+    /// [`squeeze_clearance_m`](crate::PassageConfig::squeeze_clearance_m)
+    /// / 2 + `core_margin_m`), metres.
     pub core_radius_m: f32,
     /// One per graph passage, in passage order.
     pub paths: Vec<PassagePath>,
+    /// Blind side passages (Q315).
+    pub spurs: Vec<Spur>,
 }
 
 /// Numbers about the carved volume.
@@ -111,8 +124,10 @@ pub struct CarveMetrics {
 enum Shape {
     /// A vertical ellipsoid whose centre shifts sideways with depth by
     /// `lean·u + bend·u²`, `u = clamp((z − pivot) / shear_h, −1, 1)`.
+    /// `radii.x` lies along the horizontal unit vector `axis`.
     Ellipsoid {
         centre: Vec3,
+        axis: Vec2,
         radii: Vec3,
         pivot: f32,
         shear_h: f32,
@@ -128,6 +143,7 @@ impl Shape {
         match *self {
             Shape::Ellipsoid {
                 centre,
+                axis,
                 radii,
                 pivot,
                 shear_h,
@@ -137,6 +153,8 @@ impl Shape {
                 let u = ((p.z - pivot) / shear_h).clamp(-1.0, 1.0);
                 let off = lean * u + bend * (u * u);
                 let q = p - centre - off.extend(0.0);
+                let flat = q.truncate();
+                let q = Vec3::new(flat.dot(axis), axis.perp_dot(flat), q.z);
                 // Inigo Quilez's ellipsoid bound: exact on the surface.
                 let k0 = (q / radii).length();
                 let k1 = (q / (radii * radii)).length();
@@ -171,7 +189,8 @@ impl Shape {
                 ..
             } => {
                 let shift = lean.length() + bend.length();
-                let half = radii + Vec3::new(shift, shift, 0.0);
+                let wide = radii.x.max(radii.y) + shift;
+                let half = Vec3::new(wide, wide, radii.z);
                 (centre - half, centre + half)
             }
             Shape::Cone { a, b, ra, rb } => {
@@ -211,6 +230,39 @@ impl Bounded {
     }
 }
 
+/// A rock pillar standing in a hall: a vertical column, wider towards the roof
+/// and the floor.
+#[derive(Debug, Clone, Copy)]
+struct Pillar {
+    at: Vec2,
+    /// Radius at depth `mid`, metres.
+    radius_m: f32,
+    flare: f32,
+    mid: f32,
+    half_height: f32,
+}
+
+impl Pillar {
+    /// Signed distance to it, negative inside the rock.
+    fn sdf(&self, p: Vec3) -> f32 {
+        let u = ((p.z - self.mid) / self.half_height).clamp(-1.0, 1.0);
+        p.truncate().distance(self.at) - self.radius_m * (1.0 + self.flare * u * u)
+    }
+
+    /// Whether it can change a cell of `x0..x1`, `y0..y1` at depth `z`.
+    fn touches(&self, x0: u32, x1: u32, y0: u32, y1: u32, z: f32, reach: f32) -> bool {
+        let r = self.radius_m * (1.0 + self.flare) + reach;
+        (z - self.mid).abs() <= self.half_height + reach
+            && self.at.x + r >= x0 as f32
+            && self.at.x - r <= x1 as f32
+            && self.at.y + r >= y0 as f32
+            && self.at.y - r <= y1 as f32
+    }
+}
+
+/// Blend radius where a pillar meets the water round it, metres.
+const PILLAR_BLEND_M: f32 = 4.0;
+
 /// Polynomial smooth minimum with blend radius `k` (Quilez).
 fn smin(a: f32, b: f32, k: f32) -> f32 {
     if k <= 0.0 {
@@ -235,6 +287,9 @@ struct Plan<'a> {
     warp: (Vec3, Vec3, Vec3, f32),
     base: Vec<Bounded>,
     core: Vec<Bounded>,
+    /// Rock standing in the halls; `pillar_reach` is how far one shows.
+    pillars: Vec<Pillar>,
+    pillar_reach: f32,
 }
 
 /// One carved slice.
@@ -318,7 +373,8 @@ pub fn carve(
 
 impl<'a> Plan<'a> {
     /// Draws, in order: the noise permutation and octave offsets; each
-    /// chamber's lean, bend and lobes; each passage's mouth flares and joints.
+    /// chamber's lean, bend and lobes; each passage's mouth flares and
+    /// joints; the halls' pillars; the spurs.
     fn new(seed: Seed, cfg: &'a GenConfig, graph: &MacroGraph) -> (Self, Carving) {
         let c = &cfg.carve;
         let band = &cfg.band;
@@ -347,15 +403,20 @@ impl<'a> Plan<'a> {
             let bend = draw.direction() * (c.bend_m * draw.unit());
             let centre = to_vec(ch.centre);
             let (r, h) = (ch.radius_m, ch.half_height_m);
+            let (axis, aspect) = match ch.room {
+                Room::Rift { axis, aspect } => (axis, aspect),
+                _ => (Vec2::X, 1.0),
+            };
             let ellipsoid = |at: Vec3, radii: Vec3| Shape::Ellipsoid {
                 centre: at,
+                axis,
                 radii,
                 pivot: centre.z,
                 shear_h: h,
                 lean,
                 bend,
             };
-            let radii = Vec3::new(r, r, h);
+            let radii = Vec3::new(r, aspect * r, h);
             base.push(Bounded::new(ellipsoid(centre, radii), base_reach));
             core.push(Bounded::new(
                 ellipsoid(centre, radii * c.chamber_core),
@@ -364,13 +425,18 @@ impl<'a> Plan<'a> {
             for _ in 0..draw.count(c.lobes) {
                 let f = draw.span(c.lobe_radius);
                 let fh = draw.span(c.lobe_half_height);
-                let dir = draw.direction();
+                let mut dir = draw.direction();
+                if let Room::Rift { axis, .. } = ch.room {
+                    // Along the cleft: more length, not a rounder room.
+                    let end = if dir.dot(axis) < 0.0 { -axis } else { axis };
+                    dir = (end + dir * 0.4).normalize();
+                }
                 let out = (c.lobe_reach - f) * r * (0.5 + 0.5 * draw.unit());
                 // Inside the chamber's depth range: top and floor stay put.
                 let dz = (1.0 - fh) * h * draw.signed();
                 let at = centre + (dir * out).extend(dz);
                 base.push(Bounded::new(
-                    ellipsoid(at, Vec3::new(f * r, f * r, fh * h)),
+                    ellipsoid(at, Vec3::new(f * r, f * aspect * r, fh * h)),
                     base_reach,
                 ));
             }
@@ -390,8 +456,15 @@ impl<'a> Plan<'a> {
         for (index, p) in graph.passages.iter().enumerate() {
             let (a, bb) = (to_vec(p.a), to_vec(p.b));
             let r = p.radius_m;
-            let ra = r * (1.0 + c.mouth_flare * draw.unit());
-            let rb = r * (1.0 + c.mouth_flare * draw.unit());
+            let core_r = 0.5 * p.guaranteed_clearance_m(cfg) + c.core_margin_m;
+            // A squeeze stays tight all the way: no flare, no bulges.
+            let loose = if p.width == PassageWidth::Squeeze {
+                0.0
+            } else {
+                1.0
+            };
+            let ra = r * (1.0 + loose * c.mouth_flare * draw.unit());
+            let rb = r * (1.0 + loose * c.mouth_flare * draw.unit());
             let radius_at = |t: f32| r + (ra - r) * (1.0 - t) * (1.0 - t) + (rb - r) * t * t;
             let run = (bb - a).truncate();
             let across = if run.length() > 1e-3 {
@@ -421,7 +494,7 @@ impl<'a> Plan<'a> {
                 let rise = up_m * envelope * draw.signed();
                 let q = a.lerp(bb, t) + sway.extend(rise);
                 points.push(q.clamp(lo, hi));
-                radii.push(radius_at(t) * (1.0 + c.bulge * draw.unit()));
+                radii.push(radius_at(t) * (1.0 + loose * c.bulge * draw.unit()));
             }
             points.push(bb);
             radii.push(rb);
@@ -457,6 +530,65 @@ impl<'a> Plan<'a> {
                 radii_m: radii,
             });
         }
+
+        let mut pillars: Vec<Pillar> = Vec::new();
+        for ch in graph.chambers.iter().filter(|ch| ch.room == Room::Hall) {
+            for _ in 0..draw.count(c.pillars) {
+                let pillar = Pillar {
+                    at: ch.centre.xy()
+                        + draw.direction() * (ch.radius_m * (0.3 + 0.55 * draw.unit())),
+                    radius_m: draw.span(c.pillar_radius_m),
+                    flare: c.pillar_flare,
+                    mid: ch.centre.z,
+                    half_height: ch.half_height_m,
+                };
+                // Not in the way of a passage, nor merged with another pillar.
+                let clear = paths.iter().all(|path| {
+                    path.points.windows(2).all(|w| {
+                        let (a, b) = (to_vec(w[0]).truncate(), to_vec(w[1]).truncate());
+                        let ab = b - a;
+                        let t = (pillar.at - a).dot(ab) / ab.length_squared().max(1e-9);
+                        pillar.at.distance(a + ab * t.clamp(0.0, 1.0))
+                            > core_r + pillar.radius_m + 2.0
+                    })
+                }) && pillars
+                    .iter()
+                    .all(|o| o.at.distance(pillar.at) > o.radius_m + pillar.radius_m + 8.0);
+                if clear {
+                    pillars.push(pillar);
+                }
+            }
+        }
+
+        let spurs = place_spurs(&mut draw, cfg, graph, &paths, (lo, hi));
+        let spur_core_r = 0.5 * cfg.spurs.min_clearance_m + c.core_margin_m;
+        for spur in &spurs {
+            for k in 0..spur.points.len() - 1 {
+                let (a, b) = (to_vec(spur.points[k]), to_vec(spur.points[k + 1]));
+                let cone = |ra: f32, rb: f32| Shape::Cone { a, b, ra, rb };
+                base.push(Bounded::new(
+                    cone(spur.radii_m[k], spur.radii_m[k + 1]),
+                    base_reach,
+                ));
+                core.push(Bounded::new(cone(spur_core_r, spur_core_r), core_reach));
+            }
+            if spur.pocket_radius_m > 0.0 {
+                let r = spur.pocket_radius_m;
+                let centre = to_vec(spur.points[spur.points.len() - 1]);
+                base.push(Bounded::new(
+                    Shape::Ellipsoid {
+                        centre,
+                        axis: Vec2::X,
+                        radii: Vec3::new(r, r, POCKET_FLATNESS * r),
+                        pivot: centre.z,
+                        shear_h: r,
+                        lean: Vec2::ZERO,
+                        bend: Vec2::ZERO,
+                    },
+                    base_reach,
+                ));
+            }
+        }
         let plan = Self {
             cfg,
             width: band.width_cells,
@@ -466,10 +598,13 @@ impl<'a> Plan<'a> {
             warp,
             base,
             core,
+            pillars,
+            pillar_reach: base_reach,
         };
         let carving = Carving {
             core_radius_m: core_r,
             paths,
+            spurs,
         };
         (plan, carving)
     }
@@ -499,6 +634,7 @@ impl<'a> Plan<'a> {
         let mut active: Option<(u32, u32, u32, u32)> = None;
         let mut near_base: Vec<Shape> = Vec::new();
         let mut near_core: Vec<Shape> = Vec::new();
+        let mut near_pillars: Vec<Pillar> = Vec::new();
         for y0 in (0..h).step_by(TILE_SIZE as usize) {
             let y1 = (y0 + TILE_SIZE).min(h);
             for x0 in (0..w).step_by(TILE_SIZE as usize) {
@@ -509,6 +645,12 @@ impl<'a> Plan<'a> {
                         .iter()
                         .filter(|b| b.touches(x0, x1, y0, y1, z))
                         .map(|b| b.shape),
+                );
+                near_pillars.clear();
+                near_pillars.extend(
+                    self.pillars
+                        .iter()
+                        .filter(|p| p.touches(x0, x1, y0, y1, z, self.pillar_reach)),
                 );
                 near_core.clear();
                 near_core.extend(
@@ -532,6 +674,9 @@ impl<'a> Plan<'a> {
                             let q = p + self.warp_at(p);
                             for shape in &near_base {
                                 d = smin(d, shape.sdf(q), c.blend_m);
+                            }
+                            for pillar in &near_pillars {
+                                d = -smin(-d, pillar.sdf(q), PILLAR_BLEND_M);
                             }
                         }
                         let mut core = f32::INFINITY;

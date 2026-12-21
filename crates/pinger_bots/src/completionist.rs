@@ -557,6 +557,14 @@ pub fn steer(
 
 // --- the policy ----------------------------------------------------------------------
 
+/// The cockpit shows RECORDER IN REACH.
+fn in_reach(msg: &ObservationMsg) -> bool {
+    msg.hud
+        .as_ref()
+        .and_then(|h| h.cargo.as_ref())
+        .is_some_and(|c| c.in_reach)
+}
+
 /// What the bot is heading for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -997,7 +1005,10 @@ impl Completionist {
     fn route(&self, here: P3, goal: P3) -> Option<VecDeque<Leg>> {
         let g = self.graph.as_ref()?;
         let w = self.cfg.depth_weight;
-        let (ids, _) = g.path(g.nearest(here, w)?, g.nearest(goal, w)?)?;
+        // The goal by plain distance: weighted, a buoy low in its room can
+        // snap to a shaft behind the room's floor (Q315), and the last leg
+        // runs into rock.
+        let (ids, _) = g.path(g.nearest(here, w)?, g.nearest(goal, 1.0)?)?;
         let mut points: Vec<(P3, Arrive)> =
             ids.iter().map(|&i| (g.node(i), Arrive::Pass)).collect();
         // Skip a first node behind the sub when the second is nearer.
@@ -1141,6 +1152,16 @@ impl Completionist {
             if d + 0.5 < self.best.0 {
                 self.best = (d, t);
             } else if t - self.best.1 > self.cfg.stuck_s {
+                // Short of the hover point (a low roof, a pillar) but in the
+                // arm's reach: work it from here (Q315).
+                if matches!(self.target, Some(Target::Recorder(_))) && in_reach(msg) {
+                    self.legs.clear();
+                    let note =
+                        self.note(t, "held short, but in reach: working it from here".into());
+                    let mut out = vec![note];
+                    out.extend(self.arrived(msg, &q, &v));
+                    return out;
+                }
                 return self.stuck(t, here, &q, &v);
             }
             // Start a depth change only when the pumps would not be heard
@@ -1239,13 +1260,8 @@ impl Completionist {
             self.phase = Phase::Plan;
             return vec![Request::Observe];
         };
-        let in_reach = msg
-            .hud
-            .as_ref()
-            .and_then(|h| h.cargo.as_ref())
-            .is_some_and(|c| c.in_reach);
         self.attempts += 1;
-        if !in_reach {
+        if !in_reach(msg) {
             return self.retry_recorder(t, i, "not in reach");
         }
         let note = self.note(t, format!("working the arm on recorder {i}"));

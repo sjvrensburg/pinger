@@ -28,7 +28,8 @@
 //! 1. The goal is the waiting recorder with the shortest way to it through
 //!    the graph (the lowest index on a tie), or the buoy once none waits.
 //! 2. The way is the graph's path from the node nearest the fix to the node
-//!    nearest the goal, then the goal itself.
+//!    nearest the goal, then the goal itself. A node with rock between it
+//!    and its end is passed over for the next nearest (Q315).
 //! 3. A point is dropped when the fix has reached it (`arrive_m`), when it
 //!    is within `arrive_m` of the one after it, when the fix is already on
 //!    the stretch from it to the one after it, or when a sub at the fix
@@ -339,12 +340,22 @@ pub fn ground_range_m(from: TrenchPos, to: TrenchPos) -> f32 {
     (to.x - from.x).hypot(to.y - from.y)
 }
 
-/// The way from `sub` to `site`: the graph's path between their nearest
-/// nodes, then the site. `(points, length in metres)`; just the site when
-/// the graph is empty or has no path.
-fn way(nav: &NavGraph, sub: TrenchPos, site: TrenchPos) -> (Vec<TrenchPos>, f32) {
+/// How many of the nodes round a point are tried for one with open water to it.
+const NODE_TRIES: usize = 8;
+
+/// The way from `sub` to `site`: the graph's path between the nodes nearest
+/// them with open water to them (`clear`; a tunnel behind the wall can be
+/// nearer than the room), then the site. `(points, length in metres)`; just
+/// the site when the graph is empty or has no path.
+fn way(
+    nav: &NavGraph,
+    sub: TrenchPos,
+    site: TrenchPos,
+    clear: &dyn Fn(TrenchPos, TrenchPos, bool) -> bool,
+) -> (Vec<TrenchPos>, f32) {
     let straight = || (vec![site], distance(sub, site));
-    let Some(path) = nav.path_toward(sub, site) else {
+    let node = |p| nav.nearest_seen(p, NODE_TRIES, |n| clear(n, p, false));
+    let Some(path) = node(sub).zip(node(site)).and_then(|(a, b)| nav.path(a, b)) else {
         return straight();
     };
     let mut points: Vec<TrenchPos> = path
@@ -469,14 +480,14 @@ pub fn next_leg(
 ) -> Option<Leg> {
     let mut best: Option<(Vec<TrenchPos>, f32)> = None;
     for &site in recorders {
-        let candidate = way(nav, sub, site);
+        let candidate = way(nav, sub, site, clear);
         if best.as_ref().is_none_or(|b| candidate.1 < b.1) {
             best = Some(candidate);
         }
     }
     let (points, end_goal) = match best {
         Some((points, _)) => (points, GuidanceGoal::Recorder),
-        None => (way(nav, sub, buoy?).0, GuidanceGoal::Buoy),
+        None => (way(nav, sub, buoy?, clear).0, GuidanceGoal::Buoy),
     };
     let held_at = held.and_then(|h| points.iter().position(|&p| p == h));
     // Q294: still on a stretch that leads to the point already called (or
@@ -921,7 +932,7 @@ pub(super) fn derive_guidance(
     let way_m = next
         .sub_fix
         .zip(recorders.buoy)
-        .map(|(fix, buoy)| way(&layout.sub_nav, fix.pos, buoy).1);
+        .map(|(fix, buoy)| way(&layout.sub_nav, fix.pos, buoy, &clear).1);
     // Q306: the CO2 or the battery critical turns them while it lasts.
     let critical = |kind| vessel.resources.latch(kind).critical;
     let alarm = if critical(ResourceKind::Co2) {
@@ -1164,6 +1175,22 @@ mod tests {
         assert_eq!(bearing_deg(o, p(-10.0, 0.0, 0.0)), 270);
         assert_eq!(bearing_deg(o, p(-0.01, 10.0, 0.0)), 0, "359.9 rounds to 0");
         assert_eq!(bearing_deg(o, p(0.1, 0.1, 50.0)), 0, "straight below");
+    }
+
+    #[test]
+    fn the_way_ends_from_a_node_with_open_water_to_the_site() {
+        // A second tunnel's node lies nearer the site than `c`, behind rock.
+        let mut nav = corridor();
+        let band = DepthBand::new(2990.0, 3010.0);
+        let behind = nav.add_node("d", p(110.0, 108.0, 3000.0), band, NodeKind::Passage);
+        let a = nav.nearest(p(0.0, 0.0, 3000.0)).expect("a");
+        nav.add_edge(a, behind, EdgeKind::Tunnel).expect("a-d");
+        let (points, _) = way(&nav, p(0.0, 0.0, 3000.0), SITE, &walls);
+        assert!(points.contains(&p(100.0, 100.0, 3000.0)), "{points:?}");
+        assert!(!points.contains(&p(110.0, 108.0, 3000.0)), "{points:?}");
+        // With nothing in between, the nearest one.
+        let (points, _) = way(&nav, p(0.0, 0.0, 3000.0), SITE, &open);
+        assert!(points.contains(&p(110.0, 108.0, 3000.0)), "{points:?}");
     }
 
     #[test]

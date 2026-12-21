@@ -1055,7 +1055,8 @@ fn the_oracle_gives_the_sub_every_link_of_a_generated_sector() {
         panic!("a generated sector, got {:?}", layout.source);
     };
     let gen_cfg = s.world().resource::<Tuned<GenConfig>>();
-    let sector = pinger_procgen::generate(attempt_seed(campaign, attempt), index, gen_cfg)
+    let gen_cfg = gen_cfg.for_sector(campaign, index);
+    let sector = pinger_procgen::generate(attempt_seed(campaign, attempt), index, &gen_cfg)
         .expect("the dive's sector regenerates");
     assert_eq!(sub, oracle_nav(&sector.nav.nav_graph()));
     assert_eq!(nav, oracle_nav(&sector.nav.listener_nav_graph()));

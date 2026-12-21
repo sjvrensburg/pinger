@@ -54,6 +54,10 @@
 //!   buoy, every chamber at least `patrol_spawn_distance_m` from the spawn,
 //!   loops. No pair at all: [`GenError::ListenerPatrol`] if no walk exists,
 //!   else [`GenError::PatrolObjectives`].
+//! * **The contract's length** (Q315): only recorder sets and buoys with the
+//!   buoy at most `buoy_max_path_m` from the spawn and every recorder, and the
+//!   whole tour at most `contract_max_path_m`, are drawn from; none:
+//!   [`GenError::LongContract`].
 //! * **Latcher** (Q87): the floor under each chamber's middle (within
 //!   `latcher_basin_radius` radii) is sampled every 2 m; a chamber whose
 //!   floor is at least `latcher_min_silt` silt is a **silt basin**. The
@@ -498,11 +502,34 @@ pub fn place(
             .find(|ws| !ws.is_empty())
             .unwrap_or_default()
     };
-    // Every (set, buoy) that admits a patrol; preferably one that keeps
+    // The contract as Moss calls it: the nearest recorder next, then the buoy.
+    let short_enough = |set: &[usize], b: usize| {
+        let to_buoy = |i: usize| from_buoy[b][nav.chamber_node(i) as usize];
+        let farthest = set
+            .iter()
+            .chain([&entry])
+            .map(|&i| to_buoy(i))
+            .fold(0.0, f32::max);
+        let (mut here, mut left, mut tour) = (entry, set.to_vec(), 0.0);
+        while let Some(k) =
+            (0..left.len()).min_by(|&x, &y| dist[here][left[x]].total_cmp(&dist[here][left[y]]))
+        {
+            let next = left.remove(k);
+            tour += dist[here][next];
+            here = next;
+        }
+        farthest <= pc.buoy_max_path_m && tour + to_buoy(here) <= pc.contract_max_path_m
+    };
+    // Every (set, buoy) short enough that admits a patrol; preferably one that keeps
     // `patrol_buoy_distance_m` from the buoy.
     let mut combos: Vec<(usize, usize, bool)> = Vec::new();
+    let mut any_short = false;
     for (si, set) in sets.iter().enumerate() {
         for b in 0..buoys.len() {
+            if !short_enough(set, b) {
+                continue;
+            }
+            any_short = true;
             let ws = admitted(set, b);
             if !ws.is_empty() {
                 let distant = ws
@@ -516,7 +543,11 @@ pub fn place(
         combos.retain(|c| c.2);
     }
     if combos.is_empty() {
-        return Err(GenError::PatrolObjectives);
+        return Err(if any_short {
+            GenError::PatrolObjectives
+        } else {
+            GenError::LongContract
+        });
     }
     let mut set_choices: Vec<usize> = combos.iter().map(|c| c.0).collect();
     set_choices.dedup();
@@ -1012,6 +1043,7 @@ mod tests {
             centre: TrenchPos::new(x, 100.0, 3050.0),
             radius_m: 30.0,
             half_height_m: 15.0,
+            room: crate::Room::Cavern,
         }
     }
 
@@ -1023,6 +1055,7 @@ mod tests {
             b: TrenchPos::new(0.0, 0.0, 3050.0),
             radius_m: 9.0,
             kind,
+            width: crate::PassageWidth::Tunnel,
         }
     }
 

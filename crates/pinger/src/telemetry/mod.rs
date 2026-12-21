@@ -176,7 +176,12 @@ fn sector_ref(layout: &SectorLayout, procgen: Option<&GenConfig>) -> SectorRef {
             seed: attempt_seed(campaign, attempt).0,
             content_hash: layout.content_hash,
             procgen: procgen
-                .and_then(|c| ron::ser::to_string_pretty(c, ron::ser::PrettyConfig::default()).ok())
+                // Resolved for this sector: the attempt's seed alone does not
+                // tell its character (Q315).
+                .map(|c| c.for_sector(campaign, index))
+                .and_then(|c| {
+                    ron::ser::to_string_pretty(&c, ron::ser::PrettyConfig::default()).ok()
+                })
                 .unwrap_or_default(),
         },
         SectorSource::Fallback {

@@ -38,6 +38,22 @@ pub fn summary(sector: &GeneratedSector) -> String {
         "  passages {:.0} m in total, narrowest {:.1} m across",
         m.passage_length_m, m.min_clearance_m
     );
+    let room = |c: &crate::Chamber| match c.room {
+        crate::Room::Cavern => "cavern",
+        crate::Room::Rift { .. } => "rift",
+        crate::Room::Low => "low",
+        crate::Room::Hall => "hall",
+    };
+    let rooms: Vec<&str> = g.chambers.iter().map(room).collect();
+    let _ = writeln!(
+        s,
+        "  character {}: {} squeezes, {} galleries, {} spurs; rooms {}",
+        sector.metrics.character,
+        m.squeezes,
+        m.galleries,
+        sector.carving.spurs.len(),
+        rooms.join(" ")
+    );
     for t in &sector.thermoclines {
         let across: Vec<String> = g
             .chimneys_across(t.depth_m)

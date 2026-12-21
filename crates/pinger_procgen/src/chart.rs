@@ -56,6 +56,9 @@ pub fn accepted(
     cfg: &GenConfig,
     retries: u32,
 ) -> Result<Option<(GeneratedSector, u32)>, GenError> {
+    cfg.validate()?;
+    // Once, so a retry keeps the sector's character (Q315).
+    let cfg = &cfg.for_sector(campaign, sector);
     for attempt in 0..=retries {
         match crate::generate(attempt_seed(campaign, attempt), sector, cfg) {
             Ok(s) => return Ok(Some((s, attempt))),
@@ -176,7 +179,9 @@ pub fn contract_chart(sector: &GeneratedSector) -> Option<Briefing> {
                 kind => {
                     let kind = match kind {
                         LinkKind::Chamber => LegKind::Transit,
-                        LinkKind::Tunnel | LinkKind::Chimney => LegKind::Passage,
+                        LinkKind::Tunnel | LinkKind::Chimney | LinkKind::Squeeze => {
+                            LegKind::Passage
+                        }
                     };
                     plot.leg(name, kind, nb.pos);
                 }
@@ -313,7 +318,7 @@ mod tests {
 
     #[test]
     fn accepted_is_the_first_attempt_generate_accepts() {
-        let cfg = GenConfig::default();
+        let cfg = GenConfig::default().for_sector(Seed(3), 0);
         let (s, attempt) = accepted(Seed(3), 0, &cfg, 8)
             .expect("valid config")
             .expect("accepted");

@@ -1,15 +1,13 @@
 //! P4-09: determinism and snapshots.
 //!
-//! Five fixed seeds are generated on a one-thread rayon pool and on the
+//! Six fixed seeds are generated on a one-thread rayon pool and on the
 //! default pool; the two must be identical (every field, and the content
 //! hash). Their hashes ([`GeneratedSector::content_hash`]: FNV-1a over the
 //! volume's cells, graph, carving, placements, nav graph, thermoclines and
 //! metrics, readability included) and a few numbers are pinned by an `insta`
 //! snapshot, together with the verdicts on seeds the generator rejects (for
-//! recorder spacing, for the depth rating and for the Listener's patrol
-//! against the objectives, P4-12). No seed of 0–199 fails readability under
-//! the shipped thresholds any more (seed 49, pinned here for that until
-//! P4-12, is now rejected for the depth rating).
+//! the depth rating, for the Listener's patrol against the objectives, P4-12,
+//! and by the threat dial).
 //!
 //! A deliberate change to the generator changes the snapshot: review the
 //! diff (`cargo insta review`, or accept `snapshots/*.snap.new` by hand)
@@ -20,12 +18,13 @@ use std::fmt::Write as _;
 use pinger_core::Seed;
 use pinger_procgen::{GenConfig, GenError, GeneratedSector, generate};
 
-/// Accepted under the shipped config.
-const SEEDS: [u64; 6] = [2, 6, 7, 10, 12, 15];
-/// Rejected: 19 for recorder spacing (P4-06), 1 for the depth rating, 4
-/// for the patrol against the objectives (P4-12), and 3 by the threat dial
-/// (Q245: no placement brings its fast exposure inside the first span).
-const REJECTED: [u64; 4] = [1, 3, 4, 19];
+/// Accepted under the shipped config: a warren, shelves, two halls and two
+/// rifts (Q315).
+const SEEDS: [u64; 6] = [0, 1, 2, 10, 28, 30];
+/// Rejected: 9 for the depth rating, 8 for the patrol against the objectives
+/// (P4-12), 16 for a contract too long (Q315), and 6 by the threat dial (Q245:
+/// no placement brings its fast exposure inside the first span).
+const REJECTED: [u64; 4] = [6, 8, 9, 16];
 
 fn on_pool(
     threads: Option<usize>,

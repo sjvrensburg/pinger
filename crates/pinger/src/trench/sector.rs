@@ -18,7 +18,7 @@
 //!
 //! # Rejection
 //! A rejected seed (a [`GenError`] other than a bad config) is retried with
-//! `campaign.derive("retry/<n>")`, `n = 1..=retries` (default 8), same
+//! `campaign.derive("retry/<n>")`, `n = 1..=retries` (default 16), same
 //! sector index; after that, or at once on a bad config, the dive falls back
 //! to `test_sector` ([`SectorSource::Fallback`]). See [`resolve`].
 //!
@@ -58,7 +58,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 use pinger_agent_protocol::telemetry::{ChamberRegion, ChamberShape};
 use pinger_core::{Seed, StableHasher, TrenchPos};
 use pinger_fauna::{NavGraph, test_sector_nav};
-use pinger_procgen::{CreatureKind, GenConfig, GenError, GeneratedSector, LinkKind, generate};
+use pinger_procgen::{CreatureKind, GenConfig, GeneratedSector, LinkKind, generate};
 use pinger_trench::{TestSector, TrenchSectorVolume, shared_test_sector};
 use serde::{Deserialize, Serialize};
 
@@ -71,7 +71,7 @@ use crate::tuning::Tuned;
 use crate::vessel::{DiveTuning, SPAWN_HEADING_RAD};
 
 /// Default retries of a rejected generated sector before the fallback.
-pub const DEFAULT_RETRIES: u32 = 8;
+pub const DEFAULT_RETRIES: u32 = 16;
 
 /// The seed stream of the run seed that is the campaign seed when
 /// [`SectorChoice::Generated`] names none.
@@ -457,7 +457,8 @@ pub fn spawn_heading(sector: &GeneratedSector) -> f32 {
             .graph
             .passages
             .get(l.passage)
-            .is_some_and(|p| p.kind == pinger_procgen::PassageKind::Chimney);
+            // A spur (Q315) is no passage: the sub does not start facing one.
+            .is_none_or(|p| p.kind == pinger_procgen::PassageKind::Chimney);
         let key = (chimney, l.passage);
         if best.is_none_or(|(c, p, _)| key < (c, p)) {
             best = Some((chimney, l.passage, node.pos));
@@ -483,6 +484,23 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
     else {
         return SectorLayout::test();
     };
+    let fallback = |attempts: u32| {
+        let mut layout = SectorLayout::test();
+        layout.source = SectorSource::Fallback {
+            campaign: *campaign,
+            index: *index,
+            attempts,
+        };
+        warn!("procgen: diving in {}", layout.source.describe());
+        layout
+    };
+    // Before it is resolved: a character would hide the bad values it replaces.
+    if let Err(err) = config.validate() {
+        warn!("procgen: bad procgen.ron ({err}); diving in the test sector");
+        return fallback(1);
+    }
+    // Once, so a retry keeps the sector's character (Q315).
+    let config = &config.for_sector(*campaign, *index);
     let mut attempts = 0;
     for attempt in 0..=*retries {
         attempts += 1;
@@ -493,24 +511,13 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
                 info!("procgen: {}", layout.source.describe());
                 return layout;
             }
-            Err(GenError::Config(err)) => {
-                warn!("procgen: bad procgen.ron ({err}); diving in the test sector");
-                break;
-            }
             Err(err) => info!(
                 "procgen: campaign {:#018x} sector {index} attempt {attempt} (seed {:#018x}) rejected: {err}",
                 campaign.0, seed.0
             ),
         }
     }
-    let mut layout = SectorLayout::test();
-    layout.source = SectorSource::Fallback {
-        campaign: *campaign,
-        index: *index,
-        attempts,
-    };
-    warn!("procgen: diving in {}", layout.source.describe());
-    layout
+    fallback(attempts)
 }
 
 /// When a generated sector is made. See the [module docs](self).

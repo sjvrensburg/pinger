@@ -6,6 +6,7 @@ fn chamber(x: f32, y: f32, z: f32, r: f32, h: f32) -> Chamber {
         centre: TrenchPos::new(x, y, z),
         radius_m: r,
         half_height_m: h,
+        room: Room::Cavern,
     }
 }
 
@@ -72,6 +73,7 @@ fn passage_kind_follows_drop_over_run() {
         b,
         radius_m: 9.0,
         kind: PassageKind::Tunnel,
+        width: PassageWidth::Tunnel,
     };
     let steep = p(
         TrenchPos::new(0.0, 0.0, 3000.0),
@@ -111,7 +113,17 @@ fn chambers_keep_their_rock_and_fit_the_band() {
             assert!(a.top_m() >= cfg.band.top_m + cfg.band.roof_margin_m);
             assert!(a.bottom_m() <= cfg.band.bottom_m() - cfg.band.roof_margin_m);
             assert!(c.radius_m.contains(a.radius_m));
-            assert!(c.half_height_m.contains(a.half_height_m));
+            let heights = match a.room {
+                Room::Cavern => c.half_height_m,
+                Room::Rift { axis, aspect } => {
+                    assert!((axis.length() - 1.0).abs() < 1e-5);
+                    assert!(c.rift_aspect.contains(aspect));
+                    c.rift_half_height_m
+                }
+                Room::Low => c.low_half_height_m,
+                Room::Hall => c.hall_half_height_m,
+            };
+            assert!(heights.contains(a.half_height_m));
             for b in &g.chambers[i + 1..] {
                 // The stacked pairs keep chimney_rock_m between them instead.
                 let rock_v = c.min_rock_vertical_m.min(cfg.passages.chimney_rock_m.min);
@@ -138,7 +150,7 @@ fn passages_are_simple_and_wide_enough() {
         let g = graph(seed);
         for (k, p) in g.passages.iter().enumerate() {
             assert_ne!(p.from, p.to);
-            assert!(p.clearance_m() >= cfg.passages.min_clearance_m);
+            assert!(p.clearance_m() >= p.guaranteed_clearance_m(&cfg));
             let expect = if p.drop_m() > p.run_m() {
                 PassageKind::Chimney
             } else {
@@ -167,6 +179,7 @@ fn bridges_and_components_on_hand_built_graphs() {
         b: c.centre,
         radius_m: 9.0,
         kind: PassageKind::Tunnel,
+        width: PassageWidth::Tunnel,
     };
     // Triangle 0-1-2 with a tail 2-3, and 4 on its own.
     let g = MacroGraph {
@@ -196,4 +209,54 @@ fn same_seed_same_graph() {
         assert_eq!(ha.finish(), hb.finish());
     }
     assert_ne!(graph(1), graph(2));
+}
+
+/// Squeezes never cut the cave in two for the Listener, are never chimneys,
+/// and every kind of room and width turns up.
+#[test]
+fn widths_and_rooms_are_mixed_and_squeezes_are_never_the_only_way() {
+    let base = GenConfig::default();
+    for character in &base.characters {
+        let cfg = base.with_character(character);
+        let (mut widths, mut rooms) = ([0; 3], [0; 4]);
+        for seed in 0..48 {
+            let Ok(g) = build_graph(Seed(seed), &cfg) else {
+                continue;
+            };
+            assert!(g.is_connected_without_squeezes(), "seed {seed}");
+            for p in &g.passages {
+                widths[p.width as usize] += 1;
+                if p.kind == PassageKind::Chimney {
+                    assert_eq!(p.width, PassageWidth::Tunnel);
+                }
+            }
+            for c in &g.chambers {
+                rooms[match c.room {
+                    Room::Cavern => 0,
+                    Room::Rift { .. } => 1,
+                    Room::Low => 2,
+                    Room::Hall => 3,
+                }] += 1;
+            }
+        }
+        let w = character.widths;
+        for (n, weight) in widths.iter().zip([w.squeeze, w.tunnel, w.gallery]) {
+            assert_eq!(*n > 0, weight > 0.0, "{}: {widths:?}", character.name);
+        }
+        let r = character.rooms;
+        for (n, weight) in rooms.iter().zip([r.cavern, r.rift, r.low, r.hall]) {
+            assert_eq!(*n > 0, weight > 0.0, "{}: {rooms:?}", character.name);
+        }
+    }
+}
+
+#[test]
+fn weighted_draws_follow_the_weights() {
+    let mut draw = Draw::new(Seed(1));
+    let mut n = [0; 3];
+    for _ in 0..4000 {
+        n[draw.weighted(&[1.0, 0.0, 3.0])] += 1;
+    }
+    assert_eq!(n[1], 0);
+    assert!((900..1100).contains(&n[0]), "{n:?}");
 }

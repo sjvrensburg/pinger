@@ -2445,7 +2445,7 @@
           "minimum": 0
         },
         "kind": {
-          "description": "`chamber` (open water in a chamber), `tunnel` (a mostly horizontal\npassage) or `chimney` (a mostly vertical one).",
+          "description": "`chamber` (open water in a chamber), `tunnel` (a mostly horizontal\npassage), `chimney` (a mostly vertical one) or `squeeze` (a passage\nthe Listener does not fit).",
           "type": "string",
           "default": ""
         },

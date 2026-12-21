@@ -10,7 +10,7 @@ use pinger_trench::{Thermocline, TrenchSectorVolume};
 use serde::{Deserialize, Serialize};
 
 use crate::carve::{CarveMetrics, Carving};
-use crate::graph::{MacroGraph, PassageKind};
+use crate::graph::{MacroGraph, PassageKind, PassageWidth};
 use crate::materials::{Faults, MaterialMetrics};
 use crate::nav::SectorNav;
 use crate::placement::{PlacementMetrics, Placements};
@@ -71,6 +71,15 @@ pub enum GenError {
     /// the buoy's chamber and off enough recorder chambers (P4-12).
     #[error("no Listener patrol clear of the buoy and of a quiet recorder chamber")]
     PatrolObjectives,
+    /// Every recorder set and buoy makes a contract too long for the air
+    /// (Q315: `buoy_max_path_m`, `contract_max_path_m`).
+    #[error("every contract is too long for the air")]
+    LongContract,
+    /// Rock lies between a recorder or the buoy and its nearest nav node,
+    /// so a way over the graph would end in a wall (Q315: a tunnel behind a
+    /// room's wall can be nearer than the room's own node).
+    #[error("rock between a recorder or the buoy and its nearest nav node")]
+    HiddenSite,
     /// No open water near the upper thermocline for the extraction buoy (P4-06).
     #[error("no place for the extraction buoy near the upper thermocline")]
     ExtractionPlacement,
@@ -155,6 +164,14 @@ impl GeneratedSector {
                 h.write_f32(p.x).write_f32(p.y).write_f32(p.z).write_f32(*r);
             }
         }
+        h.write_u64(self.carving.spurs.len() as u64);
+        for spur in &self.carving.spurs {
+            h.write_u64(spur.points.len() as u64)
+                .write_f32(spur.pocket_radius_m);
+            for (p, r) in spur.points.iter().zip(&spur.radii_m) {
+                h.write_f32(p.x).write_f32(p.y).write_f32(p.z).write_f32(*r);
+            }
+        }
         self.placements.hash_into(&mut h);
         self.nav.hash_into(&mut h);
         h.write_u64(self.faults.lines.len() as u64);
@@ -206,6 +223,10 @@ impl GeneratedSector {
 /// Numbers about a generated sector.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SectorMetrics {
+    /// The kind of cave it is (Q315: a
+    /// [`CharacterConfig::name`](crate::CharacterConfig::name)).
+    #[serde(default)]
+    pub character: String,
     /// Shape of the macro graph.
     pub graph: GraphMetrics,
     /// The carved volume (P4-03).
@@ -225,6 +246,7 @@ pub struct SectorMetrics {
 
 impl SectorMetrics {
     fn hash_into(&self, h: &mut StableHasher) {
+        h.write_str(&self.character);
         self.graph.hash_into(h);
         let c = &self.carve;
         h.write_u64(c.open_cells)
@@ -273,6 +295,12 @@ pub struct GraphMetrics {
     pub passage_length_m: f32,
     /// The narrowest passage's open width, metres.
     pub min_clearance_m: f32,
+    /// Passages too narrow for the Listener (Q315).
+    #[serde(default)]
+    pub squeezes: u32,
+    /// Wide passages.
+    #[serde(default)]
+    pub galleries: u32,
 }
 
 impl GraphMetrics {
@@ -280,6 +308,7 @@ impl GraphMetrics {
     pub fn of(graph: &MacroGraph) -> Self {
         let components = graph.component_count() as u32;
         let count = |k: PassageKind| graph.passages.iter().filter(|p| p.kind == k).count() as u32;
+        let wide = |w: PassageWidth| graph.passages.iter().filter(|p| p.width == w).count() as u32;
         let chambers = graph.chambers.len() as u32;
         let passages = graph.passages.len() as u32;
         Self {
@@ -295,6 +324,8 @@ impl GraphMetrics {
                 .iter()
                 .map(|p| p.clearance_m())
                 .fold(f32::INFINITY, f32::min),
+            squeezes: wide(PassageWidth::Squeeze),
+            galleries: wide(PassageWidth::Gallery),
         }
     }
 
@@ -306,6 +337,8 @@ impl GraphMetrics {
             self.loops,
             self.bridges,
             self.components,
+            self.squeezes,
+            self.galleries,
         ] {
             h.write_u64(u64::from(v));
         }

@@ -15,19 +15,26 @@
 //!   (`k` from 1, from the `from` end). A path without inner joints gets its
 //!   midpoint.
 //!
+//! * One node per joint of every spur ([`Spur`](crate::Spur)) after its root,
+//!   named `spur {i} #{k}`; the last is its blind end. Spur `i` counts as
+//!   passage `passages + i` in [`NavPoint::passage`] and [`NavLink::passage`].
+//!
 //! Each node's depth band is the open water straight above and below it,
 //! measured in the carved volume.
 //!
 //! # Links
 //! Chamber centre → first joint and last joint → chamber centre are
 //! [`LinkKind::Chamber`]; joint → joint takes the passage's kind. Every link
+//! of a squeeze is a [`LinkKind::Squeeze`]. Every link
 //! records its passage, its length, the thermocline planes between its ends
 //! and its **clearance**: the narrowest open run, vertical or horizontal
 //! across it, measured every [`CLEARANCE_STEP_M`] along it.
 //!
 //! The **Listener's graph** leaves out every tunnel that crosses a
 //! thermocline, as `test_sector_nav` leaves out the ramp: the Listener changes
-//! layer only through chimneys.
+//! layer only through chimneys. It also leaves out the squeezes and the spurs
+//! (Q315), which it does not fit into. The chambers stay connected without the
+//! squeezes.
 
 use glam::Vec3;
 use pinger_core::{DensityField, StableHasher, TrenchPos};
@@ -36,7 +43,8 @@ use pinger_trench::Thermocline;
 use serde::{Deserialize, Serialize};
 
 use crate::carve::{CLEARANCE_STEP_M, Carving, PassagePath, path_clearance};
-use crate::graph::{MacroGraph, PassageKind};
+use crate::graph::{MacroGraph, PassageKind, PassageWidth};
+use crate::spurs::SpurRoot;
 
 /// Longest vertical march when measuring a node's band, metres.
 const BAND_LIMIT_M: f32 = 250.0;
@@ -69,6 +77,10 @@ pub enum LinkKind {
     Tunnel,
     /// Along a mostly vertical passage.
     Chimney,
+    /// Any link of a passage the Listener does not fit (Q315). Paths prefer
+    /// the way round ([`pinger_fauna::nav::SQUEEZE_COST`]), so Moss sends
+    /// nobody into one without need.
+    Squeeze,
 }
 
 /// An undirected link of [`SectorNav`].
@@ -99,7 +111,8 @@ pub struct SectorNav {
     pub nodes: Vec<NavPoint>,
     /// Links, passage by passage.
     pub links: Vec<NavLink>,
-    /// Passages the Listener's graph leaves out (tunnels across a thermocline).
+    /// Passages the Listener's graph leaves out (tunnels across a
+    /// thermocline, squeezes, spurs), ascending.
     pub listener_excluded: Vec<usize>,
 }
 
@@ -167,6 +180,7 @@ impl SectorNav {
                 LinkKind::Chamber => EdgeKind::Chamber,
                 LinkKind::Tunnel => EdgeKind::Tunnel,
                 LinkKind::Chimney => EdgeKind::Chimney,
+                LinkKind::Squeeze => EdgeKind::Squeeze,
             };
             g.add_edge(NodeId(l.a), NodeId(l.b), kind)
                 .expect("generated links join distinct, existing nodes once");
@@ -177,6 +191,37 @@ impl SectorNav {
     /// Shortest path length between two nodes over every link, metres.
     pub fn path_length_m(&self, graph: &NavGraph, a: u32, b: u32) -> Option<f32> {
         graph.path(NodeId(a), NodeId(b)).map(|p| p.length_m)
+    }
+
+    /// The link between nodes `a` and `b`, measured in the carved volume.
+    fn link(
+        &self,
+        field: &impl DensityField,
+        thermoclines: &[Thermocline],
+        a: u32,
+        b: u32,
+        kind: LinkKind,
+        passage: usize,
+    ) -> NavLink {
+        let (pa, pb) = (self.nodes[a as usize].pos, self.nodes[b as usize].pos);
+        let segment = PassagePath {
+            passage,
+            points: vec![pa, pb],
+            radii_m: vec![0.0, 0.0],
+        };
+        let c = path_clearance(field, &segment, CLEARANCE_STEP_M);
+        NavLink {
+            a,
+            b,
+            kind,
+            passage,
+            length_m: to_vec(pa).distance(to_vec(pb)),
+            clearance_m: c.vertical_m.min(c.horizontal_m),
+            thermocline_crossings: thermoclines
+                .iter()
+                .filter(|t| t.separates(pa.z, pb.z))
+                .count() as u32,
+        }
     }
 
     pub(crate) fn hash_into(&self, h: &mut StableHasher) {
@@ -259,40 +304,88 @@ pub fn build_nav(
         for (k, w) in chain.windows(2).enumerate() {
             let (a, b) = (w[0].0, w[1].0);
             // The first and last links run inside a chamber.
-            let kind = if k == 0 || k + 2 == chain.len() {
+            let kind = if p.width == PassageWidth::Squeeze {
+                LinkKind::Squeeze
+            } else if k == 0 || k + 2 == chain.len() {
                 LinkKind::Chamber
             } else {
                 kind
             };
-            let (pa, pb) = (nav.nodes[a as usize].pos, nav.nodes[b as usize].pos);
-            let segment = PassagePath {
-                passage: path.passage,
-                points: vec![pa, pb],
-                radii_m: vec![0.0, 0.0],
-            };
-            let c = path_clearance(field, &segment, CLEARANCE_STEP_M);
-            nav.links.push(NavLink {
-                a,
-                b,
-                kind,
-                passage: path.passage,
-                length_m: to_vec(pa).distance(to_vec(pb)),
-                clearance_m: c.vertical_m.min(c.horizontal_m),
-                thermocline_crossings: thermoclines
-                    .iter()
-                    .filter(|t| t.separates(pa.z, pb.z))
-                    .count() as u32,
-            });
+            let link = nav.link(field, thermoclines, a, b, kind, path.passage);
+            nav.links.push(link);
         }
         let crosses = path
             .points
             .windows(2)
             .any(|w| thermoclines.iter().any(|t| t.separates(w[0].z, w[1].z)));
-        if p.kind == PassageKind::Tunnel && crosses {
+        if (p.kind == PassageKind::Tunnel && crosses) || p.width == PassageWidth::Squeeze {
             nav.listener_excluded.push(path.passage);
         }
     }
+    for (i, spur) in carving.spurs.iter().enumerate() {
+        let passage = graph.passages.len() + i;
+        let mut last = match spur.root {
+            SpurRoot::Chamber(c) => c as u32,
+            SpurRoot::Passage { passage, joint } => {
+                let at = carving.paths[passage].points[joint];
+                nav.nearest(at)
+            }
+        };
+        for (k, &pos) in spur.points.iter().enumerate().skip(1) {
+            let node = nav.nodes.len() as u32;
+            nav.nodes
+                .push(point(format!("spur {i} #{k}"), pos, None, Some(passage)));
+            let kind = match spur.root {
+                SpurRoot::Chamber(_) if k == 1 => LinkKind::Chamber,
+                _ => LinkKind::Tunnel,
+            };
+            let link = nav.link(field, thermoclines, last, node, kind, passage);
+            nav.links.push(link);
+            last = node;
+        }
+        nav.listener_excluded.push(passage);
+    }
     nav
+}
+
+/// Rock on the way from a site to the node it is reached by allowed,
+/// metres: a recorder lies on the floor, so the last metre may touch it.
+const SITE_ROCK_SLACK_M: f32 = 1.0;
+
+/// Whether every recorder and the buoy has open water (within
+/// [`SITE_ROCK_SLACK_M`]) on the straight line to the node of the sub's
+/// graph nearest it, the node every route to it ends at (Q315).
+pub fn sites_in_sight(
+    nav: &SectorNav,
+    field: &impl DensityField,
+    placements: &crate::Placements,
+) -> bool {
+    let graph = nav.nav_graph();
+    std::iter::once(&placements.extraction)
+        .chain(&placements.recorders)
+        .all(|site| {
+            let Some(node) = graph.nearest(site.at).and_then(|id| graph.node(id)) else {
+                return true;
+            };
+            rock_on_line_m(field, node.pos, site.at) <= SITE_ROCK_SLACK_M
+        })
+}
+
+/// Metres of the straight line `a` → `b` inside rock, sampled every half metre.
+fn rock_on_line_m(field: &impl DensityField, a: TrenchPos, b: TrenchPos) -> f32 {
+    let length = pinger_fauna::nav::distance(a, b);
+    let steps = (length / 0.5).ceil().max(1.0) as u32;
+    let solid = (0..=steps)
+        .filter(|&i| {
+            let t = i as f32 / steps as f32;
+            field.is_solid(TrenchPos::new(
+                a.x + (b.x - a.x) * t,
+                a.y + (b.y - a.y) * t,
+                a.z + (b.z - a.z) * t,
+            ))
+        })
+        .count();
+    solid as f32 * length / steps as f32
 }
 
 /// The open water straight above and below `p`: (shallowest, deepest).

@@ -266,7 +266,8 @@ pub struct OracleNavEdge {
     /// The other end's node id.
     pub b: u32,
     /// `chamber` (open water in a chamber), `tunnel` (a mostly horizontal
-    /// passage) or `chimney` (a mostly vertical one).
+    /// passage), `chimney` (a mostly vertical one) or `squeeze` (a passage
+    /// the Listener does not fit).
     pub kind: String,
     /// Straight-line length, metres.
     pub length_m: f32,

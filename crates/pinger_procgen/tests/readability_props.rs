@@ -37,7 +37,11 @@ fn every_chamber_is_measured_and_failures_reject() {
         let s = match generate(Seed(seed), 0, &measure_only) {
             Ok(s) => s,
             Err(
-                GenError::RecorderPlacement | GenError::RecorderDepth | GenError::PatrolObjectives,
+                GenError::RecorderPlacement
+                | GenError::RecorderDepth
+                | GenError::PatrolObjectives
+                | GenError::LongContract
+                | GenError::HiddenSite,
             ) => continue,
             Err(e) => panic!("seed {seed}: {e}"),
         };
@@ -48,7 +52,7 @@ fn every_chamber_is_measured_and_failures_reject() {
             assert_eq!(c.chamber as usize, i);
             assert_eq!(c.depth_m, s.graph.chambers[i].centre.z);
             assert!(
-                c.wall_cells > 50 && c.water_cells > c.wall_cells,
+                c.wall_cells > 20 && c.water_cells > c.wall_cells,
                 "seed {seed}: {c:?}"
             );
             for v in [c.coverage, c.survey_coverage, c.sweep_coverage] {

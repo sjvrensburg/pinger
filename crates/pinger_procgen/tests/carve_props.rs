@@ -25,6 +25,15 @@ fn sweep_seeds() -> u64 {
 /// A plain breadth-first flood fill over the stored volume (6-connected,
 /// x / y / slice), independent of the generator's own.
 fn reachable(v: &TrenchSectorVolume, start: (i32, i32, i32)) -> Vec<bool> {
+    reachable_around(v, start, &|_, _, _| false)
+}
+
+/// The same with the cells `plugged` picks filled in.
+fn reachable_around(
+    v: &TrenchSectorVolume,
+    start: (i32, i32, i32),
+    plugged: &dyn Fn(i32, i32, i32) -> bool,
+) -> Vec<bool> {
     let (w, h, n) = (v.width() as i32, v.height() as i32, v.slice_count() as i32);
     let index = |x: i32, y: i32, s: i32| ((s * h + y) * w + x) as usize;
     let water = |x: i32, y: i32, s: i32| v.get(x, y, s).density_f32() < SOLID_DENSITY_THRESHOLD;
@@ -44,7 +53,7 @@ fn reachable(v: &TrenchSectorVolume, start: (i32, i32, i32)) -> Vec<bool> {
             (0, 0, -1),
         ] {
             let (a, b, c) = (x + dx, y + dy, s + ds);
-            if v.contains(a, b, c) && !seen[index(a, b, c)] && water(a, b, c) {
+            if v.contains(a, b, c) && !seen[index(a, b, c)] && water(a, b, c) && !plugged(a, b, c) {
                 seen[index(a, b, c)] = true;
                 queue.push_back((a, b, c));
             }
@@ -84,12 +93,11 @@ fn check_reachability(s: &GeneratedSector) -> Result<(), String> {
 }
 
 fn check_clearance(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
-    let vertical = cfg.passages.min_clearance_m;
     let horizontal = cfg.carve.min_horizontal_clearance_m;
     for path in &s.carving.paths {
         let c = path_clearance(&s.volume, path, 1.0);
         let p = &s.graph.passages[path.passage];
-        if c.vertical_m < vertical {
+        if c.vertical_m < p.guaranteed_clearance_m(cfg) {
             return Err(format!(
                 "{:?} {}-{}: {:.2} m vertical at {:?}",
                 p.kind, p.from, p.to, c.vertical_m, c.vertical_at
@@ -118,7 +126,11 @@ fn entry_reaches_every_chamber_and_passages_keep_their_clearance() {
         let s = match generate(Seed(seed), 0, &cfg) {
             Ok(s) => s,
             Err(
-                GenError::RecorderPlacement | GenError::RecorderDepth | GenError::PatrolObjectives,
+                GenError::RecorderPlacement
+                | GenError::RecorderDepth
+                | GenError::PatrolObjectives
+                | GenError::LongContract
+                | GenError::HiddenSite,
             ) => continue,
             Err(e) => panic!("seed {seed}: {e}"),
         };
@@ -196,6 +208,58 @@ fn carving_follows_the_config() {
     assert_eq!(m.ca_flips, 0);
     assert_ne!(noisy, smooth);
     cfg.validate().expect("still valid");
+}
+
+/// Q315: every character has its wrong turns, and they are wrong: with its
+/// mouth plugged, nearly every spur is cut off from the cave.
+#[test]
+fn spurs_are_there_and_nearly_all_are_blind() {
+    let base = GenConfig::default();
+    let (mut blind, mut all) = (0, 0);
+    for character in &base.characters {
+        let cfg = base.with_character(character);
+        let mut here = 0;
+        let mut caves = 0;
+        for seed in 0..4 {
+            let Ok(graph) = build_graph(stage_seed(Seed(seed), 0, "graph"), &cfg) else {
+                continue;
+            };
+            let (v, carving, _) =
+                carve(stage_seed(Seed(seed), 0, "carve"), &cfg, &graph).expect("carve");
+            caves += 1;
+            here += carving.spurs.len();
+            assert!(carving.spurs.len() <= cfg.spurs.count.max as usize);
+            let entry = cell_of(&v, graph.chambers[graph.entry].centre);
+            let (w, h) = (v.width() as i32, v.height() as i32);
+            let whole = reachable(&v, entry);
+            for spur in &carving.spurs {
+                let tip = cell_of(&v, *spur.points.last().expect("points"));
+                let at = ((tip.2 * h + tip.1) * w + tip.0) as usize;
+                assert!(whole[at], "seed {seed}: a spur's end is sealed off");
+                // A wall across it half way along.
+                let mid = spur.points[spur.points.len() / 2];
+                let plug = |x: i32, y: i32, s: i32| {
+                    let z = v.z_origin() + s as f32 * SLICE_SPACING_M;
+                    let (dx, dy) = (x as f32 + 0.5 - mid.x, y as f32 + 0.5 - mid.y);
+                    dx.hypot(dy).hypot(z - mid.z) < 20.0
+                };
+                all += 1;
+                if !reachable_around(&v, entry, &plug)[at] {
+                    blind += 1;
+                }
+            }
+        }
+        assert!(
+            here >= caves * cfg.spurs.count.min as usize / 2,
+            "{}: {here} spurs in {caves} caves",
+            character.name
+        );
+    }
+    println!("{blind} of {all} spurs are blind");
+    assert!(
+        blind * 10 >= all * 8,
+        "only {blind} of {all} spurs are blind"
+    );
 }
 
 /// The P4-03 budget: carving one band takes at most 3 s in `--release`.

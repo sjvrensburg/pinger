@@ -18,8 +18,8 @@ use pinger_core::units::{SLICE_SPACING_M, SOLID_DENSITY_THRESHOLD};
 use pinger_core::{Cell, DensityField, MaterialId, Seed, TrenchPos};
 use pinger_fauna::NodeId;
 use pinger_procgen::{
-    CreatureKind, EntryZone, GenConfig, GenError, GeneratedSector, LinkKind, PassageKind, Site,
-    generate, listener_ok, material_at,
+    CreatureKind, EntryZone, GenConfig, GenError, GeneratedSector, LinkKind, PassageKind,
+    PassageWidth, Site, generate, listener_ok, material_at,
 };
 use pinger_trench::TrenchSectorVolume;
 
@@ -465,9 +465,10 @@ fn check_nav(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
             return Err(format!("passage {k} has no node"));
         }
         let along: Vec<_> = nav.links.iter().filter(|l| l.passage == k).collect();
-        let kind = match p.kind {
-            PassageKind::Tunnel => LinkKind::Tunnel,
-            PassageKind::Chimney => LinkKind::Chimney,
+        let kind = match (p.width, p.kind) {
+            (PassageWidth::Squeeze, _) => LinkKind::Squeeze,
+            (_, PassageKind::Tunnel) => LinkKind::Tunnel,
+            (_, PassageKind::Chimney) => LinkKind::Chimney,
         };
         if !along.iter().any(|l| l.kind == kind) && along.len() > 2 {
             return Err(format!("passage {k} has no {kind:?} link"));
@@ -486,6 +487,32 @@ fn check_nav(s: &GeneratedSector, cfg: &GenConfig) -> Result<(), String> {
         if crossing && e.kind == pinger_fauna::EdgeKind::Tunnel {
             return Err("a tunnel across a thermocline on the Listener's graph".into());
         }
+        if e.kind == pinger_fauna::EdgeKind::Squeeze {
+            return Err("a squeeze on the Listener's graph".into());
+        }
+    }
+    // Q315: the way home and the whole contract stay within the air.
+    let full = nav.nav_graph();
+    let way = |a: u32, b: u32| nav.path_length_m(&full, a, b).unwrap_or(f32::INFINITY);
+    let p = &s.placements;
+    let pc = &cfg.placement;
+    let (mut here, mut tour) = (p.spawn.node, 0.0);
+    let mut left: Vec<u32> = p.recorders.iter().map(|r| r.node).collect();
+    for &n in left.iter().chain([&here]) {
+        if way(n, p.extraction.node) > pc.buoy_max_path_m + 0.1 {
+            return Err(format!("the buoy is {} m off", way(n, p.extraction.node)));
+        }
+    }
+    while let Some(k) =
+        (0..left.len()).min_by(|&a, &b| way(here, left[a]).total_cmp(&way(here, left[b])))
+    {
+        let next = left.remove(k);
+        tour += way(here, next);
+        here = next;
+    }
+    tour += way(here, p.extraction.node);
+    if tour > pc.contract_max_path_m + 0.1 {
+        return Err(format!("the contract is {tour} m"));
     }
     Ok(())
 }
@@ -513,6 +540,8 @@ fn accepted_sectors_satisfy_every_placement_and_material_rule() {
                 e @ (GenError::RecorderPlacement
                 | GenError::RecorderDepth
                 | GenError::PatrolObjectives
+                | GenError::LongContract
+                | GenError::HiddenSite
                 | GenError::ListenerPatrol { .. }
                 | GenError::LatcherTerritory
                 | GenError::ExtractionPlacement
@@ -602,7 +631,12 @@ fn placements_follow_the_config() {
                 check_placements(&s, &cfg).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
                 assert_eq!(s.metrics.placement.quiet_recorders, 3);
             }
-            Err(GenError::PatrolObjectives | GenError::RecorderDepth) => {}
+            Err(
+                GenError::PatrolObjectives
+                | GenError::RecorderDepth
+                | GenError::LongContract
+                | GenError::HiddenSite,
+            ) => {}
             Err(e) => panic!("seed {seed}: {e}"),
         }
     }

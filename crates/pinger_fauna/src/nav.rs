@@ -89,7 +89,15 @@ pub enum EdgeKind {
     Tunnel,
     /// A mostly vertical passage (it drops more than it runs).
     Chimney,
+    /// A passage only a small body fits (Q315). [`NavGraph::path`] counts it
+    /// [`SQUEEZE_COST`] times as long as it is.
+    Squeeze,
 }
+
+/// How many times its length a squeeze counts for when a path is chosen
+/// (Q315): the way round is taken unless it is far longer. A path's
+/// [`length_m`](NavPath::length_m) is still its real length.
+pub const SQUEEZE_COST: f32 = 4.0;
 
 /// A node of the graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +127,16 @@ pub struct NavEdge {
     pub length_m: f32,
     /// Thermocline planes between its ends.
     pub thermocline_crossings: u32,
+}
+
+impl NavEdge {
+    /// What it counts for when a path is chosen, metres.
+    pub fn cost_m(&self) -> f32 {
+        match self.kind {
+            EdgeKind::Squeeze => SQUEEZE_COST * self.length_m,
+            EdgeKind::Chamber | EdgeKind::Tunnel | EdgeKind::Chimney => self.length_m,
+        }
+    }
 }
 
 /// Why an edge was refused.
@@ -273,10 +291,16 @@ impl NavGraph {
     }
 
     /// The node nearest `p` (3D distance; the lowest id on a tie), `None`
-    /// for an empty graph.
+    /// for an empty graph. A node without edges leads nowhere (a squeeze or a
+    /// blind passage left out of the Listener's graph, Q315), so it is passed
+    /// over as long as the graph has any edge: a creature after something in
+    /// there heads for the mouth.
     pub fn nearest(&self, p: TrenchPos) -> Option<NodeId> {
         let mut best: Option<(f32, NodeId)> = None;
         for (i, n) in self.nodes.iter().enumerate() {
+            if !self.edges.is_empty() && self.adjacency[i].is_empty() {
+                continue;
+            }
             let d = distance_sq(n.pos, p);
             if best.is_none_or(|(bd, _)| d.total_cmp(&bd) == Ordering::Less) {
                 best = Some((d, NodeId(i as u32)));
@@ -285,7 +309,29 @@ impl NavGraph {
         best.map(|(_, id)| id)
     }
 
-    /// The shortest path from `from` to `to` (A*), `None` if either id is
+    /// The nearest of the `tries` nodes closest to `p` that `sees` accepts
+    /// (say, with open water between), or plainly the [`nearest`](Self::nearest)
+    /// when none is.
+    pub fn nearest_seen(
+        &self,
+        p: TrenchPos,
+        tries: usize,
+        sees: impl Fn(TrenchPos) -> bool,
+    ) -> Option<NodeId> {
+        let mut near: Vec<(f32, usize)> = (0..self.nodes.len())
+            .filter(|&i| self.edges.is_empty() || !self.adjacency[i].is_empty())
+            .map(|i| (distance_sq(self.nodes[i].pos, p), i))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.iter()
+            .take(tries)
+            .find(|&&(_, i)| sees(self.nodes[i].pos))
+            .or(near.first())
+            .map(|&(_, i)| NodeId(i as u32))
+    }
+
+    /// The shortest path from `from` to `to` (A*; squeezes count for more
+    /// than their length, [`SQUEEZE_COST`]), `None` if either id is
     /// unknown or `to` cannot be reached. `from == to` is a one-node path.
     pub fn path(&self, from: NodeId, to: NodeId) -> Option<NavPath> {
         let goal = self.node(to)?.pos;
@@ -312,7 +358,7 @@ impl NavGraph {
                 if closed[next.index()] {
                     continue;
                 }
-                let cand = g[node.index()] + edge.length_m;
+                let cand = g[node.index()] + edge.cost_m();
                 if cand < g[next.index()] {
                     g[next.index()] = cand;
                     prev[next.index()] = Some(node);
@@ -328,14 +374,18 @@ impl NavGraph {
         }
         let mut nodes = vec![to];
         let mut at = to;
+        let mut squeezed_m = 0.0;
         while let Some(p) = prev[at.index()] {
+            if let Some(e) = self.edge_between(p, at) {
+                squeezed_m += e.cost_m() - e.length_m;
+            }
             nodes.push(p);
             at = p;
         }
         nodes.reverse();
         Some(NavPath {
             nodes,
-            length_m: g[to.index()],
+            length_m: g[to.index()] - squeezed_m,
         })
     }
 
