@@ -19,7 +19,7 @@ screen to the debrief using only the fair channel. The automated playtest report
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
 | P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5); manual LLM run 2026-12-15: title to debrief works, contract not fulfilled |
 | P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
-| P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | todo |
+| P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | done |
 | P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
 | P6-13 | Campaign balance, encounter and presentation polish | P6-03, P6-10, P6-12 | — | done (p6/P6-13-campaign-polish; [report](../playtests/campaign-polish-2026-12-19.md)) |
 | P6-14 | Encounter aftermath and escape strategy matrix | P6-13 | E/G | done (p6/P6-14-encounter-aftermath; [report](../playtests/encounter-aftermath-2026-12-19.md)) |
@@ -64,7 +64,8 @@ screen to the debrief using only the fair channel. The automated playtest report
    Q290, the in-reach tone and the oxygen breath; for the lead's eye: the vignette's strength.
 3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
    Present the options one decision at a time.
-4. **P6-11:** the first automated LLM playtest round, on the console build with Moss speaking.
+4. ~~**P6-11:** the first automated LLM playtest round~~ done 2026-12-21: `docs/playtests/vs-01-agents.md`. It asks for
+   an answer to **Q307** before the human sessions, and raises Q313 and Q314.
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed, the cost of a lost dive (Q249).
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
