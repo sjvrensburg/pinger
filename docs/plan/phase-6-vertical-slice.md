@@ -191,7 +191,8 @@ low battery, no progress, bump, knock, extract.
   `scripts/replay-video.sh` for a video), and `--agent` sessions record themselves when they end.
 - **Done:** `pinger-mcp` in crate `pinger_playtest` (`rmcp` 3.13, stdio; the tools in
   `pinger_playtest::mcp`). Setup, tools and an answer sample: `docs/agent/mcp.md`; the LLM's briefing:
-  `docs/agent/llm-player-guide.md` (also sent as the server's MCP instructions). The text mirrors the
+  `docs/agent/llm-player-guide.md` (the `guide` tool; until 2026-12-21 the server's MCP instructions, which
+  Claude Code cuts at half its length). The text mirrors the
   cockpit's words and describes sounds without naming creatures (Q195); levers change only where named,
   macros stop on salient events (Q196); the scope in text (Q197); replays and notes (Q198; the telemetry
   summary now lists the notes, `recording.note_log`). Tests: unit tests, and the ignored

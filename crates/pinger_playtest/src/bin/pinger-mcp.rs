@@ -49,9 +49,16 @@ OPTIONS:
 Configure it in Claude Code with a .mcp.json at the repository root (docs/agent/mcp.md).
 ";
 
-/// What the LLM is told when it connects: the player guide (the briefing
-/// and controls a human tester gets, and how the tools map to them).
-const INSTRUCTIONS: &str = include_str!("../../../../docs/agent/llm-player-guide.md");
+/// What the `guide` tool answers: the player guide (the briefing and
+/// controls a human tester gets, and how the tools map to them).
+const GUIDE: &str = include_str!("../../../../docs/agent/llm-player-guide.md");
+
+/// The server's MCP instructions. Clients cut long ones (Claude Code after
+/// about 4000 characters, which is half the guide), so they only say where
+/// the guide is.
+const INSTRUCTIONS: &str = "PINGER, a sonar game you play through these tools. \
+Before your first session call `guide`: the player guide, with what the moderator says to a playtester, \
+the controls card, how time passes, and what each line of the screen's text stands for.";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -188,6 +195,14 @@ impl PingerMcp {
             server: Arc::new(server),
             tool_router: Self::tool_router(),
         }
+    }
+
+    #[tool(
+        description = "The player guide: what the moderator says, the controls card, how time passes and what each \
+        line of the screen's text stands for. Read it before the first session."
+    )]
+    async fn guide(&self) -> CallToolResult {
+        to_result(ToolOutput::text(GUIDE))
     }
 
     #[tool(
@@ -408,9 +423,11 @@ mod tests {
     }
 
     #[test]
-    fn the_instructions_are_the_player_guide() {
-        assert!(INSTRUCTIONS.contains("choose SINGLE DIVE"));
-        assert!(!INSTRUCTIONS.to_lowercase().contains("oracle"));
+    fn the_instructions_lead_to_the_player_guide() {
+        assert!(INSTRUCTIONS.contains("call `guide`"));
+        assert!(INSTRUCTIONS.len() < 1000, "clients cut long instructions");
+        assert!(GUIDE.contains("choose SINGLE DIVE"));
+        assert!(!GUIDE.to_lowercase().contains("oracle"));
     }
 
     #[test]
@@ -421,6 +438,7 @@ mod tests {
             .map(|t| t.name.to_string())
             .collect();
         for want in [
+            "guide",
             "start_session",
             "observe",
             "act",
@@ -428,11 +446,12 @@ mod tests {
             "hold",
             "wait_until",
             "ping_and_listen",
+            "turn_to",
             "note",
             "end_session",
         ] {
             assert!(names.iter().any(|n| n == want), "{want} in {names:?}");
         }
-        assert_eq!(names.len(), 9, "{names:?}");
+        assert_eq!(names.len(), 11, "{names:?}");
     }
 }

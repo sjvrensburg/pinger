@@ -167,8 +167,8 @@ fn agent_mcp_session_end_to_end() {
     assert_eq!(result["serverInfo"]["name"], "pinger-mcp", "{init}");
     let instructions = result["instructions"].as_str().unwrap_or_default();
     assert!(
-        instructions.contains("choose SINGLE DIVE"),
-        "the player guide"
+        instructions.contains("`guide`"),
+        "the way to the player guide: {instructions}"
     );
     m.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
 
@@ -181,6 +181,7 @@ fn agent_mcp_session_end_to_end() {
         [
             "act",
             "end_session",
+            "guide",
             "hold",
             "note",
             "observe",
@@ -206,6 +207,10 @@ fn agent_mcp_session_end_to_end() {
         json!({"channel":"oracle"})
     ));
     assert!(refused(&mut m, "observe", json!({})), "no session yet");
+
+    let guide = m.ok("guide", json!({}));
+    assert!(guide.contains("choose SINGLE DIVE"), "the player guide");
+    assert!(guide.contains("| `GUIDANCE` |"), "all of it");
 
     let start = m.ok("start_session", json!({"seed":3}));
     assert!(

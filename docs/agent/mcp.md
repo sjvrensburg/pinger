@@ -8,8 +8,9 @@ Observations come back as compact text: the cockpit gauges, the depth strip, the
 menus and the scope. A PNG of the scope can be attached on request.
 
 What the LLM is told is [`llm-player-guide.md`](llm-player-guide.md): the human tester's briefing and
-controls card, plus how the tools map to them. The server also sends that file as its MCP
-`instructions`. Source: `crates/pinger_playtest/src/bin/pinger-mcp.rs` and
+controls card, plus how the tools map to them. The `guide` tool
+returns that file whole. The server's MCP `instructions` only point to it, because clients cut long ones: Claude
+Code stops after about 4000 characters, which is half the guide. Source: `crates/pinger_playtest/src/bin/pinger-mcp.rs` and
 `crates/pinger_playtest/src/mcp/`. Design defaults: open questions Q195–Q198.
 
 ## Setup for Claude Code
@@ -49,7 +50,7 @@ controls card, plus how the tools map to them. The server also sends that file a
    the same arguments after `--`), once both crates are built. The first build takes longer than the
    client waits for a server to start.
 
-3. Start `claude` in the repository root and check `/mcp`: `pinger` should be connected, with 10
+3. Start `claude` in the repository root and check `/mcp`: `pinger` should be connected, with 11
    tools.
 
 ### The acceptance run (manual)
@@ -58,8 +59,8 @@ The P6-09 acceptance is a manual run: Claude Code completes the P6 tutorial dive
 back in the windowed game. To do it:
 
 1. Do the setup above. Optionally, start a fresh Claude Code session with no other project context.
-2. Prompt, for example: *"Use the pinger MCP tools to play one dive of PINGER. Read the server's
-   instructions first. Start a session, play from the title screen to the debrief, think aloud with
+2. Prompt, for example: *"Use the pinger MCP tools to play one dive of PINGER. Call `guide`
+   first. Start a session, play from the title screen to the debrief, think aloud with
    `note` as you go, then end the session with save_replay and tell me the replay path."*
 3. `end_session` answers with the replay's path and a command to watch it:
    `target/release/pinger --replay PATH` (windowed; the scope, the HUD, a spectator map on `M`, and
@@ -71,6 +72,7 @@ back in the windowed game. To do it:
 
 | Tool | Arguments | What it does |
 |---|---|---|
+| `guide` | | The player guide, whole. |
 | `start_session` | `seed?`, `backend?` (`cpu` default, `gpu`), `image?` | Starts a game process and returns the session id (`s1`, ...) and its first screen (the title). |
 | `observe` | `session?`, `image?`, `grid?` | Shows the screen again; time does not pass. `grid` adds the scope as a character grid. |
 | `act` | `session?`, `pilot?` (levers and `actions`), `ui?` (menu commands) | Moves levers, fires one-shot actions on the next tick, or uses the menus. Only the levers named change (Q196). |
