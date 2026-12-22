@@ -145,6 +145,7 @@ happened since the session's previous answer.
 | `--tuning DIR` | `<asset root>/assets/tuning` | the shipped tunables `--set` starts from |
 | `--sector test\|generated` | `test` | `generated`: sector 0 of the session's seed (as `pinger-playtest --sector generated`) |
 | `--seed N` | 0 | the seed of a `start_session` without one |
+| `--pin-seed` | off | every session gets `--seed`, whatever seed it asks for (the reply says so); for playtest rounds, so dives stay comparable |
 | `--wave-threads N` | the game's | CPU wave solver threads per game |
 | `--max-sessions N` | 4 | sessions open at once |
 | `--text-only` | off | never attach an image: for a model that takes none, whose provider would end the conversation at the first one |

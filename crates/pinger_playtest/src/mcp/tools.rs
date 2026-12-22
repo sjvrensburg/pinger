@@ -43,6 +43,9 @@ pub struct McpConfig {
     pub sector: SectorKind,
     /// The seed of a `start_session` without one.
     pub default_seed: u64,
+    /// `--pin-seed`: every session gets `default_seed`, whatever seed the
+    /// client asks for (a playtest round's dives stay comparable).
+    pub pin_seed: bool,
     /// `--wave-threads` for every game (`None`: the game's default).
     pub wave_threads: Option<u32>,
     /// Sessions open at once.
@@ -64,6 +67,7 @@ impl Default for McpConfig {
             overrides: BTreeMap::new(),
             sector: SectorKind::Test,
             default_seed: 0,
+            pin_seed: false,
             wave_threads: None,
             max_sessions: 4,
             image_scale: 4,
@@ -284,7 +288,11 @@ impl McpServer {
         id: &str,
         args: &StartSessionArgs,
     ) -> Result<(Session, String, Option<(Vec<u8>, String)>), String> {
-        let seed = args.seed.unwrap_or(self.cfg.default_seed);
+        let seed = if self.cfg.pin_seed {
+            self.cfg.default_seed
+        } else {
+            args.seed.unwrap_or(self.cfg.default_seed)
+        };
         let backend = args.backend.unwrap_or_default();
         let image = args.image.unwrap_or(false) && !self.cfg.text_only;
         let dir = self.cfg.out.join(format!(
@@ -321,6 +329,11 @@ impl McpServer {
             self.cfg.sector.name(),
             dir.display()
         );
+        if let Some(asked) = args.seed.filter(|&a| a != seed) {
+            text.push_str(&format!(
+                "(Seed {asked} was asked for; this server's seed is fixed at {seed}.)\n"
+            ));
+        }
         text.push_str(&s.render(&obs, false));
         let img = image
             .then(|| image_png(&obs, self.cfg.image_scale))

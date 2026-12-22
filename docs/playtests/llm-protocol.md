@@ -15,8 +15,9 @@ the cockpit does not tell a pilot, before human testers spend an evening on it. 
 ## A round
 
 1. Build: `cargo build --release -p pinger -p pinger_playtest`. Note the commit.
-2. Fix the variants (seed, sector, `--set`). At least **three dives per variant**: one dive says little, because one
-   strike decides it.
+2. Fix the variants (seed, sector, `--set`), and pass `--pin-seed` with `--seed`: a pilot may ask `start_session` for
+   a seed of its own (vs-02), and would then fly another cave. At least **three dives per variant**: one dive says
+   little, because one strike decides it.
 3. Run them. The provider's address and key come from the environment. Each dive is its own process, and nothing needs
    to watch it.
 4. Check that every replay re-runs: `target/release/pinger --headless cpu --replay FILE --summary out.json`.

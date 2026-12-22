@@ -559,3 +559,30 @@ fn stamps_look_like_utc_times() {
         "{s}"
     );
 }
+
+/// `--pin-seed`: a session gets the server's seed whatever the client asks
+/// for, and is told so (vs-02: a pilot asked for 42 and flew another cave).
+#[test]
+fn a_pinned_seed_wins() {
+    let (mut srv, _) = server(
+        "pinned",
+        vec![vec![hello(), title_at(0)], vec![hello(), title_at(0)]],
+    );
+    srv.cfg.pin_seed = true;
+    let asked = srv.start_session(StartSessionArgs {
+        seed: Some(42),
+        ..Default::default()
+    });
+    assert!(
+        asked.text.contains("Session s1 started: seed 7")
+            && asked.text.contains("Seed 42 was asked for"),
+        "{}",
+        asked.text
+    );
+    let plain = srv.start_session(StartSessionArgs::default());
+    assert!(
+        plain.text.contains("seed 7") && !plain.text.contains("was asked for"),
+        "{}",
+        plain.text
+    );
+}

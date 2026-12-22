@@ -41,6 +41,7 @@ OPTIONS:
   --sector test|generated
                        the dive's sector (default test; generated: sector 0 of the session's seed)
   --seed N             the seed of a start_session without one (default 0)
+  --pin-seed           every session gets --seed, whatever seed it asks for
   --wave-threads N     CPU wave solver threads per game
   --max-sessions N     sessions open at once (default 4)
   --image-scale N      the scope image is scaled up N times (default 4)
@@ -115,6 +116,7 @@ fn parse_args(argv: &[String]) -> Result<Option<Args>, String> {
             "--tunables" => a.cfg.tunables_dir = Some(PathBuf::from(value()?)),
             "--set" => a.sets.push(value()?),
             "--text-only" => a.cfg.text_only = true,
+            "--pin-seed" => a.cfg.pin_seed = true,
             "--tuning" => a.tuning = Some(PathBuf::from(value()?)),
             "--sector" => a.cfg.sector = SectorKind::parse(&value()?)?,
             "--seed" => a.cfg.default_seed = number(value()?)?,
