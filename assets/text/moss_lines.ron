@@ -29,6 +29,7 @@
 // pending_max_s. cooldown_s: least time since the last line of the same
 // trigger (Q295: this line or another of its variants). Of a trigger's
 // variants the one said longest ago goes first.
+// campaign_sector: said only on a campaign dive in that sector, counted from 0 (Q321).
 (
     strike_after_warning_s: 40,
     // Q307: a warning from above counts from this level on, dB (92 dB: about 25 m of open water).
@@ -86,6 +87,41 @@
             ms: 4780,
             frames: 47,
             priority: 1,
+            once_per_dive: true,
+        ),
+        // The story (Q321): a campaign dive opens on its sector's line in place
+        // of dive_start (the higher priority wins the same tick).
+        (
+            id: "story_1",
+            trigger: DiveStart,
+            after_s: 3,
+            campaign_sector: Some(0),
+            text: "MOSS ON THE OSTRANDER. THE TERN'S PILOT WAS HANNE STRAND. I TRAINED HER. BRING HER RECORDERS HOME.",
+            ms: 6455,
+            frames: 64,
+            priority: 2,
+            once_per_dive: true,
+        ),
+        (
+            id: "story_2",
+            trigger: DiveStart,
+            after_s: 3,
+            campaign_sector: Some(1),
+            text: "INES PLAYED WHAT YOU BROUGHT UP. SOMETHING KNOCKED ON THE TERN'S HULL. PING AS LITTLE AS YOU CAN.",
+            ms: 5525,
+            frames: 55,
+            priority: 2,
+            once_per_dive: true,
+        ),
+        (
+            id: "story_3",
+            trigger: DiveStart,
+            after_s: 3,
+            campaign_sector: Some(2),
+            text: "THIS IS WHERE HANNE WENT QUIET. HER LAST RECORDER'S DOWN THERE. BRING IT HOME.",
+            ms: 5391,
+            frames: 53,
+            priority: 2,
             once_per_dive: true,
         ),
         (

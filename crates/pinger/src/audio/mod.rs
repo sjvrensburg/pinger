@@ -140,6 +140,7 @@ impl Plugin for PingerAudioPlugin {
             .register_node::<SvfNode>()
             .add_systems(FixedPostUpdate, thermocline::sweep_hydrophone)
             .add_systems(FixedPostUpdate, comms::voice_moss)
+            .add_systems(Update, comms::play_recorder)
             .add_systems(
                 Last,
                 (

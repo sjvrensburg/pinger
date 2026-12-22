@@ -127,6 +127,10 @@ pub struct DebriefText {
     pub campaign_complete_title: String,
     /// ... and its last line.
     pub campaign_complete_line: String,
+    /// The *Tern*'s last recorder (Q321): its screen's headline ...
+    pub ending_title: String,
+    /// ... and its transcript, one string per line ("" a blank line).
+    pub ending_lines: Vec<String>,
     /// [`DiveEndCause::HullBreached`].
     pub hull_breached: CauseText,
     /// [`DiveEndCause::Listener`].

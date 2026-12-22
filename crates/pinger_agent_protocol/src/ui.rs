@@ -29,7 +29,7 @@ use crate::observation::DiveEndCause;
 pub struct UiScreen {
     /// Screen id, the same as `Observation.screen`: `title`, `briefing`,
     /// `dive`, `extraction`, `debrief`, `sandbox`, `boot`; and the menus
-    /// over them (P6-04): `paused`, `settings`, `controls`, `credits`.
+    /// over them (P6-04): `paused`, `settings`, `controls`, `credits`, `recorder`.
     pub id: String,
     /// Its headline as shown (`PINGER`, `BRIEFING`, `DIVE LOST`, ...).
     pub title: String,

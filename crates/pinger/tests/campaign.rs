@@ -140,6 +140,12 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
     // A new campaign: the briefing of sector 1 of 3.
     let brief = go(&mut app, select("new_campaign"), AppState::Briefing);
     assert!(body(&brief).contains("SECTOR 1 OF 3"), "{}", body(&brief));
+    // Why the pilot is there (Q321).
+    assert!(
+        body(&brief).contains("THE TERN WENT SILENT HERE"),
+        "{}",
+        body(&brief)
+    );
     assert!(body(&brief).contains("RECOVER THE 3 RECORDERS"));
     let s = status(&brief);
     assert!(s.active && !s.complete);
@@ -250,10 +256,31 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
         "{}",
         body(&done)
     );
-    assert_eq!(ids(&done), ["title"]);
+    assert_eq!(ids(&done), ["play_recorder", "title"]);
     let s = status(&done);
     assert!(s.complete);
     assert_eq!((s.sector, s.dives, s.recorders), (3, 5, 11));
+
+    // The story's end (Q321): the Tern's last recorder, its transcript on
+    // screen while it plays; back to the debrief after.
+    let screen = |app: &App| obs(app).screen;
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(UiCommand::Advance);
+    step_fixed(&mut app, 2);
+    assert_eq!(screen(&app), "recorder");
+    let rec = obs(&app);
+    let ui = rec.ui.as_ref().expect("ui");
+    assert_eq!(ui.title, text.debrief.ending_title);
+    assert_eq!(ui.body, text.debrief.ending_lines);
+    assert!(body(&rec).contains("TELL MOSS"), "{}", body(&rec));
+    assert_eq!(ids(&rec), ["back"]);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(UiCommand::Back);
+    step_fixed(&mut app, 2);
+    assert_eq!(screen(&app), "debrief");
+    assert_eq!(state(&app), AppState::Debrief);
 
     // A complete campaign has no next dive; the title has nothing to
     // continue, and a new campaign has other sectors.
@@ -262,7 +289,7 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
         .push_ui(select("new_dive"));
     step_fixed(&mut app, 3);
     assert_eq!(state(&app), AppState::Debrief);
-    let title = go(&mut app, UiCommand::Advance, AppState::Title);
+    let title = go(&mut app, select("title"), AppState::Title);
     assert_eq!(ids(&title)[0], "new_campaign");
     assert!(status(&title).complete);
     let brief = go(&mut app, UiCommand::Advance, AppState::Briefing);

@@ -76,6 +76,9 @@ pub const QUIT_ID: &str = "quit_to_title";
 pub const RESET_SETTINGS_ID: &str = "reset_settings";
 /// Controls: every key back to its default.
 pub const RESET_CONTROLS_ID: &str = "reset_controls";
+/// The debrief after the campaign's last sector (Q321): play the *Tern*'s
+/// last recorder.
+pub const PLAY_RECORDER_ID: &str = "play_recorder";
 /// Settings, controls, credits: close this menu.
 pub const MENU_BACK_ID: &str = "back";
 
@@ -90,6 +93,8 @@ pub enum Menu {
     Controls,
     /// The credits and third-party notices.
     Credits,
+    /// The *Tern*'s last recorder playing, with its transcript (Q321).
+    Recorder,
 }
 
 impl Menu {
@@ -100,6 +105,7 @@ impl Menu {
             Self::Settings => "settings",
             Self::Controls => "controls",
             Self::Credits => "credits",
+            Self::Recorder => "recorder",
         }
     }
 }
@@ -244,6 +250,16 @@ pub fn menu_layer(world: &mut World) {
 
 /// The menu `cmd` opens on `state` with no menu open.
 fn opens(world: &World, state: AppState, cmd: &UiCommand) -> Option<Menu> {
+    // The debrief after the last sector (Q321): its first item, the Tern's
+    // last recorder, is what `Advance` takes too.
+    let complete = || {
+        state == AppState::Debrief
+            && crate::perception::screen::campaign_status(world)
+                .is_some_and(|c| c.complete && c.active)
+    };
+    if matches!(cmd, UiCommand::Advance) && complete() {
+        return Some(Menu::Recorder);
+    }
     let UiCommand::Select { id } = cmd else {
         return None;
     };
@@ -251,6 +267,7 @@ fn opens(world: &World, state: AppState, cmd: &UiCommand) -> Option<Menu> {
         (AppState::Dive, PAUSE_ID) if !world.contains_resource::<DiveEnded>() => Some(Menu::Paused),
         (AppState::Title, SETTINGS_ID) => Some(Menu::Settings),
         (AppState::Title, CREDITS_ID) => Some(Menu::Credits),
+        (AppState::Debrief, PLAY_RECORDER_ID) if complete() => Some(Menu::Recorder),
         _ => None,
     }
 }
@@ -292,7 +309,9 @@ fn handle(world: &mut World, cmd: UiCommand) {
         (Menu::Paused, SETTINGS_ID) => overlay.push(Menu::Settings),
         (Menu::Settings, CONTROLS_ID) => overlay.push(Menu::Controls),
         (Menu::Settings, CREDITS_ID) => overlay.push(Menu::Credits),
-        (Menu::Settings | Menu::Controls | Menu::Credits, MENU_BACK_ID) => overlay.pop(),
+        (Menu::Settings | Menu::Controls | Menu::Credits | Menu::Recorder, MENU_BACK_ID) => {
+            overlay.pop();
+        }
         (Menu::Settings, RESET_SETTINGS_ID) => reset_settings(world),
         (Menu::Controls, RESET_CONTROLS_ID) => reset_controls(world),
         _ => debug!("menu {}: no item {id:?}", menu.id()),
@@ -303,7 +322,7 @@ fn handle(world: &mut World, cmd: UiCommand) {
 fn first_item(menu: Menu) -> &'static str {
     match menu {
         Menu::Paused => RESUME_ID,
-        Menu::Settings | Menu::Controls | Menu::Credits => MENU_BACK_ID,
+        Menu::Settings | Menu::Controls | Menu::Credits | Menu::Recorder => MENU_BACK_ID,
     }
 }
 

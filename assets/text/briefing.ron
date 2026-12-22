@@ -34,7 +34,8 @@
         "CONTRACT: SECTOR {number} OF {sectors}",
         "DIVES {dives}   SUBS LOST {lost}",
         "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
-        "",
+        // The job (Q321): why the pilot is here.
+        "THE TERN WENT SILENT HERE. HER RECORDERS SAY WHY.",
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",

@@ -520,7 +520,7 @@ pub struct Observation {
     pub channel: Channel,
     /// Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,
     /// `debrief`, `sandbox`, or a menu over them: `paused`, `settings`,
-    /// `controls`, `credits`); the same as `ui.id`. While a menu is open
+    /// `controls`, `credits`, `recorder`); the same as `ui.id`. While a menu is open
     /// the clock is held: `step` runs no tick (P6-04).
     pub screen: String,
     /// The screen as the player sees it (P6-01): title, body text, the

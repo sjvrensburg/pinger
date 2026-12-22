@@ -11,7 +11,7 @@
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
 //! | `debrief` | lost / extracted / partial / abandoned title | the cause line, then time, hull, recorders | `title`, `new_dive` | to the title |
-//! | `debrief` (campaign, Q248) | the same; `campaign_complete_title` after the last sector | ... then where the campaign stands | `new_dive` (`NEXT SECTOR` / `DIVE AGAIN`), `title`; only `title` when complete | to the title |
+//! | `debrief` (campaign, Q248) | the same; `campaign_complete_title` after the last sector | ... then where the campaign stands | `new_dive` (`NEXT SECTOR` / `DIVE AGAIN`), `title`; `play_recorder` and `title` when complete | to the title |
 //!
 //! A menu open over the game ([`crate::flow::menu`], P6-04) is the screen
 //! instead:
@@ -22,6 +22,7 @@
 //! | `settings` | `SETTINGS` | why the last change was refused, if it was | `back`, `controls`, `credits`, `reset_settings` | the [`Settings`] |
 //! | `controls` | `CONTROLS` | the capture prompt or refusal; gamepad note | `back`, `reset_controls` | the [`KeyBindings`] (`Key` range) |
 //! | `credits` | `credits.ron` `title` | `credits.ron` `lines` | `back` | the [`Settings`] |
+//! | `recorder` (Q321, from the debrief after the last sector) | `debrief.ron` `ending_title` | `ending_lines`, the take's transcript, while it plays | `back` | the [`Settings`] |
 //!
 //! Every screen but `boot` and `controls` lists the [`Settings`] (they
 //! apply anywhere); [`edits_settings`] says where the human cursor walks
@@ -34,8 +35,9 @@ use pinger_agent_protocol::{CampaignStatus, DiveOutcome, UiItem, UiScreen};
 use crate::agent::observe::screen_id;
 use crate::campaign::{CONTINUE_CAMPAIGN_ID, Campaign, NEW_CAMPAIGN_ID};
 use crate::flow::menu::{
-    ABANDON_ID, CONTROLS_ID, CREDITS_ID, EXIT_ID, MENU_BACK_ID, Menu, MenuOverlay, QUIT_ID,
-    RESET_CONTROLS_ID, RESET_SETTINGS_ID, RESUME_ID, RebindCapture, SETTINGS_ID,
+    ABANDON_ID, CONTROLS_ID, CREDITS_ID, EXIT_ID, MENU_BACK_ID, Menu, MenuOverlay,
+    PLAY_RECORDER_ID, QUIT_ID, RESET_CONTROLS_ID, RESET_SETTINGS_ID, RESUME_ID, RebindCapture,
+    SETTINGS_ID,
 };
 use crate::flow::text::fill_campaign;
 use crate::flow::{
@@ -257,7 +259,11 @@ pub fn screen_model(world: &World) -> UiScreen {
                 };
                 screen.body.extend([String::new(), fill_campaign(line, &c)]);
                 screen.items = if c.complete {
-                    vec![UiItem::new(TITLE_ID, "RETURN TO TITLE")]
+                    // The story's end (Q321): the Tern's last recorder.
+                    vec![
+                        UiItem::new(PLAY_RECORDER_ID, "PLAY THE TERN'S LAST RECORDER"),
+                        UiItem::new(TITLE_ID, "RETURN TO TITLE"),
+                    ]
                 } else {
                     vec![
                         UiItem::new(
@@ -350,6 +356,11 @@ fn menu_screen(world: &World, menu: Menu, text: &GameText) -> UiScreen {
         Menu::Credits => {
             screen.title.clone_from(&text.credits.title);
             screen.body.clone_from(&text.credits.lines);
+            screen.items = vec![UiItem::new(MENU_BACK_ID, "BACK")];
+        }
+        Menu::Recorder => {
+            screen.title.clone_from(&text.debrief.ending_title);
+            screen.body.clone_from(&text.debrief.ending_lines);
             screen.items = vec![UiItem::new(MENU_BACK_ID, "BACK")];
         }
     }

@@ -23,10 +23,17 @@ use crate::perception::MossComms;
 
 /// The takes, under `assets/`.
 pub const VOICE_DIR: &str = "audio/comms";
+/// The *Tern*'s last recorder (Q321), under `assets/`.
+pub const RECORDER_TAKE: &str = "audio/story/tern_last.wav";
 
 /// Every line's take, ready to play. Absent until the stream starts.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct CommsVoiceBank(pub BTreeMap<String, Handle<AudioSample>>);
+
+/// The *Tern*'s last recorder, ready to play (`None`: no take). Absent
+/// until the stream starts.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct RecorderTake(pub Option<Handle<AudioSample>>);
 
 /// `<asset root>/assets/audio/comms`.
 pub fn voice_dir() -> PathBuf {
@@ -65,6 +72,29 @@ pub fn build_voice_bank(
     CommsVoiceBank(bank)
 }
 
+/// The recorder's take at `rate`, if the file is there.
+fn recorder_take(rate: NonZeroU32, assets: &mut Assets<AudioSample>) -> RecorderTake {
+    let path = bevy::asset::io::file::FileAssetReader::get_base_path()
+        .join("assets")
+        .join(RECORDER_TAKE);
+    if !path.is_file() {
+        return RecorderTake(None);
+    }
+    match load_mono(&path, rate.get()) {
+        Ok(data) => RecorderTake(Some(assets.add(AudioSample::new(
+            MonoSample {
+                data,
+                sample_rate: rate,
+            },
+            rate,
+        )))),
+        Err(e) => {
+            warn!("recorder take {}: {e:?}", path.display());
+            RecorderTake(None)
+        }
+    }
+}
+
 fn rebuild(
     rate: NonZeroU32,
     text: Option<&GameText>,
@@ -88,6 +118,7 @@ pub(crate) fn on_stream_start(
     mut commands: Commands,
 ) {
     commands.insert_resource(rebuild(start.sample_rate, text.as_deref(), &mut assets));
+    commands.insert_resource(recorder_take(start.sample_rate, &mut assets));
 }
 
 pub(crate) fn on_stream_restart(
@@ -98,6 +129,7 @@ pub(crate) fn on_stream_restart(
 ) {
     if restart.previous_rate != restart.current_rate {
         commands.insert_resource(rebuild(restart.current_rate, text.as_deref(), &mut assets));
+        commands.insert_resource(recorder_take(restart.current_rate, &mut assets));
     }
 }
 
@@ -157,4 +189,42 @@ pub(crate) fn voice_moss(
         id,
         entity,
     });
+}
+
+/// `Update` (menus hold the fixed clock): the *Tern*'s last recorder plays
+/// while its screen is open (Q321), from the start each time it opens, and
+/// stops when it closes. On the cabin speaker, like Moss.
+pub(crate) fn play_recorder(
+    overlay: Option<Res<crate::flow::MenuOverlay>>,
+    take: Option<Res<RecorderTake>>,
+    mut playing: Local<Option<Entity>>,
+    mut commands: Commands,
+) {
+    let open = overlay
+        .as_deref()
+        .and_then(crate::flow::MenuOverlay::top)
+        .is_some_and(|m| m == crate::flow::Menu::Recorder);
+    match (open, *playing) {
+        (true, None) => {
+            if let Some(sample) = take.as_deref().and_then(|t| t.0.clone()) {
+                let entity = spawn_on_bus(
+                    &mut commands,
+                    BusKind::Hull,
+                    (
+                        SamplePlayer::new(sample),
+                        sample_effects![sample_volume(0.0)],
+                    ),
+                )
+                .id();
+                *playing = Some(entity);
+            }
+        }
+        (false, Some(entity)) => {
+            if let Ok(mut e) = commands.get_entity(entity) {
+                e.despawn();
+            }
+            *playing = None;
+        }
+        _ => {}
+    }
 }

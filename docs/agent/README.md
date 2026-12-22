@@ -383,11 +383,12 @@ Screen changes raise `screen_changed` events.
 | `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
 | `debrief` | `title`, `new_dive` | `title`, `briefing` |
-| `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR` or `DIVE AGAIN`), `title`; only `title` once the campaign is complete | `briefing`, `title` |
+| `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR` or `DIVE AGAIN`), `title`; once the campaign is complete `play_recorder` (also `Advance`, Q321) and `title` | `briefing`, `title`, `recorder` |
 | `paused` (menu) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | `dive`, `settings`, `debrief`, `title` |
 | `settings` (menu) | `back`, `controls`, `credits`, `reset_settings` | where it was opened, `controls`, `credits` |
 | `controls` (menu) | `back`, `reset_controls` | `settings` |
 | `credits` (menu) | `back` | where it was opened |
+| `recorder` (menu, Q321) | `back` | `debrief`; the body is the transcript of the *Tern*'s last recorder, which plays while it is open |
 
 **Menus hold the clock** (P6-04, Q150). `{"type":"select","id":"pause"}` in a
 dive that has not ended opens `paused`; `settings` and `credits` on the title

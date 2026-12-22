@@ -215,7 +215,7 @@ fn soak_loop(
             "briefing" => ui("start_dive", 3),
             "paused" if lap.abandoning => ui("abandon_dive", 3),
             "paused" => ui("resume", 1),
-            "settings" | "controls" | "credits" => ui("back", 1),
+            "settings" | "controls" | "credits" | "recorder" => ui("back", 1),
             "extraction" => ui("continue", 2),
             "debrief" => {
                 let start_s = lap.start_s.unwrap_or(obs.time_s);

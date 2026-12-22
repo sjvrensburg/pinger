@@ -2040,7 +2040,7 @@
           ]
         },
         "screen": {
-          "description": "Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,\n`debrief`, `sandbox`, or a menu over them: `paused`, `settings`,\n`controls`, `credits`); the same as `ui.id`. While a menu is open\nthe clock is held: `step` runs no tick (P6-04).",
+          "description": "Current screen id (`boot`, `title`, `briefing`, `dive`, `extraction`,\n`debrief`, `sandbox`, or a menu over them: `paused`, `settings`,\n`controls`, `credits`, `recorder`); the same as `ui.id`. While a menu is open\nthe clock is held: `step` runs no tick (P6-04).",
           "type": "string",
           "default": ""
         },
@@ -4436,7 +4436,7 @@
           }
         },
         "id": {
-          "description": "Screen id, the same as `Observation.screen`: `title`, `briefing`,\n`dive`, `extraction`, `debrief`, `sandbox`, `boot`; and the menus\nover them (P6-04): `paused`, `settings`, `controls`, `credits`.",
+          "description": "Screen id, the same as `Observation.screen`: `title`, `briefing`,\n`dive`, `extraction`, `debrief`, `sandbox`, `boot`; and the menus\nover them (P6-04): `paused`, `settings`, `controls`, `credits`, `recorder`.",
           "type": "string",
           "default": ""
         },

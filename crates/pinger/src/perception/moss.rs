@@ -170,6 +170,11 @@ pub struct MossLine {
     /// Said only in this mood (Q295); `None`: in any.
     #[serde(default)]
     pub mood: Option<Mood>,
+    /// Said only on a campaign dive in this sector, counted from 0 (Q321:
+    /// the story's line for that dive); `None`: on any dive. Given a higher
+    /// `priority` than the generic line of its trigger, it replaces it.
+    #[serde(default)]
+    pub campaign_sector: Option<u32>,
     /// What he says (the subtitle and the transcript).
     pub text: String,
     /// The take's length, milliseconds (how long the line holds the link).
@@ -424,6 +429,9 @@ pub struct MossInputs {
     pub faults: u8,
     /// The hull gauge, percent (`None`: no gauges).
     pub hull_pct: Option<f32>,
+    /// The campaign sector of this dive, counted from 0 (`None`: not a
+    /// campaign dive).
+    pub campaign_sector: Option<u32>,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -603,6 +611,8 @@ impl MossComms {
         for (i, l) in lines.lines.iter().enumerate() {
             if fired(l.trigger, l)
                 && l.mood.is_none_or(|m| m == mood)
+                && l.campaign_sector
+                    .is_none_or(|c| inp.campaign_sector == Some(c))
                 && relevant(l.trigger, &inp)
                 && self.allowed(i, l, tick, lines)
                 && best.is_none_or(|b| {
@@ -770,7 +780,11 @@ pub(super) fn derive_moss(
     impacts: Res<ImpactObservation>,
     hearing: Option<Res<HearingState>>,
     recorders: Option<Res<RecorderState>>,
-    (hud, guidance): (Option<Res<HudState>>, Option<Res<Guidance>>),
+    (hud, guidance, campaign): (
+        Option<Res<HudState>>,
+        Option<Res<Guidance>>,
+        Option<Res<crate::campaign::Campaign>>,
+    ),
     guidance_tuning: Res<Tuned<super::guidance::GuidanceTuning>>,
     (wave, pings, phosphor, ping_tuning): (
         Res<WaveTick>,
@@ -859,6 +873,10 @@ pub(super) fn derive_moss(
             .count() as u8
         }),
         hull_pct: hud.as_deref().map(|h| h.hull_pct),
+        campaign_sector: campaign
+            .as_deref()
+            .and_then(crate::campaign::Campaign::diving)
+            .map(|r| r.sector),
     };
     moss.step(t, inp, lines);
 }
@@ -1207,6 +1225,45 @@ mod tests {
         }
         assert_eq!(id(&m), None, "the line ends");
         assert_eq!(m.said.len(), 1);
+    }
+
+    /// Q321: on a campaign dive, the sector's story line opens it in place
+    /// of the generic one; every sector has one, and no other dive hears it.
+    #[test]
+    fn a_campaign_dive_opens_on_its_sectors_story_line() {
+        let l = lines();
+        let opening = |sector: Option<u32>| {
+            let mut m = MossComms::new(0);
+            let inp = MossInputs {
+                campaign_sector: sector,
+                ..up()
+            };
+            let mut said = Vec::new();
+            for t in 0..30 * HZ {
+                if let Some(s) = m.step(t, inp, &l) {
+                    said.push(s.id.clone());
+                }
+            }
+            said
+        };
+        assert_eq!(opening(None), vec!["dive_start".to_string()]);
+        let mut story = Vec::new();
+        for sector in 0..3 {
+            let said = opening(Some(sector));
+            assert_eq!(said.len(), 1, "one opening line: {said:?}");
+            let line = l
+                .lines
+                .iter()
+                .find(|x| x.id == said[0])
+                .expect("a shipped line");
+            assert_eq!(line.trigger, MossTrigger::DiveStart);
+            assert_eq!(line.campaign_sector, Some(sector), "{}", line.id);
+            story.push(said[0].clone());
+        }
+        story.dedup();
+        assert_eq!(story.len(), 3, "a line of its own for each sector");
+        // Past the last sector (none written): the generic line.
+        assert_eq!(opening(Some(9)), vec!["dive_start".to_string()]);
     }
 
     #[test]

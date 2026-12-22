@@ -22,6 +22,7 @@
 //! | `debrief` | `Select("title")`, `Advance`, `Back` | `title` |
 //! | `debrief` | `Select("new_dive")` | `briefing` |
 //! | `debrief` (campaign, sectors left) | `Select("new_dive")`, `Advance` | `briefing` of the next sector, or of the same one if the contract stands |
+//! | `debrief` (campaign complete) | `Select("play_recorder")`, `Advance` | the same, with the `recorder` menu over it (Q321: the *Tern*'s last recorder) |
 //! | `dive` | `Select("abandon_dive")` (the pause menu, P6-04) | `debrief`, outcome `abandoned`, no death sequence |
 //! | `dive` | `Select("quit_to_title")` (the pause menu) | `title`, no debrief |
 //!
