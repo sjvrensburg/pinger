@@ -15,7 +15,9 @@
 //! [`ListenerTier`] per sector index from 1; the last entry holds for every
 //! later sector. A tier sets two things only: how long a silent hull takes
 //! to be rock to it (how forgiving it is of a pilot who went dark late) and
-//! how long it warns after a strike (how long the pilot has to get out).
+//! the least time it warns after a strike (Q316: past that the warning
+//! holds until the sub is out of its reach, so this is how soon a sub that
+//! got clear fast can be hunted again).
 //! [`FaunaTuning::listener_brain`] gives the brain constants in force.
 
 use std::borrow::Cow;
@@ -126,7 +128,8 @@ pub struct ListenerTier {
     /// A touch strikes only if it heard the sub within this many seconds
     /// (Q244); `None`: every touch strikes.
     pub contact_needs_sound_within_s: Option<f32>,
-    /// After a strike it is wary of the sub this long, seconds (Q238).
+    /// After a strike it is wary of the sub at least this long, seconds
+    /// (Q238, Q316).
     pub post_strike_warning_s: f32,
 }
 
@@ -194,6 +197,14 @@ impl Default for FaunaTuning {
                     // Q238 (user, 2026-12-16): territorial, not feeding.
                     post_strike_warning_s: 25.0,
                     ping_ends_warning: true,
+                    // Q316 (user, 2026-12-22): the warning holds until the
+                    // sub is out of its reach, and comes before the first
+                    // bite too.
+                    warning_release_m: Some(45.0),
+                    warning_max_s: 60.0,
+                    warn_before_strike_m: Some(35.0),
+                    warning_memory_s: 150.0,
+                    lures: vec![EmissionKind::ClatterClick],
                     // Q244: a hull silent this long is rock to it.
                     contact_needs_sound_within_s: Some(3.0),
                     // Q223 (user, 2026-12-14): needs a close or loud sound.

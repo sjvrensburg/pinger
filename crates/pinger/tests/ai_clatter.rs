@@ -443,6 +443,8 @@ struct Outcome {
     final_range_m: f32,
     /// It gave up (lost interest) within the window.
     gave_up: bool,
+    /// It warned the sub (Q316) before any click reached it.
+    knocked: bool,
 }
 
 impl Outcome {
@@ -457,10 +459,11 @@ impl Outcome {
             && self.gave_up
     }
 
-    /// It came for the sub: a hit, or (Q244: a hull silent for a few
-    /// seconds is rock, nosed and not bitten) right up to it.
+    /// It came for the sub: a hit, (Q244: a hull silent for a few seconds
+    /// is rock, nosed and not bitten) right up to it, or (Q316) a knock
+    /// at it, which it gives instead of closing in.
     fn reached(&self) -> bool {
-        self.caught_after_s.is_some() || self.min_range_m < REACHED_M
+        self.caught_after_s.is_some() || self.min_range_m < REACHED_M || self.knocked
     }
 }
 
@@ -517,6 +520,7 @@ fn encounter(seed: u64, decoy: bool) -> (Scenario, Outcome) {
             }
         }
         out.gave_up |= c.brain.state() == BrainState::LoseInterest;
+        out.knocked |= out.heard_click_after_s.is_none() && c.brain.is_wary();
         if !decoy && out.caught_after_s.is_some() {
             break;
         }

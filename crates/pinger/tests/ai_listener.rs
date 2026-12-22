@@ -152,6 +152,25 @@ struct Outcome {
 /// difficulty (Q220, Q223: quieter pings for creatures, higher interest
 /// thresholds) would leave it patrolling, so pin the levels P3-06 was
 /// accepted with.
+/// The Listener without Q316's warning rules: no knock before the first
+/// bite, and a warning of `post_strike_warning_s` only. For the tests of
+/// other rules (hunting, the aftermath, silence, hits), whose scenarios
+/// the knock would cut short; Q316's own tests use the shipped rules.
+fn without_q316(fauna: &mut pinger_fauna::FaunaTuning) {
+    fauna.listener.brain.warn_before_strike_m = None;
+    fauna.listener.brain.warning_release_m = None;
+}
+
+/// [`without_q316`] put in force through the tunables, so a recording of
+/// the run carries it.
+fn no_q316(s: &mut Scenario) {
+    let w = s.app.world_mut();
+    let mut fauna = w.resource::<Tuned<pinger_fauna::FaunaTuning>>().0.clone();
+    without_q316(&mut fauna);
+    let text = ron::to_string(&fauna).expect("RON");
+    pinger::tuning::apply_tunable_text(w, pinger_fauna::FaunaTuning::NAME, &text).expect("fauna");
+}
+
 fn p3_06_hearing(s: &mut Scenario) {
     let w = s.app.world_mut();
     let mut noise = w.resource_mut::<Tuned<pinger_vessel::NoiseTuning>>();
@@ -171,6 +190,7 @@ fn run(seed: u64, cross: bool) -> Outcome {
     let st = setup(seed, cross);
     let mut s = Scenario::new(seed, &listener_at(st.listener, &[]));
     p3_06_hearing(&mut s);
+    no_q316(&mut s);
     s.place_sub(st.sub);
     s.step(secs(st.ping_after_s));
     s.act(ping(PingKind::Sweep));
@@ -283,6 +303,16 @@ fn near_spawn() -> CreatureTuning {
     listener_at(TrenchPos::new(s.x + 21.0, s.y + 21.0, s.z), &[])
 }
 
+/// A dive with `creatures`, the sub loud at the spawn: idling and one ping
+/// after 1 s (a second ping would end the knock it draws, Q316).
+fn loud(seed: u64, creatures: &CreatureTuning) -> Scenario {
+    let mut s = Scenario::new(seed, creatures);
+    s.pilot(idle());
+    s.step(HZ);
+    s.act(ping(PingKind::Sweep));
+    s
+}
+
 /// A dive with `creatures`, the sub careless at the spawn: idling, a ping
 /// after 1 s and a Tick 2 s later.
 fn careless(seed: u64, creatures: &CreatureTuning) -> Scenario {
@@ -388,6 +418,7 @@ fn presence_db(s: &Scenario) -> Option<i16> {
 #[test]
 fn a_listener_coming_is_heard_one_at_rest_is_not() {
     let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    no_q316(&mut s);
     s.step(3 * HZ);
     assert_eq!(presence_db(&s), None, "silent at rest");
     assert!(s.creature(1).own_sounds.is_empty());
@@ -436,6 +467,7 @@ fn a_listener_coming_is_heard_one_at_rest_is_not() {
 #[test]
 fn one_hit_per_strike_and_two_end_the_dive() {
     let mut s = careless(7, &near_spawn());
+    no_q316(&mut s);
     let body = s.app.world().resource::<Tuned<ListenerBodyTuning>>().0;
     let cooldown = body.cooldown_ticks();
     let damage = body.contact_damage_pct;
@@ -543,6 +575,7 @@ fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
     };
     let run = |rule: bool| {
         let mut s = Scenario::new_with(9, &far(), dark());
+        no_q316(&mut s);
         if !rule {
             s.app
                 .world_mut()
@@ -585,6 +618,7 @@ fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
 #[test]
 fn aftermath_is_heard_between_pauses_and_a_quiet_hull_survives() {
     let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    no_q316(&mut s);
     s.step(3 * HZ);
     s.act(ping(PingKind::Sweep));
     s.step(2 * HZ);
@@ -667,43 +701,64 @@ fn restarting_machinery_during_aftermath_reveals_the_hull_again() {
     .expect("powered machinery gives it fresh evidence");
 }
 
-/// Q238: the Listener is territorial, not feeding. Its strike is an
-/// exploratory bite; for `post_strike_warning_s` after it a sub that stays
-/// as loud as before is left alone, and then it is struck again.
+/// Q238 + Q316: the Listener is territorial, not feeding. It knocks before
+/// its first bite; a sub that stays as loud as before, beside it, is left
+/// alone for the whole warning (`warning_max_s`), then bitten; after the
+/// bite the same again.
 #[test]
-fn a_struck_sub_that_stays_loud_gets_a_warning_before_the_next_strike() {
-    let mut s = careless(8, &near_spawn());
-    s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
-        .expect("a careless, idling sub is hit");
-    let first = s.contacts()[0].tick;
+fn a_sub_that_stays_loud_is_warned_before_each_strike() {
+    let mut s = loud(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.is_wary(), 150 * HZ)
+        .expect("a careless, idling sub is warned");
+    assert!(s.contacts().is_empty(), "the knock comes before any bite");
+    let warned_at = s.tick();
     let fauna = s
         .app
         .world()
         .resource::<Tuned<pinger_fauna::FaunaTuning>>()
         .0
         .clone();
-    let warning_s = fauna.listener.brain.post_strike_warning_s;
-    assert!(warning_s >= 20.0, "shipped warning: {warning_s} s");
-    // Nothing changes aboard: scrubber, heater and thrusters keep running.
-    s.run_until(|s| s.contacts().len() > 1, 120 * HZ)
-        .expect("a sub that stays in its water is struck again");
-    let second = s.contacts()[1].tick;
-    let gap_s = (second - first) as f64 / HZ as f64;
-    let hold_s = f64::from(fauna.listener.brain.attack_hold_s.expect("strike hold"));
+    let b = &fauna.listener.brain;
     assert!(
-        gap_s >= hold_s + f64::from(warning_s),
+        b.warning_max_s >= 40.0,
+        "shipped warning: {} s",
+        b.warning_max_s
+    );
+    // Nothing changes aboard: scrubber, heater and thrusters keep running.
+    s.run_until(|s| !s.contacts().is_empty(), 180 * HZ)
+        .expect("a sub that stays in its water is bitten");
+    let first = s.contacts()[0].tick;
+    let waited_s = (first - warned_at) as f32 / HZ as f32;
+    assert!(
+        waited_s >= b.warning_max_s,
+        "bitten {waited_s:.1} s after the knock, inside the warning"
+    );
+    s.run_until(|s| s.contacts().len() > 1, 180 * HZ)
+        .expect("and bitten again");
+    let gap_s = (s.contacts()[1].tick - first) as f32 / HZ as f32;
+    let hold_s = b.attack_hold_s.expect("strike hold");
+    assert!(
+        gap_s >= hold_s + b.warning_max_s,
         "the second strike came {gap_s:.1} s after the first, inside the warning"
     );
 }
 
 /// Q246: the Listener hardens with the campaign. In a later sector (here
-/// the test sector standing in for sector 2) its warning after a strike is
-/// the tier's (`fauna.ron` `listener_later_sectors`), shorter than sector
-/// 0's.
+/// the test sector standing in for sector 2) its least warning is the
+/// tier's (`fauna.ron` `listener_later_sectors`), shorter than sector 0's.
+/// (Without a release distance, so the least is all there is: Q316's
+/// release is the same in every sector.)
 #[test]
 fn in_a_later_sector_the_warning_is_shorter() {
     let warned_s = |index: u32| {
-        let mut s = careless(8, &near_spawn());
+        let mut s = loud(8, &near_spawn());
+        s.app
+            .world_mut()
+            .resource_mut::<Tuned<pinger_fauna::FaunaTuning>>()
+            .0
+            .listener
+            .brain
+            .warning_release_m = None;
         let mut layout = s
             .app
             .world_mut()
@@ -713,10 +768,10 @@ fn in_a_later_sector_the_warning_is_shorter() {
             index,
             attempts: 1,
         };
-        s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
-            .expect("a careless, idling sub is struck, and warned");
+        s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
+            .expect("a careless, idling sub is warned");
         let from = s.tick();
-        s.run_until(|s| s.creature(1).brain.wary_s() == 0.0, 40 * HZ)
+        s.run_until(|s| !s.creature(1).brain.is_wary(), 40 * HZ)
             .expect("the warning runs out");
         (s.tick() - from) as f32 / HZ as f32
     };
@@ -734,14 +789,15 @@ fn in_a_later_sector_the_warning_is_shorter() {
 /// that hit came 8 s after the strike).
 #[test]
 fn a_wary_listener_chasing_prey_past_the_hull_does_not_hit_it() {
-    let mut s = careless(8, &near_spawn());
-    s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
+    let mut s = loud(8, &near_spawn());
+    s.run_until(|s| !s.contacts().is_empty(), 240 * HZ)
         .expect("a careless, idling sub is hit");
     let first = s.contacts()[0].tick;
-    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 10 * HZ)
+    s.run_until(|s| s.creature(1).brain.is_wary(), 10 * HZ)
         .expect("the strike ends and the warning starts");
     let mut engaged = 0;
-    while s.creature(1).brain.wary_s() > 1.0 {
+    // Inside its least time, whatever the sub does.
+    for _ in 0..20 * HZ {
         // Clicks from the far side of the sub, each second.
         if s.tick().is_multiple_of(HZ) {
             let sub = s.sub().state.pos;
@@ -785,15 +841,18 @@ fn warned(s: &Scenario) -> bool {
 /// as the warning lasts; it stops when the warning is over.
 #[test]
 fn the_pilot_hears_the_warning_for_as_long_as_it_lasts() {
-    let mut s = careless(8, &near_spawn());
+    let mut s = loud(8, &near_spawn());
     assert!(!warned(&s));
-    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
-        .expect("a careless sub is struck and warned");
+    s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
+        .expect("a careless sub is warned");
     assert!(!warned(&s), "not before the call reaches the sub");
     s.run_until(warned, 2 * HZ).expect("the call is heard");
     let mut ids = Vec::new();
-    while s.creature(1).brain.wary_s() > 0.5 {
+    loop {
         s.step(HZ / 2);
+        if !s.creature(1).brain.is_wary() {
+            break;
+        }
         let h = s.app.world().resource::<pinger::perception::HearingState>();
         let id = h
             .active()
@@ -814,9 +873,9 @@ fn the_pilot_hears_the_warning_for_as_long_as_it_lasts() {
 /// its warning all the same.
 #[test]
 fn moss_names_a_near_warning_from_above() {
-    let mut s = careless(8, &near_spawn());
-    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
-        .expect("a careless sub is struck and warned");
+    let mut s = loud(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
+        .expect("a careless sub is warned");
     let it = s.creature(1).body.pos;
     s.place_sub(TrenchPos::new(it.x + 4.0, it.y, it.z + 3.0));
     s.run_until(warned, 2 * HZ).expect("the call is heard");
@@ -844,12 +903,12 @@ fn moss_names_a_near_warning_from_above() {
 /// Q240 with Q238's ping rule: a ping ends the warning, and the calls.
 #[test]
 fn a_ping_ends_the_warning_call() {
-    let mut s = careless(8, &near_spawn());
-    s.run_until(|s| s.creature(1).brain.wary_s() > 0.0, 160 * HZ)
-        .expect("a careless sub is struck and warned");
+    let mut s = loud(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
+        .expect("a careless sub is warned");
     s.run_until(warned, 2 * HZ).expect("the call is heard");
     s.act(ping(PingKind::Tick));
-    s.run_until(|s| s.creature(1).brain.wary_s() == 0.0, 2 * HZ)
+    s.run_until(|s| !s.creature(1).brain.is_wary(), 2 * HZ)
         .expect("the ping ends the warning");
     let calls_after = s.tick();
     s.run_until(|s| !warned(s), 6 * HZ)
@@ -864,6 +923,12 @@ fn an_agent_is_told_the_dive_ended() {
     cfg.tunables.insert(
         CreatureTuning::NAME.into(),
         ron::to_string(&near_spawn()).expect("RON"),
+    );
+    let mut fauna = pinger_fauna::FaunaTuning::default();
+    without_q316(&mut fauna);
+    cfg.tunables.insert(
+        pinger_fauna::FaunaTuning::NAME.into(),
+        ron::to_string(&fauna).expect("RON"),
     );
     let mut session = AgentSession::new(cfg).expect("session");
     session.act(UiCommand::Select { id: "dive".into() });
@@ -952,7 +1017,9 @@ fn fair_observations_carry_nothing_of_the_listener() {
     let json = serde_json::to_string(&obs).expect("json");
     // What the hydrophone hears of it moving is fair (Q60): a cue named for the
     // sound, with a level and a rounded bearing. Nothing else may name it.
-    let json = json.replace("\"listener.presence\"", "\"<heard>\"");
+    let json = json
+        .replace("\"listener.presence\"", "\"<heard>\"")
+        .replace("\"listener.warning\"", "\"<heard>\"");
     for word in [
         "oracle",
         "creature",

@@ -163,7 +163,7 @@ use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 use crate::wave::cpu::digest;
 use crate::wave::{StreamedMaterial, WaveSimSettings, WaveSystems, WaveWindow};
-use pinger_fauna::{Brain, FaunaTuning};
+use pinger_fauna::FaunaTuning;
 
 mod silhouette;
 
@@ -1191,16 +1191,15 @@ fn listener_contact(
         // (investigating or hunting): resting, patrolling, striking or
         // recoiling, a hull that drifts into it is not struck (open
         // question Q51; the Latcher's rule, Q40). Nor while it is wary of
-        // the sub after a strike (Q238), whatever else it is chasing. Nor
-        // a hull that has been silent long enough to be rock to it (Q244).
+        // the sub (Q238), whatever else it is chasing, nor while it owes
+        // the sub a warning (Q316). Nor a hull that has been silent long
+        // enough to be rock to it (Q244).
         if creature.as_ref().is_some_and(|c| {
-            !c.brain.state().engaged()
-                || c.brain.wary_s() > 0.0
-                || c.brain.hull_is_rock(&brain_tuning(
-                    &fauna,
-                    c.species,
-                    sector_index(layout.as_deref()),
-                ))
+            !c.brain.will_strike(&brain_tuning(
+                &fauna,
+                c.species,
+                sector_index(layout.as_deref()),
+            ))
         }) {
             continue;
         }

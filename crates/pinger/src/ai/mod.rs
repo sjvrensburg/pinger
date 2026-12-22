@@ -274,8 +274,8 @@ impl PresenceTuning {
 }
 
 /// The Listener's warning call (`creatures.ron` `listener_warning`; open
-/// question Q240): while its brain is wary of the sub after a strike
-/// (`fauna.ron` `post_strike_warning_s`, Q238) it calls from its body's
+/// question Q240): while its brain is wary of the sub, after a strike or
+/// before one (`fauna.ron` `post_strike_warning_s`, Q238, Q316) it calls from its body's
 /// centre, first on the tick the warning starts and then every `period_s`
 /// until the warning ends (or a ping ends it). One
 /// [`EmissionKind::ListenerWarning`] impulse per call; the pilot hears one
@@ -320,22 +320,15 @@ impl WarningTuning {
         Ok(())
     }
 
-    /// The call due on tick `tick` (1-based) from a Listener at `pos` whose
-    /// warning of `warning_s` has `wary_s` left, if one is: the first call
-    /// on the warning's first tick, then one each `period_s` of it.
-    pub fn emission(
-        &self,
-        pos: TrenchPos,
-        wary_s: f32,
-        warning_s: f32,
-        tick: u64,
-    ) -> Option<Emission> {
-        if !(wary_s > 0.0 && warning_s > 0.0) {
-            return None;
-        }
+    /// The call due on tick `tick` (1-based) from a Listener at `pos` that
+    /// is `warning_s` seconds into a warning (`None`: not warning), if one
+    /// is: the first call on the warning's first tick, then one each
+    /// `period_s` of it.
+    pub fn emission(&self, pos: TrenchPos, warning_s: Option<f32>, tick: u64) -> Option<Emission> {
+        let into_s = warning_s?;
         let dt = (1.0 / FIXED_TICK_HZ) as f32;
         // Whole ticks into the warning (0 on its first tick).
-        let ticks_in = ((warning_s - wary_s) / dt).round().max(0.0) as u64;
+        let ticks_in = (into_s / dt).round().max(0.0) as u64;
         let period = ((self.period_s / dt).round() as u64).max(1);
         if !ticks_in.is_multiple_of(period) {
             return None;
@@ -741,25 +734,21 @@ pub fn clear_own_sounds(mut creatures: Query<&mut Creature>) {
 }
 
 /// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures scrape the hull,
-/// a moving Listener makes its presence ([`PresenceTuning`]); each adds its
+/// a moving Listener makes its presence ([`PresenceTuning`]) and a wary one
+/// its warning call ([`WarningTuning`]); each adds its
 /// sound to `own_sounds`, which [`clear_own_sounds`] emptied this tick.
 pub fn emit_creature_sounds(
     tick: Res<SimTick>,
     tuning: Res<Tuned<CreatureTuning>>,
-    fauna: Res<Tuned<FaunaTuning>>,
-    layout: Option<Res<SectorLayout>>,
     mut creatures: Query<&mut Creature>,
     mut out: MessageWriter<SoundEmitted>,
 ) {
-    let index = sector_index(layout.as_deref());
     for mut c in in_id_order(creatures.iter_mut()) {
         // A wary Listener calls its warning (Q240).
         if c.species == Species::Listener {
-            let warning_s = fauna.listener_brain(index).post_strike_warning_s;
-            let call =
-                tuning
-                    .listener_warning
-                    .emission(c.body.pos, c.brain.wary_s(), warning_s, tick.0);
+            let call = tuning
+                .listener_warning
+                .emission(c.body.pos, c.brain.warning_s(), tick.0);
             if let Some(e) = call {
                 c.own_sounds.push(e);
                 out.write(SoundEmitted(e));

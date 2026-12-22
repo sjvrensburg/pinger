@@ -79,14 +79,24 @@
 //!
 //! **Wary** (strike mode, open question Q238): a striker is territorial, not
 //! feeding on the sub. Its strike is an exploratory bite; when the strike
-//! ends it is wary of the sub for `post_strike_warning_s`: the sub's sounds
-//! still move its track (it knows where the intruder is) but raise no
-//! interest and start no investigation or hunt, and touching the hull is no
-//! Contact. The intruder gets that long to leave or go quiet. After it,
-//! what it still hears of the sub counts as before, and it strikes again to
-//! drive the sub out. Prey are hunted all the while. With
-//! `ping_ends_warning`, an active ping it hears ends the warning at once: the
-//! intruder answered back.
+//! ends it is wary of the sub (a *warning*): the sub's sounds still move its
+//! track (it knows where the intruder is) but raise no interest and start no
+//! investigation or hunt, and touching the hull is no Contact. Prey are
+//! hunted all the while, and so are `lures` (a decoy's clicks, Q316). With `ping_ends_warning`, an active ping it hears
+//! ends the warning at once: the intruder answered back. Otherwise it lasts
+//! `post_strike_warning_s`, and with `warning_release_m` (Q316) longer: until
+//! its estimate of the sub is farther than that (the intruder left), or
+//! `warning_max_s` in all. After it, what it still hears of the sub counts as
+//! before, and it strikes again to drive the sub out. A sub that left is
+//! owed a fresh warning before the next strike; one that stayed is not.
+//!
+//! **Warn first** (Q316): with `warn_before_strike_m`, a striker that has not
+//! warned the sub within `warning_memory_s` *owes* it a warning. Engaged on
+//! the sub and owing one, it warns instead of closing in once its estimate
+//! of a sub it still hears (one whose hull is not rock to it) is within
+//! that distance: the same warning as after a strike,
+//! with no bite. While a warning is owed its body does not strike
+//! ([`CreatureBrain::will_strike`]), so no bite ever comes unwarned.
 //!
 //! **Silent is rock** (open question Q244): with
 //! `contact_needs_sound_within_s`, a touch is `Contact` only if the sub was
@@ -355,6 +365,27 @@ pub struct BrainTuning {
     /// Strike mode: hearing one of the sub's active pings while wary ends
     /// the warning at once (and counts as any heard sound).
     pub ping_ends_warning: bool,
+    /// Strike mode (Q316): with this, a warning outlasts
+    /// `post_strike_warning_s` until the creature's estimate of the sub is
+    /// farther than this many metres (or `warning_max_s` has passed), so a
+    /// sub that is still beside it is not struck the moment a timer runs
+    /// out. `None`: the warning ends after `post_strike_warning_s`.
+    pub warning_release_m: Option<f32>,
+    /// Strike mode, with `warning_release_m`: the longest a warning lasts,
+    /// seconds (`>= post_strike_warning_s`).
+    pub warning_max_s: f32,
+    /// Strike mode (Q316): with this, the creature warns before it strikes.
+    /// Engaged on the sub, owing a warning (none within `warning_memory_s`),
+    /// it warns once its estimate of the sub is within this many metres.
+    /// `None`: it strikes unwarned.
+    pub warn_before_strike_m: Option<f32>,
+    /// Strike mode, with `warn_before_strike_m`: seconds a warning counts as
+    /// given, from its start; after that the next strike needs a fresh one.
+    pub warning_memory_s: f32,
+    /// Sounds of the sub's that still draw it while it is wary (Q316): a
+    /// decoy's clicks, so a charge thrown after a knock leads it off. It
+    /// may chase one, but it still strikes nothing while wary.
+    pub lures: Vec<EmissionKind>,
     /// A touch counts as `Contact` only if the sub was heard within this
     /// many seconds (Q244): what has made no sound for longer is rock to
     /// the creature, and it noses past. `None`: every touch counts.
@@ -406,6 +437,11 @@ impl Default for BrainTuning {
             post_strike_interest: 0.0,
             post_strike_warning_s: 0.0,
             ping_ends_warning: false,
+            warning_release_m: None,
+            warning_max_s: 0.0,
+            warn_before_strike_m: None,
+            warning_memory_s: 0.0,
+            lures: Vec::new(),
             contact_needs_sound_within_s: None,
             linger_s: 6.0,
             linger_jitter: 0.25,
@@ -486,6 +522,30 @@ impl BrainTuning {
             return Err(format!(
                 "post_strike_warning_s {} must be >= 0 and finite",
                 self.post_strike_warning_s
+            ));
+        }
+        for (name, v) in [
+            ("warning_release_m", self.warning_release_m),
+            ("warn_before_strike_m", self.warn_before_strike_m),
+        ] {
+            if v.is_some_and(|m| !(m > 0.0 && m.is_finite())) {
+                return Err(format!("{name} {v:?} must be > 0 and finite, or None"));
+            }
+        }
+        if self.warning_release_m.is_some()
+            && !(self.warning_max_s >= self.post_strike_warning_s && self.warning_max_s.is_finite())
+        {
+            return Err(format!(
+                "warning_max_s {} must be finite and >= post_strike_warning_s {}",
+                self.warning_max_s, self.post_strike_warning_s
+            ));
+        }
+        if self.warn_before_strike_m.is_some()
+            && !(self.warning_memory_s > 0.0 && self.warning_memory_s.is_finite())
+        {
+            return Err(format!(
+                "warning_memory_s {} must be > 0 and finite",
+                self.warning_memory_s
             ));
         }
         if self
@@ -641,8 +701,10 @@ pub struct CreatureBrain {
     /// Where it was on its last tick (`None` before the first): how far it
     /// moved tells a stall.
     last_pos: Option<TrenchPos>,
-    /// Seconds it stays wary of the sub after a strike (0: not wary).
-    wary_s: f32,
+    /// Seconds into its current warning of the sub (`None`: not wary).
+    warning_s: Option<f32>,
+    /// Seconds since its last warning began (`None`: it never warned).
+    since_warned_s: Option<f32>,
     /// Planned from a heard estimate on entry; never follows an unheard sub.
     aftermath: Option<Aftermath>,
 }
@@ -664,14 +726,82 @@ impl CreatureBrain {
             linger_for_s: 0.0,
             at_goal_s: 0.0,
             last_pos: None,
-            wary_s: 0.0,
+            warning_s: None,
+            since_warned_s: None,
             aftermath: None,
         }
     }
 
-    /// Seconds it stays wary of the sub after its last strike (0: not wary).
-    pub fn wary_s(&self) -> f32 {
-        self.wary_s
+    /// Seconds into its current warning of the sub (`None`: not wary).
+    pub fn warning_s(&self) -> Option<f32> {
+        self.warning_s
+    }
+
+    /// Whether it is wary of the sub now (a warning is running).
+    pub fn is_wary(&self) -> bool {
+        self.warning_s.is_some()
+    }
+
+    /// Whether it owes the sub a warning before it may strike (Q316): it
+    /// warns first, has none running, and gave none within
+    /// `warning_memory_s`.
+    pub fn owes_warning(&self, t: &BrainTuning) -> bool {
+        t.contact == ContactMode::Strike
+            && t.warn_before_strike_m.is_some()
+            && t.post_strike_warning_s > 0.0
+            && self.warning_s.is_none()
+            && self.since_warned_s.is_none_or(|s| s > t.warning_memory_s)
+    }
+
+    /// Whether a touch of the sub's hull would be a strike now: engaged,
+    /// not wary, owing no warning, and the hull not rock to it. The game's
+    /// contact test asks before it hits.
+    pub fn will_strike(&self, t: &BrainTuning) -> bool {
+        self.state.engaged() && !self.is_wary() && !self.owes_warning(t) && !self.hull_is_rock(t)
+    }
+
+    /// Start a warning of the sub (after a strike, or instead of one):
+    /// interest in it drops to `post_strike_interest`.
+    fn begin_warning(&mut self, t: &BrainTuning) {
+        self.memory
+            .set_interest(Quarry::Sub, t.post_strike_interest);
+        if t.post_strike_warning_s > 0.0 {
+            self.warning_s = Some(0.0);
+            self.since_warned_s = Some(0.0);
+        }
+    }
+
+    /// How the warning, `w` seconds in, ends this tick, if it does (pings
+    /// aside).
+    fn warning_end(&self, w: f32, inputs: &BrainInputs) -> Option<WarningEnd> {
+        let t = inputs.tuning;
+        if w < t.post_strike_warning_s {
+            return None;
+        }
+        let Some(release) = t.warning_release_m else {
+            return Some(WarningEnd::Ran);
+        };
+        let left = self
+            .memory
+            .channel(Quarry::Sub)
+            .track
+            .is_none_or(|k| distance(inputs.own.pos, k.estimate) > release);
+        if left {
+            Some(WarningEnd::Left)
+        } else if w >= t.warning_max_s {
+            Some(WarningEnd::Ran)
+        } else {
+            None
+        }
+    }
+
+    /// Whether it attends to the sub and estimates it within `r` metres.
+    fn sub_within(&self, inputs: &BrainInputs, r: f32) -> bool {
+        self.memory.quarry == Quarry::Sub
+            && self
+                .memory
+                .track
+                .is_some_and(|k| distance(inputs.own.pos, k.estimate) <= r)
     }
 
     /// Whether the sub's hull is rock to it now (Q244): with
@@ -723,9 +853,7 @@ impl CreatureBrain {
             && next == BrainState::LoseInterest
             && t.contact == ContactMode::Strike
         {
-            self.memory
-                .set_interest(Quarry::Sub, t.post_strike_interest);
-            self.wary_s = t.post_strike_warning_s.max(0.0);
+            self.begin_warning(t);
         }
         self.aftermath = None;
         match next {
@@ -845,8 +973,23 @@ impl Brain for CreatureBrain {
         let mut actions = Actions::default();
         self.state_time_s += dt.max(0.0);
         self.memory.pass(dt, t);
-        self.wary_s = (self.wary_s - dt.max(0.0)).max(0.0);
-        let mut wary = self.wary_s > 0.0;
+        if let Some(s) = &mut self.since_warned_s {
+            *s += dt.max(0.0);
+        }
+        if let Some(w) = &mut self.warning_s {
+            *w += dt.max(0.0);
+        }
+        if let Some(w) = self.warning_s
+            && let Some(end) = self.warning_end(w, inputs)
+        {
+            self.warning_s = None;
+            // The intruder did as it was told: the next time, it is warned
+            // again first (Q316).
+            if end == WarningEnd::Left {
+                self.since_warned_s = None;
+            }
+        }
+        let mut wary = self.warning_s.is_some();
 
         // 1. Hearing (and the choice of quarry, P6-12).
         for heard in inputs.heard {
@@ -855,10 +998,13 @@ impl Brain for CreatureBrain {
             }
             // Wary of the sub: its sounds move the track and nothing else.
             if wary && t.ping_ends_warning && matches!(heard.emission_kind, EmissionKind::Ping(_)) {
-                self.wary_s = 0.0;
+                self.warning_s = None;
                 wary = false;
             }
-            if wary && Quarry::of(heard, t) == Quarry::Sub {
+            if wary
+                && Quarry::of(heard, t) == Quarry::Sub
+                && !t.lures.contains(&heard.emission_kind)
+            {
                 self.memory
                     .set_interest(Quarry::Sub, t.post_strike_interest);
                 continue;
@@ -871,12 +1017,28 @@ impl Brain for CreatureBrain {
         if self.memory.choose(t) {
             self.react(inputs, rng, &mut actions);
         }
+        // 1b. Warn first (Q316): engaged on the sub, owing a warning, and
+        // close by its estimate of a sub it still hears (not one that is
+        // rock to it: no knock at an empty spot): it warns and backs off
+        // instead of closing.
+        if self.state.engaged()
+            && self.owes_warning(t)
+            && !self.hull_is_rock(t)
+            && t.warn_before_strike_m
+                .is_some_and(|r| self.sub_within(inputs, r))
+        {
+            self.begin_warning(t);
+            self.apply(Stimulus::Silence, inputs, rng, &mut actions);
+            wary = true;
+        }
         // 2. Touch.
         match inputs.touch {
             // Wary: it knows the hull is not food and gives it room.
             Touch::Contact if wary => {}
             // A hull that has been silent this long is rock to it (Q244).
             Touch::Contact if self.hull_is_rock(t) => {}
+            // Owing a warning (Q316): the game does not hit; nor does it.
+            Touch::Contact if self.owes_warning(t) => {}
             Touch::Contact => self.apply(Stimulus::Contact, inputs, rng, &mut actions),
             Touch::Dislodged => self.apply(Stimulus::Released, inputs, rng, &mut actions),
             Touch::Caught => self.apply(Stimulus::Caught, inputs, rng, &mut actions),
@@ -969,12 +1131,13 @@ impl Brain for CreatureBrain {
         self.state.hash_into(h);
         self.memory.hash_into(h);
         self.nav.hash_into(h);
-        h.write_f32s(&[
-            self.state_time_s,
-            self.linger_for_s,
-            self.at_goal_s,
-            self.wary_s,
-        ]);
+        h.write_f32s(&[self.state_time_s, self.linger_for_s, self.at_goal_s]);
+        for v in [self.warning_s, self.since_warned_s] {
+            match v {
+                Some(s) => h.write_bool(true).write_f32(s),
+                None => h.write_bool(false),
+            };
+        }
         match self.last_pos {
             Some(p) => h.write_bool(true).write_f32s(&[p.x, p.y, p.z]),
             None => h.write_bool(false),
@@ -985,6 +1148,15 @@ impl Brain for CreatureBrain {
             aftermath.hash_into(h);
         }
     }
+}
+
+/// How a warning ended (Q316).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WarningEnd {
+    /// Its time ran out with the sub still close (or no release distance).
+    Ran,
+    /// The sub's estimate moved out past `warning_release_m`.
+    Left,
 }
 
 /// Patrol nodes by name, for building a [`Territory`] from a nav graph.

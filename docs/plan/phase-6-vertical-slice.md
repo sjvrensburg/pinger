@@ -70,6 +70,11 @@ screen to the debrief using only the fair channel. The automated playtest report
    **Q315 (the lead, 2026-12-21): organic, varied caves with real wrong turns**, on `p6/Q315-organic-caves`:
    room kinds, squeezes and galleries, blind spurs, and four sector characters. Next: the lead flies one of
    each, for the feel and for whether the air budget still fits.
+   The second LLM round flew them (`docs/playtests/vs-02-caves.md`): 4 of 12 home, all six deaths a chain of
+   Listener bites. **Q316 (the lead, 2026-12-22): the Listener knocks before its first bite and holds off until
+   the sub is out of its reach.** Still open from that round, to put to the lead one at a time: no threat in
+   sector 0, legs that do not name the objective, the scrubber, layer and decoys unexplained, the arm's
+   cancel reason, and two harness gaps (the pilot can override the seed; `hold` stops on every cue).
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed, the cost of a lost dive (Q249).
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):

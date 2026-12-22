@@ -541,7 +541,7 @@ fn a_striker_is_wary_of_the_sub_after_its_strike() {
     sim.step(&[], Touch::Contact);
     assert_eq!(sim.brain.state(), BrainState::Attack);
     release_after_strike(&mut sim);
-    assert!(sim.brain.wary_s() > 9.9);
+    assert!(sim.brain.warning_s().is_some_and(|w| w < 0.1));
     // Loud, close, again and again, and touching the hull: nothing.
     let moved = TrenchPos::new(12.0, 0.0, 3050.0);
     for _ in 0..(8 * 60) {
@@ -562,7 +562,7 @@ fn a_striker_is_wary_of_the_sub_after_its_strike() {
     assert!((track.estimate.x - 12.0).abs() < 3.0, "{track:?}");
     // The warning over, the intruder still there: it comes again.
     sim.run(2.5);
-    assert_eq!(sim.brain.wary_s(), 0.0);
+    assert!(!sim.brain.is_wary());
     sim.hear(ping_from(moved, 30.0, sim.time()));
     assert!(sim.brain.state().engaged());
     sim.step(&[], Touch::Contact);
@@ -609,21 +609,218 @@ fn a_ping_ends_the_warning() {
     sim.hear(ping_from(at, 30.0, sim.time()));
     sim.step(&[], Touch::Contact);
     release_after_strike(&mut sim);
-    assert!(sim.brain.wary_s() > 29.0);
+    assert!(sim.brain.is_wary());
     // A hum, loud and close: still wary.
     let hum = Heard {
         emission_kind: EmissionKind::Thrusters,
         ..ping_from(at, 30.0, sim.time())
     };
     sim.step(&[hum], Touch::None);
-    assert!(sim.brain.wary_s() > 29.0);
+    assert!(sim.brain.is_wary());
     assert!(!sim.brain.state().engaged());
     // A ping: the warning is over, and it comes.
     sim.hear(ping_from(at, 30.0, sim.time()));
-    assert_eq!(sim.brain.wary_s(), 0.0);
+    assert!(!sim.brain.is_wary());
     assert!(sim.brain.state().engaged());
     sim.step(&[], Touch::Contact);
     assert_eq!(sim.brain.state(), BrainState::Attack);
+}
+
+/// Q316: a striker that warns first, with a release distance.
+fn warns_first() -> BrainTuning {
+    BrainTuning {
+        post_strike_warning_s: 10.0,
+        warning_release_m: Some(45.0),
+        warning_max_s: 30.0,
+        warn_before_strike_m: Some(35.0),
+        warning_memory_s: 100.0,
+        ..BrainTuning::default()
+    }
+}
+
+/// A sound of the sub's that is not a ping (a ping may end a warning).
+fn hum_from(at: TrenchPos, t: f64) -> Heard {
+    Heard {
+        emission_kind: EmissionKind::Thrusters,
+        ..ping_from(at, 30.0, t)
+    }
+}
+
+/// Q316: owing the sub a warning, a striker that places it close warns
+/// instead of closing in, and a hull it touches meanwhile is not struck.
+#[test]
+fn it_knocks_before_its_first_strike() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = warns_first();
+    assert!(sim.brain.owes_warning(&sim.tuning));
+    let close = TrenchPos::new(20.0, 0.0, 3050.0);
+    let intent = sim.hear(ping_from(close, 30.0, sim.time()));
+    assert!(!intent.actions.strike);
+    assert!(sim.brain.is_wary(), "{:?}", sim.brain.state());
+    assert!(!sim.brain.state().engaged());
+    assert!(!sim.brain.owes_warning(&sim.tuning));
+    assert!(!sim.brain.will_strike(&sim.tuning));
+    for _ in 0..60 {
+        let heard = hum_from(close, sim.time());
+        let intent = sim.step(&[heard], Touch::Contact);
+        assert!(!intent.actions.strike);
+        assert_ne!(sim.brain.state(), BrainState::Attack);
+    }
+    // Without the rule the same sound and touch are a strike.
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        warn_before_strike_m: None,
+        ..warns_first()
+    };
+    sim.hear(ping_from(close, 30.0, sim.time()));
+    assert!(sim.brain.will_strike(&sim.tuning));
+    sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+}
+
+/// Q316: a sub still beside it when the least warning time is up stays
+/// warned, up to `warning_max_s`; a sub that stayed that long is struck
+/// next without another warning.
+#[test]
+fn the_warning_holds_while_the_sub_stays_close() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = warns_first();
+    let close = TrenchPos::new(20.0, 0.0, 3050.0);
+    sim.hear(ping_from(close, 30.0, sim.time()));
+    assert!(sim.brain.is_wary());
+    // A hum each second from the same water, past the least time.
+    for _ in 0..15 {
+        let heard = hum_from(close, sim.time());
+        sim.step(&[heard], Touch::None);
+        sim.run(1.0);
+    }
+    assert!(sim.brain.is_wary(), "15 s in, the sub beside it");
+    for _ in 0..16 {
+        let heard = hum_from(close, sim.time());
+        sim.step(&[heard], Touch::None);
+        sim.run(1.0);
+    }
+    assert!(!sim.brain.is_wary(), "past warning_max_s");
+    assert!(!sim.brain.owes_warning(&sim.tuning), "it stayed: warned");
+    sim.hear(ping_from(close, 30.0, sim.time()));
+    assert!(sim.brain.state().engaged());
+    sim.step(&[], Touch::Contact);
+    assert_eq!(sim.brain.state(), BrainState::Attack);
+}
+
+/// Q316: once the least time is up, a sub it places beyond
+/// `warning_release_m` ends the warning, and having done as it was told it
+/// is owed a fresh warning before any strike.
+#[test]
+fn a_sub_that_leaves_is_warned_again_first() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = warns_first();
+    sim.hear(ping_from(
+        TrenchPos::new(20.0, 0.0, 3050.0),
+        30.0,
+        sim.time(),
+    ));
+    assert!(sim.brain.is_wary());
+    let gone = TrenchPos::new(60.0, 0.0, 3050.0);
+    sim.step(&[hum_from(gone, sim.time())], Touch::None);
+    sim.run(5.0);
+    assert!(sim.brain.is_wary(), "not before the least time");
+    sim.run(5.5);
+    assert!(!sim.brain.is_wary(), "out of reach after the least time");
+    assert!(sim.brain.owes_warning(&sim.tuning));
+    assert!(!sim.brain.will_strike(&sim.tuning));
+}
+
+/// Q316: after a strike, too, the warning lasts until the sub is out of
+/// reach; and a strike counts as a warning given.
+#[test]
+fn after_a_strike_the_warning_holds_until_the_sub_is_clear() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        warn_before_strike_m: None,
+        ..warns_first()
+    };
+    let close = TrenchPos::new(5.0, 0.0, 3050.0);
+    sim.hear(ping_from(close, 30.0, sim.time()));
+    sim.step(&[], Touch::Contact);
+    release_after_strike(&mut sim);
+    assert!(sim.brain.is_wary());
+    sim.step(&[hum_from(close, sim.time())], Touch::None);
+    sim.run(12.0);
+    assert!(sim.brain.is_wary(), "past the least time, still close");
+    let gone = TrenchPos::new(70.0, 0.0, 3050.0);
+    sim.step(&[hum_from(gone, sim.time())], Touch::None);
+    // Judged at the start of the next tick.
+    sim.step(&[], Touch::None);
+    assert!(!sim.brain.is_wary());
+}
+
+/// Q316: wary, it still goes after a lure (a decoy's clicks) of the sub's,
+/// but strikes nothing; without the lure list the same click is ignored.
+#[test]
+fn a_wary_striker_follows_a_lure_but_does_not_bite() {
+    let click_at = TrenchPos::new(30.0, 10.0, 3050.0);
+    let run = |lures: Vec<EmissionKind>| {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        sim.tuning = BrainTuning {
+            lures,
+            ..warns_first()
+        };
+        sim.hear(ping_from(
+            TrenchPos::new(20.0, 0.0, 3050.0),
+            30.0,
+            sim.time(),
+        ));
+        assert!(sim.brain.is_wary());
+        let click = Heard {
+            emission_kind: EmissionKind::ClatterClick,
+            ..ping_from(click_at, 30.0, sim.time())
+        };
+        for _ in 0..3 {
+            sim.step(
+                &[Heard {
+                    t_arrival_s: sim.time(),
+                    ..click
+                }],
+                Touch::None,
+            );
+        }
+        for _ in 0..30 {
+            let intent = sim.step(&[], Touch::Contact);
+            assert!(!intent.actions.strike);
+        }
+        assert!(sim.brain.is_wary());
+        sim.brain.state().engaged()
+    };
+    assert!(run(vec![EmissionKind::ClatterClick]), "led off by the lure");
+    assert!(!run(Vec::new()), "no lure: ignored");
+}
+
+#[test]
+fn the_warning_rules_validate() {
+    let ok = warns_first();
+    ok.validate().expect("valid");
+    let bad = [
+        BrainTuning {
+            warning_max_s: 5.0,
+            ..warns_first()
+        },
+        BrainTuning {
+            warning_release_m: Some(0.0),
+            ..warns_first()
+        },
+        BrainTuning {
+            warn_before_strike_m: Some(f32::NAN),
+            ..warns_first()
+        },
+        BrainTuning {
+            warning_memory_s: 0.0,
+            ..warns_first()
+        },
+    ];
+    for t in bad {
+        assert!(t.validate().is_err(), "{t:?}");
+    }
 }
 
 /// Wary of the sub, it still hunts its prey.
@@ -1012,6 +1209,8 @@ fn campaign_contact_memory_gets_less_forgiving_not_more() {
         for (sector, strike) in expected.into_iter().enumerate() {
             let mut sim = Sim::new(Territory::home(home()), home());
             sim.tuning = fauna.listener_brain(sector as u32).into_owned();
+            // As if it had warned already (Q316): only the hull's memory counts.
+            sim.tuning.warn_before_strike_m = None;
             let at = TrenchPos::new(5.0, 0.0, 3050.0);
             sim.hear(ping_from(at, 30.0, sim.time()));
             sim.run(silence_s);

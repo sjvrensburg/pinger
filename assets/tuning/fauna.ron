@@ -131,6 +131,20 @@
             post_strike_warning_s: 25.0,
             // ... unless the intruder pings: a ping it hears ends the warning.
             ping_ends_warning: true,
+            // Out of reach, not out of time (Q316, user decision 2026-12-22):
+            // after that minimum the warning holds until its estimate of the
+            // sub is farther than this (a 30 m body: well clear of it), or
+            // warning_max_s has passed with the sub still close.
+            warning_release_m: Some(45.0),
+            warning_max_s: 60.0,
+            // Knock first (Q316): hunting the sub, it warns instead of closing
+            // in once it places the sub this close, unless it warned within
+            // warning_memory_s and the sub stayed. No bite comes unwarned.
+            warn_before_strike_m: Some(35.0),
+            warning_memory_s: 150.0,
+            // Wary, it still goes after a decoy's clicks (Q316): a charge
+            // thrown after a knock leads it off. It strikes nothing meanwhile.
+            lures: [ClatterClick],
             // Silent is rock (Q244): a touch strikes only if it heard the
             // sub within this many seconds. A sub that went dark in time is
             // nosed past, not bitten. None: every touch strikes.
@@ -229,7 +243,7 @@
     // `listener` section above is sector 0's (and the test sector's). Entry i
     // is for sector index i + 1; the last holds from there on. Each replaces
     // the two `listener.brain` fields of the same name: how long a silent
-    // hull takes to be rock to it, and how long it warns after a strike.
+    // hull takes to be rock to it, and the least it warns after a strike.
     // Empty: one Listener throughout.
     // P6-13: a longer contact memory is less forgiving of late silence.
     listener_later_sectors: [

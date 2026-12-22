@@ -30,7 +30,7 @@ mod ai_scenario;
 use ai_scenario::*;
 use pinger::ai::creature::{clear_goal, obstruction};
 use pinger::ai::{CreatureTuning, SpawnPoint, Species};
-use pinger::tuning::Tuned;
+use pinger::tuning::{Tunable, Tuned};
 use pinger_agent_protocol::{PilotAction, PingKind};
 use pinger_core::{Band, EmissionKind, TrenchPos};
 use pinger_fauna::{Brain, BrainState, FaunaTuning, Heard};
@@ -143,6 +143,7 @@ fn a_listener_investigates_the_ping_not_the_sub_then_resumes_patrol() {
     let ping_at = TrenchPos::new(b.x - 25.0, b.y - 20.0, b.z + 10.0);
     assert!(obstruction(field, ping_at, tuning.listener.extent()).is_none());
     let mut s = Scenario::new_with(3, &tuning, dark());
+    no_knock(&mut s);
     assert!(matches!(
         s.creature(1).brain.state(),
         BrainState::Patrol { .. }
@@ -300,6 +301,7 @@ fn q64_an_investigation_of_a_sound_in_rock_beside_the_chimney_ends() {
         "too deep in rock for the shortcut to bring it out"
     );
     let mut s = Scenario::new_with(1, &tuning, dark());
+    no_knock(&mut s);
     // A test of where the body can go, not of how much it takes to stir
     // the Listener: one heard flood must start the investigation, so pin
     // the investigate threshold P3-06 had (the shipped 0.4 is Q223).
@@ -359,4 +361,16 @@ fn q64_an_investigation_of_a_sound_in_rock_beside_the_chimney_ends() {
     let p = s.creature(1).body.pos;
     assert!(dist(p, home) <= brain.arrive_radius_m, "home: {p:?}");
     assert!(p.z < 3095.0, "out of the chimney: {p:?}");
+}
+
+/// A Listener that does not knock first (Q316): these scenarios are about
+/// where an investigation goes, and a sound within its knocking distance
+/// would otherwise end in a knock instead of a look. Put in force through
+/// the tunables, so a recording carries it.
+fn no_knock(s: &mut Scenario) {
+    let w = s.app.world_mut();
+    let mut fauna = w.resource::<Tuned<FaunaTuning>>().0.clone();
+    fauna.listener.brain.warn_before_strike_m = None;
+    let text = ron::to_string(&fauna).expect("RON");
+    pinger::tuning::apply_tunable_text(w, FaunaTuning::NAME, &text).expect("fauna");
 }
