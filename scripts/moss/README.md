@@ -47,3 +47,7 @@ and clips.
 
 Q319 (after vs-03): `render-q319.py` writes the Listener's warning with its new words ("go quiet, follow your last
 leg, ping when you're clear") to `out/moss-q319/`; `render-q319-clips.sh` renders its clip and bakes take and clip.
+
+Q321 and Q323 (2026-12-22): `render-q321.py` writes Moss's three story openers (`story_1`..`3`) and `render-q323.py`
+his four teaching lines (`teach_*`) to `out/moss-q321/` and `out/moss-q323/`; `render-q321-clips.sh` and
+`render-q323-clips.sh` render their clips and bake. The *Tern*'s last recorder is made by `scripts/story/render-tern-last.py`.

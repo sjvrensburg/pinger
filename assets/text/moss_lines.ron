@@ -30,11 +30,16 @@
 // trigger (Q295: this line or another of its variants). Of a trigger's
 // variants the one said longest ago goes first.
 // campaign_sector: said only on a campaign dive in that sector, counted from 0 (Q321).
+// until_sector: said only on a campaign dive in a sector up to this one (Q323).
+// NearLayer: within near_layer_m of a layer before the dive's first crossing;
+// ListenerHeard: the Listener's movement heard (Q323).
 (
     strike_after_warning_s: 40,
     // Q307: a warning from above counts from this level on, dB (92 dB: about 25 m of open water).
     warning_near_db: 92,
     pending_max_s: 6,
+    // Q323: the layer line fires this close to a layer, metres.
+    near_layer_m: 15,
     // The voice on the cabin speaker (hull bus), dB.
     voice_db: 4,
     // Q285: the half-air line, and the no-headway nudge.
@@ -121,6 +126,51 @@
             text: "THIS IS WHERE HANNE WENT QUIET. HER LAST RECORDER'S DOWN THERE. BRING IT HOME.",
             ms: 5391,
             frames: 53,
+            priority: 2,
+            once_per_dive: true,
+        ),
+        // What the game does not explain (Q323), taught once a dive in the first
+        // campaign dives (until_sector): the scope and the decoys in the first,
+        // the layer and the sub's own hum in the first two.
+        (
+            id: "teach_scope",
+            trigger: DiveStart,
+            after_s: 25,
+            until_sector: Some(0),
+            text: "THE GREEN IS YOUR ECHO OFF THE WALLS, AT YOUR DEPTH. IT FADES. PING AGAIN TO SEE AGAIN.",
+            ms: 5724,
+            frames: 56,
+            priority: 1,
+            once_per_dive: true,
+        ),
+        (
+            id: "teach_decoy",
+            trigger: DiveStart,
+            after_s: 75,
+            until_sector: Some(0),
+            text: "YOU CARRY THREE DECOYS. THROW ONE WELL AWAY FROM YOU. IT SINKS, THEN CLICKS.",
+            ms: 5496,
+            frames: 55,
+            priority: 1,
+            once_per_dive: true,
+        ),
+        (
+            id: "teach_layer",
+            trigger: NearLayer,
+            until_sector: Some(1),
+            text: "THERE'S A WARM LAYER CLOSE. IT MUFFLES SOUND, BOTH WAYS. YOU'LL LOSE ME AS YOU CROSS.",
+            ms: 5385,
+            frames: 53,
+            priority: 1,
+            once_per_dive: true,
+        ),
+        (
+            id: "teach_scrubber",
+            trigger: ListenerHeard,
+            until_sector: Some(1),
+            text: "HEAR THAT? SOMETHING BIG. YOUR SCRUBBER AND THRUSTERS HUM. IF IT COMES CLOSER, SWITCH THEM OFF.",
+            ms: 6266,
+            frames: 61,
             priority: 2,
             once_per_dive: true,
         ),

@@ -142,6 +142,11 @@ pub enum MossTrigger {
     Extract,
     /// A hard hit knocked out a system (a fault lamp lit).
     Knock,
+    /// Q323: the sub is within `near_layer_m` of a thermocline, before its
+    /// first crossing of the dive (a state: said as soon as it can be).
+    NearLayer,
+    /// Q323: the Listener's movement (`listener.presence`) was heard.
+    ListenerHeard,
 }
 
 /// How things stand when a line is said (Q295): from the hull gauge, see
@@ -175,6 +180,10 @@ pub struct MossLine {
     /// `priority` than the generic line of its trigger, it replaces it.
     #[serde(default)]
     pub campaign_sector: Option<u32>,
+    /// Said only on a campaign dive in a sector up to this one, counted
+    /// from 0 (Q323: what the first dives teach); `None`: on any dive.
+    #[serde(default)]
+    pub until_sector: Option<u32>,
     /// What he says (the subtitle and the transcript).
     pub text: String,
     /// The take's length, milliseconds (how long the line holds the link).
@@ -249,6 +258,9 @@ pub struct MossLines {
     /// point at.
     #[serde(default = "default_amber_min_cells")]
     pub amber_min_cells: u32,
+    /// Q323: `NearLayer` fires within this many metres of a thermocline.
+    #[serde(default = "default_near_layer_m")]
+    pub near_layer_m: u32,
     /// The lines.
     pub lines: Vec<MossLine>,
     /// Silent idle loops between lines (Q287; presentation only).
@@ -322,6 +334,10 @@ fn default_amber_reach_m() -> u32 {
 
 fn default_amber_min_cells() -> u32 {
     12
+}
+
+fn default_near_layer_m() -> u32 {
+    15
 }
 
 fn default_tense_hull_pct() -> u32 {
@@ -432,6 +448,10 @@ pub struct MossInputs {
     /// The campaign sector of this dive, counted from 0 (`None`: not a
     /// campaign dive).
     pub campaign_sector: Option<u32>,
+    /// Within `near_layer_m` of a thermocline, none crossed yet this dive.
+    pub near_layer: bool,
+    /// A `listener.presence` cue started this tick.
+    pub listener_heard: bool,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -602,6 +622,8 @@ impl MossComms {
             MossTrigger::AmberLines => inp.amber_lit,
             MossTrigger::Extract => extract,
             MossTrigger::Knock => knock,
+            MossTrigger::NearLayer => inp.near_layer,
+            MossTrigger::ListenerHeard => inp.listener_heard,
         };
         // The highest-priority line that fired and may be said. Ties: the
         // first, but of one trigger's variants the one said longest ago
@@ -613,6 +635,8 @@ impl MossComms {
                 && l.mood.is_none_or(|m| m == mood)
                 && l.campaign_sector
                     .is_none_or(|c| inp.campaign_sector == Some(c))
+                && l.until_sector
+                    .is_none_or(|u| inp.campaign_sector.is_some_and(|c| c <= u))
                 && relevant(l.trigger, &inp)
                 && self.allowed(i, l, tick, lines)
                 && best.is_none_or(|b| {
@@ -748,6 +772,7 @@ fn routine(trigger: MossTrigger) -> bool {
             | MossTrigger::LinkBack
             | MossTrigger::AirHalf
             | MossTrigger::AmberLines
+            | MossTrigger::NearLayer
             | MossTrigger::NoProgress
             | MossTrigger::NoProgressHigh
             | MossTrigger::NoProgressLow
@@ -780,10 +805,14 @@ pub(super) fn derive_moss(
     impacts: Res<ImpactObservation>,
     hearing: Option<Res<HearingState>>,
     recorders: Option<Res<RecorderState>>,
-    (hud, guidance, campaign): (
+    (hud, guidance, campaign, layers): (
         Option<Res<HudState>>,
         Option<Res<Guidance>>,
         Option<Res<crate::campaign::Campaign>>,
+        (
+            Option<Res<crate::trench::CurrentSector>>,
+            Option<Res<super::thermocline::ThermoclineObservation>>,
+        ),
     ),
     guidance_tuning: Res<Tuned<super::guidance::GuidanceTuning>>,
     (wave, pings, phosphor, ping_tuning): (
@@ -877,6 +906,16 @@ pub(super) fn derive_moss(
             .as_deref()
             .and_then(crate::campaign::Campaign::diving)
             .map(|r| r.sector),
+        // The fathometer shows the layers, the gauge the depth: fair.
+        near_layer: match (hud.as_deref(), layers.0.as_deref(), layers.1.as_deref()) {
+            (Some(h), Some(sector), Some(crossed)) if crossed.count == 0 => sector
+                .volume
+                .thermoclines()
+                .iter()
+                .any(|l| (l.depth_m - h.depth_m).abs() <= lines.near_layer_m as f32),
+            _ => false,
+        },
+        listener_heard: started("listener.presence").next().is_some(),
     };
     moss.step(t, inp, lines);
 }
@@ -1244,6 +1283,8 @@ mod tests {
                     said.push(s.id.clone());
                 }
             }
+            // The opening, not what the first dives teach later (Q323).
+            said.retain(|id| !id.starts_with("teach_"));
             said
         };
         assert_eq!(opening(None), vec!["dive_start".to_string()]);
@@ -1264,6 +1305,44 @@ mod tests {
         assert_eq!(story.len(), 3, "a line of its own for each sector");
         // Past the last sector (none written): the generic line.
         assert_eq!(opening(Some(9)), vec!["dive_start".to_string()]);
+    }
+
+    /// Q323: the teaching lines, each in its sectors only: the scope and
+    /// the decoys on the first campaign dive, the layer and the sub's hum
+    /// on the first two; never on a dive outside a campaign.
+    #[test]
+    fn the_first_dives_teach_and_the_later_ones_do_not() {
+        let l = lines();
+        let said = |sector: Option<u32>, near_layer: bool, listener: bool| {
+            let mut m = MossComms::new(0);
+            let mut out = Vec::new();
+            for t in 0..120 * HZ {
+                let inp = MossInputs {
+                    campaign_sector: sector,
+                    near_layer: near_layer && t > 100 * HZ,
+                    listener_heard: listener && t == 110 * HZ,
+                    threat_heard: listener && t >= 110 * HZ,
+                    ..up()
+                };
+                if let Some(s) = m.step(t, inp, &l) {
+                    out.push(s.id.clone());
+                }
+            }
+            out.retain(|id| id.starts_with("teach_"));
+            out
+        };
+        assert_eq!(
+            said(Some(0), true, false),
+            ["teach_scope", "teach_decoy", "teach_layer"]
+        );
+        assert_eq!(
+            said(Some(0), false, true),
+            ["teach_scope", "teach_decoy", "teach_scrubber"]
+        );
+        assert_eq!(said(Some(1), true, false), ["teach_layer"]);
+        assert_eq!(said(Some(1), false, true), ["teach_scrubber"]);
+        assert!(said(Some(2), true, true).is_empty());
+        assert!(said(None, true, true).is_empty(), "not outside a campaign");
     }
 
     #[test]
