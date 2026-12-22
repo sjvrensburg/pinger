@@ -119,6 +119,9 @@ pub struct FaunaTuning {
     /// `i + 1`, and the last holds from there on. Empty: one Listener for
     /// the whole campaign.
     pub listener_later_sectors: Vec<ListenerTier>,
+    /// Q322: in the first generated sector of a campaign (not the test
+    /// sector) the Listener is heard, never met (`keeps_distance`).
+    pub listener_first_sector_keeps_distance: bool,
 }
 
 /// What changes about the Listener in a later sector (Q246). Both fields
@@ -265,6 +268,8 @@ impl Default for FaunaTuning {
                     post_strike_warning_s: 18.0,
                 },
             ],
+            // Q322 (user, 2026-12-22): the first dive hears it, far off.
+            listener_first_sector_keeps_distance: true,
         }
     }
 }
@@ -303,6 +308,26 @@ impl FaunaTuning {
         match self.listener_tier(sector_index) {
             Some(tier) => Cow::Owned(tier.apply(&self.listener.brain)),
             None => Cow::Borrowed(&self.listener.brain),
+        }
+    }
+
+    /// The Listener's brain constants in a sector: `sector_index`, and
+    /// whether it is a campaign's first generated sector (Q322: there,
+    /// with `listener_first_sector_keeps_distance`, heard, never met; the
+    /// test sector, also index 0, keeps the Listener as written).
+    pub fn listener_brain_in(
+        &self,
+        sector_index: u32,
+        first_generated: bool,
+    ) -> Cow<'_, BrainTuning> {
+        let brain = self.listener_brain(sector_index);
+        if first_generated && self.listener_first_sector_keeps_distance {
+            Cow::Owned(BrainTuning {
+                keeps_distance: true,
+                ..brain.into_owned()
+            })
+        } else {
+            brain
         }
     }
 }
@@ -349,5 +374,22 @@ mod tests {
         t.listener_later_sectors[0].post_strike_warning_s = 10.0;
         t.validate().expect("every touch strikes is allowed");
         assert_eq!(t.listener_brain(1).contact_needs_sound_within_s, None);
+    }
+
+    /// Q322: only the first generated sector's Listener keeps its distance;
+    /// the test sector (index 0 too) and later sectors keep theirs.
+    #[test]
+    fn the_first_generated_sector_hears_it_and_no_other() {
+        let t = FaunaTuning::default();
+        assert!(t.listener_brain_in(0, true).keeps_distance);
+        assert_eq!(&*t.listener_brain_in(0, false), &t.listener.brain);
+        for index in 1..=3 {
+            assert!(!t.listener_brain_in(index, false).keeps_distance);
+        }
+        let off = FaunaTuning {
+            listener_first_sector_keeps_distance: false,
+            ..FaunaTuning::default()
+        };
+        assert!(!off.listener_brain_in(0, true).keeps_distance);
     }
 }

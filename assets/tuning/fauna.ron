@@ -261,4 +261,9 @@
         (contact_needs_sound_within_s: Some(4.0), post_strike_warning_s: 21.0),
         (contact_needs_sound_within_s: Some(5.0), post_strike_warning_s: 18.0),
     ],
+    // Heard, never met (Q322, user decision 2026-12-22): in a campaign's first
+    // generated sector (not the test sector) the Listener never comes for the
+    // sub. Hearing it, it warns from where it is, at most once per
+    // listener.brain.warning_memory_s: the knock, far off, before it counts.
+    listener_first_sector_keeps_distance: true,
 )

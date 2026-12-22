@@ -458,18 +458,28 @@ pub fn set_creature_tuning(world: &mut World, tuning: &CreatureTuning) -> Result
     apply_tunable_text(world, CreatureTuning::NAME, &text)
 }
 
-/// The brain constants of `species` in sector `sector_index` of a campaign:
-/// the Listener's change with progress (`fauna.ron`
-/// `listener_later_sectors`, Q246).
-pub fn brain_tuning(
-    fauna: &FaunaTuning,
+/// The brain constants of `species` in the dive's sector (`layout`): the
+/// Listener's change with progress (`fauna.ron` `listener_later_sectors`,
+/// Q246), and in a first generated sector heard, never met (Q322).
+pub fn brain_tuning<'a>(
+    fauna: &'a FaunaTuning,
     species: Species,
-    sector_index: u32,
-) -> Cow<'_, BrainTuning> {
+    layout: Option<&SectorLayout>,
+) -> Cow<'a, BrainTuning> {
     match species {
         Species::Latcher => Cow::Borrowed(&fauna.latcher.brain),
-        Species::Listener => fauna.listener_brain(sector_index),
+        Species::Listener => {
+            fauna.listener_brain_in(sector_index(layout), first_generated_sector(layout))
+        }
     }
+}
+
+/// The dive is in a generated sector of index 0: a campaign's first (not
+/// the test sector).
+pub fn first_generated_sector(layout: Option<&SectorLayout>) -> bool {
+    layout.is_some_and(|l| {
+        l.source.sector_index() == 0 && l.source != crate::trench::SectorSource::Test
+    })
 }
 
 /// The sector index of the dive under way (no sector: 0).
@@ -850,11 +860,9 @@ pub fn think(
         default_listener: &ledger_t.default_listener,
     };
     let (arrivals, heard) = &mut *scratch;
-    let index = sector_index(layout.as_deref());
-
     for mut c in in_id_order(creatures.iter_mut()) {
         let species = species_tuning(&fauna, c.species);
-        let brain_t = brain_tuning(&fauna, c.species, index);
+        let brain_t = brain_tuning(&fauna, c.species, layout.as_deref());
         let body_t = *tuning.body(c.species);
         let c = &mut *c;
         let (id, kind_of) = (c.id, c.species);

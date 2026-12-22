@@ -98,6 +98,11 @@
 //! `impatient_chance`, a warning may end at its least time with the sub
 //! still close. All from the creature's seeded stream.
 //!
+//! **Heard, never met** (Q322): with `keeps_distance` the sub's sounds
+//! never draw it and its hull is never struck. Hearing the sub it warns
+//! from where it is, at most once per `warning_memory_s`: the first
+//! sector's Listener, a sound far off before it counts.
+//!
 //! **Warn first** (Q316): with `warn_before_strike_m`, a striker that has not
 //! warned the sub within `warning_memory_s` *owes* it a warning. Engaged on
 //! the sub and owing one, it warns instead of closing in once its estimate
@@ -407,6 +412,11 @@ pub struct BrainTuning {
     /// Strike mode (Q317): the chance that a warning is impatient and ends
     /// at its least time even with the sub still close. `[0, 1]`.
     pub impatient_chance: f32,
+    /// Strike mode (Q322): heard, never met. The sub's sounds never draw
+    /// it and its hull is never struck; hearing the sub, it warns from
+    /// where it is instead, at most once per `warning_memory_s` (a
+    /// `post_strike_warning_s` > 0 is needed for the call).
+    pub keeps_distance: bool,
     /// A touch counts as `Contact` only if the sub was heard within this
     /// many seconds (Q244): what has made no sound for longer is rock to
     /// the creature, and it noses past. `None`: every touch counts.
@@ -466,6 +476,7 @@ impl Default for BrainTuning {
             lures: Vec::new(),
             warning_jitter: 0.0,
             impatient_chance: 0.0,
+            keeps_distance: false,
             contact_needs_sound_within_s: None,
             linger_s: 6.0,
             linger_jitter: 0.25,
@@ -806,7 +817,11 @@ impl CreatureBrain {
     /// not wary, owing no warning, and the hull not rock to it. The game's
     /// contact test asks before it hits.
     pub fn will_strike(&self, t: &BrainTuning) -> bool {
-        self.state.engaged() && !self.is_wary() && !self.owes_warning(t) && !self.hull_is_rock(t)
+        !t.keeps_distance
+            && self.state.engaged()
+            && !self.is_wary()
+            && !self.owes_warning(t)
+            && !self.hull_is_rock(t)
     }
 
     /// Start a warning of the sub (after a strike, or instead of one):
@@ -1058,10 +1073,20 @@ impl Brain for CreatureBrain {
                 self.warning_s = None;
                 wary = false;
             }
-            if wary
-                && Quarry::of(heard, t) == Quarry::Sub
-                && !t.lures.contains(&heard.emission_kind)
+            // Heard, never met (Q322): it warns from where it is, and the
+            // sub's sounds go no further.
+            let of_sub =
+                Quarry::of(heard, t) == Quarry::Sub && !t.lures.contains(&heard.emission_kind);
+            if of_sub
+                && t.keeps_distance
+                && !wary
+                && self.since_warned_s.is_none_or(|s| s > t.warning_memory_s)
+                && t.post_strike_warning_s > 0.0
             {
+                self.begin_warning(t, rng);
+                wary = true;
+            }
+            if of_sub && (wary || t.keeps_distance) {
                 self.memory
                     .set_interest(Quarry::Sub, t.post_strike_interest);
                 continue;
@@ -1099,7 +1124,7 @@ impl Brain for CreatureBrain {
         // 2. Touch.
         match inputs.touch {
             // Wary: it knows the hull is not food and gives it room.
-            Touch::Contact if wary => {}
+            Touch::Contact if wary || t.keeps_distance => {}
             // A hull that has been silent this long is rock to it (Q244).
             Touch::Contact if self.hull_is_rock(t) => {}
             // Owing a warning (Q316): the game does not hit; nor does it.

@@ -149,9 +149,9 @@ use pinger_vessel::{MotionTuning, NoiseTuning};
 use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
+use crate::ai::brain_tuning;
 use crate::ai::creature::{Creature, Species};
 use crate::ai::prey::Prey;
-use crate::ai::{brain_tuning, sector_index};
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
 use crate::perception::{EchoSurface, Fathometer, FathometerTuning, PerceptionSystems};
@@ -1195,11 +1195,8 @@ fn listener_contact(
         // the sub a warning (Q316). Nor a hull that has been silent long
         // enough to be rock to it (Q244).
         if creature.as_ref().is_some_and(|c| {
-            !c.brain.will_strike(&brain_tuning(
-                &fauna,
-                c.species,
-                sector_index(layout.as_deref()),
-            ))
+            !c.brain
+                .will_strike(&brain_tuning(&fauna, c.species, layout.as_deref()))
         }) {
             continue;
         }

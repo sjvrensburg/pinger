@@ -913,6 +913,41 @@ fn moss_names_a_near_warning_from_above() {
         .expect("Moss names the warning");
 }
 
+/// Q322: in a campaign's first generated sector the Listener is heard,
+/// never met. The `loud` sub that is knocked at and then bitten in the test
+/// sector (above) hears the knock here, again later, and is never bitten.
+#[test]
+fn in_the_first_sector_it_is_heard_and_never_met() {
+    let mut s = loud(8, &near_spawn());
+    s.app
+        .world_mut()
+        .resource_mut::<pinger::trench::SectorLayout>()
+        .source = pinger::trench::SectorSource::Generated {
+        campaign: pinger_core::Seed(8),
+        index: 0,
+        attempt: 0,
+    };
+    s.run_until(warned, 150 * HZ).expect("the knock is heard");
+    let mut calls = 1;
+    let mut was = true;
+    for _ in 0..240 {
+        s.step(HZ);
+        let now = warned(&s);
+        if now && !was {
+            calls += 1;
+        }
+        was = now;
+        let b = &s.creature(1).brain;
+        assert!(
+            !(b.state().engaged() && b.memory().quarry == pinger_fauna::Quarry::Sub),
+            "it came for the sub: {:?}",
+            b.state()
+        );
+    }
+    assert!(s.contacts().is_empty(), "never bitten");
+    assert!(calls >= 2, "it warns again later: {calls} calls");
+}
+
 /// The Listener's ping grace (Q318), seconds, as shipped.
 fn ping_grace_s(s: &Scenario) -> f32 {
     s.app

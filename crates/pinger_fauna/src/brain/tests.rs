@@ -1494,3 +1494,44 @@ fn the_shipped_listener_stays_wary_after_a_strike() {
         );
     }
 }
+
+/// Q322: heard, never met. Hearing the sub, it warns from where it is and
+/// does not come; a touch strikes nothing; it warns again only after
+/// `warning_memory_s`.
+#[test]
+fn a_listener_that_keeps_its_distance_warns_and_never_comes() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        keeps_distance: true,
+        ..warns_first()
+    };
+    let at = TrenchPos::new(30.0, 0.0, 3050.0);
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    assert!(sim.brain.is_wary(), "it warns at once");
+    assert!(!sim.brain.state().engaged(), "{:?}", sim.brain.state());
+    // Loud and close, a ping and a touch: nothing.
+    for _ in 0..(60.0 * 60.0) as u32 {
+        let heard = ping_from(at, 30.0, sim.time());
+        sim.step(&[heard], Touch::Contact);
+        assert_ne!(sim.brain.state(), BrainState::Attack);
+        assert!(!sim.brain.state().engaged(), "{:?}", sim.brain.state());
+        assert!(!sim.brain.will_strike(&sim.tuning));
+    }
+    // It warns again, but never sooner than warning_memory_s after the last.
+    let memory = sim.tuning.warning_memory_s as f64;
+    let mut starts = vec![0.0];
+    let mut was = sim.brain.is_wary();
+    for _ in 0..(250.0 * 60.0) as u32 {
+        let heard = hum_from(at, sim.time());
+        sim.step(&[heard], Touch::None);
+        if sim.brain.is_wary() && !was {
+            starts.push(sim.time());
+        }
+        was = sim.brain.is_wary();
+    }
+    assert!(starts.len() >= 3, "{starts:?}");
+    for w in starts.windows(2) {
+        let gap = w[1] - w[0];
+        assert!(gap > memory - 0.01 && gap < memory + 2.0, "{starts:?}");
+    }
+}
