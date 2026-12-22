@@ -83,7 +83,9 @@
 //! track (it knows where the intruder is) but raise no interest and start no
 //! investigation or hunt, and touching the hull is no Contact. Prey are
 //! hunted all the while, and so are `lures` (a decoy's clicks, Q316). With `ping_ends_warning`, an active ping it hears
-//! ends the warning at once: the intruder answered back. Otherwise it lasts
+//! ends the warning at once: the intruder answered back (except within
+//! `ping_grace_s` of its start, Q318: a ping already sent, or sent before
+//! the knock was heard, is no answer). Otherwise it lasts
 //! `post_strike_warning_s`, and with `warning_release_m` (Q316) longer: until
 //! its estimate of the sub is farther than that (the intruder left), or
 //! `warning_max_s` in all. After it, what it still hears of the sub counts as
@@ -371,6 +373,11 @@ pub struct BrainTuning {
     /// Strike mode: hearing one of the sub's active pings while wary ends
     /// the warning at once (and counts as any heard sound).
     pub ping_ends_warning: bool,
+    /// Strike mode, with `ping_ends_warning` (Q318): for this many seconds
+    /// from a warning's start, a ping does not end it: a ping already on
+    /// its way, or sent before the pilot can have heard the knock, is not
+    /// answering back. `>= 0`; 0: none.
+    pub ping_grace_s: f32,
     /// Strike mode (Q316): with this, a warning outlasts
     /// `post_strike_warning_s` until the creature's estimate of the sub is
     /// farther than this many metres (or `warning_max_s` has passed), so a
@@ -451,6 +458,7 @@ impl Default for BrainTuning {
             post_strike_interest: 0.0,
             post_strike_warning_s: 0.0,
             ping_ends_warning: false,
+            ping_grace_s: 0.0,
             warning_release_m: None,
             warning_max_s: 0.0,
             warn_before_strike_m: None,
@@ -538,6 +546,12 @@ impl BrainTuning {
             return Err(format!(
                 "post_strike_warning_s {} must be >= 0 and finite",
                 self.post_strike_warning_s
+            ));
+        }
+        if !(self.ping_grace_s >= 0.0 && self.ping_grace_s.is_finite()) {
+            return Err(format!(
+                "ping_grace_s {} must be >= 0 and finite",
+                self.ping_grace_s
             ));
         }
         for (name, v) in [
@@ -1035,7 +1049,12 @@ impl Brain for CreatureBrain {
                 continue;
             }
             // Wary of the sub: its sounds move the track and nothing else.
-            if wary && t.ping_ends_warning && matches!(heard.emission_kind, EmissionKind::Ping(_)) {
+            // A ping ends it, after the grace (Q318).
+            if wary
+                && t.ping_ends_warning
+                && matches!(heard.emission_kind, EmissionKind::Ping(_))
+                && self.warning_s.is_some_and(|w| w >= t.ping_grace_s)
+            {
                 self.warning_s = None;
                 wary = false;
             }

@@ -131,6 +131,10 @@
             post_strike_warning_s: 25.0,
             // ... unless the intruder pings: a ping it hears ends the warning.
             ping_ends_warning: true,
+            // ... but not in its first seconds (Q318, user decision
+            // 2026-12-22): a ping already sent, or sent before the pilot can
+            // have heard the knock, is no answer.
+            ping_grace_s: 3.0,
             // Out of reach, not out of time (Q316, user decision 2026-12-22):
             // after that minimum the warning holds until its estimate of the
             // sub is farther than this (a 30 m body: well clear of it), or

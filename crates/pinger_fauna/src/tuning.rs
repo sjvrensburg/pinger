@@ -197,6 +197,8 @@ impl Default for FaunaTuning {
                     // Q238 (user, 2026-12-16): territorial, not feeding.
                     post_strike_warning_s: 25.0,
                     ping_ends_warning: true,
+                    // Q318 (user, 2026-12-22): not a ping already sent.
+                    ping_grace_s: 3.0,
                     // Q316 (user, 2026-12-22): the warning holds until the
                     // sub is out of its reach, and comes before the first
                     // bite too.

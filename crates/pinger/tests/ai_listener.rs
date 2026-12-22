@@ -327,7 +327,14 @@ fn careless(seed: u64, creatures: &CreatureTuning) -> Scenario {
 
 #[test]
 fn the_body_and_its_void_follow_the_creature() {
-    let mut s = careless(4, &near_spawn());
+    // Without the knock from the first tick: it may come before the Tick.
+    let mut s = Scenario::new(4, &near_spawn());
+    no_q316(&mut s);
+    s.pilot(idle());
+    s.step(HZ);
+    s.act(ping(PingKind::Sweep));
+    s.step(2 * HZ);
+    s.act(ping(PingKind::Tick));
     let start = s.creature(1).body.pos;
     let (mut voids, mut patches) = (0, 0);
     for _ in 0..12 * HZ {
@@ -679,6 +686,7 @@ fn aftermath_is_heard_between_pauses_and_a_quiet_hull_survives() {
 #[test]
 fn restarting_machinery_during_aftermath_reveals_the_hull_again() {
     let mut s = Scenario::new_with(5, &near_spawn(), dark());
+    no_q316(&mut s);
     s.step(3 * HZ);
     s.act(ping(PingKind::Sweep));
     s.step(2 * HZ);
@@ -905,13 +913,48 @@ fn moss_names_a_near_warning_from_above() {
         .expect("Moss names the warning");
 }
 
-/// Q240 with Q238's ping rule: a ping ends the warning, and the calls.
+/// The Listener's ping grace (Q318), seconds, as shipped.
+fn ping_grace_s(s: &Scenario) -> f32 {
+    s.app
+        .world()
+        .resource::<Tuned<pinger_fauna::FaunaTuning>>()
+        .0
+        .listener
+        .brain
+        .ping_grace_s
+}
+
+/// Q318: a Tick sent the moment the knock comes (before the pilot can have
+/// heard it) is no answer: the warning holds, and nothing bites.
+#[test]
+fn a_ping_sent_as_the_knock_comes_does_not_end_it() {
+    let mut s = loud(8, &near_spawn());
+    s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
+        .expect("a careless sub is warned");
+    let grace = ping_grace_s(&s);
+    assert!(grace >= 2.0, "shipped grace: {grace} s");
+    s.act(ping(PingKind::Tick));
+    s.step(secs(grace - 0.5));
+    let b = &s.creature(1).brain;
+    assert!(b.is_wary(), "the Tick ended the warning: {:?}", b.state());
+    assert!(!b.state().engaged(), "{:?}", b.state());
+    assert!(s.contacts().is_empty());
+}
+
+/// Q240 with Q238's ping rule: a ping ends the warning, and the calls
+/// (after the grace, Q318).
 #[test]
 fn a_ping_ends_the_warning_call() {
     let mut s = loud(8, &near_spawn());
     s.run_until(|s| s.creature(1).brain.is_wary(), 160 * HZ)
         .expect("a careless sub is warned");
     s.run_until(warned, 2 * HZ).expect("the call is heard");
+    let grace = ping_grace_s(&s);
+    s.run_until(
+        |s| s.creature(1).brain.warning_s().is_some_and(|w| w > grace),
+        secs(grace + 1.0),
+    )
+    .expect("past the grace, still wary");
     s.act(ping(PingKind::Tick));
     s.run_until(|s| !s.creature(1).brain.is_wary(), 2 * HZ)
         .expect("the ping ends the warning");

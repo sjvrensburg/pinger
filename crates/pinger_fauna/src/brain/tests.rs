@@ -626,6 +626,33 @@ fn a_ping_ends_the_warning() {
     assert_eq!(sim.brain.state(), BrainState::Attack);
 }
 
+/// Q318: a ping heard within `ping_grace_s` of the warning's start does not
+/// end it (it was on its way already); one heard after the grace does.
+#[test]
+fn a_ping_in_the_first_seconds_of_a_warning_is_no_answer() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning.post_strike_warning_s = 30.0;
+    sim.tuning.ping_ends_warning = true;
+    sim.tuning.ping_grace_s = 3.0;
+    let at = TrenchPos::new(5.0, 0.0, 3050.0);
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    sim.step(&[], Touch::Contact);
+    release_after_strike(&mut sim);
+    assert!(sim.brain.is_wary());
+    // Inside the grace: still wary, and it does not come.
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    assert!(sim.brain.is_wary(), "{:?}", sim.brain.warning_s());
+    assert!(!sim.brain.state().engaged());
+    sim.run(2.5);
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    assert!(sim.brain.is_wary(), "{:?}", sim.brain.warning_s());
+    // After it: the ping is an answer.
+    sim.run(1.0);
+    sim.hear(ping_from(at, 30.0, sim.time()));
+    assert!(!sim.brain.is_wary());
+    assert!(sim.brain.state().engaged());
+}
+
 /// Q316: a striker that warns first, with a release distance.
 fn warns_first() -> BrainTuning {
     BrainTuning {
@@ -894,6 +921,14 @@ fn the_warning_rules_validate() {
         },
         BrainTuning {
             impatient_chance: 1.5,
+            ..warns_first()
+        },
+        BrainTuning {
+            ping_grace_s: -1.0,
+            ..warns_first()
+        },
+        BrainTuning {
+            ping_grace_s: f32::INFINITY,
             ..warns_first()
         },
     ];
@@ -1306,6 +1341,8 @@ fn aftermath_sim(seed: u64) -> Sim {
     let mut sim = Sim::new(Territory::home(home()), home());
     sim.rng = ChaCha8Rng::seed_from_u64(pinger_core::Seed(seed).derive("aftermath-test").0);
     sim.tuning = crate::FaunaTuning::default().listener.brain;
+    // A sub gone silent, not a knock (Q316), loses it here.
+    sim.tuning.warn_before_strike_m = None;
     let sound = TrenchPos::new(25.0, 0.0, 3050.0);
     sim.hear(ping_from(sound, 60.0, sim.time()));
     sim.hear(ping_from(sound, 60.0, sim.time()));
@@ -1423,6 +1460,37 @@ fn aftermath_rejects_invalid_timing_and_motion() {
             }
             .validate()
             .is_err()
+        );
+    }
+}
+
+/// vs-03: with the shipped Listener of a later sector, a sub still beside it
+/// 3 s after a strike is not investigated again (the warning holds).
+#[test]
+fn the_shipped_listener_stays_wary_after_a_strike() {
+    let fauna = crate::FaunaTuning::default();
+    for seed in 0..20 {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        sim.rng = ChaCha8Rng::seed_from_u64(seed);
+        sim.tuning = fauna.listener_brain(1).into_owned();
+        sim.tuning.warn_before_strike_m = None;
+        let close = TrenchPos::new(5.0, 0.0, 3050.0);
+        sim.hear(ping_from(close, 30.0, sim.time()));
+        sim.step(&[], Touch::Contact);
+        release_after_strike(&mut sim);
+        assert!(sim.brain.is_wary(), "seed {seed}");
+        sim.run(3.0);
+        let heard = hum_from(close, sim.time());
+        sim.step(&[heard], Touch::None);
+        assert!(
+            sim.brain.is_wary(),
+            "seed {seed}: {:?}",
+            sim.brain.warning_s()
+        );
+        assert!(
+            !sim.brain.state().engaged(),
+            "seed {seed}: {:?}",
+            sim.brain.state()
         );
     }
 }
