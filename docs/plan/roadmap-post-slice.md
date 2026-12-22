@@ -1,5 +1,9 @@
 # Roadmap after the vertical slice (phases 7–12)
 
+> **Q320 (lead, 2026-12-22): PINGER is a short, complete game of three dives.** Phases 7–11 below are out of
+> scope and kept only as a record of the larger design. What remains is finishing the three-dive game: its story
+> through the recorders and Moss, the open playtest items, and the release work of phase 12.
+
 These phases are deliberately **not** broken into tasks yet. At gate P6-08 the
 project lead turns each phase into a `phase-N-*.md` file with tasks in the
 standard format, adjusted for what the playtest showed. Agents should not

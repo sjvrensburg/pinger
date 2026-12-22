@@ -44,3 +44,6 @@ Q300 and Q304 (the lead's third dive, 2026-12-20): `render-q300-q304.py` writes 
 (`turn_back`), the two reworded air lines (`air_warning`, `air_critical`) and the three whispered "something hit
 you" lines (`struck_1`..`3`) to `out/moss-q300/`; `render-q300-q304-clips.sh` renders their clips and bakes takes
 and clips.
+
+Q319 (after vs-03): `render-q319.py` writes the Listener's warning with its new words ("go quiet, follow your last
+leg, ping when you're clear") to `out/moss-q319/`; `render-q319-clips.sh` renders its clip and bakes take and clip.

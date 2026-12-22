@@ -1,6 +1,6 @@
 # PINGER story: first draft (2026-12-18)
 
-Status: **draft for the project lead's review.** Nothing here is built. The GDD (sections 3 and 8) gives
+Status: **superseded in scope by Q320 (2026-12-22): the game is three dives**; this eight-dive draft is kept as the source the shorter story draws on. Earlier status: draft for the project lead's review. Nothing here is built. The GDD (sections 3 and 8) gives
 the premise and a three-act outline; this note turns them into people, dives and lines that fit the game
 as it now plays: Moss on the comms screen with chart calls (Q255, Q259), recorders and a buoy per contract,
 a territorial Listener (Q238) with its warning call (Q240), Chatterers, Latchers, thermal layers, and a

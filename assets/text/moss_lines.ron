@@ -91,9 +91,9 @@
         (
             id: "listener_warning",
             trigger: ListenerWarning,
-            text: "THAT'S ITS WARNING. BACK AWAY, QUIETLY. DON'T PING.",
-            ms: 4307,
-            frames: 42,
+            text: "THAT'S ITS WARNING. GO QUIET, FOLLOW YOUR LAST LEG. PING WHEN YOU'RE CLEAR.",
+            ms: 4616,
+            frames: 45,
             priority: 3,
             cooldown_s: 60,
         ),
