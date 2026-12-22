@@ -145,6 +145,13 @@
             // Wary, it still goes after a decoy's clicks (Q316): a charge
             // thrown after a knock leads it off. It strikes nothing meanwhile.
             lures: [ClatterClick],
+            // An animal, not a timer (Q317, user decision 2026-12-22): each
+            // warning draws its least time, longest time and release
+            // distance, and each approach its knocking distance, within
+            // +-30 % of the values above; one warning in five is impatient
+            // and ends at its least time with the sub still close.
+            warning_jitter: 0.3,
+            impatient_chance: 0.2,
             // Silent is rock (Q244): a touch strikes only if it heard the
             // sub within this many seconds. A sub that went dark in time is
             // nosed past, not bitten. None: every touch strikes.

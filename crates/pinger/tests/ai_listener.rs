@@ -703,8 +703,8 @@ fn restarting_machinery_during_aftermath_reveals_the_hull_again() {
 
 /// Q238 + Q316: the Listener is territorial, not feeding. It knocks before
 /// its first bite; a sub that stays as loud as before, beside it, is left
-/// alone for the whole warning (`warning_max_s`), then bitten; after the
-/// bite the same again.
+/// alone for the whole warning (however long its draw, Q317), then bitten;
+/// after the bite the same again.
 #[test]
 fn a_sub_that_stays_loud_is_warned_before_each_strike() {
     let mut s = loud(8, &near_spawn());
@@ -719,18 +719,16 @@ fn a_sub_that_stays_loud_is_warned_before_each_strike() {
         .0
         .clone();
     let b = &fauna.listener.brain;
-    assert!(
-        b.warning_max_s >= 40.0,
-        "shipped warning: {} s",
-        b.warning_max_s
-    );
+    // The shortest warning the draws allow (Q317: jitter, impatience).
+    let shortest = b.post_strike_warning_s * (1.0 - b.warning_jitter);
+    assert!(shortest >= 15.0, "shipped warning: {shortest} s");
     // Nothing changes aboard: scrubber, heater and thrusters keep running.
     s.run_until(|s| !s.contacts().is_empty(), 180 * HZ)
         .expect("a sub that stays in its water is bitten");
     let first = s.contacts()[0].tick;
     let waited_s = (first - warned_at) as f32 / HZ as f32;
     assert!(
-        waited_s >= b.warning_max_s,
+        waited_s >= shortest,
         "bitten {waited_s:.1} s after the knock, inside the warning"
     );
     s.run_until(|s| s.contacts().len() > 1, 180 * HZ)
@@ -738,7 +736,7 @@ fn a_sub_that_stays_loud_is_warned_before_each_strike() {
     let gap_s = (s.contacts()[1].tick - first) as f32 / HZ as f32;
     let hold_s = b.attack_hold_s.expect("strike hold");
     assert!(
-        gap_s >= hold_s + b.warning_max_s,
+        gap_s >= hold_s + shortest,
         "the second strike came {gap_s:.1} s after the first, inside the warning"
     );
 }
@@ -759,6 +757,13 @@ fn in_a_later_sector_the_warning_is_shorter() {
             .listener
             .brain
             .warning_release_m = None;
+        // ... and no draws (Q317): the tier's value as written.
+        let mut f = s
+            .app
+            .world_mut()
+            .resource_mut::<Tuned<pinger_fauna::FaunaTuning>>();
+        f.0.listener.brain.warning_jitter = 0.0;
+        f.0.listener.brain.impatient_chance = 0.0;
         let mut layout = s
             .app
             .world_mut()
@@ -980,7 +985,9 @@ fn an_agent_is_told_the_dive_ended() {
 fn deterministic_hashed_and_replays() {
     let go = || {
         let mut s = careless(11, &near_spawn());
-        s.step(25 * HZ);
+        s.run_until(|s| !s.contacts().is_empty(), 150 * HZ)
+            .expect("a careless sub is hit");
+        s.step(2 * HZ);
         s
     };
     let (a, b) = (go(), go());

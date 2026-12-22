@@ -205,6 +205,9 @@ impl Default for FaunaTuning {
                     warn_before_strike_m: Some(35.0),
                     warning_memory_s: 150.0,
                     lures: vec![EmissionKind::ClatterClick],
+                    // Q317 (user, 2026-12-22): an animal, not a timer.
+                    warning_jitter: 0.3,
+                    impatient_chance: 0.2,
                     // Q244: a hull silent this long is rock to it.
                     contact_needs_sound_within_s: Some(3.0),
                     // Q223 (user, 2026-12-14): needs a close or loud sound.

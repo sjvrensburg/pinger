@@ -90,6 +90,12 @@
 //! before, and it strikes again to drive the sub out. A sub that left is
 //! owed a fresh warning before the next strike; one that stayed is not.
 //!
+//! **No two alike** (Q317): with `warning_jitter`, each warning draws its
+//! least time, longest time and release distance, and each approach its
+//! knocking distance, within `± warning_jitter` of the written values; with
+//! `impatient_chance`, a warning may end at its least time with the sub
+//! still close. All from the creature's seeded stream.
+//!
 //! **Warn first** (Q316): with `warn_before_strike_m`, a striker that has not
 //! warned the sub within `warning_memory_s` *owes* it a warning. Engaged on
 //! the sub and owing one, it warns instead of closing in once its estimate
@@ -386,6 +392,14 @@ pub struct BrainTuning {
     /// decoy's clicks, so a charge thrown after a knock leads it off. It
     /// may chase one, but it still strikes nothing while wary.
     pub lures: Vec<EmissionKind>,
+    /// Strike mode (Q317): no two warnings alike. Each warning draws its
+    /// least time, its longest time and its release distance, and each
+    /// approach its knocking distance, as `value · (1 ± j)` from the
+    /// creature's seeded stream. `[0, 1)`; 0: the values as written.
+    pub warning_jitter: f32,
+    /// Strike mode (Q317): the chance that a warning is impatient and ends
+    /// at its least time even with the sub still close. `[0, 1]`.
+    pub impatient_chance: f32,
     /// A touch counts as `Contact` only if the sub was heard within this
     /// many seconds (Q244): what has made no sound for longer is rock to
     /// the creature, and it noses past. `None`: every touch counts.
@@ -442,6 +456,8 @@ impl Default for BrainTuning {
             warn_before_strike_m: None,
             warning_memory_s: 0.0,
             lures: Vec::new(),
+            warning_jitter: 0.0,
+            impatient_chance: 0.0,
             contact_needs_sound_within_s: None,
             linger_s: 6.0,
             linger_jitter: 0.25,
@@ -538,6 +554,18 @@ impl BrainTuning {
             return Err(format!(
                 "warning_max_s {} must be finite and >= post_strike_warning_s {}",
                 self.warning_max_s, self.post_strike_warning_s
+            ));
+        }
+        if !(0.0..1.0).contains(&self.warning_jitter) {
+            return Err(format!(
+                "warning_jitter {} must be in [0, 1)",
+                self.warning_jitter
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.impatient_chance) {
+            return Err(format!(
+                "impatient_chance {} must be in [0, 1]",
+                self.impatient_chance
             ));
         }
         if self.warn_before_strike_m.is_some()
@@ -705,6 +733,11 @@ pub struct CreatureBrain {
     warning_s: Option<f32>,
     /// Seconds since its last warning began (`None`: it never warned).
     since_warned_s: Option<f32>,
+    /// The current warning's values (Q317), drawn when it began.
+    warning_draw: WarningDraw,
+    /// How close it lets the sub come before it knocks (Q317), drawn
+    /// before each approach (`None`: not drawn yet).
+    knock_m: Option<f32>,
     /// Planned from a heard estimate on entry; never follows an unheard sub.
     aftermath: Option<Aftermath>,
 }
@@ -728,6 +761,8 @@ impl CreatureBrain {
             last_pos: None,
             warning_s: None,
             since_warned_s: None,
+            warning_draw: WarningDraw::default(),
+            knock_m: None,
             aftermath: None,
         }
     }
@@ -762,23 +797,26 @@ impl CreatureBrain {
 
     /// Start a warning of the sub (after a strike, or instead of one):
     /// interest in it drops to `post_strike_interest`.
-    fn begin_warning(&mut self, t: &BrainTuning) {
+    fn begin_warning(&mut self, t: &BrainTuning, rng: &mut ChaCha8Rng) {
         self.memory
             .set_interest(Quarry::Sub, t.post_strike_interest);
         if t.post_strike_warning_s > 0.0 {
             self.warning_s = Some(0.0);
             self.since_warned_s = Some(0.0);
+            self.warning_draw = WarningDraw::draw(t, rng);
+            // The next approach draws its own knocking distance.
+            self.knock_m = None;
         }
     }
 
     /// How the warning, `w` seconds in, ends this tick, if it does (pings
     /// aside).
     fn warning_end(&self, w: f32, inputs: &BrainInputs) -> Option<WarningEnd> {
-        let t = inputs.tuning;
-        if w < t.post_strike_warning_s {
+        let d = self.warning_draw;
+        if w < d.least_s {
             return None;
         }
-        let Some(release) = t.warning_release_m else {
+        let Some(release) = d.release_m.filter(|_| !d.impatient) else {
             return Some(WarningEnd::Ran);
         };
         let left = self
@@ -788,7 +826,7 @@ impl CreatureBrain {
             .is_none_or(|k| distance(inputs.own.pos, k.estimate) > release);
         if left {
             Some(WarningEnd::Left)
-        } else if w >= t.warning_max_s {
+        } else if w >= d.max_s {
             Some(WarningEnd::Ran)
         } else {
             None
@@ -853,7 +891,7 @@ impl CreatureBrain {
             && next == BrainState::LoseInterest
             && t.contact == ContactMode::Strike
         {
-            self.begin_warning(t);
+            self.begin_warning(t, rng);
         }
         self.aftermath = None;
         match next {
@@ -1021,13 +1059,21 @@ impl Brain for CreatureBrain {
         // close by its estimate of a sub it still hears (not one that is
         // rock to it: no knock at an empty spot): it warns and backs off
         // instead of closing.
+        if self.state.engaged() && self.owes_warning(t) && !self.hull_is_rock(t) {
+            // Its knocking distance for this approach (Q317), drawn the
+            // first time it is needed.
+            if self.knock_m.is_none()
+                && let Some(r) = t.warn_before_strike_m
+            {
+                self.knock_m = Some(r * spread(rng, t.warning_jitter));
+            }
+        }
         if self.state.engaged()
             && self.owes_warning(t)
             && !self.hull_is_rock(t)
-            && t.warn_before_strike_m
-                .is_some_and(|r| self.sub_within(inputs, r))
+            && self.knock_m.is_some_and(|r| self.sub_within(inputs, r))
         {
-            self.begin_warning(t);
+            self.begin_warning(t, rng);
             self.apply(Stimulus::Silence, inputs, rng, &mut actions);
             wary = true;
         }
@@ -1132,7 +1178,15 @@ impl Brain for CreatureBrain {
         self.memory.hash_into(h);
         self.nav.hash_into(h);
         h.write_f32s(&[self.state_time_s, self.linger_for_s, self.at_goal_s]);
-        for v in [self.warning_s, self.since_warned_s] {
+        let d = self.warning_draw;
+        h.write_f32s(&[d.least_s, d.max_s]);
+        h.write_bool(d.impatient);
+        for v in [
+            self.warning_s,
+            self.since_warned_s,
+            d.release_m,
+            self.knock_m,
+        ] {
             match v {
                 Some(s) => h.write_bool(true).write_f32(s),
                 None => h.write_bool(false),
@@ -1146,6 +1200,45 @@ impl Brain for CreatureBrain {
         // state must still distinguish equal visible states with different plans.
         if let Some(aftermath) = self.aftermath {
             aftermath.hash_into(h);
+        }
+    }
+}
+
+/// `1 ± j`, uniform, from `rng` (`1` when `j` is 0, drawing nothing).
+fn spread(rng: &mut ChaCha8Rng, j: f32) -> f32 {
+    if j <= 0.0 {
+        return 1.0;
+    }
+    let u = (rng.next_u32() >> 8) as f32 / (1u32 << 24) as f32;
+    1.0 + j * (2.0 * u - 1.0)
+}
+
+/// One warning's values (Q317), drawn when it begins.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct WarningDraw {
+    /// It holds off at least this long, seconds.
+    least_s: f32,
+    /// ... and at most this long, seconds (with a release distance).
+    max_s: f32,
+    /// It lets the sub go once it places it farther than this, metres.
+    release_m: Option<f32>,
+    /// It ends at `least_s` whatever the sub does.
+    impatient: bool,
+}
+
+impl WarningDraw {
+    fn draw(t: &BrainTuning, rng: &mut ChaCha8Rng) -> Self {
+        let j = t.warning_jitter;
+        let least_s = t.post_strike_warning_s * spread(rng, j);
+        let max_s = (t.warning_max_s * spread(rng, j)).max(least_s);
+        let release_m = t.warning_release_m.map(|r| r * spread(rng, j));
+        let impatient = t.impatient_chance > 0.0
+            && ((rng.next_u32() >> 8) as f32 / (1u32 << 24) as f32) < t.impatient_chance;
+        Self {
+            least_s,
+            max_s,
+            release_m,
+            impatient,
         }
     }
 }

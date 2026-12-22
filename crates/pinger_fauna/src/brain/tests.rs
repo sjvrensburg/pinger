@@ -796,6 +796,77 @@ fn a_wary_striker_follows_a_lure_but_does_not_bite() {
     assert!(!run(Vec::new()), "no lure: ignored");
 }
 
+/// Q317: with `warning_jitter`, warnings differ from one another but stay
+/// within the spread; with `impatient_chance` 1, a warning ends at its least
+/// time with the sub still beside it.
+#[test]
+fn warnings_are_not_all_alike() {
+    let close = TrenchPos::new(20.0, 0.0, 3050.0);
+    // Seconds a warning lasts with the sub staying close.
+    let lasted = |seed: u64, t: BrainTuning| {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        sim.rng = ChaCha8Rng::seed_from_u64(seed);
+        sim.tuning = t;
+        sim.hear(ping_from(close, 30.0, sim.time()));
+        assert!(sim.brain.is_wary(), "seed {seed}");
+        let from = sim.time();
+        while sim.brain.is_wary() && sim.time() - from < 60.0 {
+            let heard = hum_from(close, sim.time());
+            sim.step(&[heard], Touch::None);
+            for _ in 0..59 {
+                sim.step(&[], Touch::None);
+            }
+        }
+        (sim.time() - from) as f32
+    };
+    let jittered = BrainTuning {
+        warning_jitter: 0.3,
+        ..warns_first()
+    };
+    let spans: Vec<f32> = (0..12).map(|seed| lasted(seed, jittered.clone())).collect();
+    // warns_first: max 30 s, least 10 s; the sub stays, so each lasts its max.
+    for s in &spans {
+        assert!((20.0..=40.0).contains(s), "{spans:?}");
+    }
+    let lo = spans.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = spans.iter().copied().fold(0.0, f32::max);
+    assert!(hi - lo > 3.0, "they differ: {spans:?}");
+    // Impatient: ends at the least time (10 s) though the sub is close.
+    let impatient = BrainTuning {
+        impatient_chance: 1.0,
+        ..warns_first()
+    };
+    let s = lasted(1, impatient);
+    assert!((10.0..12.0).contains(&s), "{s}");
+}
+
+/// Q317: the knocking distance is drawn per approach, within the spread.
+#[test]
+fn the_knocking_distance_varies() {
+    let knocked_at = |seed: u64| {
+        let mut sim = Sim::new(Territory::home(home()), home());
+        sim.rng = ChaCha8Rng::seed_from_u64(seed);
+        sim.tuning = BrainTuning {
+            warning_jitter: 0.3,
+            ..warns_first()
+        };
+        // The sub's sounds from ever closer, 1 m a step from 60 m.
+        for i in 0..60 {
+            let at = TrenchPos::new(60.0 - i as f32, 0.0, 3050.0);
+            sim.hear(ping_from(at, 30.0, sim.time()));
+            if sim.brain.is_wary() {
+                return 60.0 - i as f32;
+            }
+        }
+        panic!("seed {seed}: never knocked");
+    };
+    let at: Vec<f32> = (0..12).map(knocked_at).collect();
+    for d in &at {
+        assert!((24.0..=46.0).contains(d), "{at:?}");
+    }
+    assert!(at.iter().any(|d| (d - at[0]).abs() > 2.0), "{at:?}");
+}
+
 #[test]
 fn the_warning_rules_validate() {
     let ok = warns_first();
@@ -815,6 +886,14 @@ fn the_warning_rules_validate() {
         },
         BrainTuning {
             warning_memory_s: 0.0,
+            ..warns_first()
+        },
+        BrainTuning {
+            warning_jitter: 1.0,
+            ..warns_first()
+        },
+        BrainTuning {
+            impatient_chance: 1.5,
             ..warns_first()
         },
     ];
