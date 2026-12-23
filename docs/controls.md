@@ -150,7 +150,7 @@ Notes:
   fires one ping.
 * **The manipulator arm** (P6-02, Q123) works on the nearest recorder within
   6 m for 3 s. When one comes into reach the cabin sounds two rising notes,
-  Moss says so ("You're on it. Hold her still and use the arm."), and the
+  Moss says so ("You're on it. Use the arm."), and the
   prompt lights up on the annunciator and under the sub on the scope with
   the arm's key: `RECORDER IN REACH - PRESS E` (Q290). Keep off the throttle and
   the turn keys and press nothing else meanwhile, or it cancels; trim and the

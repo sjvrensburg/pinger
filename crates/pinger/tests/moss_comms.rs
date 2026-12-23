@@ -344,7 +344,7 @@ fn a_listener_that_hits_a_still_sub_is_not_called_a_bump() {
     let after: Vec<String> = lines_said(&app).into_iter().skip(1).collect();
     assert_eq!(after, ["struck_1"], "whispered: something hit you");
     let (_, _, text) = said_line(&app, "struck_1");
-    assert!(text.contains("SOMETHING HIT YOU"), "{text}");
+    assert!(text.contains("WASN'T ROCK"), "{text}");
     step_fixed(&mut app, 12 * HZ);
     assert!(
         !lines_said(&app).iter().any(|l| l.starts_with("bump_")),
@@ -529,7 +529,7 @@ fn moss_explains_the_amber_lines_once_when_a_ping_lights_some() {
             ping(&mut app, kind);
             assert_eq!(count(&app), 1, "once a dive");
             let (_, _, text) = said_line(&app, "amber_lines");
-            assert!(text.contains("ROCK ABOVE YOU, OR BELOW"), "{text}");
+            assert!(text.contains("ROCK ABOVE OR BELOW YOU"), "{text}");
         }
     }
 }

@@ -11,6 +11,7 @@
 //!   command and rewritten when the campaign changes;
 //! * a session that loaded a campaign is deterministic and replays bit for
 //!   bit through the binary.
+//! * Moss teaches in the first and every other campaign (Q327);
 //! * the first campaign of a seed dives the sectors `--sector generated:N`
 //!   dives, and the windowed game's async sector load takes the campaign's
 //!   sector.
@@ -23,6 +24,7 @@ use pinger::campaign::store::{CampaignStore, save, save_on_change};
 use pinger::campaign::{Campaign, campaign_seed};
 use pinger::command::{PendingCommands, RecordedCommands};
 use pinger::flow::{ExtractionRequested, GameText};
+use pinger::perception::MossComms;
 use pinger::testing::{headless_app_with, run_until, step_fixed};
 use pinger::trench::sector::SectorTask;
 use pinger::trench::{SectorChoice, SectorLayout, SectorLoadMode, SectorRequest, SectorSource};
@@ -468,6 +470,49 @@ fn the_bottle_is_one_for_the_whole_campaign() {
     assert_eq!(lamp(&app), AirLamp::Spent);
     let cargo = obs(&app).hud.expect("hud").cargo.expect("cargo");
     assert!(!cargo.air_callable);
+    // Q327: asked for another, Moss says that there is none; not before.
+    assert!(!moss_said(&app).contains(&"bottle_none".to_string()));
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_action(PilotAction::CallAir);
+    step_fixed(&mut app, 6 * 60);
+    assert!(
+        moss_said(&app).contains(&"bottle_none".to_string()),
+        "{:?}",
+        moss_said(&app)
+    );
+}
+
+/// The ids of what Moss has said this dive.
+fn moss_said(app: &App) -> Vec<String> {
+    let lines = &app.world().resource::<GameText>().moss.lines;
+    let said = &app.world().resource::<MossComms>().said;
+    said.iter().map(|(_, i)| lines[*i].id.clone()).collect()
+}
+
+/// Q327: the story opens every campaign, but Moss teaches only in the first
+/// and every other one.
+#[test]
+fn moss_teaches_in_the_first_and_every_other_campaign() {
+    let mut app = app(LaunchOptions {
+        seed: SEED,
+        ..Default::default()
+    });
+    to_title(&mut app);
+    go(&mut app, select("new_campaign"), AppState::Briefing);
+    for campaign in 1..=3 {
+        go(&mut app, select("start_dive"), AppState::Dive);
+        step_fixed(&mut app, 30 * 60);
+        let said = moss_said(&app);
+        assert_eq!(said[0], "story_1", "campaign {campaign}: {said:?}");
+        assert_eq!(
+            said.contains(&"teach_scope".to_string()),
+            campaign % 2 == 1,
+            "campaign {campaign}: {said:?}"
+        );
+        go(&mut app, select("abandon_dive"), AppState::Debrief);
+        go(&mut app, UiCommand::Advance, AppState::Briefing);
+    }
 }
 
 #[test]

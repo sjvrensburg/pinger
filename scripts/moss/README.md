@@ -32,7 +32,7 @@ Q295 and Q296 (the lead's watch of the demo dive, 2026-12-20): `render-q295-q296
 (calm, tense, dire) and the three lines that ask for quiet (`listener_warning`, `strike`, `latcher`) to
 `out/moss-q295/`; `render-q295-q296-clips.sh` renders their clips and bakes takes and clips (`MOSS_IDS="a b"` limits
 it to some lines). **Standing rule (Q296): a line in which Moss asks the pilot to go quiet is whispered with
-urgency** (`moss_whisper`, pauses of a quarter second or less), never spoken aloud.
+urgency** (`moss_whisper`), never spoken aloud. Its pauses are 0.5 s since Q327 (a quarter second before).
 
 Q314 (2026-12-21): `render-q314.py` writes the line about the amber contours (`amber_lines`) to `out/moss-q314/`;
 `render-q314-clips.sh` renders its clip and bakes both.
@@ -55,3 +55,11 @@ his four teaching lines (`teach_*`) to `out/moss-q321/` and `out/moss-q323/`; `r
 Q326 (one life, one bottle of air, 2026-12-23): `render-q326.py` writes the bottle's three lines, `exit_found`, the
 two air alarms with no bottle left (`air_*_last`) and the reworded alarms to `out/moss-q326/`;
 `render-q326-clips.sh` renders the ten clips and bakes takes and clips.
+
+Q327 (he says less, 2026-12-23): the lead chose every line's words and the pauses. **Standing rule: 0.7 s between
+sentences, 0.5 s in whispered and urgent lines**, measured from the end of the sound to the start of the next (at
+-35 dB), and no line that repeats what the pilot was already told. `render-q327.py` writes 40 takes to
+`out/moss-q327/game/`: it keeps the shipped takes' sentences where the words stay (it reads them from
+`out/moss-q327/from/`, the files of the commit before) and records the others. `render-q327-clips.sh` cuts the clips
+of seven lines out of the shipped ones (`cut-clip.py`), renders the other 33 and bakes them all. Before the first
+`bake` of a changed line, copy the shipped `<id>.wav` and `<id>.png` to `from/`: the script cannot get them back.

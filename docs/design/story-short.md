@@ -26,9 +26,9 @@ The empty fourth line of `campaign_sector` becomes:
 
 | Sector | Line |
 |---|---|
-| 1 (no threat) | "Moss on the *Ostrander*. The *Tern*'s pilot was Hanne Strand. I trained her. Bring her recorders home." |
-| 2 (the Listener) | "Ines played what you brought up. Something knocked on the *Tern*'s hull. Ping as little as you can." |
-| 3 (the hard Listener) | "This is where Hanne went quiet. Her last recorder's down there. Bring it home." |
+| 1 (no threat) | "Moss on the *Ostrander*. The *Tern*'s pilot was Hanne Strand. I trained her." |
+| 2 (the Listener) | "We played what you brought up. Something knocked on the *Tern*'s hull." |
+| 3 (the hard Listener) | "This is where Hanne went quiet." |
 
 ## 3. The *Tern*'s last recorder (after the third sector)
 

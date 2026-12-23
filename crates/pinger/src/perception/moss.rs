@@ -28,6 +28,11 @@
 //! | [`MossTrigger::NoProgressHigh`] / [`MossTrigger::NoProgressLow`] | the same, with the last fix over a recorder (within `no_progress_over_m` on the ground) but `no_progress_height_m` or more above / below it (Q292) |
 //! | [`MossTrigger::NoProgressAway`] | the same, with the called distance `no_progress_away_m` or more longer than its best: the sub is heading away (Q292) |
 //! | [`MossTrigger::AmberLines`] | a ping's front has just lit `amber_min_cells` or more cells of the amber ghost contours within `amber_reach_m`, in plain view (Q314, [`super::amber`]). Not kept waiting behind another line: the amber fades in a second and a half, and the next ping lights it again |
+//! | [`MossTrigger::NearLayer`] | the depth gauge within `near_layer_m` of a layer, before the dive's first crossing (Q323) |
+//! | [`MossTrigger::ListenerHeard`] | a heard `listener.presence` cue (Q323) |
+//! | [`MossTrigger::BottleCalled`] / [`MossTrigger::BottleWaiting`] / [`MossTrigger::BottleAboard`] | the cargo panel's air lamp changing (Q326) |
+//! | [`MossTrigger::NoBottle`] | the pilot asking for air with the only bottle already called (`PilotAction::CallAir`, Q327): only then does Moss say that there is no other |
+//! | [`MossTrigger::ExitFound`] | the last recorder coming aboard, and with it the hidden way out (Q326) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
 //!
@@ -43,6 +48,17 @@
 //! [`MossTrigger::Struck`] lines, and no bump remark. A sub bitten at
 //! nearly full speed still gets the bump remark: from the gauges the two
 //! look the same.
+//!
+//! # He says less (Q327)
+//! The lead, after the fourth dive: "we say too much", and the pauses
+//! between sentences are too short. No line repeats what the pilot was told
+//! before; the takes have 0.7 s between sentences, 0.5 s in whispered and
+//! urgent ones. The story's lines are said in every campaign. The teaching
+//! lines (`teach_until_sector`) are said in a player's first campaign and in
+//! every other one after it, counted by [`Campaign::begun`], so that they
+//! come back for one who has forgotten and leave the rest alone.
+//!
+//! [`Campaign::begun`]: crate::campaign::Campaign::begun
 //!
 //! # Variants, mood and the cool-off (Q295)
 //! A trigger may have several lines. Of those that may be said, the one
@@ -70,6 +86,7 @@
 use bevy::prelude::*;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::waveform::PingTuning;
+use pinger_agent_protocol::PilotAction;
 use pinger_core::PingKind;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::Deserialize;
@@ -82,6 +99,7 @@ use super::hearing::{Elevation, HearingState};
 use super::hud::{HudState, SwitchLamp, WarningKind};
 use super::impact::{ImpactObservation, ImpactSeverity};
 use super::thermocline::CommsDropout;
+use crate::command::CurrentCommands;
 use crate::flow::GameText;
 use crate::recorders::{AirLamp, RecorderState};
 use crate::sim::SimTick;
@@ -153,6 +171,8 @@ pub enum MossTrigger {
     BottleWaiting,
     /// Q326: its air is aboard.
     BottleAboard,
+    /// Q327: the pilot asks for a bottle with the only one already called.
+    NoBottle,
     /// Q326: the whole contract is aboard, and with it the way out.
     ExitFound,
 }
@@ -188,10 +208,15 @@ pub struct MossLine {
     /// `priority` than the generic line of its trigger, it replaces it.
     #[serde(default)]
     pub campaign_sector: Option<u32>,
-    /// Said only on a campaign dive in a sector up to this one, counted
-    /// from 0 (Q323: what the first dives teach); `None`: on any dive.
+    /// A teaching line (Q323): said on a campaign dive in a sector up to
+    /// this one, counted from 0, and only in a player's first campaign and
+    /// every other one after it (Q327, [`MossInputs::teaching`]). Outside a
+    /// campaign only with `teach_single_dives`. `None`: not a teaching line.
     #[serde(default)]
-    pub until_sector: Option<u32>,
+    pub teach_until_sector: Option<u32>,
+    /// A teaching line that is said on dives outside a campaign too (Q327).
+    #[serde(default)]
+    pub teach_single_dives: bool,
     /// Said only while the bottle of air is still to be called (`true`), or
     /// once it is used (`false`); `None`: whatever became of it (Q326).
     #[serde(default)]
@@ -460,12 +485,17 @@ pub struct MossInputs {
     /// The campaign sector of this dive, counted from 0 (`None`: not a
     /// campaign dive).
     pub campaign_sector: Option<u32>,
+    /// This campaign is one that teaches: the player's first and every
+    /// other one after it (Q327). Means nothing outside a campaign.
+    pub teaching: bool,
     /// Within `near_layer_m` of a thermocline, none crossed yet this dive.
     pub near_layer: bool,
     /// A `listener.presence` cue started this tick.
     pub listener_heard: bool,
     /// The spare bottle of air, on the cargo panel (Q326).
     pub bottle: AirLamp,
+    /// The pilot asked for it this tick (`PilotAction::CallAir`, Q327).
+    pub air_asked: bool,
     /// The whole contract is aboard and the exit was hidden until then
     /// (Q326).
     pub exit_found: bool,
@@ -591,6 +621,12 @@ impl MossComms {
         let bottle_called = bottle(AirLamp::Coming);
         let bottle_waiting = bottle(AirLamp::Waiting);
         let bottle_aboard = bottle(AirLamp::Spent) && !was_off;
+        // Not the call that brings it: then the lamp was still "ready".
+        let no_bottle = inp.air_asked
+            && matches!(
+                self.last_bottle,
+                AirLamp::Coming | AirLamp::Waiting | AirLamp::Spent
+            );
         let exit_found = inp.exit_found && !self.last_exit;
         let stuck = self.headway(tick, &inp, more_aboard, lines);
         self.last_link = Some(inp.link);
@@ -655,6 +691,7 @@ impl MossComms {
             MossTrigger::BottleCalled => bottle_called,
             MossTrigger::BottleWaiting => bottle_waiting,
             MossTrigger::BottleAboard => bottle_aboard,
+            MossTrigger::NoBottle => no_bottle,
             MossTrigger::ExitFound => exit_found,
         };
         // The highest-priority line that fired and may be said. Ties: the
@@ -667,8 +704,11 @@ impl MossComms {
                 && l.mood.is_none_or(|m| m == mood)
                 && l.campaign_sector
                     .is_none_or(|c| inp.campaign_sector == Some(c))
-                && l.until_sector
-                    .is_none_or(|u| inp.campaign_sector.is_some_and(|c| c <= u))
+                && l.teach_until_sector
+                    .is_none_or(|u| match inp.campaign_sector {
+                        Some(c) => c <= u && inp.teaching,
+                        None => l.teach_single_dives,
+                    })
                 && l.bottle_left.is_none_or(|left| {
                     inp.bottle == if left { AirLamp::Ready } else { AirLamp::Spent }
                 })
@@ -835,7 +875,7 @@ pub(super) fn clear_moss(mut moss: ResMut<MossComms>) {
 pub(super) fn derive_moss(
     tick: Res<SimTick>,
     mut moss: ResMut<MossComms>,
-    text: Option<Res<GameText>>,
+    (text, commands): (Option<Res<GameText>>, Res<CurrentCommands>),
     dropout: Res<CommsDropout>,
     impacts: Res<ImpactObservation>,
     hearing: Option<Res<HearingState>>,
@@ -941,6 +981,7 @@ pub(super) fn derive_moss(
             .as_deref()
             .and_then(crate::campaign::Campaign::diving)
             .map(|r| r.sector),
+        teaching: campaign.as_deref().is_some_and(|c| c.begun % 2 == 1),
         // The fathometer shows the layers, the gauge the depth: fair.
         near_layer: match (hud.as_deref(), layers.0.as_deref(), layers.1.as_deref()) {
             (Some(h), Some(sector), Some(crossed)) if crossed.count == 0 => sector
@@ -958,6 +999,7 @@ pub(super) fn derive_moss(
             .as_deref()
             .and_then(|h| h.cargo)
             .map_or(AirLamp::None, |c| c.air),
+        air_asked: commands.0.pilot.actions.contains(&PilotAction::CallAir),
     };
     moss.step(t, inp, lines);
 }
@@ -1026,6 +1068,9 @@ mod tests {
             MossTrigger::BottleCalled,
             MossTrigger::BottleWaiting,
             MossTrigger::BottleAboard,
+            MossTrigger::NoBottle,
+            MossTrigger::NearLayer,
+            MossTrigger::ListenerHeard,
             MossTrigger::ExitFound,
         ] {
             assert!(l.lines.iter().any(|x| x.trigger == t), "{t:?}");
@@ -1354,18 +1399,21 @@ mod tests {
         assert_eq!(opening(Some(9)), vec!["dive_start".to_string()]);
     }
 
-    /// Q323: the teaching lines, each in its sectors only: the scope and
-    /// the decoys on the first campaign dive, the layer and the sub's hum
-    /// on the first two; never on a dive outside a campaign.
+    /// Q323, Q327: the teaching lines, each in its sectors only (the scope
+    /// and the amber on the first campaign dive, the layer and the sub's hum
+    /// on the first two), and only in the first and every other campaign.
+    /// Outside a campaign, only the amber line.
     #[test]
     fn the_first_dives_teach_and_the_later_ones_do_not() {
         let l = lines();
-        let said = |sector: Option<u32>, near_layer: bool, listener: bool| {
+        let said = |sector: Option<u32>, teaching: bool, near_layer: bool, listener: bool| {
             let mut m = MossComms::new(0);
             let mut out = Vec::new();
             for t in 0..120 * HZ {
                 let inp = MossInputs {
                     campaign_sector: sector,
+                    teaching,
+                    amber_lit: t == 60 * HZ,
                     near_layer: near_layer && t > 100 * HZ,
                     listener_heard: listener && t == 110 * HZ,
                     threat_heard: listener && t >= 110 * HZ,
@@ -1375,21 +1423,83 @@ mod tests {
                     out.push(s.id.clone());
                 }
             }
-            out.retain(|id| id.starts_with("teach_"));
+            // The story, or the generic opening, is said every time.
+            let opening = out.remove(0);
+            assert_eq!(opening == "dive_start", sector.is_none(), "{opening}");
             out
         };
         assert_eq!(
-            said(Some(0), true, false),
-            ["teach_scope", "teach_decoy", "teach_layer"]
+            said(Some(0), true, true, false),
+            ["teach_scope", "amber_lines", "teach_layer"]
         );
         assert_eq!(
-            said(Some(0), false, true),
-            ["teach_scope", "teach_decoy", "teach_scrubber"]
+            said(Some(0), true, false, true),
+            ["teach_scope", "amber_lines", "teach_scrubber"]
         );
-        assert_eq!(said(Some(1), true, false), ["teach_layer"]);
-        assert_eq!(said(Some(1), false, true), ["teach_scrubber"]);
-        assert!(said(Some(2), true, true).is_empty());
-        assert!(said(None, true, true).is_empty(), "not outside a campaign");
+        assert_eq!(said(Some(1), true, true, false), ["teach_layer"]);
+        assert_eq!(said(Some(1), true, false, true), ["teach_scrubber"]);
+        assert!(said(Some(2), true, true, true).is_empty());
+        // The second campaign, the fourth ...: only the story.
+        for sector in 0..3 {
+            assert!(said(Some(sector), false, true, true).is_empty());
+        }
+        assert_eq!(said(None, false, true, true), ["amber_lines"]);
+    }
+
+    /// Q327: Moss says there is no other bottle when the pilot asks for a
+    /// second one, never on the call that brings the first, and not at each
+    /// press of the key.
+    #[test]
+    fn asking_for_a_second_bottle_is_answered() {
+        let l = lines();
+        let with = |bottle: AirLamp, air_asked: bool| MossInputs {
+            bottle,
+            air_asked,
+            ..up()
+        };
+        let mut m = MossComms::new(1_000_000);
+        run(&mut m, 1, 5, up(), &l);
+        // Asked too early (the air is not low enough): the lamp stays ready.
+        assert!(run(&mut m, 6, 6, with(AirLamp::Ready, true), &l).is_empty());
+        assert_eq!(
+            run(&mut m, 7, 7, with(AirLamp::Coming, true), &l),
+            ["bottle_called"]
+        );
+        let end = m.speaking.as_ref().expect("speaking").end_tick;
+        assert!(run(&mut m, 8, end, with(AirLamp::Coming, false), &l).is_empty());
+        // Again, while it comes; held down or hammered, he says it once.
+        assert_eq!(
+            run(
+                &mut m,
+                end + 1,
+                end + 15 * HZ,
+                with(AirLamp::Coming, true),
+                &l
+            ),
+            ["bottle_none"]
+        );
+        // And later, with the bottle long used.
+        let t = end + 60 * HZ;
+        run(&mut m, t, t + 10 * HZ, with(AirLamp::Spent, false), &l);
+        let t = t + 11 * HZ;
+        assert_eq!(
+            run(&mut m, t, t, with(AirLamp::Spent, true), &l),
+            ["bottle_none"]
+        );
+        // The rules before Q326 know no bottle.
+        let mut m = MossComms::new(1_000_000);
+        assert!(run(&mut m, 1, 9, with(AirLamp::None, true), &l).is_empty());
+    }
+
+    /// Q327: the shipped lines are short (the lead: "we say too much").
+    #[test]
+    fn no_line_runs_long() {
+        // (`turn_back` belongs to the rules before Q326.)
+        for x in lines().lines.iter().filter(|x| x.id != "turn_back") {
+            let words = x.text.split_whitespace().count();
+            assert!(words <= 14, "{}: {words} words", x.id);
+            assert!(x.ms <= 6500, "{}: {} ms", x.id, x.ms);
+        }
     }
 
     #[test]

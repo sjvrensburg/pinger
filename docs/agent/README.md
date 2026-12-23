@@ -583,7 +583,8 @@ swimming shape (a broad body, two head lobes, a whipping tail) lying in its 30 m
 the slice to 40 m above or below it shows as amber dashes (`amber`) instead, with no depth in between at which it
 draws nothing. Nothing shows between pings.
 Otherwise amber is the dashed outline of the rock 15 m above (long dashes) and below (dots) the sub. The briefing says
-so, and Moss once a dive when a ping lights some near the sub (`moss.line` `amber_lines`, Q314).
+so, and Moss once a dive when a ping lights some near the sub (`moss.line` `amber_lines`, Q314; in a campaign only in
+the first sector of the first and every other campaign, Q327).
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;
@@ -594,7 +595,9 @@ Moss's voice (2026-12-18): besides the leg calls, Moss says short voiced lines w
 happens, and each one raises a `moss_said` event `{line, text}` on the tick it starts: the same words the comms
 panel shows as the subtitle. Lines (`assets/text/moss_lines.ron`): `dive_start` (a few seconds in), `recorder_aboard`,
 `link_back` (the link returns after a layer), `listener_warning` (its warning call heard; from above only when it is loud, so near),
-`strike` (a hit that hurt soon after a heard warning) and `latcher` (a Latcher's scrape heard). He speaks only while
+`strike` (a hit that hurt soon after a heard warning), `latcher` (a Latcher's scrape heard), `bottle_none` (`call_air`
+with the only bottle already called, Q327) and more. The teaching lines (`teach_*`, `amber_lines`) are said in the
+first and every other campaign only. He speaks only while
 the link is up; nothing in them is beyond what the observation already holds.
 
 The arm's result (Q311): an `arm` event `{outcome}` (`recovered`, `cancelled`, `nothing_in_reach`) fires on the tick an
