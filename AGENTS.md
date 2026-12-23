@@ -66,6 +66,7 @@ scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, 
 
 ## Git workflow
 - `main` is always green. Push only when the project lead asks.
+- Commits carry the no-reply address GitHub gives the lead's account, not a personal one (`git config user.email`).
 - One branch per task: `p<phase>/<ID>-<slug>`, for example `p1/P1-02-cpu-fdtd`. When agents run in parallel,
   use separate git worktrees.
 - Commit message subject: `P1-02: CPU reference FDTD solver`. The body says what, why, and any departures.

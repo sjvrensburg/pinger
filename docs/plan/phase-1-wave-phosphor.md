@@ -14,24 +14,24 @@ Read first: review sections A3–A5, ADRs 0002, 0003 and 0004, and Bevy's
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P1-01 | GPU-shared layouts: `SimParams`, `GpuEmitter`, palette upload format | P0-01 | B | done (7ca628d) |
-| P1-02 | CPU reference FDTD solver (toroidal, rigid walls + calibrated face loss, sponge, damping) | P1-01 | B | done (9f9c611) |
-| P1-03 | Ping waveforms: Ricker sources; Tick/Sweep/Pulse; Sweep cone | P1-02 | B | done (668c032) |
-| P1-04 | Phosphor/envelope reference model (CPU) | P1-02 | B | done (30db4ec) |
-| P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | done (7510b15) |
-| P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | done (43e046d) |
-| P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | done (5796844) |
-| P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (e821135) |
-| P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | done (5346ceb) |
-| P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | done (785dec5) |
-| P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | done (3635836) |
-| P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08b | — | done (858485c) |
-| P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | done (3199a11) |
-| P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | done (739ba63) |
-| P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (2ee5d6a) |
-| P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (aa9295b) |
-| P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | done (cdf3f61) |
-| P1-17 | Courant-invariant damping and sources; default 90 m/s at Courant 0.8 | P1-16 | B | done (af23c42) |
+| P1-01 | GPU-shared layouts: `SimParams`, `GpuEmitter`, palette upload format | P0-01 | B | done (01380f5) |
+| P1-02 | CPU reference FDTD solver (toroidal, rigid walls + calibrated face loss, sponge, damping) | P1-01 | B | done (86fc816) |
+| P1-03 | Ping waveforms: Ricker sources; Tick/Sweep/Pulse; Sweep cone | P1-02 | B | done (c142331) |
+| P1-04 | Phosphor/envelope reference model (CPU) | P1-02 | B | done (e3fbcef) |
+| P1-05 | WGSL port: `fdtd_wave_step.wgsl`, `phosphor_display.wgsl` | P1-02, P1-04 | A | done (392d403) |
+| P1-06 | Bevy `WavePlugin`: buffers, substep dispatch, emitter upload | P1-05, P0-05 | A | done (f5e612f) |
+| P1-07 | CRT composite: phosphor texture → screen with scanlines/curvature | P1-06 | A | done (652417c) |
+| P1-08a | Test cavern fixture (`fixtures::test_cavern`, landmarks) | P1-01 | B | done (dabb3cf) |
+| P1-08b | Sandbox scene and controls | P1-06, P1-08a | A | done (8c8c8d5) |
+| P1-09 | GPU ↔ CPU parity test (`gpu_fdtd_matches_cpu`) | P1-05 | A | done (c98c482) |
+| P1-10 | GPU timing diagnostics + perf budget check | P1-06 | A | done (bb18774) |
+| P1-11 | Sandbox tuning pass + M1 playtest notes | P1-07, P1-08b | — | done (9d3c4e3) |
+| P1-12 | `WaveBackend`: CPU backend in-game (main world, rayon) beside GPU | P1-02, P1-06, P0-08 | G | done (dbfaa8b) |
+| P1-13 | Scope perception data + software phosphor raster | P1-04, P1-12 | G | done (fa24188) |
+| P1-14 | `headless-gpu` scope screenshots as observations | P1-07, P0-08 | A/G | done (c3d7494) |
+| P1-15 | Isotropic 9-point Laplacian (Q13) | P1-02, P1-03 | B | done (5a4914f) |
+| P1-16 | Phosphor: fixed glow lifetime, first arrival per ping (P1-11 follow-up) | P1-11 | B/G | done (a74e426) |
+| P1-17 | Courant-invariant damping and sources; default 90 m/s at Courant 0.8 | P1-16 | B | done (1409c6c) |
 
 ---
 

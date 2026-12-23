@@ -9,17 +9,17 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | done (6a65335) |
-| P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | done (641d756) |
-| P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | done (d0b04cf) |
-| P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | done (4615d9a) |
-| P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (641d756) |
-| P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (7bca61e) |
-| P5-07 | Haptics (gamepad rumble) | P2-13 | F | done (4615d9a), removed with the gamepad (Q330) |
-| P5-08 | Audio scheduling tests | P5-03 | F | done (d0b04cf) |
-| P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (6a65335) |
-| P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (d0b04cf) |
-| P5-11 | Fit the approved MOSS-SoundEffect sounds; condensation-drip foley | P5-09, P5-05, P5-02 | F | done (1cfab51) |
+| P5-01 | bevy_seedling integration; HullBus + HydrophoneBus + master | P0-05 | F | done (d5a5848) |
+| P5-02 | Internal hull foley driven by vessel state | P5-01, P2-08 | F | done (46fea03) |
+| P5-03 | External emitters: HRTF, distance, occlusion low-pass, arrival delay | P5-01, P3-01 | F | done (a8dad38) |
+| P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | done (15f1e47) |
+| P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (46fea03) |
+| P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (3aa0e3d) |
+| P5-07 | Haptics (gamepad rumble) | P2-13 | F | done (15f1e47), removed with the gamepad (Q330) |
+| P5-08 | Audio scheduling tests | P5-03 | F | done (a8dad38) |
+| P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (d5a5848) |
+| P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (a8dad38) |
+| P5-11 | Fit the approved MOSS-SoundEffect sounds; condensation-drip foley | P5-09, P5-05, P5-02 | F | done (b466aa2) |
 
 ---
 

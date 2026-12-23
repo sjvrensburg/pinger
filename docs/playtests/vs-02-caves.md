@@ -1,6 +1,6 @@
 # Second LLM playtest round: the Q315 caves (2026-12-22)
 
-Four models from the Qwen token plan flew the new caves of Q315 (`b00b0ec`) with shipped tunables, text only
+Four models from the Qwen token plan flew the new caves of Q315 (`6364276`) with shipped tunables, text only
 (`--text-only`), following `llm-protocol.md`. Each model flew three generated sectors, one of each kind of cave the
 generator picked for these seeds:
 

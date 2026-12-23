@@ -1,7 +1,7 @@
 # First LLM playtest round (P6-11, 2026-12-21)
 
 Pilot: GLM-5.3 (text only), fresh for each dive, told only the player guide (`llm-protocol.md`). Game rules as of
-`6095266`, shipped tunables, 90 m/s. Two variants: the test sector (seed 0) and the generated sector of seed 18, the
+`ec66cb4`, shipped tunables, 90 m/s. Two variants: the test sector (seed 0) and the generated sector of seed 18, the
 same seeds as the earlier playthroughs of the day (`out/playtest-2026-12-21`), whose review started this work. Dives
 and replays: `out/playtests/vs-01-agents/` (not in git). Every replay re-runs without divergence.
 

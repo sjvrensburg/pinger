@@ -9,33 +9,33 @@ screen to the debrief using only the fair channel. The automated playtest report
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P6-01 | Dive flow + fail states | P4-10, P2-06, P3-06 | — | done (de1855a) |
-| P6-02 | Manipulator arm, recorders, cargo, extraction buoy | P6-01 | D | done (3b5312e) |
-| P6-03 | Moss comms (minimal) | P6-01, P5-04 | F | mostly done (f55ecb1): voiced lines with clips on dive start, recorder aboard, link back after a layer, Listener warning, strike, Latcher; left: extraction and low-battery lines |
-| P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (5c5dff9) |
-| P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | done (ae20f34) |
-| P6-06 | Playtest protocol + questionnaire | — | — | done (16bdadf) |
-| P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (33f084a), Windows smoke test pending |
+| P6-01 | Dive flow + fail states | P4-10, P2-06, P3-06 | — | done (8bf8aa2) |
+| P6-02 | Manipulator arm, recorders, cargo, extraction buoy | P6-01 | D | done (247171b) |
+| P6-03 | Moss comms (minimal) | P6-01, P5-04 | F | mostly done (2253364): voiced lines with clips on dive start, recorder aboard, link back after a layer, Listener warning, strike, Latcher; left: extraction and low-battery lines |
+| P6-04 | Settings & pause menu (incl. photosensitivity, accessibility) | P5-06 | — | done (da770b9) |
+| P6-05 | Local playtest telemetry + heatmaps | P6-01, P4-08 | C | done (ca55dc6) |
+| P6-06 | Playtest protocol + questionnaire | — | — | done (30c4874) |
+| P6-07 | Performance/stability pass + Windows build | P6-01 | A | done (c9e3e74), Windows smoke test pending |
 | P6-08 | **Go/no-go gate** and re-plan of phases 7+ | all above | — | todo |
-| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (37da4d5); manual LLM run 2026-12-15: title to debrief works, contract not fulfilled |
-| P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (4f0b71e) |
+| P6-09 | MCP server `pinger-mcp` for LLM agents | P2-15, P6-01 | G | done (de5b4b1); manual LLM run 2026-12-15: title to debrief works, contract not fulfilled |
+| P6-10 | `pinger-playtest` batch runner + automated report | P4-11, P3-12, P6-05 | G | done (f361655) |
 | P6-11 | LLM agent playtest protocol + first automated playtest round | P6-09, P6-10 | G | done |
-| P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (1d0376f) |
+| P6-12 | Prey fauna: a hunted species that occupies the Listener | P3-06, P6-10 | D | done (c11dbcc) |
 | P6-13 | Campaign balance, encounter and presentation polish | P6-03, P6-10, P6-12 | — | done (p6/P6-13-campaign-polish; [report](../playtests/campaign-polish-2026-12-19.md)) |
 | P6-14 | Encounter aftermath and escape strategy matrix | P6-13 | E/G | done (p6/P6-14-encounter-aftermath; [report](../playtests/encounter-aftermath-2026-12-19.md)) |
 
 
 **Next up (lead, 2026-12-19, after the first dive), in order:**
-1. ~~Merge the closing-in branch~~ **done** (04d92c3): vignette, dimming, condensation, damage creaks and the
+1. ~~Merge the closing-in branch~~ **done** (9f2802a): vignette, dimming, condensation, damage creaks and the
    recorded breath loops (Q288). Gate incl. GPU and the release agent suite (19/19) green.
 2. **The lead's second dive** with everything from the first dive's feedback in: the air clock (Q284), Moss's
    hurry, bump and knock lines (Q285, Q286), crash damage and system knocks (Q286), Moss's idle loops (Q287), the
    close range first and the closing-in effects (Q288). Done with the first dive: the retrim fix.
    **Flown 2026-12-19** (20:00, lost to oxygen, 0/3 recorders). Its three decisions are merged
-   (1382d0e): breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
+   (5ab6336): breath and vignette follow the oxygen too (Q289), a recorder in reach is announced
    (tone, Moss, a lit prompt naming the key: Q290), Moss calls a recorder's height relative to the fix (Q291).
    The tone, the new take and the oxygen breath need the lead's ear. Two more from the same dive, merged
-   (aadf91f; gate incl. GPU and the release agent suite 19/19 green): Moss's no-progress nudge names its cause (too high, too low, heading the
+   (85d43dd; gate incl. GPU and the release agent suite 19/19 green): Moss's no-progress nudge names its cause (too high, too low, heading the
    wrong way: Q292), and the neutral trim lever brakes and holds the depth (Q293, a vessel rule change). Left
    as it is: the clock as the only pressure on a first dive (the lead: not an issue while learning the
    controls); a ping cost nothing in sector 0, which belongs to the ping-economy item below.

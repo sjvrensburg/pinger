@@ -33,7 +33,7 @@ What the build needs and does not need:
 - **Graphics:** wgpu picks Vulkan or Direct3D 12 at run time. There is no build-time choice.
 - **Audio:** cpal's WASAPI backend (`mmdevapi`). If no output device exists, the game falls back to a
   silent sink (P5-01).
-- **Size (2026-12-13, 542dfc3):** `pinger.exe` is 107 MB unstripped and 72 MB stripped. Assets add
+- **Size (2026-12-13, 6469633):** `pinger.exe` is 107 MB unstripped and 72 MB stripped. Assets add
   7.9 MB, almost all of it the WAV files. The zip is 31 MB.
 
 ## Zip layout

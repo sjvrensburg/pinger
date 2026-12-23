@@ -1,6 +1,6 @@
 # P6-09 acceptance: Claude Code plays a dive through `pinger-mcp` (2026-12-15)
 
-Two headless Claude Code sessions (`claude -p`, only the `pinger` MCP tools allowed), main `f52c6e1`, shipped
+Two headless Claude Code sessions (`claude -p`, only the `pinger` MCP tools allowed), main `4c03cbe`, shipped
 tunables, test sector, fair channel. The prompt is the one in `docs/agent/mcp.md`; run 2 added "do not abandon the
 dive". Both went from the title screen to the debrief, wrote think-aloud notes, and their replays re-run without
 divergence (`pinger --headless cpu --replay FILE`: `replay=ok`). The replays are in `out/mcp-sessions/` (not in git).
@@ -72,7 +72,7 @@ What killed it, from the replay's telemetry (the same pattern as run 2, same pla
 
 ## Run 4 (2026-12-16): after the territorial Listener (Q238), the tinted cross-layer mark and the briefing line (Q239)
 
-Opus 5.5, same prompt as runs 2 and 3, seed 0, branch `p6/listener-territorial` at a8590d3. 276 tool calls, 945 s
+Opus 5.5, same prompt as runs 2 and 3, seed 0, branch `p6/listener-territorial` at 5825223. 276 tool calls, 945 s
 of game time (twice run 3), 1/3 recorders, dive lost to the Listener. The replay re-runs cleanly (`replay=ok`).
 Cost 7.13 USD.
 

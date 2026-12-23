@@ -14,13 +14,13 @@ prints a world checksum, and two runs print the same checksum.
 | P0-02 | Dev tooling: toolchain pin, profiles, cargo aliases, `check.sh`, typos, `fetch-bevy-ref.sh` | — | — | done (scaffold) |
 | P0-03 | Binary asset policy (git-lfs) | — | — | done (decisions commit) |
 | P0-04 | CI workflow (when a remote exists) | P0-02 | — | deferred |
-| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | done (100e23e) |
-| P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | done (dcc0f7e) |
-| P0-07 | Headless test harness helpers | P0-01 | — | done (e6fa77e) |
-| P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | done (c1653b3) |
-| P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | done (d889ee8) |
-| P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | done (2545e07) |
-| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | done (c57e5cb) |
+| P0-05 | Tunables pipeline (RON assets, hot reload) | P0-01 | D | done (f0c4475) |
+| P0-06 | Dev overlay: egui inspector, FPS, debug toggles | P0-01 | A | done (f96d763) |
+| P0-07 | Headless test harness helpers | P0-01 | — | done (61ad1b4) |
+| P0-08 | Runtime modes + CLI (`windowed`, `headless-cpu`, `headless-gpu`) | P0-07 | G | done (6442f78) |
+| P0-09 | Command stream: `PilotCommand` / `UiCommand` + command log | P0-07 | G | done (067d8ee) |
+| P0-10 | Determinism checksum + replay-verify harness | P0-09 | G | done (e6e2264) |
+| P0-11 | `pinger_agent_protocol` crate: versioned schemas, JSON-lines codec, `.pingrec` | P0-09 | G | done (f8c1453) |
 
 ---
 

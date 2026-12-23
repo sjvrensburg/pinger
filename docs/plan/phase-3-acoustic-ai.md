@@ -16,18 +16,18 @@ games at once. Encounter and survival definition: open question Q62. Re-run afte
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | done (3245706) |
-| P3-02 | `sample_listeners.wgsl` + `Readback` → per-listener envelope/arrival | P1-06 | A | done (a6e4a81) |
-| P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (965e083) |
-| P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (169bcc4) |
-| P3-05 | Latcher | P3-04, P2-08 | E | done (965e083) |
-| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 0cf5906; P3-06b df04039) |
-| P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | done (108a926) |
-| P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2d6804c) |
-| P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | done (6d80a0b) |
-| P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (ccb4b2b) |
-| P3-11 | Oracle observation channel | P2-14, P3-06 | G | done (bdaab0a) |
-| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done (d542aaa) |
+| P3-01 | Acoustic ledger: received level, arrival time, masking | P2-07 | B | done (4613dd6) |
+| P3-02 | `sample_listeners.wgsl` + `Readback` → per-listener envelope/arrival | P1-06 | A | done (2eb1dc6) |
+| P3-03 | Perception fusion → `Heard` events with origin uncertainty | P3-01, P3-02 | E | done (54d0d65) |
+| P3-04 | `pinger_fauna` crate: creature brain framework (FSM + memory) | P3-01 | E | done (da49c35) |
+| P3-05 | Latcher | P3-04, P2-08 | E | done (54d0d65) |
+| P3-06 | Listener (simplified): acoustic absence, ghost presence, patrol, hunt | P3-04, P2-10 | E/A | done (P3-06a 59ad717; P3-06b ff291b0) |
+| P3-07 | Clatter charge decoys (stretch for the vertical slice) | P3-03 | E | done (baa825f) |
+| P3-08 | AI debug overlays | P3-03, P0-06 | E | done (2f68fb4) |
+| P3-09 | Headless AI scenario suite | P3-05, P3-06 | E | done (99d940e) |
+| P3-10 | `HeardCue` perception: what the sub's hydrophone hears | P3-01, P2-14 | G | done (c1ea47c) |
+| P3-11 | Oracle observation channel | P2-14, P3-06 | G | done (9741e11) |
+| P3-12 | Threat-response bots: `cautious`, `reckless` | P3-10, P2-16 | G | done (a33010b) |
 
 ---
 

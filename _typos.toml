@@ -1,5 +1,5 @@
 [default]
-# Short commit hashes in the plan's status tables, e.g. "done (739ba63)".
+# Short commit hashes in the plan's status tables, e.g. "done (fa24188)".
 extend-ignore-re = ["\\(([0-9a-f]{7,40})\\)"]
 
 [default.extend-words]

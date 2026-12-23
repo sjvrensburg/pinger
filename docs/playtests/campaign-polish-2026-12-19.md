@@ -4,7 +4,7 @@
 
 Unattended campaign playtesting, encounter and resource balance, cockpit material
 polish without changing layout or scale, and useful recorded dialogue. The starting
-revision is `c775721`, retained as `backup/pre-polish-2026-12-19`.
+revision is `af896d3`, retained as `backup/pre-polish-2026-12-19`.
 
 Backups outside the repository:
 

@@ -45,18 +45,18 @@ knows no rock and no Listener route, Q133) and creature balance, judged in P6-08
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (678523d) |
-| P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | done (678523d) |
-| P4-03 | Carving: SDF + noise + cellular automata into slices | P4-02 | C | done (76e5cb4) |
-| P4-04 | Acoustic material pass | P4-03 | C | done (509dff9) |
-| P4-05 | Thermocline / SOFAR placement | P4-02 | C | done (76e5cb4) |
-| P4-06 | Placement: spawn, recorders, extraction buoy, creature territories, nav graph | P4-03, P4-05 | C | done (509dff9) |
-| P4-07 | Headless readability check (CPU FDTD pings) | P4-04, P1-03 | B/C | done (148907e) |
-| P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | done (148907e) |
-| P4-09 | Determinism & snapshot tests | P4-06 | C | done (148907e) |
-| P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (1330235) |
-| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (736fff1) |
-| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | done (65b3ceb) |
+| P4-01 | Generator config, RNG streams, `GeneratedSector` output type | P2-01 | C | done (9eae2af) |
+| P4-02 | Macro graph (petgraph): chambers, passages, chimneys, guaranteed loops | P4-01 | C | done (9eae2af) |
+| P4-03 | Carving: SDF + noise + cellular automata into slices | P4-02 | C | done (96d3ffe) |
+| P4-04 | Acoustic material pass | P4-03 | C | done (3f18cea) |
+| P4-05 | Thermocline / SOFAR placement | P4-02 | C | done (96d3ffe) |
+| P4-06 | Placement: spawn, recorders, extraction buoy, creature territories, nav graph | P4-03, P4-05 | C | done (3f18cea) |
+| P4-07 | Headless readability check (CPU FDTD pings) | P4-04, P1-03 | B/C | done (3954d21) |
+| P4-08 | `trenchgen` CLI: dumps, batch stats, tuning | P4-07 | C | done (3954d21) |
+| P4-09 | Determinism & snapshot tests | P4-06 | C | done (3954d21) |
+| P4-10 | In-game integration: async generation + loading screen | P4-06, P2-09 | A | done (7ffb0fc) |
+| P4-11 | Playability check: oracle `completionist` bot over generated seeds | P4-10, P3-11, P6-02 | G | done (9478958) |
+| P4-12 | Creature and recorder placement vs the objectives (Q134 follow-up) | P4-11 | D | done (cf202fb) |
 
 ---
 

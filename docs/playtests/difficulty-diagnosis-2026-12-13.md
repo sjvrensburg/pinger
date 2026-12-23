@@ -283,7 +283,7 @@ Listener is also distracted by prey (the default). Without prey the sector remai
 
 ## 12. On the combined defaults (2026-12-15)
 
-Main `cfc3815` ships the Q220–Q223 "combined" set. Same matrix as §11 (test sector, seeds 1–10, 120 runs, 0 errors,
+Main `b56ac85` ships the Q220–Q223 "combined" set. Same matrix as §11 (test sector, seeds 1–10, 120 runs, 0 errors,
 0 divergences), now with a Q227 arm (`fauna.listener.brain.lose_interest_after_s` 20 → 12). Logs:
 `playtest_logs/2026-12-15-combined-defaults`.
 

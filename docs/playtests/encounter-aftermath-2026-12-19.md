@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-Requested after the P6-13 polish pass was merged to `main` (`c58c2b0`). Work is
+Requested after the P6-13 polish pass was merged to `main` (`d846247`). Work is
 on `p6/P6-14-encounter-aftermath`. The approved graphics, geometry, creature hearing,
 strike damage, grace windows and resource budgets are unchanged.
 

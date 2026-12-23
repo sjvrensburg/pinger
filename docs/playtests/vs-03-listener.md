@@ -2,7 +2,7 @@
 
 The same four models and the same two caves as the second and third sectors of
 [vs-02](vs-02-caves.md): campaign 8, sector 1 (halls) and campaign 10, sector 2 (shelves). One dive per model and
-cave, text only, with `--pin-seed`. The rules are at `6eb7ca2`:
+cave, text only, with `--pin-seed`. The rules are at `9884294`:
 - the Listener knocks before it bites, and holds off until the sub is clear (Q316);
 - its warnings vary from one to the next (Q317);
 - decoys draw a Listener that is holding off.

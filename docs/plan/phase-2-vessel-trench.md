@@ -13,25 +13,25 @@ with phase 1. Bevy tasks (P2-08…P2-13) need phase 1's wave plugin.
 
 | ID | Task | Depends | Lane | Status |
 |---|---|---|---|---|
-| P2-01 | `TrenchSectorVolume`: tiled 2-byte cell storage | P0-01 | C | done (631732f) |
-| P2-02 | Slice windows: interpolated active slice + ghost slices | P2-01 | C | done (ddf4bb0) |
-| P2-03 | Fathometer column query + `DensityField` trait | P2-01 | C | done (67de666) |
-| P2-04 | Hand-built 3D test sector fixture | P2-01 | C | done (bc048cc) |
-| P2-05 | Vessel motion model: heading/throttle, cavitation, ballast, buoyancy, collisions | P2-03 | D | done (1216596) |
-| P2-06 | Vessel resources: battery, O2/CO2, heater, hull, depth rating | P2-05 | D | done (53e3994) |
-| P2-07 | `Emission` type + vessel noise signature model | P2-05 | D | done (3772233) |
-| P2-08 | Bevy vessel bridge: input actions, FixedUpdate model, emissions → wave | P2-05, P2-07, P1-06 | D | done (b71817c) |
-| P2-09 | Slice-window streaming to the GPU (z changes, strip scrolling) | P2-02, P1-06 | A | done (b16e878) |
-| P2-10 | Ghost contours (amber, dashed, world-anchored) | P2-09, P1-07 | A | done (1be6282) |
-| P2-11 | Fathometer strip | P2-03, P2-08, P1-07 | A | done (55e9f70) |
-| P2-12 | Cockpit HUD gauges + phosphor typography | P2-06, P2-08 | D | done (bb14ad3) |
-| P2-13 | Collisions & hull impacts in-game (damage, impact emission, camera shake) | P2-08 | D | done (d7c77e5) |
-| P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | done (037ab3a) |
-| P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | done (852c731) |
-| P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | done (e66e702) |
-| P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | done (890ee38) |
-| P2-18 | Passive ambient sweep: slow silent rotating beam, masked by own noise | P2-09, P2-17 | D | done (33e53ba) |
-| P2-19 | Windowed replay viewer (scope + spectator map) and automatic agent-session recording | P2-15, P2-16 | G | done (6413286) |
+| P2-01 | `TrenchSectorVolume`: tiled 2-byte cell storage | P0-01 | C | done (6fe9dc4) |
+| P2-02 | Slice windows: interpolated active slice + ghost slices | P2-01 | C | done (b0050a9) |
+| P2-03 | Fathometer column query + `DensityField` trait | P2-01 | C | done (814430f) |
+| P2-04 | Hand-built 3D test sector fixture | P2-01 | C | done (b2eaaf5) |
+| P2-05 | Vessel motion model: heading/throttle, cavitation, ballast, buoyancy, collisions | P2-03 | D | done (fbe271b) |
+| P2-06 | Vessel resources: battery, O2/CO2, heater, hull, depth rating | P2-05 | D | done (5280652) |
+| P2-07 | `Emission` type + vessel noise signature model | P2-05 | D | done (75bc501) |
+| P2-08 | Bevy vessel bridge: input actions, FixedUpdate model, emissions → wave | P2-05, P2-07, P1-06 | D | done (a04f050) |
+| P2-09 | Slice-window streaming to the GPU (z changes, strip scrolling) | P2-02, P1-06 | A | done (77e3482) |
+| P2-10 | Ghost contours (amber, dashed, world-anchored) | P2-09, P1-07 | A | done (f97470a) |
+| P2-11 | Fathometer strip | P2-03, P2-08, P1-07 | A | done (19e7a08) |
+| P2-12 | Cockpit HUD gauges + phosphor typography | P2-06, P2-08 | D | done (05fafd8) |
+| P2-13 | Collisions & hull impacts in-game (damage, impact emission, camera shake) | P2-08 | D | done (e1a27df) |
+| P2-14 | `AgentSession` API v0 (in-process reset/observe/act/step/macros) | P0-09, P1-13, P2-08 | G | done (e637b86) |
+| P2-15 | JSON-lines transport: `pinger --agent stdio\|tcp:<port>` | P2-14, P0-11 | G | done (904aefa) |
+| P2-16 | `pinger_bots` crate + `waypoint_pilot` bot (fair channel only) | P2-15 | G | done (fc29b0c) |
+| P2-17 | Sonar capacitor: ping charge costs, jittered recharge, approximate gauge | P2-06, P2-08 | D | done (39d3fd9) |
+| P2-18 | Passive ambient sweep: slow silent rotating beam, masked by own noise | P2-09, P2-17 | D | done (84ec5fb) |
+| P2-19 | Windowed replay viewer (scope + spectator map) and automatic agent-session recording | P2-15, P2-16 | G | done (90d96e4) |
 
 ---
 

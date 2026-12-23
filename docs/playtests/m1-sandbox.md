@@ -1,6 +1,6 @@
 # M1 sandbox playtest (P1-11)
 
-**Date:** 2026-12-12 · **Tester:** project lead · **Build:** `main` after P1-14 (2ee5d6a), windowed,
+**Date:** 2026-12-12 · **Tester:** project lead · **Build:** `main` after P1-14 (c3d7494), windowed,
 `cargo run -- --sandbox`, test cavern (P1-08a), GPU wave backend, AMD Radeon 8060S.
 
 ## Checklist

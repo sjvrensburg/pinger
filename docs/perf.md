@@ -121,7 +121,7 @@ seconds per wall-clock second. "In flight" means 180 ticks after the ping.
 | 1 (serial), run 1 | 241× | 9.6× | 9.8× | 6.1× | 326× |
 | 1 (serial), run 2 | 348× | 9.9× | 10.0× | 6.3× | 341× |
 
-The P1-12 commit (3199a11) recorded about 300× quiet, 27× in flight at 90 m/s and 16× at 240 m/s
+The P1-12 commit (dbfaa8b) recorded about 300× quiet, 27× in flight at 90 m/s and 16× at 240 m/s
 (serial 9.6× / 6.2×). The rerun matches or beats that.
 
 The budget is ≥ 50× quiet and ≥ 5× with a ping in flight. **Met**, including serially.
