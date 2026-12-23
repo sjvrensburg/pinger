@@ -34,7 +34,7 @@ M, W, U, A, R, H = "moss", "moss_weary", "moss_urgent", "moss_alarm", "moss_reli
 LINES = {
     "dive_start": (ORDINARY, [("take", "dive_start", 0, 3), ("take", "dive_start", 1, 3)]),
     "story_1": (ORDINARY, [("take", "story_1", n, 4) for n in range(3)]),
-    "story_2": (ORDINARY, [(M, "We played what you brought up."), ("take", "story_2", 1, 3)]),
+    "story_2": (ORDINARY, [(M, "We played what you brought up."), (W, "It knocked on the Tern's hull, too.")]),
     "story_3": (ORDINARY, [("take", "story_3", 0, 3)]),
     "teach_scope": (ORDINARY, [(M, "Green is rock at your depth."), (M, "It fades.")]),
     "amber_lines": (ORDINARY, [(M, "Amber is rock above or below you.")]),

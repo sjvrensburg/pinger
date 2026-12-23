@@ -21,12 +21,13 @@
     // The sub was lost or the dive given up, and the campaign with it (Q326).
     campaign_over_line: "THE CAMPAIGN ENDS HERE, IN SECTOR {number} OF {sectors}.",
     campaign_complete_title: "CAMPAIGN COMPLETE",
-    campaign_complete_line: "ALL {sectors} SECTORS CLEARED. DIVES {dives}   SUBS LOST {lost}",
+    // (No subs lost to count: the first one ends the campaign, Q326.)
+    campaign_complete_line: "ALL {sectors} SECTORS CLEARED. DIVES {dives}.",
     // The Tern's last recorder (Q321), from the debrief after the last sector: the
     // transcript of assets/audio/story/tern_last.wav (scripts/story/render-tern-last.py).
-    ending_title: "THE TERN: RECORDER FOUR",
+    ending_title: "THE TERN: LAST RECORDER",
     ending_lines: [
-        "HANNE: TERN, STRAND. RECORDER FOUR. JOEL WANTS ONE MORE PASS AT THE KNOCKING.",
+        "HANNE: TERN, STRAND. JOEL WANTS ONE MORE PASS AT THE KNOCKING.",
         "JOEL: TWO MORE PINGS. THAT'S ALL I NEED.",
         "HANNE: IT'S CLOSE. FOUR KNOCKS. THAT'S NOT AN ECHO, JOEL. IT'S TELLING US TO GO.",
         "HANNE: CUT THE PING. CUT IT.",
@@ -34,6 +35,9 @@
         "HANNE: OSTRANDER, IF THIS COMES UP: IT ISN'T HUNTING. WE WERE LOUD.",
         "TELL MOSS IT WASN'T HIS PLAN.",
         "(FOUR KNOCKS, GOING AWAY)",
+        // Not on the recording (Q328): why she stayed there.
+        "",
+        "THE TERN'S MOTORS WERE GONE. SHE NEVER REACHED THE WAY UP SHE HAD FOUND.",
     ],
     hull_breached: (
         headline: "HULL BREACH",

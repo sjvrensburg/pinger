@@ -1,5 +1,5 @@
 // The pre-dive briefing (P6-01): the contract the pilot reads before the descent.
-// Placeholder text, neutral on purpose: the story is still open (open questions Q1-Q5).
+// The story: docs/design/story-short.md.
 // One string per paragraph, wrapped beside the map (Q324); "" is a small gap. At most
 // 8: more would not fit beside the map with the title on screen (Q314). Substitutions:
 // {recorders}: recorders the contract asks for (flow.ron `recorders_contract`);
@@ -11,41 +11,51 @@
     test_sector: [
         "CONTRACT: TEST SECTOR",
         "",
-        "RECOVER THE {recorders} RECORDERS. ONLY THE LOG IN THEM KNOWS A WAY OUT.",
+        "RECOVER THE {recorders} RECORDERS HANNE STRAND LEFT. ONLY HER LOG KNOWS WHERE WE CAN LIFT YOU.",
         "",
-        "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
+        "EVERY PING CAN BE HEARD. FOUR KNOCKS MEAN YOU ARE TOO CLOSE. GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
-        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
+        "LEARN HER MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
     // A generated sector (`--sector generated`).
     generated_sector: [
         "CONTRACT: SECTOR {sector}",
         "",
-        "RECOVER THE {recorders} RECORDERS. ONLY THE LOG IN THEM KNOWS A WAY OUT.",
+        "RECOVER THE {recorders} RECORDERS HANNE STRAND LEFT. ONLY HER LOG KNOWS WHERE WE CAN LIFT YOU.",
         "",
-        "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
+        "EVERY PING CAN BE HEARD. FOUR KNOCKS MEAN YOU ARE TOO CLOSE. GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
-        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
+        "LEARN HER MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
     // A campaign's sector (Q248). More substitutions: {number}: the sector, counted
     // from 1; {sectors}: sectors in the campaign (flow.ron `campaign_sectors`);
     // {dives}: dives started; {lost}: subs lost; {hauled}: recorders brought up so far;
-    // {bottle}: `bottle_left` or `bottle_used` below (Q326).
+    // {bottle}: `bottle_left` or `bottle_used` below (Q326); {tern}: `tern` below (Q328).
     campaign_sector: [
         "CONTRACT: SECTOR {number} OF {sectors}",
-        // The job (Q321): why the pilot is here.
-        "THE TERN WENT SILENT HERE. HER RECORDERS SAY WHY.",
-        // Q326: nobody knows the exit until all of them are aboard.
-        "RECOVER THE {recorders} RECORDERS. ONLY HER LOG KNOWS A WAY OUT.",
-        "THE SHIP DROPS YOU AND LEAVES. IT WOULD BE HEARD.",
+        // Why the pilot is here (Q321), a line of its own for each sector (Q328).
+        "{tern}",
+        // Why nobody can be lifted where they were dropped (Q328), and why the
+        // exit is unknown until every recorder is aboard (Q326). The Listener's
+        // patrol keeps out of the buoy's chamber (procgen `patrol_avoid_buoy`).
+        "DROPPING A SUB IS QUIET. LIFTING ONE IS LOUD, AND SOMETHING LISTENS.",
+        "RECOVER THE {recorders} RECORDERS. ONLY THE LOG SPLIT ACROSS THEM KNOWS WHERE IT IS SAFE.",
         "{bottle}",
-        "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
+        "EVERY PING CAN BE HEARD. FOUR KNOCKS MEAN YOU ARE TOO CLOSE. GO QUIET.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
-        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
+        "LEARN HER MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
-    // The campaign's one spare bottle of air (Q326).
-    bottle_left: "ONE SPARE BOTTLE OF AIR FOR ALL {sectors} SECTORS. A LOUD DRONE BRINGS IT.",
-    bottle_used: "NO SPARE BOTTLE OF AIR. YOU HAVE USED IT.",
+    // `{tern}`: the Tern's last dive, one line for each of the campaign's sectors
+    // (Q328). It was a single dive through all of them; the link was lost in the first.
+    tern: [
+        "WE LOST THE TERN'S LINK HERE. SHE WENT ON, DROPPING RECORDERS.",
+        "THE TERN CAME THROUGH HERE, STILL DROPPING RECORDERS.",
+        "MOSS PLANNED THE TERN'S DIVE. SHE GOT NO FURTHER THAN THIS.",
+    ],
+    // The campaign's one spare bottle of air (Q326). The drone is what there is only
+    // one of (Q328): a bottle could be bought between dives.
+    bottle_left: "ONE DRONE FOR ALL {sectors} SECTORS. IT BRINGS ONE BOTTLE OF AIR, LOUDLY, AND DOES NOT COME BACK.",
+    bottle_used: "NO DRONE LEFT. YOU HAVE USED IT, AND ITS BOTTLE OF AIR.",
 )

@@ -29,8 +29,9 @@ SEED = {"hanne": 7, "joel": 11}
 
 # (speaker or "knock", text or knock gain dB, pause after s)
 SCRIPT = [
-    ("hanne", "Tern, Strand.", 0.3),
-    ("hanne", "Recorder four.", 0.4),
+    # Q328: "Recorder four." stood here. The player brings up nine, so it was cut out of the shipped
+    # take (1.90 to 3.20 s, 50 ms cross-fade); a new render leaves it out.
+    ("hanne", "Tern, Strand.", 0.4),
     ("hanne", "Joel wants one more pass at the knocking.", 0.6),
     ("joel", "Two more pings. That's all I need.", 0.7),
     ("knock", -22, 0.2),

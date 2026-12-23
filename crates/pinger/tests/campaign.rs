@@ -156,7 +156,7 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
     assert!(body(&brief).contains("SECTOR 1 OF 3"), "{}", body(&brief));
     // Why the pilot is there (Q321).
     assert!(
-        body(&brief).contains("THE TERN WENT SILENT HERE"),
+        body(&brief).contains("WE LOST THE TERN'S LINK HERE"),
         "{}",
         body(&brief)
     );
@@ -361,7 +361,7 @@ fn a_lost_sub_ends_the_campaign() {
     to_title(&mut app);
     let brief = go(&mut app, select("new_campaign"), AppState::Briefing);
     assert!(
-        body(&brief).contains("ONE SPARE BOTTLE OF AIR FOR ALL 3 SECTORS"),
+        body(&brief).contains("ONE DRONE FOR ALL 3 SECTORS"),
         "{}",
         body(&brief)
     );
@@ -464,7 +464,7 @@ fn the_bottle_is_one_for_the_whole_campaign() {
     extract(&mut app, 3);
     let brief = go(&mut app, UiCommand::Advance, AppState::Briefing);
     assert!(status(&brief).bottle_used);
-    assert!(body(&brief).contains("NO SPARE BOTTLE"), "{}", body(&brief));
+    assert!(body(&brief).contains("NO DRONE LEFT"), "{}", body(&brief));
     go(&mut app, select("start_dive"), AppState::Dive);
     step_fixed(&mut app, 6 * 60);
     assert_eq!(lamp(&app), AirLamp::Spent);
@@ -593,7 +593,7 @@ fn the_save_file_is_read_as_a_command_and_rewritten_on_change() {
     let brief = go(&mut app, select("continue_campaign"), AppState::Briefing);
     assert!(body(&brief).contains("SECTOR 2 OF 3"), "{}", body(&brief));
     // Its bottle of air was used in an earlier dive (Q326).
-    assert!(body(&brief).contains("NO SPARE BOTTLE"), "{}", body(&brief));
+    assert!(body(&brief).contains("NO DRONE LEFT"), "{}", body(&brief));
     go(&mut app, select("start_dive"), AppState::Dive);
     assert!(
         matches!(

@@ -89,9 +89,10 @@
 //!
 //! # The way out is in the recorders (Q326)
 //! User decision (2026-12-23, after the lead's fourth dive: "the fact that we
-//! can extract anytime we want has removed a lot of the tension"). The ship
-//! lowers the sub and leaves at once, or the Listener would hear it. The
-//! *Tern* had found a place to be lifted from, and her log of it is split
+//! can extract anytime we want has removed a lot of the tension"). Dropping
+//! a sub is quiet, but lifting one is loud, so it needs a place where the
+//! Listener does not go (Q328; the generator keeps its patrol out of the
+//! buoy's chamber). The *Tern* had found one, and her log of it is split
 //! over the three recorders. So **nobody knows the exit until the whole
 //! contract is aboard**; then Moss works it out and drops the buoy there
 //! ([`RecorderState::exit`]). Until then there is no buoy: no beacon, no

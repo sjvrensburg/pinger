@@ -82,6 +82,7 @@ screen to the debrief using only the fair channel. The automated playtest report
    bites (Q325 replaces Q322). The third on `p6/Q326-one-life`: one life and one bottle of air for the whole
    game, and the recorders hold the way out (Q326). Next: the lead flies the three together.
    Moss's lines are reviewed with the lead on `p6/Q327-moss-says-less`: fewer words, longer pauses (Q327).
+   The story's loose ends are closed on `p6/Q328-story-holds`, with text and one new sentence (Q328).
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed. (The cost of a lost dive is decided: Q326.)
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):

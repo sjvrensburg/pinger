@@ -38,6 +38,9 @@ pub struct BriefingText {
     pub generated_sector: Vec<String>,
     /// Body lines for a campaign's sector (Q248).
     pub campaign_sector: Vec<String>,
+    /// `{tern}` in them: the *Tern*'s last dive, one line for each sector
+    /// (Q328; past the last one, that one).
+    pub tern: Vec<String>,
     /// `{bottle}` in them while the campaign's spare bottle of air is left
     /// (Q326).
     pub bottle_left: String,
@@ -81,17 +84,21 @@ impl BriefingText {
 
     /// The body for the campaign's current sector, with `{recorders}` and
     /// the campaign's numbers ([`fill_campaign`]) and its `{bottle}` (Q326)
-    /// filled in.
+    /// and `{tern}` (Q328) filled in.
     pub fn campaign_body(&self, campaign: &CampaignStatus, recorders: u32) -> Vec<String> {
         let bottle = if campaign.bottle_used {
             &self.bottle_used
         } else {
             &self.bottle_left
         };
+        let tern = (self.tern.get(campaign.sector as usize))
+            .or(self.tern.last())
+            .map_or("", String::as_str);
         self.campaign_sector
             .iter()
             .map(|l| l.replace("{recorders}", &recorders.to_string()))
-            .map(|l| fill_campaign(&l.replace("{bottle}", bottle), campaign))
+            .map(|l| l.replace("{bottle}", bottle).replace("{tern}", tern))
+            .map(|l| fill_campaign(&l, campaign))
             .collect()
     }
 }
@@ -440,6 +447,20 @@ mod tests {
                     .any(|l| l.contains("ONE") && l.contains("BOTTLE")),
             "{campaign:?}"
         );
+        // Q328: the Tern's dive has a line of its own in each sector, and the
+        // last recorder is not numbered against the nine brought up.
+        let told: std::collections::BTreeSet<String> = (0..3)
+            .map(|sector| {
+                let body = briefing.campaign_body(&CampaignStatus { sector, ..status }, 3);
+                assert!(!body.iter().any(|l| l.contains('{')), "{body:?}");
+                body.iter()
+                    .find(|l| l.contains("TERN"))
+                    .expect("a line on the Tern")
+                    .clone()
+            })
+            .collect();
+        assert_eq!(told.len(), 3, "{told:?}");
+        assert!(!debrief.ending_title.contains("FOUR"));
         let spent = CampaignStatus {
             bottle_used: true,
             ..status
@@ -448,7 +469,7 @@ mod tests {
         assert!(
             without
                 .iter()
-                .any(|l| l.contains("NO") && l.contains("BOTTLE")),
+                .any(|l| l.starts_with("NO DRONE LEFT") && l.contains("BOTTLE")),
             "{without:?}"
         );
         // More would not fit beside the map (Q314, Q324).
