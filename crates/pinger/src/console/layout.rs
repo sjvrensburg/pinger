@@ -44,6 +44,11 @@
 //! view, a click on a tile switches to it, and a click on the focused
 //! instrument's title plate or the CONSOLE tile goes back to the console.
 //!
+//! # Touch screens ([`ConsoleLayout::of`], Q332)
+//! A tablet shows this console over a strip of controls
+//! ([`crate::touch`]); a phone has an arrangement of its own
+//! (`console::phone`).
+//!
 //! # Sizes
 //! Everything scales with the target's height (the font with a floor of
 //! [`MIN_FONT_PX`]); widths follow the aspect ratio, so 16:9, 16:10 and
@@ -55,6 +60,8 @@
 
 use bevy::math::{Rect, Vec2};
 use pinger_agent_protocol::ConsoleView;
+
+use crate::touch::{Form, TouchLayout};
 
 /// Share of the body's width the focused instrument takes in a focus view.
 pub const FOCUS_SHARE: f32 = 0.80;
@@ -161,7 +168,7 @@ impl Instrument {
         }
     }
 
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         Self::ALL
             .iter()
             .position(|i| *i == self)
@@ -198,6 +205,31 @@ pub struct Slot {
     pub tile: bool,
 }
 
+impl Slot {
+    /// A slot of no size: the view has no room for `instrument` (a phone,
+    /// `console::phone`).
+    pub(super) fn hidden(instrument: Instrument, m: PanelMetrics) -> Self {
+        let none = Rect::default();
+        Self {
+            instrument,
+            panel: none,
+            title: none,
+            screen: none,
+            plot: none,
+            aside: None,
+            font_px: m.font,
+            label_px: m.label,
+            floor_px: m.floor,
+            tile: false,
+        }
+    }
+
+    /// Whether the view has no room for it: nothing is drawn.
+    pub fn is_hidden(&self) -> bool {
+        self.panel.is_empty()
+    }
+}
+
 /// Every rect of the console for one target size and view. See the
 /// [module docs](self).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -206,6 +238,8 @@ pub struct ConsoleLayout {
     pub viewport: Vec2,
     /// The view laid out.
     pub view: ConsoleView,
+    /// The arrangement of a touch screen (Q332; `None`: keys and mouse).
+    pub form: Option<Form>,
     /// The annunciator strip across the top: the cargo line and the
     /// warning lamps, in every view.
     pub annunciator: Rect,
@@ -235,7 +269,7 @@ fn inset(r: Rect, d: f32) -> Rect {
 }
 
 /// Round every edge to whole pixels (crisp lines, no shimmer).
-fn snap(r: Rect) -> Rect {
+pub(super) fn snap(r: Rect) -> Rect {
     Rect::new(
         r.min.x.round(),
         r.min.y.round(),
@@ -298,13 +332,15 @@ pub fn fathometer_gutters(label: f32) -> [f32; 4] {
 
 /// The geometry shared by every panel at one font size.
 #[derive(Debug, Clone, Copy)]
-struct PanelMetrics {
-    font: f32,
+pub(super) struct PanelMetrics {
+    pub(super) font: f32,
     title_font: f32,
     label: f32,
     floor: f32,
     pad: f32,
     plate_h: f32,
+    /// No title plates (a phone has no room for them, Q332).
+    bare: bool,
 }
 
 impl PanelMetrics {
@@ -317,16 +353,30 @@ impl PanelMetrics {
             floor,
             pad: (font * 0.6).round().max(3.0),
             plate_h: (title_font * 1.45).round(),
+            bare: false,
+        }
+    }
+
+    /// Without title plates and with thin margins.
+    pub(super) fn bare(font: f32, floor: f32) -> Self {
+        Self {
+            pad: (0.28 * font).round().max(3.0),
+            plate_h: 0.0,
+            bare: true,
+            ..Self::new(font, floor)
         }
     }
 
     /// The width of `n` columns of panel text plus its padding.
-    fn cols(&self, n: f32) -> f32 {
+    pub(super) fn cols(&self, n: f32) -> f32 {
         n * GLYPH_EM * self.font + 2.0 * self.pad
     }
 
     /// The title plate centred at the top of `panel`, sized to `title`.
     fn plate(&self, panel: Rect, title: &str) -> Rect {
+        if self.bare {
+            return Rect::default();
+        }
         let text_w = title.chars().count() as f32 * GLYPH_EM * self.title_font;
         let w = (text_w + 2.0 * self.title_font).min(panel.width() - 2.0 * self.pad);
         let x = panel.center().x - 0.5 * w;
@@ -334,7 +384,10 @@ impl PanelMetrics {
     }
 
     /// The area under the title plate.
-    fn content(&self, panel: Rect) -> Rect {
+    pub(super) fn content(&self, panel: Rect) -> Rect {
+        if self.bare {
+            return inset(panel, 1.5 * self.pad);
+        }
         let top = panel.min.y + 2.0 * self.pad + self.plate_h;
         Rect::new(
             panel.min.x + 1.5 * self.pad,
@@ -345,7 +398,7 @@ impl PanelMetrics {
     }
 
     /// The gap between a screen and the glass beside it (two bezels).
-    fn gap(&self) -> f32 {
+    pub(super) fn gap(&self) -> f32 {
         (1.7 * self.pad).round()
     }
 }
@@ -364,7 +417,7 @@ fn split_left(content: Rect, w: f32, gap: f32, min_aside: f32) -> (Rect, Option<
 /// Lay out `instrument` full size on `panel`: on the console, or focused
 /// (`focus`: the screens use the room, and the BTR and fathometer get a
 /// key beside them).
-fn full_slot(instrument: Instrument, panel: Rect, m: PanelMetrics, focus: bool) -> Slot {
+pub(super) fn full_slot(instrument: Instrument, panel: Rect, m: PanelMetrics, focus: bool) -> Slot {
     let title = m.plate(panel, instrument.title());
     let content = m.content(panel);
     let gap = m.gap();
@@ -448,7 +501,7 @@ fn full_slot(instrument: Instrument, panel: Rect, m: PanelMetrics, focus: bool) 
 /// instrument filling the tile, in a form that reads at that size (the
 /// scope, portrait and strip with a few readouts beside them; the record
 /// and the six gauges across the whole tile).
-fn tile_slot(instrument: Instrument, panel: Rect, m: PanelMetrics) -> Slot {
+pub(super) fn tile_slot(instrument: Instrument, panel: Rect, m: PanelMetrics) -> Slot {
     let title = m.plate(panel, instrument.tile_title());
     let content = m.content(panel);
     let gap = m.gap();
@@ -490,6 +543,35 @@ fn tile_slot(instrument: Instrument, panel: Rect, m: PanelMetrics) -> Slot {
 }
 
 impl ConsoleLayout {
+    /// The console on a screen of `viewport` pixels showing `view`: the whole
+    /// screen ([`Self::new`]), or with `touch` what the touch controls leave
+    /// of it (Q332): the same console in less height on a tablet, an
+    /// arrangement of its own on a phone (`console::phone`).
+    pub fn of(viewport: Vec2, view: ConsoleView, touch: bool) -> Self {
+        if !touch {
+            return Self::new(viewport, view);
+        }
+        let controls = TouchLayout::new(viewport, false);
+        match controls.form {
+            Form::Tablet => Self {
+                viewport,
+                form: Some(Form::Tablet),
+                ..Self::new(controls.main.max, view)
+            },
+            Form::PhoneWide | Form::PhoneTall => super::phone::layout(&controls, view),
+        }
+    }
+
+    /// The same screen showing `view`.
+    pub fn with_view(&self, view: ConsoleView) -> Self {
+        Self::of(self.viewport, view, self.form.is_some())
+    }
+
+    /// Whether this is a phone's arrangement.
+    pub fn is_phone(&self) -> bool {
+        self.form.is_some_and(|f| f != Form::Tablet)
+    }
+
     /// The console for a `viewport`-sized target showing `view`.
     pub fn new(viewport: Vec2, view: ConsoleView) -> Self {
         let size = viewport.max(Vec2::splat(64.0));
@@ -555,6 +637,7 @@ impl ConsoleLayout {
         Self {
             viewport,
             view,
+            form: None,
             annunciator,
             annunciator_font_px,
             title_px: panel.title_font,
@@ -632,7 +715,10 @@ impl ConsoleLayout {
                 .find(|s| s.panel.contains(px))
                 .map(|s| s.instrument.view()),
             Some(focused) => {
-                let back = self.slot(focused).title.contains(px)
+                let slot = self.slot(focused);
+                // A phone's panels have no title: the whole panel goes back.
+                let back = slot.title.contains(px)
+                    || (self.is_phone() && slot.panel.contains(px))
                     || self.console_tile.is_some_and(|(p, _)| p.contains(px));
                 if back {
                     Some(ConsoleView::Console)
@@ -699,7 +785,8 @@ impl ConsoleLayout {
     /// every rect moves; the view, fonts and tiles are `b`'s.
     pub fn lerp(a: &Self, b: &Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
-        if t >= 1.0 || a.viewport != b.viewport {
+        // A phone's views share too little to move from one to the next.
+        if t >= 1.0 || a.viewport != b.viewport || a.form != b.form || b.is_phone() {
             return *b;
         }
         let mix = |p: Rect, q: Rect| Rect::from_corners(p.min.lerp(q.min, t), p.max.lerp(q.max, t));

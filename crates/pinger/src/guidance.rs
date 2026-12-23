@@ -31,10 +31,12 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
 use pinger_agent_protocol::GuidanceGoal;
 use pinger_core::units::CELL_SIZE_M;
 
+use crate::console::layout::GLYPH_EM;
 use crate::crt::{CrtLayout, CrtTuning};
 use crate::flow::CommsText;
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
@@ -148,7 +150,14 @@ impl Plugin for GuidanceRenderPlugin {
             return;
         }
         app.add_systems(OnEnter(AppState::Dive), spawn_guidance)
-            .add_systems(PostUpdate, draw_guidance.run_if(in_state(AppState::Dive)));
+            .add_systems(
+                PostUpdate,
+                draw_guidance
+                    .run_if(in_state(AppState::Dive))
+                    // On the scope as this frame draws it, not the last one's.
+                    .after(crate::crt::update_crt)
+                    .before(UiSystems::Content),
+            );
     }
 }
 
@@ -164,6 +173,9 @@ pub enum RimMark {
 /// A rim mark's shape.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct LegMarker(pub RimMark);
+
+/// The border of a rim mark, pixels.
+const MARK_BORDER_PX: f32 = 2.0;
 
 /// A rim mark's label.
 #[derive(Component, Debug, Clone, Copy)]
@@ -208,7 +220,7 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
                 Node {
                     position_type: PositionType::Absolute,
                     display: Display::None,
-                    border: UiRect::all(Val::Px(2.0)),
+                    border: UiRect::all(Val::Px(MARK_BORDER_PX)),
                     border_radius: radius,
                     justify_content: JustifyContent::Center,
                     ..default()
@@ -228,6 +240,14 @@ fn spawn_guidance(mut commands: Commands, assets: Res<AssetServer>) {
                 ));
             });
     }
+}
+
+/// The left edge of a label of `chars` letters of `font_px` on a mark at `x`:
+/// centred on it, but kept between `from` and `to` (Q332: a mark on the rim's
+/// side wrote over the next panel).
+fn label_left(x: f32, chars: usize, font_px: f32, (from, to): (f32, f32)) -> f32 {
+    let width = GLYPH_EM * font_px * chars as f32;
+    (x - 0.5 * width).min(to - width).max(from).round()
 }
 
 /// `PostUpdate` (in a dive): place the marker from the [`Guidance`].
@@ -291,6 +311,9 @@ fn draw_guidance(
         }
     };
     let font_size = FontSize::Px(font_px);
+    let bounds = slot.map_or((0.0, size.x), |s| {
+        (s.screen.min.x + 4.0, s.screen.max.x - 4.0)
+    });
     let fix = guidance.fix.as_ref();
 
     // The marks: only with the link up, on the rim of the scope as it is
@@ -356,6 +379,18 @@ fn draw_guidance(
             RimMark::Leg => (fix.map_or_else(String::new, marker_label), leg_tone),
             RimMark::Buoy => (buoy.map_or_else(String::new, buoy_label), buoy_tone),
         };
+        let (at, side) = match kind.0 {
+            RimMark::Leg => (leg_at, side),
+            RimMark::Buoy => (buoy_at, RING_SCALE * side),
+        };
+        if let Some(px) = at {
+            // From the mark's own left edge, inside its border.
+            let left = label_left(px.x, want.chars().count(), font_px, bounds);
+            let left = Val::Px(left - (px.x - 0.5 * side) - MARK_BORDER_PX);
+            if node.left != left {
+                node.left = left;
+            }
+        }
         if label.0 != want {
             label.0 = want;
         }
@@ -450,6 +485,15 @@ mod tests {
 
     /// Q301: the buoy's ring names itself, gives the height, and sits on
     /// the sub when the fix was at the buoy.
+    #[test]
+    fn a_label_stays_on_the_scope() {
+        let bounds = (100.0, 300.0);
+        // 20 letters of 10 px are 80 px wide.
+        assert_eq!(label_left(200.0, 20, 10.0, bounds), 160.0);
+        assert_eq!(label_left(290.0, 20, 10.0, bounds), 220.0);
+        assert_eq!(label_left(105.0, 20, 10.0, bounds), 100.0);
+    }
+
     #[test]
     fn the_buoys_ring_is_labelled_and_sits_on_the_rim_or_on_the_sub() {
         let mark = |distance_m: u32, down_m: i32| BuoyMark {

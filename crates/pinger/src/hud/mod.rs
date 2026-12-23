@@ -18,7 +18,10 @@ pub mod screens;
 pub mod tuning;
 
 pub use briefing_map::{MapPanel, MapView};
-pub use layout::{HudLayout, HudLine, HudPanel, Tone, cargo_prompt, panel_lines, prompt_wants_arm};
+pub use layout::{
+    HudLayout, HudLine, HudPanel, Tone, ask, cargo_prompt, panel_lines, prompt_offers_air,
+    prompt_wants_arm,
+};
 pub use loading::{LOADING_TEXT, LoadingScreen, LoadingScreenPlugin};
 pub use screens::{MenuCard, MenuScreenPlugin};
 pub use tuning::HudTuning;

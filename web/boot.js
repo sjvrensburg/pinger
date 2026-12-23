@@ -3,6 +3,7 @@
 // after one), and runs the game.
 //
 //   ?build=webgpu|webgl2   use that build
+//   ?touch=1|0             start with the touch controls, or without (they also come with the first touch)
 //   ?a=--sector&a=test     launch options, one `a` for each argument
 
 const version = new URL(import.meta.url).searchParams.get('v') ?? '';
@@ -30,6 +31,7 @@ const crashed = e => {
   if (!isControlFlow(e)) stop('The game stopped. Reload the page: finished dives are saved.', e);
 };
 addEventListener('error', e => { if (e.error) crashed(e.error); });
+addEventListener('contextmenu', e => { if (e.target === $('game')) e.preventDefault(); }); // a long touch
 addEventListener('unhandledrejection', e => crashed(e.reason));
 
 /** WebGPU simulates the water on the graphics card; WebGL 2 runs nearly everywhere, on the processor. */
@@ -111,7 +113,9 @@ async function main() {
     $('say').textContent = `Loading ${Math.min(99, Math.floor(100 * have / total))}%`;
   };
   globalThis.pingerFiles = new Map();
-  globalThis.pingerArgs = query.getAll('a');
+  // On a phone or a tablet the pointer is a finger (Q332).
+  const touch = query.has('touch') ? query.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches;
+  globalThis.pingerArgs = [...query.getAll('a'), ...(touch ? ['--touch'] : [])];
   const program = versioned(`${build}/pinger.js`);
   const [module, game] = await Promise.all([
     get(versioned(`${build}/pinger_bg.wasm`), count).then(bytes => WebAssembly.compile(bytes)),
@@ -121,12 +125,14 @@ async function main() {
   globalThis.pingerSector = sectorWorker(program, module);
 
   $('bar').hidden = true;
-  $('say').textContent = build === 'webgpu' ? 'Ready' : 'Ready. This browser simulates the water on the processor: on a slow computer the game may stutter.';
+  $('say').textContent = build === 'webgpu' ? 'Ready' : 'Ready. This browser simulates the water on the processor: on a slow device the game may stutter.';
   $('start').hidden = false;
   $('start').focus();
   await new Promise(go => $('start').addEventListener('click', go, { once: true }));
   $('cover').hidden = true;
   $('game').focus();
+  // A phone's address bar takes a sixth of a low screen. Not every browser can do without it.
+  if (touch) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   await game.default({ module_or_path: module });
 }
 

@@ -9,10 +9,11 @@ rustup target add wasm32-unknown-unknown     # already listed in rust-toolchain.
 cargo install wasm-bindgen-cli --version …   # the version of wasm-bindgen in Cargo.lock; the script checks it
 scripts/build-web.sh                         # → dist/web/ (a few minutes)
 python3 -m http.server -d dist/web 8123      # then open http://127.0.0.1:8123
-node scripts/web-smoke.mjs                   # both builds in a headless Chrome, up to the first ping
+node scripts/web-smoke.mjs                   # both builds, and taps on a phone's screen, up to the first ping
 ```
 `?build=webgl2` or `?build=webgpu` in the address picks a build by hand. Launch options go there too, one `a`
-for each argument: `?a=--sector&a=test`.
+for each argument: `?a=--sector&a=test`. `?touch=1` starts with the touch controls and `?touch=0` without them;
+otherwise a phone or tablet starts with them ([`controls.md`](controls.md#touch-q332)).
 
 ## How it works
 | Part | What it does |
@@ -43,9 +44,13 @@ Measured on 2026-12-23 on the development machine (Ryzen AI Max+ 395), in the fi
 | Chrome, processor at 1/4 speed | WebGL 2 | 20 (the game a little slowed) | none |
 | Firefox (Linux) | WebGL 2 | 58 | none |
 
-**Not tested yet:** Safari, Windows, macOS, phones, and a whole dive to the end in a browser. There are no touch
-controls (Q332).
+**Not tested yet:** a real phone or tablet, Safari, Windows, macOS, and a whole dive to the end in a browser.
 
-The layout was checked in Chrome at 1280×664 (density 2), 1024×712 (a tablet) and 844×334 (a phone on its side,
-density 3). The first two are fine. On the phone the life-support and comms panels overlap their frames and the
-title menu runs off the screen.
+## Phones and tablets (Q332)
+The [touch controls](controls.md#touch-q332) come by themselves on a device whose pointer is a finger. Start also
+goes fullscreen there, where the browser allows it (Safari on an iPhone does not).
+
+Checked with real touch events in headless Chrome, with both builds at 844×334 (a phone on its side, density 3),
+500×664 (upright) and 1024×690 (a tablet): every menu, the briefing's map, a dive with one finger on the stick and
+another on PING. 60 frames per second on the development machine; a phone's own speed is not known yet.
+The layouts are tested for sixteen screens from 360×620 to 1366×950 (`touch::layout`).

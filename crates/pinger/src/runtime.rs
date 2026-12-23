@@ -153,6 +153,9 @@ pub fn build_app(opts: &LaunchOptions) -> App {
         app.insert_resource(ReplayRun);
     }
     app.insert_resource(sector_load_mode(opts));
+    if opts.touch {
+        app.insert_resource(crate::touch::TouchControls::shown());
+    }
     app.insert_resource(mode)
         .insert_resource(RunSeed(Seed(opts.seed)))
         .insert_resource(backend)

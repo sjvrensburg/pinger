@@ -67,6 +67,8 @@ usage: pinger [options]
   --audio-bearing-test    windowed: the blindfold bearing test on the title screen (a contact
                           loops from a hidden bearing; turn with Left/Right, answer with
                           Space; docs/playtests/p5-bearing-test.md)
+  --touch                 start with the touch controls on show (Q332; otherwise the first
+                          touch shows them, and a key press hides them); also over a replay
   --settings FILE         player settings (volumes, video, accessibility, keys) from FILE
                           instead of the user's config dir (windowed: also saved there;
                           headless: read only; headless runs never read the user's file)
@@ -200,6 +202,9 @@ pub struct LaunchOptions {
     pub audio_test: bool,
     /// `--audio-bearing-test`: the blindfold bearing test (P5-03).
     pub audio_bearing_test: bool,
+    /// `--touch`: the touch controls are on show from the start (Q332,
+    /// [`crate::touch`]).
+    pub touch: bool,
     /// `--settings FILE`: the player settings file (P6-04,
     /// [`crate::settings::store`]): read at startup, and rewritten on every
     /// change in the windowed game.
@@ -373,6 +378,7 @@ impl LaunchOptions {
                     })?);
                 }
                 "--no-audio" => opts.no_audio = true,
+                "--touch" => opts.touch = true,
                 "--settings" => opts.settings = Some(value("--settings")?.into()),
                 "--campaign-save" => {
                     opts.campaign_save = Some(value("--campaign-save")?.into());
@@ -457,6 +463,11 @@ impl LaunchOptions {
         if self.screen_size.is_some() && !self.mode.renders() {
             return Err(CliError::Conflict(
                 "--screen-size needs a renderer (windowed or --headless gpu)",
+            ));
+        }
+        if self.touch && !self.mode.renders() {
+            return Err(CliError::Conflict(
+                "--touch needs a screen (windowed or --headless gpu)",
             ));
         }
         if (self.no_audio || self.audio_test || self.audio_bearing_test) && self.mode.is_headless()
@@ -642,6 +653,16 @@ mod tests {
 
     fn parse(s: &str) -> Result<LaunchOptions, CliError> {
         LaunchOptions::parse(s.split_whitespace())
+    }
+
+    #[test]
+    fn touch_controls_need_a_screen() {
+        assert!(parse("--touch").expect("valid").touch);
+        assert!(!parse("--dive").expect("valid").touch);
+        assert!(matches!(
+            parse("--headless cpu --ticks 1 --touch"),
+            Err(CliError::Conflict(_))
+        ));
     }
 
     #[test]

@@ -205,10 +205,10 @@ pub struct ConsoleData<'a> {
     pub gauges: Vec<Gauge>,
     /// The scope's two ranges, metres: far, close.
     pub ranges_m: [u16; 2],
-    /// The key the arm is bound to, as the screens name it (Q290).
-    pub arm_key: Option<String>,
-    /// The key that calls for the bottle of air (Q326).
-    pub air_key: Option<String>,
+    /// How to use the arm (`PRESS E`, `TAP ARM`; Q290, Q332).
+    pub arm_ask: Option<String>,
+    /// How to call for the bottle of air (Q326).
+    pub air_ask: Option<String>,
 }
 
 fn cols(n: f32, font: f32) -> f32 {
@@ -326,6 +326,7 @@ pub fn titles(layout: &ConsoleLayout, c: &Colours) -> Vec<Draw> {
     let mut out: Vec<Draw> = layout
         .slots
         .iter()
+        .filter(|s| !s.title.is_empty())
         .map(|s| {
             let title = if s.tile {
                 s.instrument.tile_title()
@@ -384,14 +385,16 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
 
 /// The annunciator strip: cargo and prompt, the alarms in words, the lamps.
 /// A prompt that asks for the arm (a recorder in reach, the buoy's line) is
-/// a lit lamp that names `arm_key` (Q290); the others are plain text, the
-/// offer of air naming `air_key` (Q326).
+/// a lit lamp that says `arm_ask` (Q290); the others are plain text, the
+/// offer of air saying `air_ask` (Q326). On a `narrow` strip (a phone, Q332)
+/// only the lit lamps are there, and the alarms in words only where they fit.
 pub fn annunciator(
     rect: Rect,
     font: f32,
     floor: f32,
     hud: &HudState,
-    [arm_key, air_key]: [Option<&str>; 2],
+    [arm_ask, air_ask]: [Option<&str>; 2],
+    narrow: bool,
     c: &Colours,
 ) -> Vec<Draw> {
     let mut out = Vec::new();
@@ -402,13 +405,16 @@ pub fn annunciator(
     let gap = (0.4 * font).round();
     let mut x = inner.max.x;
     for (text, tone) in warning_lamps(hud).into_iter().rev() {
+        if narrow && tone == Tone::Dim {
+            continue;
+        }
         let w = cols(text.len() as f32 + 2.5, font).round();
         let y = (rect.center().y - 0.5 * lamp_h).round();
         let r = Rect::new(x - w, y, x, y + lamp_h);
         out.extend(lamp(r, text, (0.8 * font).round().max(floor), tone, c));
         x -= w + gap;
     }
-    let lamps_left = x;
+    let mut lamps_left = x;
     // The cargo line and the prompt, from the left.
     let trim = panel_lines(HudPanel::Trim, hud);
     let mut left = inner.min.x;
@@ -423,7 +429,7 @@ pub fn annunciator(
         out.extend(hud_row(r, line, font, c));
         left += w;
     }
-    match crate::hud::cargo_prompt(hud, arm_key, air_key) {
+    match crate::hud::cargo_prompt(hud, arm_ask, air_ask) {
         Some((line, true)) => {
             let w = cols(line.value.chars().count() as f32 + 2.5, font).round();
             let y = (rect.center().y - 0.5 * lamp_h).round();
@@ -438,6 +444,17 @@ pub fn annunciator(
             left += w;
         }
         None => {}
+    }
+    // A phone's flying view has the scope without its readouts: the heading
+    // and speed go here, where they fit.
+    if narrow {
+        let text = format!("HDG {:03}  {:.1} M/S", hud.heading_deg, hud.speed_mps);
+        let w = cols(text.len() as f32 + 1.0, font).round();
+        if lamps_left - w > left + gap {
+            let r = Rect::new(lamps_left - w, rect.min.y, lamps_left, rect.max.y);
+            out.push(text_in(r, text, font, c.screen, Align::Right));
+            lamps_left -= w + gap;
+        }
     }
     // The alarms in words, between.
     let alerts: Vec<HudLine> = panel_lines(HudPanel::Alerts, hud)
@@ -457,7 +474,12 @@ pub fn annunciator(
             .collect::<Vec<_>>()
             .join("  ");
         let r = Rect::new(left + gap, rect.min.y, lamps_left - gap, rect.max.y);
-        if r.width() > font {
+        let room = if narrow {
+            cols(words.chars().count() as f32, font)
+        } else {
+            font
+        };
+        if r.width() > room {
             out.push(text_in(r, words, font, c.tone(worst), Align::Centre));
         }
     }
@@ -489,15 +511,21 @@ pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
     let hud = data.hud;
     let nav = panel_lines(HudPanel::Nav, hud);
     let mut out = Vec::new();
-    // HDG, SPD, THROT, PROP.
-    for (i, line) in nav.iter().skip(2).enumerate() {
+    // HDG, SPD, THROT, PROP; on a phone (no title) the first two are on the
+    // strip above, and the rest moves up.
+    let (skip, rows, up) = if slot.title.is_empty() {
+        (4, 1, 4.0)
+    } else {
+        (2, usize::MAX, 0.0)
+    };
+    for (i, line) in nav.iter().skip(skip).take(rows).enumerate() {
         out.extend(hud_row(row(r, i as f32, lh), line, f, c));
     }
     // The range switch: two lamps, the one in use lit.
     let label_w = cols(7.0, f);
     let lamp_h = (0.95 * f).round();
     let lamp_row = |i: f32| {
-        let rr = row(r, i, lh);
+        let rr = row(r, i - up, lh);
         let y = (rr.center().y - 0.5 * lamp_h).round();
         (rr, y)
     };
@@ -560,7 +588,7 @@ pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
     }
     let systems = panel_lines(HudPanel::Systems, hud);
     if let Some(decoys) = systems.get(4) {
-        out.extend(hud_row(row(r, 8.0, lh), decoys, f, c));
+        out.extend(hud_row(row(r, 8.0 - up, lh), decoys, f, c));
     }
     // Where the column has room (a focused sonar, a tall console), what
     // the scope's colours mean.
@@ -952,15 +980,16 @@ pub fn all(layout: &ConsoleLayout, data: &ConsoleData, c: &Colours) -> Vec<Draw>
         layout.annunciator_font_px,
         layout.text_floor_px,
         data.hud,
-        [data.arm_key.as_deref(), data.air_key.as_deref()],
+        [data.arm_ask.as_deref(), data.air_ask.as_deref()],
+        layout.is_phone(),
         c,
     ));
     let focused = layout.focused();
-    for slot in &layout.slots {
+    for slot in layout.slots.iter().filter(|s| !s.is_hidden()) {
         out.extend(slot_draws(slot, focused == Some(slot.instrument), data, c));
     }
     if let (Some((area, caption)), Some(focused)) = (layout.console_tile_parts(), focused) {
-        let map = ConsoleLayout::new(layout.viewport, pinger_agent_protocol::ConsoleView::Console);
+        let map = layout.with_view(pinger_agent_protocol::ConsoleView::Console);
         let here = Instrument::ALL
             .iter()
             .position(|i| *i == focused)
@@ -1143,8 +1172,8 @@ mod tests {
             },
             gauges: gauges(hud, &ResourceTuning::default()),
             ranges_m: [220, 80],
-            arm_key: Some("E".into()),
-            air_key: Some("O".into()),
+            arm_ask: Some("PRESS E".into()),
+            air_ask: Some("PRESS O".into()),
         }
     }
 
@@ -1155,6 +1184,51 @@ mod tests {
                 Draw::Box { .. } => None,
             })
             .collect()
+    }
+
+    /// Q332: a phone's panels are narrow, and a line longer than its row is
+    /// written on over the next panel.
+    #[test]
+    fn no_line_runs_out_of_its_panel_on_any_touch_screen() {
+        let hud = busy();
+        let c = Colours::new(&Palette::default());
+        let d = data(&hud);
+        let mut out = Vec::new();
+        for (w, h, _) in crate::touch::layout::tests::SCREENS {
+            for view in ConsoleView::ALL {
+                let l = ConsoleLayout::of(Vec2::new(w, h), view, true);
+                for slot in l.slots.iter().filter(|s| !s.is_hidden()) {
+                    // The column of readouts is its own panel.
+                    let panel = slot.aside.map_or(slot.panel, |a| slot.panel.union(a));
+                    for draw in slot_draws(slot, l.focused() == Some(slot.instrument), &d, &c) {
+                        let Draw::Text {
+                            rect,
+                            text,
+                            px,
+                            align,
+                            wrap: false,
+                            ..
+                        } = &draw
+                        else {
+                            continue;
+                        };
+                        let long = text.chars().count() as f32 * GLYPH_EM * px;
+                        let from = match align {
+                            Align::Left => rect.min.x,
+                            Align::Centre => rect.center().x - 0.5 * long,
+                            Align::Right => rect.max.x - long,
+                        };
+                        if from < panel.min.x - 1.0 || from + long > panel.max.x + 1.0 {
+                            out.push(format!(
+                                "{w} x {h} {view:?} {:?}: {text:?}",
+                                slot.instrument
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(out.is_empty(), "{}", out.join("\n"));
     }
 
     #[test]
@@ -1229,7 +1303,8 @@ mod tests {
                     l.annunciator_font_px,
                     l.text_floor_px,
                     &hud,
-                    [Some("E"), Some("O")],
+                    [Some("PRESS E"), Some("PRESS O")],
+                    false,
                     &c,
                 ) {
                     let r = draw.rect();
@@ -1253,7 +1328,8 @@ mod tests {
             l.annunciator_font_px,
             l.text_floor_px,
             &hud,
-            [Some("E"), Some("O")],
+            [Some("PRESS E"), Some("PRESS O")],
+            false,
             &c,
         );
         let t = texts(&d).join("|");
@@ -1276,7 +1352,8 @@ mod tests {
             l.annunciator_font_px,
             l.text_floor_px,
             &busy_arm,
-            [Some("E"), Some("O")],
+            [Some("PRESS E"), Some("PRESS O")],
+            false,
             &c,
         );
         let t2 = texts(&d2).join("|");

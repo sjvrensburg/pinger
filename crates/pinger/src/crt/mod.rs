@@ -304,7 +304,7 @@ fn spawn_default_view(
 
 /// `PostUpdate`: rebuild every view's uniform for this frame, and the
 /// default view's [`CrtLayout`] (physical pixels of its target).
-fn update_crt(
+pub(crate) fn update_crt(
     shipped: Res<Tuned<CrtTuning>>,
     view: Res<CrtView>,
     window: Res<WaveWindow>,

@@ -66,6 +66,7 @@ fn loading_screen(
     task: Option<Res<SectorTask>>,
     screens: Query<Entity, With<LoadingScreen>>,
     mut detail: Query<&mut Text, With<LoadingDetail>>,
+    ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
 ) {
     let Some(task) = task.filter(|t| t.holds_dive()) else {
         for e in &screens {
@@ -84,9 +85,12 @@ fn loading_screen(
     }
     let pal = palette::in_force(tuned_palette.as_deref());
     let font: Handle<Font> = assets.load(HUD_FONT);
+    // The headline is 11 em wide: it shrinks on a narrow screen (a phone).
+    let width = ui_cameras.iter().find_map(Camera::logical_target_size);
+    let k = width.map_or(1.0, |s| (s.x / 560.0).min(1.0));
     let text = |size: f32| TextFont {
         font: font.clone().into(),
-        font_size: FontSize::Px(size),
+        font_size: FontSize::Px(size * k),
         ..default()
     };
     let root = commands

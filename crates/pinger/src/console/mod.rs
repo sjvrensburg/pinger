@@ -3,6 +3,7 @@
 //!
 //! * [`layout`]: where every panel, screen and readout sits, for any
 //!   target size and view (pure, tested).
+//! * `phone`: the arrangement on a phone's screen (Q332).
 //! * [`backdrop`]: the console itself (panels, bevels, screws, bezels,
 //!   glass, title plates), one `Material2d` behind everything.
 //! * [`readouts`]: what the panels say (pure, tested), drawn by [`draw`]'s
@@ -34,6 +35,7 @@ pub mod backdrop;
 pub mod clips;
 pub mod draw;
 pub mod layout;
+mod phone;
 pub mod readouts;
 pub mod slowscan;
 pub mod vignette;
@@ -60,6 +62,7 @@ use crate::perception::waterfall::{BearingWaterfall, WaterfallTuning};
 use crate::perception::{ConsoleFocus, Guidance, GuidanceTuning, HudState, MossComms};
 use crate::sim::SimTick;
 use crate::state::AppState;
+use crate::touch::{Button, TouchControls};
 use crate::tuning::Tuned;
 
 /// Camera order of the backdrop: before the CRT (`crt::CRT_CAMERA_ORDER`).
@@ -101,8 +104,9 @@ pub struct ConsoleScreen {
 
 impl ConsoleScreen {
     /// The console settled in `view` on a target of `size` logical pixels.
-    pub fn new(size: Vec2, view: ConsoleView, scale: f32, now_s: f32) -> Self {
-        let l = ConsoleLayout::new(size, view);
+    /// (`touch`: with the touch controls on it, Q332).
+    pub fn new(size: Vec2, view: ConsoleView, touch: bool, scale: f32, now_s: f32) -> Self {
+        let l = ConsoleLayout::of(size, view, touch);
         Self {
             layout: l,
             target: l,
@@ -115,15 +119,15 @@ impl ConsoleScreen {
     /// Advance to `now_s` with the target `size` and `view` in force: a
     /// new view starts an eased change from what is drawn now; a new size
     /// snaps.
-    pub fn advance(&mut self, size: Vec2, view: ConsoleView, scale: f32, now_s: f32) {
+    pub fn advance(&mut self, size: Vec2, view: ConsoleView, touch: bool, scale: f32, now_s: f32) {
         self.scale = scale;
-        if size != self.target.viewport {
-            *self = Self::new(size, view, scale, now_s);
+        if size != self.target.viewport || touch != self.target.form.is_some() {
+            *self = Self::new(size, view, touch, scale, now_s);
             return;
         }
         if view != self.target.view {
             self.from = self.layout;
-            self.target = ConsoleLayout::new(size, view);
+            self.target = self.target.with_view(view);
             self.started_s = now_s;
         }
         let t = ((now_s - self.started_s) / TRANSITION_S).clamp(0.0, 1.0);
@@ -209,6 +213,10 @@ impl Plugin for ConsolePlugin {
                     .in_set(ConsoleSystems::Place),
             )
                 .run_if(in_state(AppState::Dive)),
+        )
+        .add_systems(
+            PostUpdate,
+            crate::touch::draw::draw_controls.in_set(ConsoleSystems::Place),
         );
     }
 }
@@ -315,15 +323,17 @@ fn update_screen(
     time: Res<Time>,
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     screen: Option<ResMut<ConsoleScreen>>,
+    touch: Option<Res<TouchControls>>,
 ) {
     let Some((size, scale)) = ui_target(&ui_cameras) else {
         return;
     };
     let view = focus.map_or(ConsoleView::Console, |f| f.0);
     let now = time.elapsed_secs();
+    let touch = touch.is_some_and(|t| t.on);
     match screen {
-        Some(mut s) => s.advance(size, view, scale, now),
-        None => commands.insert_resource(ConsoleScreen::new(size, view, scale, now)),
+        Some(mut s) => s.advance(size, view, touch, scale, now),
+        None => commands.insert_resource(ConsoleScreen::new(size, view, touch, scale, now)),
     }
 }
 
@@ -372,7 +382,7 @@ fn update_backdrop(
         return;
     };
     let palette = palette::in_force(tuned.as_deref());
-    let map = ConsoleLayout::new(screen.target.viewport, ConsoleView::Console);
+    let map = screen.target.with_view(ConsoleView::Console);
     let params = ConsoleParams::build(&screen.layout, &map, screen.scale, &palette);
     for quad in &quads {
         if materials.get(&quad.0).is_some_and(|m| m.params != params)
@@ -495,12 +505,13 @@ fn fill_readouts(
     scan: Res<SlowScanState>,
     tick: Res<SimTick>,
     mut draws: ResMut<Draws>,
-    (fath_tuning, waterfall_tuning, waterfall, moss, bindings): (
+    (fath_tuning, waterfall_tuning, waterfall, moss, bindings, controls): (
         Option<Res<Tuned<FathometerTuning>>>,
         Option<Res<Tuned<WaterfallTuning>>>,
         Option<Res<BearingWaterfall>>,
         Option<Res<MossComms>>,
         Option<Res<crate::settings::KeyBindings>>,
+        Option<Res<TouchControls>>,
     ),
 ) {
     let Some(screen) = screen else {
@@ -573,6 +584,14 @@ fn fill_readouts(
         .as_deref()
         .map(|t| t.0.clone())
         .unwrap_or_default();
+    let ask = |action, button| {
+        crate::hud::ask(
+            bindings.as_deref(),
+            controls.as_deref(),
+            screen.target.form,
+            (action, button),
+        )
+    };
     let range = |close: bool| crt.for_range(close).range_m().round() as u16;
     let data = readouts::ConsoleData {
         hud: &hud,
@@ -581,8 +600,8 @@ fn fill_readouts(
         btr,
         gauges: readouts::gauges(&hud, &resources),
         ranges_m: [range(false), range(true)],
-        arm_key: bindings.as_deref().and_then(|b| b.label("manipulator")),
-        air_key: bindings.as_deref().and_then(|b| b.label("call_air")),
+        arm_ask: ask("manipulator", Button::Arm),
+        air_ask: ask("call_air", Button::Air),
     };
     draws.0 = readouts::all(&screen.layout, &data, &colours);
 }

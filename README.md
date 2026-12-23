@@ -15,7 +15,8 @@ to look through: you fly by the sonar, by what you hear, and by what the ship ab
   LLM pilots playtest it.
 
 **Status:** playable from the first briefing to the ending on Linux. The Windows build is made but not yet tested
-on a Windows machine ([`docs/windows.md`](docs/windows.md)). The browser version runs in Chrome and Firefox and is not published yet
+on a Windows machine ([`docs/windows.md`](docs/windows.md)). The browser version runs in Chrome and Firefox, has touch
+controls for tablets and phones (not yet tried on a real one) and is not published yet
 ([`docs/web.md`](docs/web.md)).
 
 ## Play

@@ -135,6 +135,10 @@ impl ConsoleParams {
             screens.push((s.screen, bezel));
             screens.extend(super::readout_glass(s).map(|g| (g, bezel)));
         }
+        // A phone's view leaves out instruments, titles and pictures (Q332).
+        panels.retain(|(r, _)| !r.is_empty());
+        plates.retain(|r| !r.is_empty());
+        screens.retain(|(r, _)| !r.is_empty());
         if let (Some((panel, title)), Some((area, _))) =
             (layout.console_tile, layout.console_tile_parts())
         {

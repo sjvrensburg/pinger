@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Plays the start of a campaign in the browser version with a real browser (Q329, docs/web.md):
-//   scripts/build-web.sh && node scripts/web-smoke.mjs [webgpu] [webgl2]
+//   scripts/build-web.sh && node scripts/web-smoke.mjs [webgpu] [webgl2] [touch]
 // Serves dist/web, clicks Start in a headless Chrome of its own, opens the campaign, enters the dive and
 // pings. Fails on an exception, a panic, an error in the log, a frozen page or a dive that never starts.
+// `touch` is WebGL 2 on a phone's screen on its side, played with taps (Q332).
 // Needs Node 22 and Chrome (CHROME=path to use another one). About 15 seconds. SHOT=out/web writes a picture.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -24,7 +25,9 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok));
 const site = `http://127.0.0.1:${server.address().port}/`;
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 
-async function play(build) {
+async function play(run) {
+  const touch = run === 'touch';
+  const build = touch ? 'webgl2' : run;
   const dir = mkdtempSync(join(tmpdir(), 'pinger-web-'));
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--mute-audio',
@@ -74,32 +77,44 @@ async function play(build) {
         await sleep(100);
       }
     };
+    // Where the buttons are on this screen: `touch::layout` and `hud::screens::touch_card`.
+    const phone = { width: 844, height: 334 };
+    const tap = async (x, y) => {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await sleep(100);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
     await send('Runtime.enable');
-    await send('Page.navigate', { url: `${site}?build=${build}` });
+    if (touch) {
+      await send('Emulation.setDeviceMetricsOverride', { ...phone, deviceScaleFactor: 1, mobile: false });
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    }
+    await send('Page.navigate', { url: `${site}?build=${build}${touch ? '&touch=1' : ''}` });
     await until('the Start button', 60, () => js(`document.querySelector('#start')?.hidden === false`));
+    await js('delete Element.prototype.requestFullscreen'); // it would undo the screen's size
     const [x, y] = await js(`(() => { const r = document.querySelector('#start').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     await until('the sound output', 30, said('audio: output device running'));
     await sleep(3000); // the first frames
     await js(`window.gaps = []; { let was = performance.now(); requestAnimationFrame(function f(t) { gaps.push(t - was); was = t; requestAnimationFrame(f); }); }`);
-    await key('Enter', 'Enter', 13); // NEW CAMPAIGN
+    await (touch ? tap(109, 213) : key('Enter', 'Enter', 13)); // NEW CAMPAIGN
     await until('the campaign', 5, said('campaign: begun'));
     await sleep(500);
-    await key('Enter', 'Enter', 13); // BEGIN DESCENT
+    await (touch ? tap(293, 309) : key('Enter', 'Enter', 13)); // BEGIN DESCENT
     await until('the dive', 60, said('dive: entered generated sector'));
     if (log.some(l => l.includes('no sector from the worker'))) throw new Error('the sector worker failed');
     await sleep(3000);
-    await key('1', 'Digit1', 49);
+    await (touch ? tap(801, 300) : key('1', 'Digit1', 49)); // PING
     await sleep(2000);
     const gaps = await js('gaps');
     const longest = Math.max(...gaps);
     const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-    if (process.env.SHOT) writeFileSync(`${process.env.SHOT}-${build}.png`, Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
+    if (process.env.SHOT) writeFileSync(`${process.env.SHOT}-${run}.png`, Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
     if (problems.length) throw new Error(problems.join('\n'));
     // Before the worker, generating a sector froze the page for 3 to 6 s.
     if (longest > 1000) throw new Error(`the page froze for ${Math.round(longest)} ms`);
     if (!(await js(`localStorage.getItem('pinger/campaign.ron')`))) throw new Error('the campaign was not saved');
-    console.log(`${build}: ok, ${Math.round(1000 / mean)} fps, longest frame ${Math.round(longest)} ms`);
+    console.log(`${run}: ok, ${Math.round(1000 / mean)} fps, longest frame ${Math.round(longest)} ms`);
   } finally {
     const gone = new Promise(ok => chrome.on('exit', ok));
     if (chrome.pid && chrome.exitCode === null) { process.kill(-chrome.pid); await gone; } // with its helper processes
@@ -108,9 +123,9 @@ async function play(build) {
 }
 
 let failed = false;
-const builds = process.argv.slice(2);
-await Promise.all((builds.length ? builds : ['webgpu', 'webgl2']).map(build =>
-  play(build).catch(e => { failed = true; console.error(`${build}: FAILED\n${e.message ?? e}`); })));
+const runs = process.argv.slice(2);
+await Promise.all((runs.length ? runs : ['webgpu', 'webgl2', 'touch']).map(run =>
+  play(run).catch(e => { failed = true; console.error(`${run}: FAILED\n${e.message ?? e}`); })));
 server.close();
 server.closeAllConnections();
 process.exitCode = failed ? 1 : 0;

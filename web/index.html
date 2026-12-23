@@ -1,11 +1,14 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PINGER</title>
 <style>
   @font-face { font-family: VT323; src: url(assets/fonts/VT323-Regular.ttf); font-display: swap }
-  html, body { margin: 0; height: 100%; background: #04090e; overflow: hidden }
+  html, body {
+    margin: 0; height: 100%; background: #04090e; overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
+  }
   #stage { position: fixed; inset: 0 }
   canvas { display: block; outline: none; touch-action: none }
   #cover {
@@ -22,7 +25,7 @@
     border: 1px solid #ffd75a; padding: .4em 1.4em; cursor: pointer
   }
   button:hover, button:focus-visible { background: #ffd75a; color: #04090e; outline: none }
-  pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; color: #3b9ba3 }
+  pre { -webkit-user-select: text; user-select: text; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; color: #3b9ba3 }
 </style>
 <div id="stage"><canvas id="game"></canvas></div>
 <main id="cover">

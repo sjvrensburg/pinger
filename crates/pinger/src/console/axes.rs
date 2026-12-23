@@ -187,11 +187,10 @@ pub fn btr(slot: &Slot, data: &ConsoleData, c: &Colours, focus: bool) -> Vec<Dra
             out.push(vline(x, p.max.y, p.max.y + 0.25 * l, lw, c.dim));
         }
     }
-    let name = if focus {
-        "TRUE BEARING, DEGREES (000 = NORTH)"
-    } else {
-        "BEARING"
-    };
+    // In full where a focused record is wide enough for it.
+    let full = "TRUE BEARING, DEGREES (000 = NORTH)";
+    let fits = slot.screen.width() >= full.len() as f32 * GLYPH_EM * l;
+    let name = if focus && fits { full } else { "BEARING" };
     out.push(label_at(
         p.center().x,
         p.max.y + 2.4 * l,
@@ -294,13 +293,16 @@ pub fn btr_key(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
         .into_iter()
         .enumerate()
     {
-        out.push(text_in(
-            row(r, 8.0 + i as f32, lh),
-            text,
-            f,
-            c.dim,
-            Align::Left,
-        ));
+        // A phone's key is too narrow for these.
+        if text_w(text, f) <= r.width() {
+            out.push(text_in(
+                row(r, 8.0 + i as f32, lh),
+                text,
+                f,
+                c.dim,
+                Align::Left,
+            ));
+        }
     }
     out.retain(|d| d.rect().max.y <= aside.max.y + 0.5);
     out
@@ -528,10 +530,14 @@ pub fn sonar_key(r: Rect, from: f32, f: f32, c: &Colours) -> Vec<Draw> {
 /// The key under a focused fathometer's readouts, from row `from` of `r`.
 pub fn fathometer_key(r: Rect, from: f32, f: f32, c: &Colours) -> Vec<Draw> {
     let lh = line_h(f);
+    // The swatch and the gap beside it take three and a half columns.
+    let full = "ROCK (HATCHED)";
+    let fits = text_w(full, f) + 3.5 * GLYPH_EM * f <= r.width();
+    let rock = if fits { full } else { "ROCK" };
     let w = (0.15 * f).round().max(2.0);
     let mut out = vec![text_in(row(r, from, lh), "KEY", f, c.dim, Align::Left)];
     let rows: [(&str, Box<dyn Fn(Rect) -> Vec<Draw>>); 7] = [
-        ("ROCK (HATCHED)", Box::new(solid(c.dim.with_alpha(0.55)))),
+        (rock, Box::new(solid(c.dim.with_alpha(0.55)))),
         ("WARM WATER", Box::new(solid(c.warm.with_alpha(0.45)))),
         ("COLD WATER", Box::new(solid(c.cold.with_alpha(0.6)))),
         ("LAYER", Box::new(rule(c.caution, w))),

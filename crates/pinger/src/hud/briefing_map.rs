@@ -32,8 +32,11 @@ use crate::tuning::Tuned;
 /// The picture is at most this many pixels wide or high; a larger panel
 /// shows it enlarged.
 const MAX_SIDE_PX: f32 = 1200.0;
-/// The labels' text size, percent of the screen's height.
-const LABEL_VH: f32 = 3.0;
+/// The labels' text size, a share of the screen's height; and at most this
+/// share of the map's width, at least so many pixels (a phone, Q332).
+const LABEL_SHARE: f32 = 0.03;
+const LABEL_OF_WIDTH: f32 = 0.036;
+const LABEL_MIN_PX: f32 = 12.0;
 /// Straight pieces in the rim of a level plane.
 const RIM_SEGMENTS: usize = 96;
 /// Shown while the sector is still being charted.
@@ -405,6 +408,7 @@ pub(super) fn draw_map(
     mut view: ResMut<MapView>,
     panels: Query<(Entity, &ComputedNode), With<MapPanel>>,
     labels: Query<Entity, With<MapLabel>>,
+    ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     mut picture: Local<Option<Handle<Image>>>,
     mut last_size: Local<Vec2>,
 ) {
@@ -424,8 +428,10 @@ pub(super) fn draw_map(
         return;
     }
     let pal = palette::in_force(tuned_palette.as_deref());
-    // The panel spans about three fifths of the screen's height.
-    let font_px = 0.05 * size.y;
+    let screen = ui_cameras.iter().find_map(Camera::logical_target_size);
+    let label_px = (LABEL_SHARE * screen.map_or(1.4 * size.y, |s| s.y))
+        .min(LABEL_OF_WIDTH * size.x)
+        .max(LABEL_MIN_PX);
     for e in &labels {
         commands.entity(e).despawn();
     }
@@ -435,7 +441,7 @@ pub(super) fn draw_map(
             Text::new(text),
             TextFont {
                 font: assets.load(HUD_FONT).into(),
-                font_size: FontSize::Vh(LABEL_VH),
+                font_size: FontSize::Px(label_px),
                 ..default()
             },
             TextLayout::no_wrap(),
@@ -488,7 +494,7 @@ pub(super) fn draw_map(
     for l in &mut texts {
         l.at /= shrink;
     }
-    for (l, at) in texts.iter().zip(place_labels(&texts, size, font_px)) {
+    for (l, at) in texts.iter().zip(place_labels(&texts, size, 1.2 * label_px)) {
         write(&mut commands, l.text.clone(), at, l.colour);
     }
 }

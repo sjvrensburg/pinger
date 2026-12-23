@@ -1,6 +1,6 @@
 # Controls
 
-Default keyboard and mouse bindings (P2-08; gamepad support was removed in Q330). Every control only produces
+Default keyboard and mouse bindings (P2-08; gamepad support was removed in Q330) and the touch controls (Q332). Every control only produces
 commands (`PilotCommand` / `UiCommand`, ADR 0008 R1), so an agent can do
 everything listed here through the protocol; the "Command" column says how.
 The bindings live in `crates/pinger/src/input.rs` (`bevy_enhanced_input`
@@ -19,6 +19,8 @@ select the highlighted one; agents select by id.
 | Select the highlighted item | `Enter` (or `Space`) | `UiCommand::Select { id }` of that item |
 | Settings and controls menus: change the highlighted setting | `←` / `→` (or `A` / `D`); `Enter` flips a toggle | `UiCommand::SetSetting { key, value }` |
 | Back | `Esc` (or `Backspace`) | `UiCommand::Back` |
+| Select an item with the mouse or a finger (Q332) | click or tap its row | as `Enter` |
+| Step a number with the mouse or a finger | the row's left half: down; its right half: up | `UiCommand::SetSetting { key, value }` |
 | Wave/phosphor sandbox (developer scene, title only) | `F5` | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
 
 `UiCommand::Advance` selects a screen's first item. The items:
@@ -123,6 +125,35 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Back to the console (in a focus view); pause menu (on the console) | `Esc` (not rebindable) | `PilotAction::Focus { view: console }`; `UiCommand::Select { id: "pause" }` |
 
 The keys above are the defaults; the CONTROLS menu rebinds them.
+
+### Touch (Q332)
+
+A stick and buttons for fingers. They come with the first touch and go with the next key press; `--touch`
+starts with them, and the browser version does that on a phone or tablet. They send the commands of the keys
+above, so nothing about them is recorded or hashed. Several fingers work at once. While they are shown the
+mouse is one more finger, so `cargo dev -- --touch` tries them on a desktop.
+
+| Control | Key it stands for |
+|---|---|
+| Stick: forward and back, turn | `W` `S` `A` `D`, but by degrees |
+| PING, SWEEP | `1`, `2` |
+| RISE, HOLD, SINK | `R`, `T`, `F` |
+| RANGE, QUIET, ARM | `Tab`, `Q`, `E` |
+| AIR, DECOY, FLOOD, BLOW, SCRUB, HEAT, THRUST, RING | `O`, `G`, `V`, `B`, `Z`, `X`, `C`, `H` |
+| MENU | `Esc` |
+| An instrument: tap for large, tap again to go back | `4` … `8`, `0` |
+| Briefing: draw a finger across the map | `←` / `→` |
+
+The screen's size picks one of three arrangements (`touch::layout`):
+
+* **Tablet**, at least 940 × 640 and wider than high: the desktop's whole console, every control under it.
+* **Phone on its side**: controls left and right of the instruments.
+* **Phone upright**, also a tablet held upright: controls under the instruments.
+
+A phone shows the scope, Moss's words, the depth strip and the gauges while flying, and one instrument large
+with the scope beside it after a tap or the view buttons. Its rarer controls are on a second page behind MORE.
+The page turns back by itself when the arm is asked for. Prompts name the button: `RECORDER IN REACH - TAP ARM`.
+Keys can still be rebound on CONTROLS only with a keyboard; with touch the page explains the buttons instead.
 
 Notes:
 

@@ -128,7 +128,7 @@ const RAW_INPUT: &[&str] = &[
 ];
 
 /// Files allowed to read raw input: the command layer itself, the human input
-/// mapping (P2-08), dev/sandbox tooling that never affects gameplay, and the
+/// mapping (P2-08; `input/touch.rs`, Q332), dev/sandbox tooling that never affects gameplay, and the
 /// replay viewer's playback keys (P2-19: pause, speed, seek; never a command),
 /// the `--audio-bearing-test` aid (P5-03: turn and answer on the title
 /// screen, audio only; never a command), and the key
@@ -137,6 +137,7 @@ const RAW_INPUT: &[&str] = &[
 const ALLOWED: &[&str] = &[
     "command.rs",
     "input.rs",
+    "input",
     "dev.rs",
     "sandbox",
     "viewer",

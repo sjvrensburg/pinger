@@ -24,9 +24,11 @@
 use bevy::color::Alpha;
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
 use pinger_core::units::CELL_SIZE_M;
 
+use crate::console::layout::GLYPH_EM;
 use crate::crt::{CrtLayout, CrtTuning};
 use crate::hud::{HUD_FONT, HudLayout, HudTuning};
 use crate::palette::Palette;
@@ -92,12 +94,19 @@ pub const PROMPT_DROP: f32 = 0.16;
 /// The arm prompt's letters against the rest of the lettering.
 pub const PROMPT_SCALE: f32 = 1.4;
 
+/// The arm prompt's text size on a scope lettered in `font_px`: smaller where
+/// its `chars` would come near the rim (Q332: a phone's scope).
+fn prompt_font_px(layout: &CrtLayout, chars: usize, font_px: f32) -> f32 {
+    let widest = 1.7 * layout.ppi_radius_px() / (GLYPH_EM * chars.max(1) as f32);
+    (PROMPT_SCALE * font_px).min(widest).floor().max(font_px)
+}
+
 /// The top-left pixel of the arm prompt: `chars` glyphs of `font_px`,
 /// centred under the scope's centre.
 pub fn prompt_px(layout: &CrtLayout, chars: usize, font_px: f32) -> Vec2 {
     let c = layout.ppi_centre_px();
     Vec2::new(
-        c.x - 0.25 * font_px * chars as f32,
+        c.x - 0.5 * GLYPH_EM * font_px * chars as f32,
         c.y + PROMPT_DROP * layout.ppi_radius_px(),
     )
 }
@@ -122,7 +131,14 @@ impl Plugin for ScopeMarksPlugin {
             return;
         }
         app.add_systems(OnEnter(AppState::Dive), spawn_marks)
-            .add_systems(PostUpdate, draw_marks.run_if(in_state(AppState::Dive)));
+            .add_systems(
+                PostUpdate,
+                draw_marks
+                    .run_if(in_state(AppState::Dive))
+                    // On the scope as this frame draws it, not the last one's.
+                    .after(crate::crt::update_crt)
+                    .before(UiSystems::Content),
+            );
     }
 }
 
@@ -186,7 +202,11 @@ fn draw_marks(
     )>,
     console: Option<Res<crate::console::ConsoleScreen>>,
     palette: Option<Res<Tuned<Palette>>>,
-    (gauges, bindings): (Option<Res<HudState>>, Option<Res<KeyBindings>>),
+    (gauges, bindings, controls): (
+        Option<Res<HudState>>,
+        Option<Res<KeyBindings>>,
+        Option<Res<crate::touch::TouchControls>>,
+    ),
 ) {
     // On the console (Q270) the lettering follows the sonar's panel, and a
     // tile is too small for it.
@@ -225,19 +245,28 @@ fn draw_marks(
         .color()
         .with_alpha(0.85);
     // The glyph box of the HUD font: about half an em wide.
-    let (glyph_w, glyph_h) = (0.5 * font_px, font_px);
+    let (glyph_w, glyph_h) = (GLYPH_EM * font_px, font_px);
     let bearings = labelled_bearings(&crt);
     let rings = labelled_rings(&crt);
     let range_m = crt.range_m();
     let rim_m = range_m * (1.0 - bearing_label_inset(&crt));
     // The arm prompt, only while it asks for the arm.
-    let arm_key = bindings.as_deref().and_then(|b| b.label("manipulator"));
+    let arm_ask = crate::hud::ask(
+        bindings.as_deref(),
+        controls.as_deref(),
+        console.as_deref().and_then(|c| c.target.form),
+        ("manipulator", crate::touch::Button::Arm),
+    );
     let prompt = gauges
         .as_deref()
-        .and_then(|h| crate::hud::cargo_prompt(h, arm_key.as_deref(), None))
+        .and_then(|h| crate::hud::cargo_prompt(h, arm_ask.as_deref(), None))
         .filter(|(_, wants_arm)| *wants_arm)
         .map(|(line, _)| line.value);
-    let prompt_font_px = (PROMPT_SCALE * font_px).round();
+    let prompt_font_px = prompt_font_px(
+        &layout,
+        prompt.as_ref().map_or(0, |p| p.chars().count()),
+        font_px,
+    );
     let lit = crate::palette::in_force(palette.as_deref()).ok.color();
     for (mark, mut node, mut text, mut font, mut tint) in &mut marks {
         let (colour, font_px) = match mark {
@@ -258,7 +287,7 @@ fn draw_marks(
                 scope_px(&layout, 0.0, f32::from(r)).map(|px| {
                     (
                         format!("{r} M"),
-                        px + Vec2::new(0.6 * glyph_w, 0.15 * glyph_h),
+                        px + Vec2::new(0.3 * font_px, 0.15 * glyph_h),
                     )
                 })
             }),
@@ -359,10 +388,13 @@ mod tests {
             let words = "RECORDER IN REACH - PRESS E";
             let font_px = 20.0;
             let at = prompt_px(&l, words.len(), font_px);
-            let width = 0.5 * font_px * words.len() as f32;
+            let width = GLYPH_EM * font_px * words.len() as f32;
             assert!((at.x + 0.5 * width - c.x).abs() < 0.5, "{at}");
             assert!(at.y > c.y + 0.1 * r && at.y + font_px < c.y + 0.4 * r);
             assert!(width < 1.2 * r, "{width} of {r}");
+            // On a scope with little room it is as large as fits (Q332).
+            let fitted = prompt_font_px(&l, words.len(), 0.14 * r);
+            assert!(GLYPH_EM * fitted * words.len() as f32 <= 1.7 * r);
         }
     }
 }

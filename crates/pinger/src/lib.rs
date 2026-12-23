@@ -97,6 +97,7 @@ pub mod squeeze;
 pub mod state;
 pub mod telemetry;
 pub mod testing;
+pub mod touch;
 pub mod trench;
 pub mod tuning;
 pub mod vessel;

@@ -64,13 +64,20 @@
 //! | [`FocusCycle`] | `3` | `PilotAction::Focus`: the next view (console, sonar, BTR, fathometer, comms, systems) (Q270) |
 //! | [`FocusSonar`] … [`FocusSystems`] | `4` sonar, `5` BTR, `6` fathometer, `7` comms, `8` systems | `PilotAction::Focus` on that instrument; again: back to the console |
 //! | [`FocusConsole`] | `0` | `PilotAction::Focus { view: console }` |
-//! | left click | (mouse) | on the console: focus the instrument clicked; in a focus view: the tile clicked, or the console from its title plate or the CONSOLE tile |
+//! | left click | (mouse; not with the touch controls on show) | on the console: focus the instrument clicked; in a focus view: the tile clicked, or the console from its title plate or the CONSOLE tile |
 //! | [`PauseGame`] | `Esc` (fixed) | in a focus view `Focus { view: console }`; on the console `UiCommand::Select { id: "pause" }` (P6-04) |
 //!
 //! The axes are spring-loaded: the lever follows the key every frame and
 //! returns to 0 on release. Buttons act once per press
 //! (`Start<A>`). Toggles flip the lever held in [`PendingCommands`].
+//!
+//! # Touch and the mouse in menus (Q332)
+//! `input/touch.rs`: a stick and buttons on the glass that push the same
+//! commands, and taps and clicks on the rows of the menus.
 
+mod touch;
+
+use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
@@ -80,7 +87,7 @@ use pinger_agent_protocol::{
 };
 
 use crate::command::PendingCommands;
-use crate::console::{ConsoleLayout, ConsoleScreen};
+use crate::console::ConsoleScreen;
 use crate::flow::menu::{MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
 use crate::hud::MapView;
 use crate::perception::ConsoleFocus;
@@ -91,6 +98,7 @@ use crate::runtime::RuntimeMode;
 use crate::settings::bindings::{BIND_PREFIX, key_name};
 use crate::settings::{BEARING_RING_KEY, KeyBindings, Settings};
 use crate::state::AppState;
+use crate::touch::TouchControls;
 use crate::tuning::Tuned;
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
@@ -300,6 +308,8 @@ impl Plugin for HumanInputPlugin {
             .init_resource::<KeyBindings>()
             .init_resource::<MenuOverlay>()
             .init_resource::<RebindCapture>()
+            .init_resource::<TouchControls>()
+            .init_resource::<touch::MenuGrips>()
             .add_input_context::<MenuControls>()
             .add_input_context::<DiveControls>()
             .configure_sets(
@@ -313,6 +323,15 @@ impl Plugin for HumanInputPlugin {
                     capture_key
                         .after(EnhancedInputSystems::Trigger)
                         .before(MenuSystems::Layer),
+                    (touch::touch_or_keys, touch::let_go, touch::tap_menu)
+                        .chain()
+                        .after(InputSystems)
+                        .before(MenuSystems::Layer),
+                    touch::fly
+                        .after(touch::let_go)
+                        .before(dive_axes)
+                        .run_if(in_state(AppState::Dive))
+                        .run_if(no_menu),
                     dive_axes
                         .after(EnhancedInputSystems::Apply)
                         .run_if(in_state(AppState::Dive))
@@ -323,6 +342,7 @@ impl Plugin for HumanInputPlugin {
                 Update,
                 (
                     rebuild_dive_controls.run_if(in_state(AppState::Dive)),
+                    touch::show_arm.run_if(in_state(AppState::Dive)),
                     overlay_controls,
                 )
                     .chain(),
@@ -397,14 +417,7 @@ impl Plugin for HumanInputPlugin {
         }
         on_press::<PingTick>(app, |p| push(p, ping(PingKind::Tick)));
         on_press::<PingSweep>(app, |p| push(p, ping(PingKind::Sweep)));
-        // `T` means "hold this depth": the lever back to neutral, and neutral
-        // re-calibrated here. `Retrim` alone leaves the lever where it is, so
-        // with trim up or down the sub went on rising or sinking (lead's first
-        // dive, 2026-12-19). Agents set the lever and send `Retrim` themselves.
-        on_press::<Retrim>(app, |p| {
-            lever(p, |l| l.trim = TrimSetting::Neutral);
-            push(p, PilotAction::Retrim);
-        });
+        on_press::<Retrim>(app, hold_depth);
         on_press::<Blow>(app, |p| push(p, PilotAction::Blow));
         on_press::<Flood>(app, |p| push(p, PilotAction::Flood));
         on_press::<Manipulator>(app, |p| push(p, PilotAction::Manipulator));
@@ -496,8 +509,13 @@ fn click_console(
     windows: Query<&Window, With<PrimaryWindow>>,
     screen: Option<Res<ConsoleScreen>>,
     focus: Option<Res<ConsoleFocus>>,
+    controls: Res<TouchControls>,
     mut pending: ResMut<PendingCommands>,
 ) {
+    // With the touch controls on show the mouse is a finger (`touch::fly`).
+    if controls.on {
+        return;
+    }
     let (Some(buttons), Some(screen)) = (buttons, screen) else {
         return;
     };
@@ -508,12 +526,7 @@ fn click_console(
         return;
     };
     let now = view_now(focus.as_deref(), &pending);
-    let layout = if now == screen.target.view {
-        screen.target
-    } else {
-        ConsoleLayout::new(screen.target.viewport, now)
-    };
-    if let Some(view) = layout.hit(at) {
+    if let Some(view) = screen.target.with_view(now).hit(at) {
         push(&mut pending, PilotAction::Focus { view });
     }
 }
@@ -523,6 +536,15 @@ fn ping(kind: PingKind) -> PilotAction {
         kind,
         aim_deg: None,
     }
+}
+
+/// `T` means "hold this depth": the lever back to neutral, and neutral
+/// re-calibrated here. `Retrim` alone leaves the lever where it is, so with
+/// trim up or down the sub went on rising or sinking (lead's first dive,
+/// 2026-12-19). Agents set the lever and send `Retrim` themselves.
+fn hold_depth(pending: &mut PendingCommands) {
+    lever(pending, |l| l.trim = TrimSetting::Neutral);
+    push(pending, PilotAction::Retrim);
 }
 
 fn push(pending: &mut PendingCommands, action: PilotAction) {
@@ -578,13 +600,18 @@ pub fn trim_down(t: TrimSetting) -> TrimSetting {
 fn dive_axes(
     throttle: Query<&Action<Throttle>>,
     yaw: Query<&Action<Yaw>>,
+    controls: Res<TouchControls>,
     mut pending: ResMut<PendingCommands>,
 ) {
     let (Ok(throttle), Ok(yaw)) = (throttle.single(), yaw.single()) else {
         return;
     };
-    let t = (**throttle).clamp(-1.0, 1.0);
-    let y = (**yaw).clamp(-1.0, 1.0);
+    // A finger on the stick has the levers (Q332), else the keys.
+    let (t, y) = match controls.stick {
+        Some((_, v)) => (v.y, v.x),
+        None => (**throttle, **yaw),
+    };
+    let (t, y) = (t.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0));
     let levers = pending.levers();
     if levers.throttle != t || levers.yaw != y {
         lever(&mut pending, |l| {
