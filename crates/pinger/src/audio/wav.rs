@@ -35,8 +35,9 @@ use bevy::asset::io::file::FileAssetReader;
 
 use super::synth::{PEAK, Sound, normalize};
 
-/// Longest replacement accepted, seconds (MOSS clips are at most 30 s).
-pub const MAX_FILE_S: f32 = 31.0;
+/// Longest file accepted, seconds: a guard against a stray recording. The
+/// longest shipped one is the *Tern*'s last recorder, 38.4 s.
+pub const MAX_FILE_S: f32 = 60.0;
 
 /// Where the sound bank looks for replacements. Absent: the default,
 /// [`SoundFiles::default_dir`]; `dir: None` turns replacements off (tests).

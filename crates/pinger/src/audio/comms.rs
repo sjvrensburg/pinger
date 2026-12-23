@@ -228,3 +228,29 @@ pub(crate) fn play_recorder(
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The story's last word must not be dropped with only a warning in the
+    /// log (it was, up to Q328: the take was longer than `MAX_FILE_S`).
+    #[test]
+    fn the_shipped_recorder_take_loads() {
+        let rate = NonZeroU32::new(48_000).expect("nonzero");
+        let mut assets = Assets::<AudioSample>::default();
+        let take = recorder_take(rate, &mut assets);
+        assert!(take.0.is_some(), "{RECORDER_TAKE} (git lfs pull?)");
+    }
+
+    /// Every shipped line's take loads.
+    #[test]
+    fn every_shipped_voice_take_loads() {
+        let rate = NonZeroU32::new(48_000).expect("nonzero");
+        let text = GameText::load(&GameText::default_dir());
+        let bank = build_voice_bank(rate, &voice_dir(), &text, &mut Assets::default());
+        for line in &text.moss.lines {
+            assert!(bank.0.contains_key(&line.id), "no take of {}", line.id);
+        }
+    }
+}
