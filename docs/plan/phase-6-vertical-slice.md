@@ -78,8 +78,8 @@ screen to the debrief using only the fair channel. The automated playtest report
    **The lead's fourth dive (2026-12-23, `out/fourth-dive`, three dives in sector 0, none cleared)**: fun, but lost
    at the start, no threat from a Listener met at arm's length, and leaving at any time takes the tension out.
    The first is done on `p6/Q324-briefing-map`: a wireframe map of the sector on the briefing, and Moss keeps to
-   one recorder (Q324). Open with the lead, one at a time: the first sector's Listener (Q322 made it harmless),
-   then how a dive may be left (Q242, Q302).
+   one recorder (Q324). The second on `p6/Q325-first-sector-listener`: the first sector's Listener warns, then
+   bites (Q325 replaces Q322). Open with the lead: how a dive may be left (Q242, Q302).
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed, the cost of a lost dive (Q249).
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):

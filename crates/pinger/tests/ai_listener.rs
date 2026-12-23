@@ -913,12 +913,8 @@ fn moss_names_a_near_warning_from_above() {
         .expect("Moss names the warning");
 }
 
-/// Q322: in a campaign's first generated sector the Listener is heard,
-/// never met. The `loud` sub that is knocked at and then bitten in the test
-/// sector (above) hears the knock here, again later, and is never bitten.
-#[test]
-fn in_the_first_sector_it_is_heard_and_never_met() {
-    let mut s = loud(8, &near_spawn());
+/// The dive counts as one in a campaign's first sector.
+fn in_first_sector(s: &mut Scenario) {
     s.app
         .world_mut()
         .resource_mut::<pinger::trench::SectorLayout>()
@@ -927,6 +923,44 @@ fn in_the_first_sector_it_is_heard_and_never_met() {
         index: 0,
         attempt: 0,
     };
+}
+
+/// Q325: in a campaign's first sector the Listener warns, then bites. A sub
+/// that stays near and loud after the knock is bitten.
+#[test]
+fn in_the_first_sector_it_warns_then_bites_a_loud_sub() {
+    let mut s = loud(8, &near_spawn());
+    in_first_sector(&mut s);
+    s.run_until(warned, 150 * HZ)
+        .expect("the knock comes first");
+    assert!(s.contacts().is_empty(), "no bite without a knock");
+    s.run_until(|s| !s.contacts().is_empty(), 240 * HZ)
+        .expect("a sub that stays and hums is bitten");
+}
+
+/// Q325: ... and a sub that goes dark at the knock is not.
+#[test]
+fn in_the_first_sector_a_sub_that_goes_dark_is_left_alone() {
+    let mut s = loud(8, &near_spawn());
+    in_first_sector(&mut s);
+    s.run_until(warned, 150 * HZ).expect("the knock");
+    s.pilot(dark());
+    s.step(240 * HZ);
+    assert!(s.contacts().is_empty(), "bitten in the dark");
+}
+
+/// Q322's switch, which recordings of 2026-12-22 and 23 have on: the first
+/// sector's Listener is heard, never met. The `loud` sub that is bitten
+/// (above) hears the knock, again later, and is never bitten.
+#[test]
+fn with_the_switch_the_first_sectors_listener_is_never_met() {
+    let mut s = loud(8, &near_spawn());
+    in_first_sector(&mut s);
+    s.app
+        .world_mut()
+        .resource_mut::<Tuned<pinger_fauna::FaunaTuning>>()
+        .0
+        .listener_first_sector_keeps_distance = true;
     s.run_until(warned, 150 * HZ).expect("the knock is heard");
     let mut calls = 1;
     let mut was = true;

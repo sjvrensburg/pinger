@@ -100,8 +100,8 @@
 //!
 //! **Heard, never met** (Q322): with `keeps_distance` the sub's sounds
 //! never draw it and its hull is never struck. Hearing the sub it warns
-//! from where it is, at most once per `warning_memory_s`: the first
-//! sector's Listener, a sound far off before it counts.
+//! from where it is, at most once per `warning_memory_s`. No Listener is
+//! shipped so since Q325; recordings from before it have the first sector's.
 //!
 //! **Warn first** (Q316): with `warn_before_strike_m`, a striker that has not
 //! warned the sub within `warning_memory_s` *owes* it a warning. Engaged on

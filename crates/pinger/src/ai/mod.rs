@@ -460,7 +460,8 @@ pub fn set_creature_tuning(world: &mut World, tuning: &CreatureTuning) -> Result
 
 /// The brain constants of `species` in the dive's sector (`layout`): the
 /// Listener's change with progress (`fauna.ron` `listener_later_sectors`,
-/// Q246), and in a first generated sector heard, never met (Q322).
+/// Q246), and with `listener_first_sector_keeps_distance` a first generated
+/// sector's is heard, never met (Q322; off since Q325).
 pub fn brain_tuning<'a>(
     fauna: &'a FaunaTuning,
     species: Species,

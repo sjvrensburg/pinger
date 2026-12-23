@@ -120,7 +120,8 @@ pub struct FaunaTuning {
     /// the whole campaign.
     pub listener_later_sectors: Vec<ListenerTier>,
     /// Q322: in the first generated sector of a campaign (not the test
-    /// sector) the Listener is heard, never met (`keeps_distance`).
+    /// sector) the Listener is heard, never met (`keeps_distance`). Off
+    /// since Q325: there too it warns, then bites.
     pub listener_first_sector_keeps_distance: bool,
 }
 
@@ -268,8 +269,8 @@ impl Default for FaunaTuning {
                     post_strike_warning_s: 18.0,
                 },
             ],
-            // Q322 (user, 2026-12-22): the first dive hears it, far off.
-            listener_first_sector_keeps_distance: true,
+            // Q325 (user, 2026-12-23): the first sector's warns, then bites.
+            listener_first_sector_keeps_distance: false,
         }
     }
 }
@@ -376,20 +377,24 @@ mod tests {
         assert_eq!(t.listener_brain(1).contact_needs_sound_within_s, None);
     }
 
-    /// Q322: only the first generated sector's Listener keeps its distance;
-    /// the test sector (index 0 too) and later sectors keep theirs.
+    /// Q325: as shipped the first sector's Listener is the one written. With
+    /// Q322's switch on it keeps its distance there, and in no other sector
+    /// (nor the test sector, index 0 too).
     #[test]
-    fn the_first_generated_sector_hears_it_and_no_other() {
-        let t = FaunaTuning::default();
+    fn only_the_switch_keeps_the_first_sectors_listener_away() {
+        let shipped = FaunaTuning::default();
+        assert_eq!(
+            &*shipped.listener_brain_in(0, true),
+            &shipped.listener.brain
+        );
+        let t = FaunaTuning {
+            listener_first_sector_keeps_distance: true,
+            ..FaunaTuning::default()
+        };
         assert!(t.listener_brain_in(0, true).keeps_distance);
         assert_eq!(&*t.listener_brain_in(0, false), &t.listener.brain);
         for index in 1..=3 {
             assert!(!t.listener_brain_in(index, false).keeps_distance);
         }
-        let off = FaunaTuning {
-            listener_first_sector_keeps_distance: false,
-            ..FaunaTuning::default()
-        };
-        assert!(!off.listener_brain_in(0, true).keeps_distance);
     }
 }
