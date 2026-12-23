@@ -22,7 +22,6 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 use bevy_seedling::prelude::Volume;
 use pinger_agent_protocol::{SettingValue, UiCommand};
@@ -71,7 +70,7 @@ pub enum SettingError {
 impl AudioSettings {
     /// File the settings are read from: `<asset root>/assets/settings/audio.ron`.
     pub fn default_path() -> PathBuf {
-        FileAssetReader::get_base_path()
+        crate::files::base_path()
             .join("assets")
             .join("settings")
             .join("audio.ron")
@@ -79,7 +78,7 @@ impl AudioSettings {
 
     /// Read `path`; missing or malformed files give the defaults (logged).
     pub fn load(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
+        match crate::files::read_to_string(path) {
             Ok(text) => match Self::parse(&text) {
                 Ok(s) => s,
                 Err(err) => {

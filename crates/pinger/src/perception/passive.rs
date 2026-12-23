@@ -451,7 +451,7 @@ mod tests {
     fn perf_passive_raster() {
         let t = PassiveTuning::default();
         let s = swept(20.0, &t);
-        let start = std::time::Instant::now();
+        let start = bevy::platform::time::Instant::now();
         let frames = 200;
         let mut lit = 0;
         for k in 0..frames {

@@ -31,8 +31,6 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy::asset::io::file::FileAssetReader;
-
 use super::synth::{PEAK, Sound, normalize};
 
 /// Longest file accepted, seconds: a guard against a stray recording. The
@@ -50,9 +48,7 @@ pub struct SoundFiles {
 impl SoundFiles {
     /// `<asset root>/assets/audio`.
     pub fn default_dir() -> PathBuf {
-        FileAssetReader::get_base_path()
-            .join("assets")
-            .join("audio")
+        crate::files::base_path().join("assets").join("audio")
     }
 
     /// The default directory.
@@ -94,7 +90,9 @@ pub fn file_for(dir: &Path, sound: Sound) -> PathBuf {
 /// Decode `path` into a mono buffer at `sample_rate`, peak-normalised to
 /// [`PEAK`].
 pub fn load_mono(path: &Path, sample_rate: u32) -> Result<Vec<f32>, WavError> {
-    let mut reader = hound::WavReader::open(path)?;
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(
+        crate::files::read(path).map_err(hound::Error::from)?,
+    ))?;
     let spec = reader.spec();
     let channels = usize::from(spec.channels.max(1));
     let frames = reader.duration() as f32 / spec.sample_rate.max(1) as f32;
@@ -153,7 +151,7 @@ pub fn load_or_synthesize(
 ) -> (Vec<f32>, SoundSource) {
     if let Some(dir) = dir {
         let path = file_for(dir, sound);
-        if path.is_file() {
+        if crate::files::is_file(&path) {
             match load_mono(&path, sample_rate) {
                 Ok(buf) => {
                     bevy::log::info!("audio: {} from {}", sound.name(), path.display());

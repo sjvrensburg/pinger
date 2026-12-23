@@ -6,6 +6,7 @@
 //! | Linux, BSD | `$XDG_DATA_HOME/pinger/campaign.ron` (else `~/.local/share/pinger/campaign.ron`) |
 //! | macOS | `~/Library/Application Support/pinger/campaign.ron` |
 //! | Windows | `%APPDATA%\pinger\campaign.ron` |
+//! | A browser (Q329) | the page's `localStorage`, key `pinger/campaign.ron` |
 //!
 //! **Who reads and writes it** ([`install`]), as with the settings file
 //! ([`crate::settings::store`]):
@@ -110,12 +111,16 @@ pub fn user_data_dir() -> Option<PathBuf> {
 
 /// `<data dir>/pinger/campaign.ron`.
 pub fn default_path() -> Option<PathBuf> {
+    if cfg!(target_arch = "wasm32") {
+        // The page's `localStorage` (`crate::files`).
+        return Some(Path::new(crate::files::USER_DIR).join(FILE_NAME));
+    }
     user_data_dir().map(|d| d.join("pinger").join(FILE_NAME))
 }
 
 /// Read `path`: `Ok(None)` when it does not exist.
 pub fn load(path: &Path) -> Result<Option<CampaignSave>, String> {
-    match std::fs::read_to_string(path) {
+    match crate::files::read_user(path) {
         Ok(text) => CampaignFile::parse(&text).map(Some),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err.to_string()),
@@ -126,12 +131,7 @@ pub fn load(path: &Path) -> Result<Option<CampaignSave>, String> {
 /// so a crash never leaves half a file).
 pub fn save(path: &Path, save: CampaignSave) -> Result<(), String> {
     let text = CampaignFile::new(save).to_ron()?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("ron.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    crate::files::write_user(path, &text).map_err(|e| e.to_string())
 }
 
 /// Where this run keeps its campaign: present only when it writes it.

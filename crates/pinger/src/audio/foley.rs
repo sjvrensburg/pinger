@@ -73,7 +73,6 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 use bevy_seedling::prelude::{
     EffectsQuery, PlaybackSettings, SampleEffects, SamplePlayer, Volume, VolumeNode, sample_effects,
@@ -355,7 +354,7 @@ impl Default for FoleyTuning {
 impl FoleyTuning {
     /// `<asset root>/assets/audio/foley.ron`.
     pub fn default_path() -> PathBuf {
-        FileAssetReader::get_base_path()
+        crate::files::base_path()
             .join("assets")
             .join("audio")
             .join("foley.ron")
@@ -370,7 +369,7 @@ impl FoleyTuning {
 
     /// Read `path`; a missing or bad file gives the defaults (logged).
     pub fn load(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
+        match crate::files::read_to_string(path) {
             Ok(text) => Self::parse(&text).unwrap_or_else(|err| {
                 warn!(
                     "audio: {}: {err}; using default foley levels",

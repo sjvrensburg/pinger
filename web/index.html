@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PINGER</title>
+<style>
+  @font-face { font-family: VT323; src: url(assets/fonts/VT323-Regular.ttf); font-display: swap }
+  html, body { margin: 0; height: 100%; background: #04090e; overflow: hidden }
+  #stage { position: fixed; inset: 0 }
+  canvas { display: block; outline: none; touch-action: none }
+  #cover {
+    position: fixed; inset: 0; box-sizing: border-box; padding: 6vh 8vw; overflow: auto;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem;
+    background: #04090e; color: #56d8de; font: 1.4rem/1.35 VT323, monospace; text-align: center
+  }
+  #cover[hidden] { display: none }
+  h1 { font-size: 5rem; font-weight: normal; letter-spacing: .3em; margin: 0 0 0 .3em }
+  p { margin: 0; max-width: 34em; color: #3b9ba3 }
+  progress { width: min(22rem, 80vw); height: .6rem; accent-color: #56d8de }
+  button {
+    font: inherit; font-size: 1.8rem; color: #ffd75a; background: none;
+    border: 1px solid #ffd75a; padding: .4em 1.4em; cursor: pointer
+  }
+  button:hover, button:focus-visible { background: #ffd75a; color: #04090e; outline: none }
+  pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; color: #3b9ba3 }
+</style>
+<div id="stage"><canvas id="game"></canvas></div>
+<main id="cover">
+  <h1>PINGER</h1>
+  <progress id="bar" max="1" value="0" aria-label="Loading"></progress>
+  <p id="say" role="status">Loading</p>
+  <button id="start" hidden>Start</button>
+  <p id="hint">Every ping that lets you see tells something else where you are. Wear headphones.</p>
+  <pre id="detail" hidden></pre>
+</main>
+<noscript><p>PINGER needs JavaScript.</p></noscript>
+<script type="module" src="boot.js?v=@VERSION@"></script>
+</html>

@@ -20,7 +20,6 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy::asset::io::Reader;
-use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use pinger_acoustics::fdtd::FdtdParams;
@@ -396,9 +395,7 @@ pub struct TuningDir(pub PathBuf);
 impl TuningDir {
     /// `<asset root>/assets/tuning`, the same place Bevy's asset server looks.
     pub fn default_dir() -> PathBuf {
-        FileAssetReader::get_base_path()
-            .join("assets")
-            .join("tuning")
+        crate::files::base_path().join("assets").join("tuning")
     }
 
     fn is_default(&self) -> bool {
@@ -498,7 +495,7 @@ impl<T: Tunable> Plugin for TunablesPlugin<T> {
         }
         let dir = app.world().resource::<TuningDir>().clone();
         let path = dir.0.join(format!("{}.ron", T::NAME));
-        let (value, text) = match std::fs::read_to_string(&path) {
+        let (value, text) = match crate::files::read_to_string(&path) {
             Ok(text) => match parse_tunable::<T>(&text) {
                 Ok(v) => (v, text),
                 Err(err) => {

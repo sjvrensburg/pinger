@@ -43,6 +43,8 @@
 //!   and the clock runs again: the dive starts on tick N + 1, as in a
 //!   headless run of the same commands. The longest frame while it ran is
 //!   logged (`procgen: ... longest frame`) and kept in [`SectorLoadReport`].
+//!   In a browser the generator runs in the page's worker instead (Q329,
+//!   `docs/web.md`): the task pool there shares the page's only thread.
 //!
 //! # What the dive gets ([`SectorLayout`])
 //! The volume (streamed as [`CurrentSector`], with its thermoclines), the
@@ -123,7 +125,7 @@ impl SectorChoice {
 
 /// Everything that decides a dive's sector: the choice resolved against the
 /// run seed and `procgen.ron`. Two equal requests give the same sector.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SectorRequest {
     /// `test_sector`.
     Test,
@@ -543,10 +545,19 @@ pub fn spawn_heading(sector: &GeneratedSector) -> f32 {
     })
 }
 
-/// Generate `request`'s sector, retrying rejected seeds, falling back to
-/// `test_sector` (see the [module docs](self)). Pure: the same request
-/// always gives the same layout.
-pub fn resolve(request: &SectorRequest) -> SectorLayout {
+/// What the generator made of a [`SectorRequest`] ([`find_sector`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoundSector {
+    /// The accepted sector and its attempt; `None`: the test sector was
+    /// asked for, every attempt was rejected or the config is bad.
+    pub sector: Option<(GeneratedSector, u32)>,
+    /// Attempts made (1 for a bad config).
+    pub attempts: u32,
+}
+
+/// Run the generator for `request`, retrying rejected seeds: the slow part
+/// of [`resolve`], which a browser runs in a worker. Pure.
+pub fn find_sector(request: &SectorRequest) -> FoundSector {
     let SectorRequest::Generated {
         campaign,
         index,
@@ -554,22 +565,18 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
         config,
     } = request
     else {
-        return SectorLayout::test();
-    };
-    let fallback = |attempts: u32| {
-        let mut layout = SectorLayout::test();
-        layout.source = SectorSource::Fallback {
-            campaign: *campaign,
-            index: *index,
-            attempts,
+        return FoundSector {
+            sector: None,
+            attempts: 0,
         };
-        warn!("procgen: diving in {}", layout.source.describe());
-        layout
     };
     // Before it is resolved: a character would hide the bad values it replaces.
     if let Err(err) = config.validate() {
         warn!("procgen: bad procgen.ron ({err}); diving in the test sector");
-        return fallback(1);
+        return FoundSector {
+            sector: None,
+            attempts: 1,
+        };
     }
     // Once, so a retry keeps the sector's character (Q315).
     let config = &config.for_sector(*campaign, *index);
@@ -579,9 +586,10 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
         let seed = attempt_seed(*campaign, attempt);
         match generate(seed, *index, config) {
             Ok(sector) => {
-                let layout = SectorLayout::generated(sector, *campaign, attempt);
-                info!("procgen: {}", layout.source.describe());
-                return layout;
+                return FoundSector {
+                    sector: Some((sector, attempt)),
+                    attempts,
+                };
             }
             Err(err) => info!(
                 "procgen: campaign {:#018x} sector {index} attempt {attempt} (seed {:#018x}) rejected: {err}",
@@ -589,7 +597,53 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
             ),
         }
     }
-    fallback(attempts)
+    FoundSector {
+        sector: None,
+        attempts,
+    }
+}
+
+/// The layout of `request` from what [`find_sector`] made of it: the
+/// generated sector, else `test_sector`.
+pub fn layout_of(request: &SectorRequest, found: FoundSector) -> SectorLayout {
+    let SectorRequest::Generated {
+        campaign, index, ..
+    } = request
+    else {
+        return SectorLayout::test();
+    };
+    if let Some((sector, attempt)) = found.sector {
+        let layout = SectorLayout::generated(sector, *campaign, attempt);
+        info!("procgen: {}", layout.source.describe());
+        return layout;
+    }
+    let mut layout = SectorLayout::test();
+    layout.source = SectorSource::Fallback {
+        campaign: *campaign,
+        index: *index,
+        attempts: found.attempts,
+    };
+    warn!("procgen: diving in {}", layout.source.describe());
+    layout
+}
+
+/// Generate `request`'s sector, retrying rejected seeds, falling back to
+/// `test_sector` (see the [module docs](self)). Pure: the same request
+/// always gives the same layout.
+pub fn resolve(request: &SectorRequest) -> SectorLayout {
+    layout_of(request, find_sector(request))
+}
+
+/// [`resolve`] for a [`SectorTask`]: on its own thread, or in a browser
+/// (where the task pool is the page's only thread) in the page's worker. A
+/// worker that fails costs a frozen page, not the dive.
+async fn resolve_in_background(request: &SectorRequest) -> SectorLayout {
+    #[cfg(target_arch = "wasm32")]
+    match crate::web::find_in_worker(request).await {
+        Ok(found) => return layout_of(request, found),
+        Err(err) => warn!("procgen: no sector from the worker ({err}); generating it here"),
+    }
+    resolve(request)
 }
 
 /// When a generated sector is made. See the [module docs](self).
@@ -647,7 +701,7 @@ impl SectorTask {
     fn start(request: SectorRequest) -> Self {
         let job = request.clone();
         let task = AsyncComputeTaskPool::get().spawn(async move {
-            let layout = resolve(&job);
+            let layout = resolve_in_background(&job).await;
             (layout, std::thread::current().id())
         });
         info!("procgen: generating the dive's sector off the main thread");
@@ -939,6 +993,24 @@ mod tests {
 
     /// Campaign seed 19 is rejected on attempt 0 (no recorder chambers far
     /// enough apart, Q84); a retry is accepted.
+    /// What a browser's page and worker send each other (Q329, `web`): the
+    /// request in RON, the sector in `postcard`. Neither may change a bit, or
+    /// a browser would dive in another cave than the same seed elsewhere.
+    #[test]
+    fn a_sector_survives_the_trip_from_a_browsers_worker() {
+        let cfg = GenConfig::default();
+        for index in 0..3 {
+            let req = SectorRequest::new(SectorChoice::generated(index), Seed(3), &cfg);
+            let text = ron::to_string(&req).expect("ron");
+            assert_eq!(ron::from_str::<SectorRequest>(&text).expect("ron"), req);
+            let found = find_sector(&req);
+            assert!(found.sector.is_some(), "sector {index} is generated");
+            let bytes = postcard::to_allocvec(&found).expect("postcard");
+            let back: FoundSector = postcard::from_bytes(&bytes).expect("postcard");
+            assert_eq!(back, found);
+        }
+    }
+
     #[test]
     fn a_rejected_seed_is_retried() {
         let req = SectorRequest::new(

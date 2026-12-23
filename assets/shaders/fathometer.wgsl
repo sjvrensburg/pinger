@@ -84,7 +84,7 @@ const MAX_SCAN: i32 = 24;
 const OPEN: f32 = -1.0e8;
 
 fn hash(p: vec2<u32>) -> f32 {
-    var h = p.x * 0x9e3779b9u ^ (p.y * 0x85ebca6bu) ^ (params.frame * 0xc2b2ae35u);
+    var h = (p.x * 0x9e3779b9u) ^ (p.y * 0x85ebca6bu) ^ (params.frame * 0xc2b2ae35u);
     h = (h ^ (h >> 16u)) * 0x7feb352du;
     h = (h ^ (h >> 15u)) * 0x846ca68bu;
     h = h ^ (h >> 16u);

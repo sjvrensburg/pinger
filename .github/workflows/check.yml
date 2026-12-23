@@ -39,6 +39,10 @@ jobs:
             run: cargo clippy --workspace --all-targets -- -D warnings
           - name: clippy-dev
             run: cargo clippy -p pinger --features dev --all-targets -- -D warnings
+          - name: clippy-browser
+            run: >-
+              cargo clippy -p pinger --target wasm32-unknown-unknown --features webgpu -- -D warnings &&
+              cargo clippy -p pinger --target wasm32-unknown-unknown --features webgl2 -- -D warnings
           - name: tests
             run: cargo test --workspace
     name: ${{ matrix.name }}

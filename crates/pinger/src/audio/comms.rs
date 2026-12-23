@@ -37,9 +37,7 @@ pub struct RecorderTake(pub Option<Handle<AudioSample>>);
 
 /// `<asset root>/assets/audio/comms`.
 pub fn voice_dir() -> PathBuf {
-    bevy::asset::io::file::FileAssetReader::get_base_path()
-        .join("assets")
-        .join(VOICE_DIR)
+    crate::files::base_path().join("assets").join(VOICE_DIR)
 }
 
 /// The take of every line in `text` found in `dir`, at `rate`.
@@ -52,7 +50,7 @@ pub fn build_voice_bank(
     let mut bank = BTreeMap::new();
     for line in &text.moss.lines {
         let path = dir.join(format!("{}.wav", line.id));
-        if !path.is_file() {
+        if !crate::files::is_file(&path) {
             continue;
         }
         match load_mono(&path, rate.get()) {
@@ -74,10 +72,8 @@ pub fn build_voice_bank(
 
 /// The recorder's take at `rate`, if the file is there.
 fn recorder_take(rate: NonZeroU32, assets: &mut Assets<AudioSample>) -> RecorderTake {
-    let path = bevy::asset::io::file::FileAssetReader::get_base_path()
-        .join("assets")
-        .join(RECORDER_TAKE);
-    if !path.is_file() {
+    let path = crate::files::base_path().join("assets").join(RECORDER_TAKE);
+    if !crate::files::is_file(&path) {
         return RecorderTake(None);
     }
     match load_mono(&path, rate.get()) {

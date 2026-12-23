@@ -78,6 +78,7 @@ pub mod determinism;
 pub mod drone;
 pub mod emission;
 pub mod fathometer;
+pub mod files;
 pub mod flow;
 pub mod guidance;
 pub mod hud;
@@ -102,6 +103,8 @@ pub mod vessel;
 pub mod viewer;
 pub mod waterfall;
 pub mod wave;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
 /// The AI debug overlay (P3-08): dev tooling, compiled with `dev` (and in tests).
 #[cfg(any(feature = "dev", test))]

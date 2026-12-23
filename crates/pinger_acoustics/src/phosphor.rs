@@ -884,6 +884,39 @@ pub fn phosphor_cell(
     }
 }
 
+/// [`phosphor_cell`] for a cell with nothing to do, or `None`: a wall, or
+/// water with no glow that is locked or was never armed, and that no new ping
+/// reaches this frame. Such a cell reads neither its envelope nor its
+/// neighbours. Most of the window is like that most of the time, and the full
+/// update of a cell costs several times more (Q329). The result is
+/// bit-identical (tested), so the GPU port does not need it.
+#[inline]
+fn resting_cell(
+    params: &PhosphorParams,
+    cell: Cell,
+    at: CellCoord,
+    prev: &PhosphorTexel,
+) -> Option<PhosphorTexel> {
+    if u32::from(cell.density) >= params.solid_density_min {
+        return Some(PhosphorTexel::DARK);
+    }
+    if prev.peak > 0.0
+        || prev.amber > 0.0
+        || (prev.ping != 0 && prev.locked == 0)
+        || params.slots[palette_slot(cell.material)].body != 0
+        || arming_ping(params, at).is_some_and(|id| id != 0 && id != prev.ping)
+    {
+        return None;
+    }
+    Some(PhosphorTexel {
+        arm_peak: prev.arm_peak,
+        ping: prev.ping,
+        quiet_m: prev.quiet_m,
+        locked: prev.locked,
+        ..PhosphorTexel::DARK
+    })
+}
+
 /// One frame of input to [`PhosphorGrid::update`]: slices in toroidal storage
 /// order, each `n * n` long.
 #[derive(Debug, Clone, Copy)]
@@ -1183,12 +1216,29 @@ fn update_row(
     let yn = if y + 1 == n { 0 } else { y + 1 };
     let wy = o.y + (y as i32 - o.y).rem_euclid(ni);
     let ghost = input.ghost.as_ref();
+    // The world column of storage column `x`: the window's origin is stored at
+    // column `seam`, the columns before it wrapped round from the far side.
+    let seam = o.x.rem_euclid(ni) as usize;
+    let left = o.x - seam as i32;
+    let right = left + ni;
     let mut sum = RowSummary::default();
     for (x, texel) in row.iter_mut().enumerate() {
+        let i = y * n + x;
+        let at = CellCoord::new(
+            if x < seam {
+                x as i32 + right
+            } else {
+                x as i32 + left
+            },
+            wy,
+        );
+        if let Some(t) = resting_cell(params, mat[i], at, texel) {
+            sum.may_lock |= t.may_lock(params.lock_min_peak);
+            *texel = t;
+            continue;
+        }
         let xw = if x == 0 { n - 1 } else { x - 1 };
         let xe = if x + 1 == n { 0 } else { x + 1 };
-        let i = y * n + x;
-        let wx = o.x + (x as i32 - o.x).rem_euclid(ni);
         let neighbours = [
             mat[y * n + xw],
             mat[y * n + xe],
@@ -1199,7 +1249,7 @@ fn update_row(
             params,
             mat[i],
             neighbours,
-            CellCoord::new(wx, wy),
+            at,
             input.envelope[i],
             ghost,
             *texel,

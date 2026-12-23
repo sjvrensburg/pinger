@@ -68,6 +68,8 @@ INSTA_UPDATE=always cargo test -p pinger_procgen --test snapshots     # sector h
   hashed. What they show still exists headless as perception data (`HeardCue`s, `HudState`, `MossComms`),
   and that is what tests assert on.
 - **New gameplay state:** a plugin that owns gameplay state must add a `DeterminismSystems::Contribute` system that calls `StateHash::add` (hash floats by bit pattern, iterate in a stable order). Otherwise replays cannot detect divergence in it.
+- **Files:** the game also runs in a browser (`docs/web.md`), which has no file system. Read shipped files through
+  `crate::files`, not `std::fs`, and take time from `bevy::platform::time::Instant`.
 - **Tunables:**
   - Make a type tunable with `impl Tunable for T` (file stem + `validate`) in `tuning.rs` and register `TunablesPlugin::<T>` in `GameTunablesPlugin`.
   - Read the values as `Res<Tuned<T>>` every frame.

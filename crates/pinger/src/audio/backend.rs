@@ -14,9 +14,10 @@
 //!
 //! Headless runs never build any of this (see [`super::audio_enabled`]).
 
+use bevy::platform::time::Instant;
 use std::num::NonZeroU32;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use audioadapter_buffers::direct::InterleavedSlice;
 use bevy::prelude::*;
@@ -25,7 +26,7 @@ use bevy_seedling::firewheel::ActivateInfo;
 use bevy_seedling::firewheel::backend::BackendProcessInfo;
 use bevy_seedling::firewheel::node::StreamStatus;
 use bevy_seedling::firewheel::processor::FirewheelProcessor;
-use bevy_seedling::platform::cpal::{CpalConfig, CpalStream};
+use bevy_seedling::platform::cpal::{CpalConfig, CpalOutputConfig, CpalStream};
 use bevy_seedling::platform::initialize_stream;
 
 /// Which output the audio plugin drives.
@@ -151,6 +152,22 @@ impl OfflineAudio {
 #[derive(Resource)]
 pub(crate) struct PendingNullSink;
 
+/// Frames per block in a browser, more than the default. The page's one
+/// thread also draws, and on WebGL 2 simulates the water, so a slow frame must
+/// not leave a gap. Sound comes up to two blocks late (0.09 or 0.17 s).
+const WEB_BLOCK_FRAMES: u32 = if cfg!(feature = "webgl2") { 4096 } else { 2048 };
+
+fn device_config() -> CpalConfig {
+    let mut output = CpalOutputConfig::default();
+    if cfg!(target_arch = "wasm32") {
+        output.desired_block_frames = Some(WEB_BLOCK_FRAMES);
+    }
+    CpalConfig {
+        output,
+        ..default()
+    }
+}
+
 /// `PostStartup` (`SeedlingStartupSystems::StreamInitialization`): start the
 /// configured backend. Never returns an error, so it never panics.
 pub(crate) fn start_stream(
@@ -159,8 +176,8 @@ pub(crate) fn start_stream(
     mut commands: Commands,
 ) {
     if backend == AudioBackend::Device {
-        let started = context
-            .with(|cx| CpalStream::new(cx, CpalConfig::default()).map_err(|e| e.to_string()));
+        let started =
+            context.with(|cx| CpalStream::new(cx, device_config()).map_err(|e| e.to_string()));
         match started {
             Ok(stream) => {
                 let rate = stream.info().sample_rate;

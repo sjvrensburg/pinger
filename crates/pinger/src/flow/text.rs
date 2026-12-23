@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 use pinger_agent_protocol::{CampaignStatus, DiveEndCause};
 use serde::de::DeserializeOwned;
@@ -329,13 +328,13 @@ impl Default for GameText {
 impl GameText {
     /// `<asset root>/assets/text`.
     pub fn default_dir() -> PathBuf {
-        FileAssetReader::get_base_path().join("assets").join("text")
+        crate::files::base_path().join("assets").join("text")
     }
 
     /// Read the files in `dir`; each missing or bad one falls back to its
     /// built-in copy.
     pub fn load(dir: &Path) -> Self {
-        let read = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.ron"))).ok();
+        let read = |name: &str| crate::files::read_to_string(&dir.join(format!("{name}.ron"))).ok();
         Self {
             briefing: parse_or_builtin("briefing", read("briefing").as_deref(), BRIEFING_RON),
             debrief: parse_or_builtin("debrief", read("debrief").as_deref(), DEBRIEF_RON),

@@ -69,6 +69,15 @@ impl Plugin for WaveRenderPlugin {
             warn!("wave: no render app; the GPU wave backend is disabled");
             return;
         };
+        // WebGL2 has no compute shaders: the CPU backend simulates, and only
+        // the display texture is uploaded.
+        if cfg!(feature = "webgl2") {
+            app.add_systems(
+                Update,
+                super::cpu::upload_cpu_phosphor.run_if(super::cpu::cpu_backend),
+            );
+            return;
+        }
         render_app
             .init_resource::<WaveBacklog>()
             .init_resource::<PreparedWaveFrame>()
@@ -108,6 +117,9 @@ impl Plugin for WaveRenderPlugin {
         let image = display_image(settings.grid_size);
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.insert_resource(WavePhosphorImage(handle));
+        if cfg!(feature = "webgl2") {
+            return;
+        }
         if let Some(mut buffers) = app.world_mut().get_resource_mut::<Assets<ShaderBuffer>>() {
             let bank = buffers.add(listener_bank_buffer());
             app.insert_resource(WaveListenerBank(bank));
@@ -131,10 +143,11 @@ pub fn display_image(n: u32) -> Image {
         TextureFormat::Rgba16Float,
         RenderAssetUsages::RENDER_WORLD,
     );
-    image.texture_descriptor.usage = TextureUsages::STORAGE_BINDING
-        | TextureUsages::TEXTURE_BINDING
-        | TextureUsages::COPY_SRC
-        | TextureUsages::COPY_DST;
+    image.texture_descriptor.usage =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST;
+    if !cfg!(feature = "webgl2") {
+        image.texture_descriptor.usage |= TextureUsages::STORAGE_BINDING;
+    }
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,

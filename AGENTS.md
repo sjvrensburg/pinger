@@ -29,6 +29,7 @@ cargo run -- --headless cpu --seed 1 --ticks 600 --record out/run.pingrec   # pr
 cargo run -- --headless cpu --replay out/run.pingrec  # re-runs it; exit 1 + tick on divergence
 cargo run -- --help                 # all launch options
 cargo run -- --headless cpu --seed 1 --agent stdio   # serve the agent protocol (docs/agent/README.md)
+scripts/build-web.sh && node scripts/web-smoke.mjs   # the browser version (docs/web.md): build, then try it in Chrome
 scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, then watch the replay (--video OUT.mp4 for a video)
 ```
 

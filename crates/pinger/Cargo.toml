@@ -9,6 +9,9 @@ default-run = "pinger"
 
 [features]
 default = []
+# A browser build picks exactly one of these (Q329, docs/web.md); nothing else sets them.
+webgpu = ["bevy/webgpu"]
+webgl2 = ["bevy/webgl2"]
 # Fast iteration: dynamic linking, asset hot-reload, Bevy dev tools, FPS overlay.
 # Use via `cargo dev`. Never ship with this enabled.
 # (Not `bevy/dev`: its render_dev_tools needs the 3D pipeline, which we do not build.)
@@ -50,7 +53,14 @@ image.workspace = true
 bevy_egui = { workspace = true, optional = true }
 bevy-inspector-egui = { workspace = true, optional = true }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+postcard.workspace = true
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+
 [dev-dependencies]
+postcard.workspace = true
 pinger_bots.workspace = true
 pinger_playtest.workspace = true
 serde_json.workspace = true

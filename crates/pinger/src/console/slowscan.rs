@@ -296,10 +296,7 @@ pub fn placeholder_image() -> Image {
 
 /// Whether the portrait file is there.
 pub fn portrait_exists() -> bool {
-    bevy::asset::io::file::FileAssetReader::get_base_path()
-        .join("assets")
-        .join(PORTRAIT_PATH)
-        .is_file()
+    crate::files::is_file(&crate::files::base_path().join("assets").join(PORTRAIT_PATH))
 }
 
 #[cfg(test)]

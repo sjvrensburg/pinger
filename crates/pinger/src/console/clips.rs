@@ -132,7 +132,10 @@ pub fn load_sheets(dir: &Path, text: &GameText) -> ClipSheets {
     for (id, frames) in lines.filter(|(_, f)| *f > 0) {
         let line = Named { id, frames };
         let path = dir.join(format!("{}.png", line.id));
-        match image::open(&path) {
+        let decoded = crate::files::read(&path)
+            .map_err(image::ImageError::from)
+            .and_then(|b| image::load_from_memory(&b));
+        match decoded {
             Ok(img) => {
                 let rgba = img.to_rgba8();
                 let frames = cut_frames(rgba.as_raw(), rgba.width(), rgba.height(), line.frames);
@@ -176,9 +179,7 @@ pub(super) fn load_clips(
     mut images: ResMut<Assets<Image>>,
     text: Option<Res<GameText>>,
 ) {
-    let dir = bevy::asset::io::file::FileAssetReader::get_base_path()
-        .join("assets")
-        .join(CLIP_DIR);
+    let dir = crate::files::base_path().join("assets").join(CLIP_DIR);
     let fallback;
     let text = match text.as_deref() {
         Some(t) => t,

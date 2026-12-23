@@ -120,6 +120,6 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     }
     // A faint live hiss over everything.
     let px = vec2<u32>(in.position.xy);
-    col += params.tint.rgb * 0.04 * hash(px.x * 7u ^ params.frame, px.y);
+    col += params.tint.rgb * 0.04 * hash((px.x * 7u) ^ params.frame, px.y);
     return vec4<f32>(col, 1.0);
 }

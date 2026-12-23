@@ -1616,6 +1616,91 @@ fn identical_inputs_give_bit_identical_outputs() {
     assert!(a.texels().iter().any(|t| t.locked == 1));
 }
 
+/// The grid's shortcut for cells with nothing to do (`resting_cell`) changes
+/// no bit against [`phosphor_cell`] on every cell: strikes, quiet frames,
+/// new pings, creatures' bodies and a window whose storage wraps.
+#[test]
+fn resting_cells_match_the_full_update() {
+    for t in [tuning(), delayed()] {
+        let n = 72u32;
+        let rocks = scattered_world();
+        let world = |c: CellCoord| {
+            if (c.0 - IVec2::new(4, 40)).length_squared() < 30 {
+                Cell {
+                    material: MaterialId::Absorber as u8,
+                    density: 0,
+                }
+            } else {
+                rocks(c)
+            }
+        };
+        let mut grid = PhosphorGrid::new(n, CellCoord::new(-30, 11));
+        let mat = materials(&grid, &world);
+        let mut full = grid.texels().to_vec();
+        let mut resting = 0;
+        for f in 0..90u32 {
+            let front = |id, start: u32| PingFront {
+                id,
+                origin: Vec2::new(4.0, 30.0),
+                front_m: f.saturating_sub(start) as f32 * 1.5,
+            };
+            let fronts = [front(2, 45), front(1, 0)];
+            let p = PhosphorParams::build(
+                &t,
+                &MaterialPalette::default(),
+                &WaveTiming::default(),
+                &PhosphorFrame {
+                    dt: 1.0 / 10.0,
+                    substeps: 2,
+                    listener_pos: Vec2::new(3.0, 40.0),
+                    window_origin: grid.origin(),
+                    grid_size: n,
+                    pings: &fronts,
+                    ghost: None,
+                },
+            );
+            let env: Vec<f32> = (0..n * n)
+                .map(|i| ((i.wrapping_mul(2_654_435_761) ^ f.wrapping_mul(97)) % 1000) as f32)
+                .map(|v| if f % 5 == 0 { v * 1e-3 } else { 0.0 })
+                .collect();
+            let o = grid.origin().0;
+            let ni = n as i32;
+            let m = |x: i32, y: i32| mat[(y.rem_euclid(ni) * ni + x.rem_euclid(ni)) as usize];
+            for (i, texel) in full.iter_mut().enumerate() {
+                let (x, y) = (i as i32 % ni, i as i32 / ni);
+                let at = CellCoord::new(
+                    o.x + (x - o.x).rem_euclid(ni),
+                    o.y + (y - o.y).rem_euclid(ni),
+                );
+                resting += usize::from(resting_cell(&p, mat[i], at, texel).is_some());
+                let neighbours = [m(x - 1, y), m(x + 1, y), m(x, y - 1), m(x, y + 1)];
+                *texel = phosphor_cell(&p, mat[i], neighbours, at, env[i], None, *texel);
+            }
+            let input = PhosphorInput {
+                envelope: &env,
+                material: &mat,
+                ghost: None,
+            };
+            grid.update(input, &p);
+            assert_eq!(
+                bytemuck::cast_slice::<PhosphorTexel, u32>(grid.texels()),
+                bytemuck::cast_slice::<PhosphorTexel, u32>(&full),
+                "frame {f}"
+            );
+            let peak = |f: fn(&PhosphorTexel) -> f32| full.iter().map(f).fold(0.0, f32::max);
+            let peak = peak(|t| t.green)
+                .max(peak(|t| t.amber))
+                .max(peak(|t| t.peak));
+            assert_eq!(grid.peak().to_bits(), peak.to_bits());
+        }
+        let all = 90 * (n * n) as usize;
+        assert!(
+            resting > all / 10 && resting < all * 9 / 10,
+            "{resting} of {all}"
+        );
+    }
+}
+
 /// `peak` is the exact max of green, amber and the strike brightness after
 /// every update, `is_idle` says when a zero-envelope update can be skipped,
 /// and an idle grid stays bit-for-bit unchanged under a zero envelope.

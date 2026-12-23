@@ -19,6 +19,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 step "clippy, dev feature (egui tooling)"
 cargo clippy -p pinger --features dev --all-targets -- -D warnings
 
+step "clippy, browser builds (Q329)"
+for build in webgpu webgl2; do
+  cargo clippy -p pinger --target wasm32-unknown-unknown --features "$build" -- -D warnings
+done
+
 if [[ $quick == 1 ]]; then
   step "tests (pure crates only)"
   cargo test --workspace --exclude pinger

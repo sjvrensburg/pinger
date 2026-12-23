@@ -484,16 +484,24 @@ pub(crate) fn upload_cpu_phosphor(
     if size.width != grid.n() || size.height != grid.n() {
         return;
     }
-    let one = f16_bits(1.0).to_le_bytes();
-    let mut data = Vec::with_capacity(grid.texels().len() * 8);
-    for t in grid.texels() {
-        for v in t.display() {
-            data.extend_from_slice(&f16_bits(v).to_le_bytes());
-        }
-        data.extend_from_slice(&one);
-    }
-    img.data = Some(data);
+    img.data = Some(display_bytes(grid.texels()));
     *uploaded = Some(field.tick());
+}
+
+/// The display texture's bytes (`Rgba16Float`): [`PhosphorTexel::display`] and
+/// an alpha of 1. Dark texels, most of them, skip the conversion.
+fn display_bytes(texels: &[PhosphorTexel]) -> Vec<u8> {
+    let one = f16_bits(1.0).to_le_bytes();
+    let mut data = vec![0; texels.len() * 8];
+    for (out, t) in data.as_chunks_mut::<8>().0.iter_mut().zip(texels) {
+        if t.green != 0.0 || t.amber != 0.0 {
+            for (o, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(t.display()) {
+                *o = f16_bits(v).to_le_bytes();
+            }
+        }
+        out[6..].copy_from_slice(&one);
+    }
+    data
 }
 
 /// `f32` to IEEE half bits (truncating; display only).
@@ -526,6 +534,28 @@ pub(crate) fn cpu_backend(backend: Option<Res<WaveBackend>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_display_bytes_are_the_texels_channels() {
+        let green = PhosphorTexel {
+            green: 0.5,
+            ..PhosphorTexel::DARK
+        };
+        let contact = PhosphorTexel {
+            body: 1,
+            amber: 2.0,
+            ..green
+        };
+        let bytes = display_bytes(&[PhosphorTexel::DARK, green, contact]);
+        let half: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        let (one, h, two) = (f16_bits(1.0), f16_bits(0.5), f16_bits(2.0));
+        assert_eq!(half, [0, 0, 0, one, h, 0, 0, one, 0, two, h, one]);
+    }
 
     #[test]
     fn half_conversion() {

@@ -101,6 +101,12 @@ pub struct OffscreenTarget {
     pub size: UVec2,
 }
 
+/// The most game time one frame of the browser version catches up on (Q329).
+/// Everything there runs on one thread: below 20 frames a second the game
+/// slows down, instead of falling further behind with every frame.
+#[cfg(target_arch = "wasm32")]
+const WEB_MAX_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// Build the app for `opts.mode`. Headless apps must then go through
 /// [`HeadlessRunner`] (or [`prepare_manual`] + [`update_once`]); windowed apps call `run()`.
 ///
@@ -133,6 +139,10 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     if mode.is_headless() {
         app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
     }
+    #[cfg(target_arch = "wasm32")]
+    app.world_mut()
+        .resource_mut::<Time<Virtual>>()
+        .set_max_delta(WEB_MAX_FRAME);
     if let Some(dir) = &opts.tunables {
         let dir = std::env::current_dir()
             .map(|cwd| cwd.join(dir))
@@ -238,6 +248,9 @@ fn windowed_plugins(screen_size: Option<UVec2>) -> impl PluginGroup {
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: "PINGER".into(),
+                // In a browser (Q329): the page's canvas, at the page's size.
+                canvas: Some("#game".into()),
+                fit_canvas_to_parent: true,
                 resolution,
                 ..default()
             }),
@@ -325,6 +338,7 @@ pub fn prepare_manual(app: &mut App) {
         return;
     }
     while app.plugins_state() == PluginsState::Adding {
+        #[cfg(not(target_arch = "wasm32"))]
         bevy::tasks::tick_global_task_pools_on_main_thread();
     }
     app.finish();

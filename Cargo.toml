@@ -61,6 +61,8 @@ rayon = "1.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 # --- agent play (ADR 0008); added to crates as phases need them ---
+# Sectors between a browser page and its worker (Q329): compact and exact (MIT/Apache-2.0).
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] } # exact f64 round trips (protocol, replays)
 schemars = "1.2"
 # MCP server for LLM agents (P6-09): no default features (they bring chrono); server, tool macros, stdio.
@@ -114,3 +116,7 @@ inherits = "release"
 debug = true
 lto = "off"
 codegen-units = 16
+
+# scripts/build-web.sh (Q329): the browser build.
+[profile.web]
+inherits = "release"

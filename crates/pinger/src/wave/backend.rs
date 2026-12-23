@@ -75,7 +75,12 @@ pub struct NoGpuInHeadlessCpu;
 impl WaveBackend {
     /// The backend `mode` runs by default.
     pub fn default_for(mode: RuntimeMode) -> Self {
-        if mode.renders() { Self::Gpu } else { Self::Cpu }
+        // WebGL2 has no compute shaders (Q329): the CPU simulates there.
+        if mode.renders() && !cfg!(feature = "webgl2") {
+            Self::Gpu
+        } else {
+            Self::Cpu
+        }
     }
 
     /// The backend for `mode` with an optional override (`--wave-backend`).

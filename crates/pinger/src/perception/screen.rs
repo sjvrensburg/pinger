@@ -6,7 +6,7 @@
 //!
 //! | Screen | Title | Body | Items | `Back` |
 //! |---|---|---|---|---|
-//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox`, `exit_to_desktop` | no |
+//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox`, `exit_to_desktop` (the last two not in a browser) | no |
 //! | `briefing` | `briefing.ron` `title` | the contract for the sector (a campaign's: its sector of how many, dives, subs lost) | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
@@ -166,9 +166,14 @@ pub fn screen_model(world: &World) -> UiScreen {
                 UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
                 UiItem::new(CREDITS_ID, "CREDITS"),
-                UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
-                UiItem::new(EXIT_ID, "EXIT TO DESKTOP"),
             ]);
+            // A web page has no desktop to exit to (Q329).
+            if !cfg!(target_arch = "wasm32") {
+                screen.items.extend([
+                    UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
+                    UiItem::new(EXIT_ID, "EXIT TO DESKTOP"),
+                ]);
+            }
         }
         AppState::Briefing => {
             let sector = world
