@@ -131,6 +131,7 @@ pub(crate) fn kind_code(kind: EmissionKind) -> u8 {
         EmissionKind::ChattererClick => 20,
         EmissionKind::ListenerKill => 21,
         EmissionKind::ListenerWarning => 22,
+        EmissionKind::AirDrone => 23,
     }
 }
 

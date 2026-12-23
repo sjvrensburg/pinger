@@ -89,7 +89,8 @@ pub struct Levers {
     /// One-shot actions, fired on the next tick: `{"type":"ping","kind":
     /// "tick"|"sweep","aim_deg":A}` (aim: sweep only, degrees
     /// clockwise from the heading), `{"type":"blow"}`, `{"type":"flood"}`,
-    /// `{"type":"retrim"}`, `{"type":"manipulator"}`, `{"type":"decoy"}`.
+    /// `{"type":"retrim"}`, `{"type":"manipulator"}`, `{"type":"decoy"}`,
+    /// `{"type":"call_air"}` (the one bottle of air).
     #[serde(default)]
     pub actions: Vec<PilotAction>,
 }

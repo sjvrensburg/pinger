@@ -31,6 +31,9 @@
 // variants the one said longest ago goes first.
 // campaign_sector: said only on a campaign dive in that sector, counted from 0 (Q321).
 // until_sector: said only on a campaign dive in a sector up to this one (Q323).
+// bottle_left: said only while the spare bottle of air is still to be called (true) or once it is used
+// (false) (Q326). BottleCalled / BottleWaiting / BottleAboard: it is called, its drone is there, its air is
+// aboard. ExitFound: the whole contract is aboard, and with it the way out.
 // NearLayer: within near_layer_m of a layer before the dive's first crossing;
 // ListenerHeard: the Listener's movement heard (Q323).
 (
@@ -69,9 +72,9 @@
         (
             id: "co2_critical",
             trigger: Co2Critical,
-            text: "CARBON DIOXIDE IS CRITICAL. KEEP THE SCRUBBER ON AND RETURN TO THE BUOY.",
-            ms: 4516,
-            frames: 44,
+            text: "CARBON DIOXIDE IS CRITICAL. GET THE SCRUBBER ON, AND KEEP IT ON.",
+            ms: 4009,
+            frames: 39,
             priority: 3,
             cooldown_s: 120,
         ),
@@ -271,16 +274,28 @@
         (
             id: "air_warning",
             trigger: AirWarning,
-            // Q300: he no longer sends the sub to the buoy here (his legs may
-            // still lead to a recorder); the turn is its own call.
-            text: "YOUR AIR'S GETTING THIN. KEEP AN EYE ON THE BUOY'S MARK.",
-            ms: 3168,
-            frames: 31,
+            // Q326: there is no buoy to turn to; he offers the bottle.
+            text: "YOUR AIR'S GETTING THIN. SAY THE WORD, AND I'LL SEND THE BOTTLE.",
+            ms: 4564,
+            frames: 45,
             priority: 2,
             once_per_dive: true,
+            bottle_left: Some(true),
         ),
         (
-            // Q300: the legs turn to the buoy with this.
+            id: "air_warning_last",
+            trigger: AirWarning,
+            // Q326: the bottle is spent.
+            text: "YOUR AIR'S GETTING THIN. I'VE NO MORE TO SEND YOU.",
+            ms: 3963,
+            frames: 39,
+            priority: 2,
+            once_per_dive: true,
+            bottle_left: Some(false),
+        ),
+        (
+            // Q300: the legs turn to the buoy with this (only under the rules
+            // before Q326).
             id: "turn_back",
             trigger: TurnBack,
             text: "YOU'VE AIR TO REACH THE BUOY AND NO MORE. GO NOW. I'LL CALL THE LEGS.",
@@ -292,17 +307,61 @@
         (
             id: "air_critical",
             trigger: AirCritical,
-            // Q300: the legs lead to the buoy from here at the latest.
-            text: "OXYGEN IS CRITICAL. GET TO THE BUOY. NOW.",
-            ms: 3689,
-            frames: 36,
+            text: "OXYGEN IS CRITICAL. CALL FOR THE BOTTLE. NOW.",
+            ms: 3485,
+            frames: 34,
             priority: 3,
             cooldown_s: 120,
+            bottle_left: Some(true),
+        ),
+        (
+            id: "air_critical_last",
+            trigger: AirCritical,
+            text: "OXYGEN IS CRITICAL. THERE'S NO MORE COMING. FINISH IT.",
+            ms: 3513,
+            frames: 34,
+            priority: 3,
+            cooldown_s: 120,
+            bottle_left: Some(false),
+        ),
+        (
+            id: "bottle_called",
+            trigger: BottleCalled,
+            // Q326: the campaign's one bottle of air.
+            text: "BOTTLE'S ON ITS WAY. IT'S THE ONLY ONE I'VE GOT. IT'S SLOW, AND IT'S LOUD.",
+            ms: 4333,
+            frames: 42,
+            priority: 3,
+        ),
+        (
+            id: "bottle_waiting",
+            trigger: BottleWaiting,
+            text: "THE BOTTLE'S DOWN, CLOSE TO WHERE YOU CALLED. FOLLOW THE LEGS.",
+            ms: 4566,
+            frames: 45,
+            priority: 3,
+        ),
+        (
+            id: "bottle_aboard",
+            trigger: BottleAboard,
+            text: "YOU'VE GOT IT. THAT'S THE LAST OF THE AIR, PILOT. FINISH THE JOB.",
+            ms: 4703,
+            frames: 47,
+            priority: 3,
+        ),
+        (
+            id: "exit_found",
+            trigger: ExitFound,
+            // Q326: the way out was in the recorders.
+            text: "THAT'S ALL THREE. HANNE'S LOG HAS A WAY UP. THE BUOY'S GOING IN THERE NOW.",
+            ms: 4633,
+            frames: 45,
+            priority: 3,
         ),
         (
             id: "low_battery",
             trigger: LowBattery,
-            // Q306: the buoy comes with the critical alarm, when his legs turn.
+            // Q306, Q326: the buoy has nothing for the battery.
             text: "YOUR BATTERY'S LOW. CUT WHAT YOU DON'T NEED.",
             ms: 2493,
             frames: 24,
@@ -312,9 +371,9 @@
         (
             id: "battery_critical",
             trigger: BatteryCritical,
-            text: "BATTERY'S CRITICAL. HEAD FOR THE BUOY. I'LL CALL THE LEGS.",
-            ms: 4193,
-            frames: 40,
+            text: "BATTERY'S CRITICAL. CUT EVERYTHING YOU CAN LIVE WITHOUT.",
+            ms: 3301,
+            frames: 32,
             priority: 3,
             cooldown_s: 120,
         ),

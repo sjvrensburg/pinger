@@ -49,11 +49,11 @@
 use bevy::prelude::*;
 use pinger_acoustics::passive::PassiveTuning;
 use pinger_agent_protocol::{
-    ArmLamp, CargoFrame, Channel, CueElevation, EchoSurface, FathometerBlip, FathometerFrame,
-    FathometerSample, FaultReadout, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning,
-    HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig, Observation, ObservationMsg,
-    PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity, SonarGauge, SonarReadout,
-    SonarReady, SoundBand, SwitchLamp, TrimSetting, WarningKind,
+    AirLamp, ArmLamp, CargoFrame, Channel, CueElevation, EchoSurface, FathometerBlip,
+    FathometerFrame, FathometerSample, FaultReadout, HearingReadout, HudFrame, HudImpact,
+    HudSystems, HudWarning, HullSide, ImpactFelt, ImpactReadout, ImpactSeverity, ObsConfig,
+    Observation, ObservationMsg, PassiveDot, PassiveReadout, PingRefusal, PumpLamp, Severity,
+    SonarGauge, SonarReadout, SonarReady, SoundBand, SwitchLamp, TrimSetting, WarningKind,
 };
 use pinger_core::Band;
 use pinger_core::units::FIXED_TICK_HZ;
@@ -218,7 +218,7 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
 
 /// The cargo panel on the wire (P6-02).
 pub fn cargo_frame(c: crate::recorders::HudCargo) -> CargoFrame {
-    use crate::recorders::ArmLamp as A;
+    use crate::recorders::{AirLamp as L, ArmLamp as A};
     CargoFrame {
         recorders_aboard: c.recorders,
         recorders_total: c.recorders_total,
@@ -229,11 +229,22 @@ pub fn cargo_frame(c: crate::recorders::HudCargo) -> CargoFrame {
             A::Recovered => ArmLamp::Recovered,
             A::Cancelled => ArmLamp::Cancelled,
             A::NothingInReach => ArmLamp::NothingInReach,
+            A::AirAboard => ArmLamp::AirAboard,
         },
         arm_pct: c.arm_pct,
         at_buoy: c.at_buoy,
         dock_ready: c.dock_ready,
         docking_pct: c.docking_pct,
+        air: match c.air {
+            L::None => AirLamp::None,
+            L::Ready => AirLamp::Ready,
+            L::Coming => AirLamp::Coming,
+            L::Waiting => AirLamp::Waiting,
+            L::Spent => AirLamp::Spent,
+        },
+        air_callable: c.air_callable,
+        air_in_reach: c.air_in_reach,
+        air_eta_s: c.air_eta_s,
     }
 }
 

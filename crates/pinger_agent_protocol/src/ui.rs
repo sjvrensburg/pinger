@@ -168,6 +168,10 @@ pub struct CampaignRun {
     pub lost: u32,
     /// Recorders brought up, over all dives.
     pub recorders: u32,
+    /// The campaign's one spare bottle of air has been called (Q326).
+    pub bottle_used: bool,
+    /// The sub was lost or the dive given up, and that ended it (Q326).
+    pub over: bool,
 }
 
 /// What a campaign save holds (Q248).
@@ -204,6 +208,10 @@ pub struct CampaignStatus {
     pub recorders: u32,
     /// Every sector is cleared.
     pub complete: bool,
+    /// The one spare bottle of air has been called (Q326).
+    pub bottle_used: bool,
+    /// The campaign was lost with its sub (Q326): there is no next dive.
+    pub over: bool,
 }
 
 #[cfg(test)]
@@ -277,6 +285,8 @@ mod tests {
                 dives: 4,
                 lost: 2,
                 recorders: 5,
+                bottle_used: true,
+                over: true,
             }),
         };
         let text = serde_json::to_string(&save).expect("encode");

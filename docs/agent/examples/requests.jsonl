@@ -21,3 +21,4 @@
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_heading","heading_deg":90.0,"tolerance_deg":2.0},"max_seconds":20.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"ping_faded"},"max_seconds":10.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"impact"},"max_seconds":60.0}}
+{"type":"act","pilot":{"throttle":0.0,"actions":[{"type":"call_air"}]}}

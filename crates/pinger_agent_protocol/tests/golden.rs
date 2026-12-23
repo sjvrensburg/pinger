@@ -375,6 +375,8 @@ fn arb_ui() -> impl Strategy<Value = UiCommand> {
                         dives,
                         lost: dives / 2,
                         recorders: sector,
+                        bottle_used: dives % 2 == 1,
+                        over: sector % 2 == 1,
                     }),
                 },
             }),

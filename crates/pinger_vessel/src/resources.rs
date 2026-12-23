@@ -287,7 +287,8 @@ pub struct AlarmLatch {
     pub warning: bool,
     /// Critical fired, not yet recovered past its band.
     pub critical: bool,
-    /// Failure fired (never re-arms).
+    /// Failure fired (never re-arms by itself; only
+    /// [`ResourceState::refill_oxygen`] clears the O2's).
     pub failure: bool,
 }
 
@@ -808,6 +809,18 @@ impl ResourceState {
         drawn
     }
 
+    /// Put `pct` percent of the O2 supply back (the spare bottle, Q326), at
+    /// most to a full supply. Every O2 alarm, the failure too, starts over:
+    /// the next [`step`] raises again what the new reading still calls for.
+    /// Nothing happens for a non-positive or non-finite amount.
+    pub fn refill_oxygen(&mut self, pct: f64) {
+        if !(pct > 0.0 && pct.is_finite()) {
+            return;
+        }
+        self.o2_pct = (self.o2_pct + pct).min(100.0);
+        self.latches[ResourceKind::Oxygen.index()] = AlarmLatch::default();
+    }
+
     /// The switches as the hardware sees them: all off with a flat battery,
     /// `switches` otherwise. Pass `thrusters` on to the motion model.
     pub fn powered_switches(&self, switches: SystemSwitches) -> SystemSwitches {
@@ -1125,6 +1138,40 @@ mod tests {
             epsilon = 1e-2
         );
         assert_abs_diff_eq!(100.0 / tuning.o2_use_pct_per_min, 20.0);
+    }
+
+    /// Q326: the spare bottle.
+    #[test]
+    fn a_refill_adds_oxygen_and_starts_its_alarms_over() {
+        let tuning = t();
+        let mut s = ResourceState::new(&tuning);
+        let run = |s: &mut ResourceState, minutes: u32| {
+            for _ in 0..minutes * 60 * 60 {
+                step(s, &ResourceInput::default(), &tuning, 1.0 / 60.0);
+            }
+        };
+        run(&mut s, 25);
+        assert_abs_diff_eq!(s.o2_pct, 0.0);
+        let i = ResourceKind::Oxygen.index();
+        assert_ne!(s.latches[i], AlarmLatch::default());
+        let others = (s.co2_pct, s.battery_wh);
+        s.refill_oxygen(50.0);
+        assert_abs_diff_eq!(s.o2_pct, 50.0);
+        assert_eq!(s.latches[i], AlarmLatch::default());
+        assert_eq!((s.co2_pct, s.battery_wh), others, "air and nothing else");
+        // The alarms come again on the way down.
+        run(&mut s, 1);
+        assert_eq!(s.latches[i], AlarmLatch::default(), "half full: quiet");
+        run(&mut s, 14);
+        assert_ne!(s.latches[i], AlarmLatch::default());
+        // Never over a full supply; nonsense does nothing.
+        s.refill_oxygen(500.0);
+        assert_abs_diff_eq!(s.o2_pct, 100.0);
+        s.o2_pct = 30.0;
+        for pct in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+            s.refill_oxygen(pct);
+            assert_abs_diff_eq!(s.o2_pct, 30.0);
+        }
     }
 
     #[test]

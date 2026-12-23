@@ -21,6 +21,11 @@
     // Said before a call when Moss changes to another recorder with the old one
     // still down there (Q324).
     other_recorder: "ANOTHER RECORDER IS MUCH NEARER NOW.",
+    // The leg ends at the drone with the bottle of air (Q326), as at a recorder.
+    leg_air: "YOUR AIR IS ON THIS LEG. {direction}, ABOUT {distance} METRES. {height}",
+    air_under: "YOUR AIR IS RIGHT UNDER YOU, ABOUT {metres} METRES DOWN.",
+    air_over: "YOUR AIR IS RIGHT ABOVE YOU, ABOUT {metres} METRES UP.",
+    air_here: "YOU ARE ON THE DRONE. HOLD STILL AND USE THE ARM.",
     // The leg ends at the buoy.
     leg_buoy: "THE BUOY IS ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // Under the call: how old the fix it stands on is. {age} is whole seconds.

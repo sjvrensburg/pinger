@@ -383,8 +383,8 @@ Screen changes raise `screen_changed` events.
 | `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
 | `debrief` | `title`, `new_dive` | `title`, `briefing` |
-| `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR` or `DIVE AGAIN`), `title`; once the campaign is complete `play_recorder` (also `Advance`, Q321) and `title` | `briefing`, `title`, `recorder` |
-| `paused` (menu) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | `dive`, `settings`, `debrief`, `title` |
+| `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR`), `title`; once the campaign is lost `new_campaign` and `title` (Q326); once the campaign is complete `play_recorder` (also `Advance`, Q321) and `title` | `briefing`, `title`, `recorder` |
+| `paused` (menu) | `resume`, `settings`, `abandon_dive`, `quit_to_title` (in a campaign dive `abandon_dive` is labelled `GIVE UP (ENDS THE CAMPAIGN)` and there is no `quit_to_title`, Q326) | `dive`, `settings`, `debrief`, `title` |
 | `settings` (menu) | `back`, `controls`, `credits`, `reset_settings` | where it was opened, `controls`, `credits` |
 | `controls` (menu) | `back`, `reset_controls` | `settings` |
 | `credits` (menu) | `back` | where it was opened |
@@ -419,14 +419,17 @@ of a run of generated sectors (`flow.ron` `campaign_sectors`, 3). A campaign div
 always in `generate(campaign seed, sectors cleared, procgen.ron)`, whatever `dive.ron`
 `sector` says. Only a fulfilled contract (`debrief.success`: extracted with every
 recorder) clears a sector, and the next dive is one sector on, where the map's threat
-dial and the Listener's tiers are harder. A lost sub, an abandoned dive or a partial
-haul leaves the contract standing: the next dive is the same sector, the same map.
-`title` from the debrief keeps the campaign, and `continue_campaign` goes on with it.
+dial and the Listener's tiers are harder. **One life** (Q326, `flow.ron`
+`loss_ends_campaign`): a lost sub or a dive given up ends the campaign (`campaign.over`),
+and the next one has other maps. **One bottle of air** for the whole campaign
+(`campaign.bottle_used`, see [Recorders and extraction](#recorders-and-extraction)).
+`title` from the debrief of a cleared sector keeps the campaign, and `continue_campaign`
+goes on with it; a campaign that is over cannot be continued.
 `advance` takes the first item as everywhere: on the title that is now
 `continue_campaign` or `new_campaign` (send `select` `new_dive` for a single dive in
 the test sector), and on a campaign debrief it is the next briefing.
 Every observation carries `campaign` while one exists:
-`{"active","sector","sectors","dives","lost","recorders","complete"}` (`sector` counts
+`{"active","sector","sectors","dives","lost","recorders","complete","bottle_used","over"}` (`sector` counts
 from 0 and is the number of sectors cleared; `active` says the screen belongs to the
 campaign). The campaign seed is hidden.
 `{"type":"load_campaign","save":{"begun":1,"run":{"seed":5,"sector":1,"dives":4,"lost":2,"recorders":5}}}`
@@ -449,25 +452,35 @@ own debrief title), and the debrief's `ui.body` starts with the cause line (`ass
 ## Recorders and extraction
 
 The contract (P6-02, open questions Q122–Q127): recover the 3 recorders with the manipulator arm,
-then dock at the extraction buoy.
+then dock at the extraction buoy. **The recorders hold the way out** (Q326): the ship drops the sub and leaves,
+and nobody knows where it can be lifted until the *Tern*'s log, split across the three recorders, is aboard. Until
+the last recorder is aboard there is no buoy: no beacon, no `guidance.buoy_mark`, no `briefing_map.buoy`, no leg to
+it, and no `turn_back`. With the last one Moss says so (`moss.line` `exit_found`) and all of them appear.
 
 - **Finding them:** each waiting recorder's locator beacon is a non-self `recorder.beacon` cue (High
   band, a click every 1.5 s, heard from about 40 m), the buoy's a `buoy.beacon` cue (every 2.5 s, about
-  100 m; from the start of the dive, Q301). A beacon is one ongoing cue while its clicks keep coming (`hearing.ron` `periodic_hold_s`), so
+  100 m; from the moment the last recorder is aboard, Q326). A beacon is one ongoing cue while its clicks keep coming (`hearing.ron` `periodic_hold_s`), so
   it raises one `heard` event, not one per click. Both carry a bearing. Creatures ignore them.
 - **The arm:** `PilotAction::Manipulator` starts on the nearest waiting recorder within 6 m. Hold
   still for 3 s: throttle and yaw within 0.05 of 0 and no other action (trim and the switches are
   fine), or the arm cancels. It whines while it works (`manipulator.whine`, a self cue; creatures hear
   it). A recovered recorder stops beaconing.
 - **Docking:** within 8 m of the buoy, at most 0.3 m/s, with the dock ready and the arm
-  idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`). The dock is ready by itself
-  with the whole contract aboard. With less (part of it, Q242, or nothing at all, Q302), send `Manipulator`
-  at the buoy with no recorder in reach: the arm hooks the buoy's line and the dock is ready until the hull
-  leaves the buoy. An extraction with no recorder aboard is `extracted`, not a success: the way out of a dive
-  that is running out of air.
+  idle, for 5 s: the dive ends by extraction (`extraction`, then `debrief`). There is no buoy before the
+  whole contract is aboard, so there is no leaving with less (Q326; before it, Q242 and Q302).
+- **The bottle of air** (Q326; `recorders.ron` `drone`): once per campaign (or single dive), with the oxygen below
+  75 % and a link to the surface, `{"type":"call_air"}` sends for it from wherever the sub is. A drone launches after
+  15 s from the place the dive started, swims the passages at 3 m/s (faster on a long way: it is there within 150 s) and stops about 25 m short of where the sub was
+  when it called. It is **loud** (`drone.motor`, a non-self cue, Low band, all the way) and the Listener hears it as
+  well as you do; waiting, it idles more quietly (High band). While it waits, Moss's legs lead to it (`guidance.goal`
+  `air`). Take the bottle with `manipulator` within 6 m, held still for 3 s as for a recorder: 50 % of oxygen, about ten
+  minutes. The sub goes on breathing its own air until then, so call early: the wait can cost 12.5 % of oxygen, and at 10 % there may be no time left. The
+  oxygen does not run out while the arm is on the bottle.
 - **`hud.cargo`** (fair, during a dive): `recorders_aboard`, `recorders_total`, `in_reach` (the arm
-  would start), `arm` (`idle`, `working`, `recovered`, `cancelled`, `nothing_in_reach`; the last three
-  for 2 s after the event), `arm_pct`, `at_buoy`, `dock_ready` (holding still would dock), `docking_pct` (while docking).
+  would start), `arm` (`idle`, `working`, `recovered`, `air_aboard`, `cancelled`, `nothing_in_reach`; the last four
+  for 2 s after the event), `arm_pct`, `at_buoy`, `dock_ready` (holding still would dock), `docking_pct` (while docking),
+  `air` (the bottle: `none`, `ready`, `coming`, `waiting`, `spent`), `air_callable` (`call_air` would be answered
+  now), `air_eta_s` (while it comes), `air_in_reach` (the arm would take it).
 
 ## Files
 
@@ -523,7 +536,7 @@ off the console, so runs that never use it keep their checksums.
 The briefing's map (Q324): on the `briefing` screen, and only there, `briefing_map` is the surface's chart of the
 sector the dive will be in: `rooms` (`id`, the middle `at`, `radius_m`, `top_m`, `bottom_m`, and `recorders`, how
 many lie somewhere in that room), the main `passages` between them (`from`, `to`, `radius_m`, `path`), `start_room`,
-`start_depth_m`, `start_heading_deg`, the `buoy` and the depths of the thermal layers (`layers_m`). Every place is
+`start_depth_m`, `start_heading_deg`, the `buoy` (absent since Q326: nobody knows the way out yet) and the depths of the thermal layers (`layers_m`). Every place is
 `{east_m, north_m, depth_m}` **from the dive's start**, to the nearest 10 m over the ground and 5 m in depth. It does
 not chart the blind side passages, and says nothing of what lives there. A human sees the same as a turning wireframe
 and cannot take it along; an agent may remember it. Headless the map is there on the briefing's first tick; the
@@ -537,7 +550,7 @@ eight: 0, 45, 90, ...), `distance_m` the ground range from that fix to the neare
 the charted depth of the end. On a `recorder` leg (Q291) the call is relative: `down_m` is how far the recorder
 lies below the fix (negative: above it; to the nearest 5 m; absent on other legs), and inside 20 m `distance_m` is
 to the nearest 5 m, where 0 means the fix was right over it ("RECORDER RIGHT UNDER YOU, ABOUT 15 METRES DOWN.").
-Then `goal` what is there (`waypoint`, `recorder` or `buoy`), `call` the text of the last
+Then `goal` what is there (`waypoint`, `recorder`, `buoy` or `air`, the waiting bottle), `call` the text of the last
 call and `call_tick` its tick. **Nothing follows the sub between fixes**: without a ping the frame stays as it
 was, however far the sub has moved, so steer by it only as far as the fix is fresh, and ping to have the leg
 worked again from where you are. `leg` counts the legs from 1; the same leg read again from a new fix keeps its
@@ -549,13 +562,13 @@ far nearer by the way (`switch_ratio`, `switch_gain_m` in `guidance.ron`), and t
 on the scope's rim and the comms readout). It never gives a position.
 `buoy_mark` (Q301) is the cockpit's second rim mark, a ring: `{bearing_deg, distance_m, down_m, fix_tick}`, which
 way the extraction buoy hangs **straight from the last fix** (the compass point, the ground range to the nearest
-10 m, and how far below the fix to the nearest 5 m; negative: above). It is there from the first tick of a dive,
-whatever the leg leads to, changes only with a fix, and is a bearing through rock, not a way: the legs are the way.
-The buoy's beacon (`buoy.beacon`) also sounds from the start. Where the buoy hangs within earshot of the start (the
-test sector: about 1.4 s into the dive) that is one heard cue, which stops a macro once while `heard_cue` is in the
-salient set.
+10 m, and how far below the fix to the nearest 5 m; negative: above). It is there from the moment the last recorder
+is aboard (Q326), whatever the leg leads to, changes only with a fix, and is a bearing through rock, not a way: the legs are the way.
+The buoy's beacon (`buoy.beacon`) starts with it.
 A generated sector hangs the buoy in a chamber other than the one the dive starts in.
-`turn_back` (Q300) turns true, for oxygen for good: at a fix Moss measured the way to the buoy by the passages and
+`turn_back` (Q300) belongs to dives whose exit is known from the start (`recorders.ron` `exit_in_recorders: false`:
+recordings from before Q326); otherwise it stays false, because there is nowhere to turn back to. In those it turns true,
+for oxygen for good: at a fix Moss measured the way to the buoy by the passages and
 the oxygen left only just covered it (`guidance.ron`: the way at `turn_back_speed_mps`, times `turn_back_margin`,
 plus `turn_back_reserve_s`), or the oxygen alarm went critical. From then on every leg leads to the buoy,
 whatever recorders still wait, and Moss says so once (`moss.line` `turn_back`: "YOU'VE AIR TO REACH THE BUOY AND NO
@@ -657,6 +670,7 @@ Shown without ids; on the wire each may carry one.
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"arrived_at_heading","heading_deg":90.0,"tolerance_deg":2.0},"max_seconds":20.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"ping_faded"},"max_seconds":10.0}}
 {"type":"macro","action":{"kind":"wait_until","until":{"event":"impact"},"max_seconds":60.0}}
+{"type":"act","pilot":{"throttle":0.0,"actions":[{"type":"call_air"}]}}
 ```
 
 ### Responses (`examples/responses.jsonl`)
@@ -680,5 +694,6 @@ Shown without ids; on the wire each may carry one.
 {"type":"observation","tick":1210,"time_s":20.166666666666668,"channel":"fair","screen":"debrief","ui":{"id":"debrief","title":"DIVE LOST","body":["THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.","","TIME       00:15","HULL       100 %","RECORDERS  0 / 3"],"items":[{"id":"title","label":"RETURN TO TITLE"},{"id":"new_dive","label":"NEW DIVE"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"debrief":{"outcome":"lost","cause":"co2_blackout","duration_s":15,"hull_pct":100.0,"recorders_recovered":0,"recorders_total":3,"success":false},"events":[{"tick":962,"type":"dive_ended","cause":"co2_blackout"},{"tick":1203,"type":"screen_changed","screen":"debrief"}],"dive_end":{"tick":962,"cause":"co2_blackout"}}
 {"type":"observation","tick":4180,"time_s":69.66666666666667,"channel":"fair","screen":"dive","events":[{"tick":4180,"type":"arm","outcome":"cancelled"}],"macro_result":{"ticks":60,"stop":"salient","trigger":{"tick":4180,"type":"arm","outcome":"cancelled"}}}
 {"type":"observation","tick":130,"time_s":2.1666666666666665,"channel":"fair","screen":"briefing","briefing_map":{"start_room":0,"start_depth_m":3040,"start_heading_deg":45,"buoy":{"east_m":-10,"north_m":0,"depth_m":3030},"layers_m":[3100],"rooms":[{"id":0,"at":{"east_m":0,"north_m":0,"depth_m":3040},"radius_m":45,"top_m":3020,"bottom_m":3060},{"id":1,"at":{"east_m":180,"north_m":90,"depth_m":3070},"radius_m":55,"top_m":3040,"bottom_m":3095,"recorders":1}],"passages":[{"from":0,"to":1,"radius_m":10,"path":[{"east_m":30,"north_m":20,"depth_m":3045},{"east_m":180,"north_m":100,"depth_m":3070}]}]}}
+{"type":"observation","tick":36000,"time_s":600.0,"channel":"fair","screen":"dive","hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":41.0,"co2_pct":2.0,"cabin_temp_c":14.0,"hull_pct":85.0,"systems":{"scrubber":"off","heater":"on","thrusters":"on"},"warnings":[],"cargo":{"recorders_aboard":1,"recorders_total":3,"in_reach":false,"arm":"idle","arm_pct":0,"at_buoy":false,"air":"coming","air_callable":false,"air_in_reach":false,"air_eta_s":70}},"campaign":{"active":true,"sector":1,"sectors":3,"dives":2,"lost":0,"recorders":3,"complete":false,"bottle_used":true,"over":false}}
 ```
 <!-- END GENERATED EXAMPLES -->

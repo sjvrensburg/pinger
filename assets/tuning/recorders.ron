@@ -16,7 +16,7 @@
     notice_s: 2.0,
     // At the buoy: the hull centre within this of it, metres.
     dock_radius_m: 8.0,
-    // Docking: at the buoy, no faster than this (m/s), with a recorder aboard ...
+    // Docking: at the buoy, no faster than this (m/s), with the contract aboard ...
     dock_max_speed_mps: 0.3,
     // ... this long in a row ends the dive by extraction, seconds.
     dock_s: 5.0,
@@ -36,6 +36,29 @@
         band: High,
         duration_s: 0.3,
         period_s: 2.5,
+    ),
+    // Q326: the way out is in the recorders: there is no buoy until the whole
+    // contract is aboard, and one bottle of air a campaign can be called.
+    // (false: the buoy from the start, and it takes any haul up.)
+    exit_in_recorders: true,
+    // The bottle and the drone that brings it (pinger::drone).
+    drone: (
+        // It puts this much of the O2 supply back, percent ...
+        air_pct: 50.0,
+        // ... and can be called with the O2 gauge below this.
+        below_pct: 75.0,
+        // Seconds from the call until the drone is in the water, where the dive
+        // started, and its speed along the passages, m/s (the sub: 3 flat out).
+        launch_s: 15.0,
+        speed_mps: 3.0,
+        // The longest it takes, seconds from the call: faster on a long way.
+        longest_s: 150.0,
+        // It stops this far short of where the sub called, metres of its way.
+        stop_short_m: 25.0,
+        // The motor, loud (the sub flat out: 125 dB). Low band: the Listener's ears.
+        motor: (level_db: 130.0, band: Low),
+        // The idle while it waits: faint, High band, like a recorder's clicks.
+        waiting: (level_db: 94.0, band: High),
     ),
     // The hand-built test sector has no placements of its own (generated sectors
     // bring theirs): one recorder in each of chambers B, C and D, 3 m above the

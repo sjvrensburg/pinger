@@ -101,7 +101,7 @@ SYSTEMS scrubber on, heater on, thrusters on | silent running on
 SONAR charge 5/5, ready: tick sweep pulse | decoys 3
 RECORD 0/3
 WARNINGS none
-GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 045, about 220 m, depth 3070 m | buoy brg 225, about 10 m, about 10 m shallower than that fix
+GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 045, about 220 m, depth 3070 m
 FATHOMETER rock above 3020.5 m, below 3059.5 m | vertical steady | strip 2990-3090 m, crush 3150 m
 HEARD
   nothing but your own sounds

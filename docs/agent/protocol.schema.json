@@ -23,6 +23,36 @@
     "pingrec"
   ],
   "$defs": {
+    "AirLamp": {
+      "description": "The spare bottle of air (Q326).",
+      "oneOf": [
+        {
+          "description": "The dive's rules have none (recordings from before Q326).",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "One waits on the surface.",
+          "type": "string",
+          "const": "ready"
+        },
+        {
+          "description": "A drone is bringing it (`air_eta_s`), loudly.",
+          "type": "string",
+          "const": "coming"
+        },
+        {
+          "description": "The drone waits with it; Moss's legs lead there.",
+          "type": "string",
+          "const": "waiting"
+        },
+        {
+          "description": "Used: there is no other.",
+          "type": "string",
+          "const": "spent"
+        }
+      ]
+    },
     "ArmLamp": {
       "description": "What the manipulator arm is doing, as its lamp shows it (P6-02).",
       "oneOf": [
@@ -50,6 +80,11 @@
           "description": "`Manipulator` with no recorder in reach (shown for a moment).",
           "type": "string",
           "const": "nothing_in_reach"
+        },
+        {
+          "description": "It just took the bottle of air (shown for a moment, Q326).",
+          "type": "string",
+          "const": "air_aboard"
         }
       ]
     },
@@ -70,6 +105,11 @@
           "description": "`Manipulator` with no recorder in reach.",
           "type": "string",
           "const": "nothing_in_reach"
+        },
+        {
+          "description": "The bottle of air is aboard (Q326).",
+          "type": "string",
+          "const": "air_aboard"
         }
       ]
     },
@@ -189,6 +229,11 @@
       "description": "A campaign in progress (Q248): a run of generated sectors, each dived\nuntil its contract is fulfilled. What a save file holds and what\n`UiCommand::LoadCampaign` restores. The `seed` decides the sectors, so\nthis type is never part of a fair observation ([`CampaignStatus`] is).",
       "type": "object",
       "properties": {
+        "bottle_used": {
+          "description": "The campaign's one spare bottle of air has been called (Q326).",
+          "type": "boolean",
+          "default": false
+        },
         "dives": {
           "description": "Dives started.",
           "type": "integer",
@@ -202,6 +247,11 @@
           "format": "uint32",
           "default": 0,
           "minimum": 0
+        },
+        "over": {
+          "description": "The sub was lost or the dive given up, and that ended it (Q326).",
+          "type": "boolean",
+          "default": false
         },
         "recorders": {
           "description": "Recorders brought up, over all dives.",
@@ -259,6 +309,11 @@
           "type": "boolean",
           "default": false
         },
+        "bottle_used": {
+          "description": "The one spare bottle of air has been called (Q326).",
+          "type": "boolean",
+          "default": false
+        },
         "complete": {
           "description": "Every sector is cleared.",
           "type": "boolean",
@@ -277,6 +332,11 @@
           "format": "uint32",
           "default": 0,
           "minimum": 0
+        },
+        "over": {
+          "description": "The campaign was lost with its sub (Q326): there is no next dive.",
+          "type": "boolean",
+          "default": false
         },
         "recorders": {
           "description": "Recorders brought up, over all dives.",
@@ -305,6 +365,31 @@
       "description": "The cargo panel (P6-02): recorders aboard, the arm, the buoy dock. Only\nwhat the cockpit shows: never where a recorder or the buoy is.",
       "type": "object",
       "properties": {
+        "air": {
+          "description": "The one spare bottle of air (Q326).",
+          "$ref": "#/$defs/AirLamp",
+          "default": "none"
+        },
+        "air_callable": {
+          "description": "`CallAir` would send for it now: one is left, the link is up and the\nO2 gauge low enough.",
+          "type": "boolean",
+          "default": false
+        },
+        "air_eta_s": {
+          "description": "Seconds until the drone is there, while it is on its way.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "air_in_reach": {
+          "description": "The drone waits within the arm's reach: `Manipulator` takes its\nbottle, as it would a recorder.",
+          "type": "boolean",
+          "default": false
+        },
         "arm": {
           "description": "The arm.",
           "$ref": "#/$defs/ArmLamp",
@@ -324,7 +409,7 @@
           "default": false
         },
         "dock_ready": {
-          "description": "At the buoy and holding still would dock. True by itself with the\nwhole contract aboard; with part of it only after a `Manipulator`\nat the buoy with no recorder in reach (the arm hooks the buoy's\nline, Q242), until the hull leaves the buoy.",
+          "description": "At the buoy and holding still would dock: the whole contract is\naboard. (With `air` `none`, a recording from before Q326, also after a\n`Manipulator` at the buoy hooked its line, Q242.)",
           "type": "boolean",
           "default": false
         },
@@ -1293,9 +1378,14 @@
           "const": "recorder"
         },
         {
-          "description": "The extraction buoy: dock there.",
+          "description": "The extraction buoy: dock there. Known only with the whole contract\naboard (Q326).",
           "type": "string",
           "const": "buoy"
+        },
+        {
+          "description": "The drone with the bottle of air (Q326): take it with the arm.",
+          "type": "string",
+          "const": "air"
         }
       ]
     },
@@ -3332,6 +3422,19 @@
             "type": {
               "type": "string",
               "const": "manipulator"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Ask the surface for the campaign's one spare bottle of air (Q326). A\nslow, loud drone brings it from where the dive started to near where\nthe sub is now; the arm takes it there. Works while\n`HudFrame.cargo.air_callable`; else nothing happens. It is only talk:\nit makes no sound and does not disturb the manipulator arm.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "call_air"
             }
           },
           "required": [

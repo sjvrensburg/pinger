@@ -7,8 +7,12 @@
 //! * the locator beacons are heard with a bearing within range and not
 //!   beyond, and the fair observation never says where a recorder or the
 //!   buoy is (the oracle does);
-//! * docking: with no recorder nothing happens, with some it is a partial
-//!   extraction, with all three a success, and the debrief says so;
+//! * docking: with all three recorders a success, and the debrief says so;
+//!   with fewer there is no buoy yet (Q326), but once a spare bottle of air
+//!   can be called for, whose drone the Listener hears too, and the arm takes
+//!   it;
+//! * under the rules before Q326 (`exit_in_recorders`, what recordings from
+//!   before it keep) the arm hooks the line and the extraction is partial;
 //! * a run is deterministic and replays bit for bit through the binary;
 //! * `agent_full_dive_*` (`#[ignore]`d, `PINGER_AGENT_TESTS=1`): a whole
 //!   dive, title → briefing → dive → three recoveries → buoy → debrief, in
@@ -28,9 +32,9 @@ use pinger::trench::sector::attempt_seed;
 use pinger::trench::{SectorLayout, SectorSource};
 use pinger::tuning::Tuned;
 use pinger_agent_protocol::{
-    ArmLamp, ArmOutcome, CargoFrame, Channel, DiveEndCause, DiveOutcome, GameEventKind, HeardCue,
-    MacroStop, Observation, OracleNav, OracleObservation, OracleVessel, PilotAction, PilotCommand,
-    PingKind, PingRec, SalientEvent, TrimSetting, UiCommand,
+    AirLamp, ArmLamp, ArmOutcome, CargoFrame, Channel, DiveEndCause, DiveOutcome, GameEventKind,
+    HeardCue, MacroStop, Observation, OracleNav, OracleObservation, OracleVessel, PilotAction,
+    PilotCommand, PingKind, PingRec, SalientEvent, TrimSetting, UiCommand,
 };
 use pinger_procgen::GenConfig;
 
@@ -372,11 +376,16 @@ fn beacons_are_heard_with_a_bearing_within_range_and_not_beyond() {
         "the buoy is 215 m off"
     );
 
-    // In chamber A, 15 m from the buoy, nothing aboard: the buoy is heard
-    // all the same (Q301: it beacons from the start of the dive; before,
-    // only once a recorder was aboard), and every recorder is 190 m or more
-    // off.
+    // In chamber A, 15 m from where the buoy will hang, nothing aboard:
+    // silence (Q326), and every recorder is 190 m or more off.
     let mut s = dive_at(5, [110.0, 256.0, 3040.0], 0.0, &[]);
+    s.step(6 * HZ);
+    let obs = s.observe();
+    assert!(active(&obs, "buoy.beacon").is_empty(), "{:?}", obs.heard);
+    assert!(active(&obs, "recorder.beacon").is_empty());
+    // Under the rules before Q326 it is heard from the start of the dive
+    // (Q301).
+    let mut s = dive_at(5, [110.0, 256.0, 3040.0], 0.0, &[OLD_RULES]);
     s.step(6 * HZ);
     let obs = s.observe();
     assert_eq!(active(&obs, "buoy.beacon").len(), 1, "{:?}", obs.heard);
@@ -477,7 +486,9 @@ fn near_buoy(cluster: bool) -> String {
     } else {
         "[(x: 300.0, y: 350.0, z: 3092.0), (x: 335.0, y: 300.0, z: 3149.0), (x: 384.0, y: 128.0, z: 3182.0)]"
     };
-    format!("(test_sector: (recorders: {recorders}, buoy: Some((x: 300.0, y: 345.0, z: 3087.0))))")
+    format!(
+        "(exit_in_recorders: true, test_sector: (recorders: {recorders}, buoy: Some((x: 300.0, y: 345.0, z: 3087.0))))"
+    )
 }
 
 /// Through the extraction screen to the debrief.
@@ -496,11 +507,18 @@ fn to_debrief(s: &mut AgentSession) -> Observation {
     obs
 }
 
+/// The rules before Q326.
+const OLD_RULES: (&str, &str) = ("recorders", "(exit_in_recorders: false)");
+
+fn old_rules(recorders: &str) -> String {
+    recorders.replace("exit_in_recorders: true", "exit_in_recorders: false")
+}
+
 /// Q302 (the lead's third dive: nothing refills the air, and the buoy did
 /// nothing for a sub with no recorder aboard).
 #[test]
 fn with_no_recorder_the_buoy_takes_the_sub_up_once_the_arm_hooks_the_line() {
-    let mut s = dive_at(7, [100.0, 250.0, 3033.0], 0.0, &[]);
+    let mut s = dive_at(7, [100.0, 250.0, 3033.0], 0.0, &[OLD_RULES]);
     // Sitting beside the buoy does nothing by itself.
     s.step(10 * HZ);
     let c = cargo(&s);
@@ -530,7 +548,7 @@ fn with_no_recorder_the_buoy_takes_the_sub_up_once_the_arm_hooks_the_line() {
 
 #[test]
 fn one_recorder_docked_is_a_partial_extraction() {
-    let buoy = near_buoy(false);
+    let buoy = old_rules(&near_buoy(false));
     let mut s = dive_at(8, OVER_B, 0.0, &[("recorders", buoy.as_str())]);
     s.step(HZ);
     assert!(cargo(&s).at_buoy);
@@ -608,7 +626,7 @@ fn all_three_docked_is_a_success() {
 
 #[test]
 fn moving_at_the_buoy_does_not_dock() {
-    let buoy = near_buoy(false);
+    let buoy = old_rules(&near_buoy(false));
     let mut s = dive_at(10, OVER_B, 0.0, &[("recorders", buoy.as_str())]);
     s.step(HZ);
     s.act(arm());
@@ -634,7 +652,7 @@ fn a_dock_that_has_begun_saves_a_pilot_whose_air_runs_out() {
     const AIR: &str = "(o2_use_pct_per_min: 1700.0)";
     let start = || {
         let at_buoy = [100.0, 250.0, 3033.0];
-        let mut s = dive_at(12, at_buoy, 0.0, &[("resources", AIR)]);
+        let mut s = dive_at(12, at_buoy, 0.0, &[("resources", AIR), OLD_RULES]);
         s.act(arm());
         s.step(1);
         s.act(still());
@@ -674,9 +692,122 @@ fn a_dock_that_has_begun_saves_a_pilot_whose_air_runs_out() {
     assert_eq!(end.cause, DiveEndCause::O2Exhausted);
 
     // Not docking: the air ends the dive on its tick, as ever.
-    let mut s = dive_at(12, [100.0, 250.0, 3033.0], 0.0, &[("resources", AIR)]);
+    let mut s = dive_at(
+        12,
+        [100.0, 250.0, 3033.0],
+        0.0,
+        &[("resources", AIR), OLD_RULES],
+    );
     s.step(4 * HZ);
     let end = s.observe().dive_end.expect("no dock, no grace");
+    assert_eq!(end.cause, DiveEndCause::O2Exhausted);
+}
+
+// --- the bottle of air (Q326) ----------------------------------------------------
+
+/// The air falls 6 % a second: the bottle can be called after 5 s, there are
+/// 16 s in all, and the bottle is worth 8.
+const FAST_AIR: (&str, &str) = ("resources", "(o2_use_pct_per_min: 360.0)");
+/// ... and the drone goes in at once: called where the dive began, it is there
+/// after 2 s.
+const FAST_DRONE: (&str, &str) = (
+    "recorders",
+    "(exit_in_recorders: true, drone: (launch_s: 2.0))",
+);
+const AT_BUOY: [f32; 3] = [100.0, 250.0, 3033.0];
+
+fn o2(s: &AgentSession) -> f32 {
+    s.observe().hud.expect("hud").o2_pct
+}
+
+fn press(s: &mut AgentSession, action: PilotAction) {
+    s.act(PilotCommand {
+        actions: vec![action],
+        ..Default::default()
+    });
+    s.step(1);
+    s.act(still());
+}
+
+/// There is no buoy where the buoy will hang, and one bottle of air: called
+/// for, brought, taken with the arm. After that the air ends the dive.
+#[test]
+fn the_surface_sends_air_once_and_takes_nobody_up_without_the_contract() {
+    let mut s = dive_at(21, AT_BUOY, 0.0, &[FAST_AIR, FAST_DRONE]);
+    s.step(HZ);
+    let c = cargo(&s);
+    assert!(!c.at_buoy && !c.air_callable, "{c:?}");
+    assert_eq!(c.air, AirLamp::Ready);
+    // A nearly full sub cannot waste it.
+    press(&mut s, PilotAction::CallAir);
+    assert_eq!(cargo(&s).air, AirLamp::Ready);
+    press(&mut s, PilotAction::Manipulator);
+    assert_eq!(cargo(&s).arm, ArmLamp::NothingInReach);
+    s.step(5 * HZ);
+    let c = cargo(&s);
+    assert!(c.air_callable && !c.at_buoy && !c.dock_ready, "{c:?}");
+
+    press(&mut s, PilotAction::CallAir);
+    let c = cargo(&s);
+    assert_eq!((c.air, c.air_eta_s), (AirLamp::Coming, Some(2)), "{c:?}");
+    assert!(active(&s.observe(), "drone.motor").is_empty());
+    s.step(2 * HZ);
+    let c = cargo(&s);
+    assert_eq!(c.air, AirLamp::Waiting);
+    assert!(c.air_in_reach && c.air_eta_s.is_none(), "{c:?}");
+    // Its idle is heard, and is not the pilot's own.
+    s.step(2 * HZ);
+    let idle = active(&s.observe(), "drone.motor");
+    assert!(idle.iter().any(|c| !c.is_self), "{:?}", s.observe().heard);
+
+    press(&mut s, PilotAction::Manipulator);
+    s.step(WORK_TICKS - 2);
+    assert_eq!(cargo(&s).arm, ArmLamp::Working);
+    let before = o2(&s);
+    s.step(1);
+    let c = cargo(&s);
+    assert_eq!((c.air, c.arm), (AirLamp::Spent, ArmLamp::AirAboard));
+    let after = o2(&s);
+    assert!((after - before - 50.0).abs() < 1.0, "{before} to {after}");
+    assert_eq!(recovered(&s), [false, false, false]);
+
+    // No second one, no lift, and the air ends the dive.
+    press(&mut s, PilotAction::CallAir);
+    assert_eq!(cargo(&s).air, AirLamp::Spent);
+    s.step(12 * HZ);
+    let end = s.observe().dive_end.expect("out of air for good");
+    assert_eq!(end.cause, DiveEndCause::O2Exhausted);
+    replay_through_binary(&s, "bottle");
+}
+
+/// The gauge at zero does not kill a pilot whose arm is on the bottle, as
+/// with a dock that has begun (Q313); letting go of it does.
+#[test]
+fn the_air_holds_while_the_arm_is_on_the_bottle() {
+    let start = || {
+        let mut s = dive_at(22, AT_BUOY, 0.0, &[FAST_AIR, FAST_DRONE]);
+        s.step(12 * HZ);
+        press(&mut s, PilotAction::CallAir);
+        s.step(3 * HZ);
+        press(&mut s, PilotAction::Manipulator);
+        s.step(2 * HZ);
+        assert_eq!(o2(&s), 0.0);
+        assert_eq!(cargo(&s).arm, ArmLamp::Working);
+        assert!(s.observe().dive_end.is_none(), "held");
+        s
+    };
+    let mut s = start();
+    s.step(HZ);
+    assert_eq!(cargo(&s).air, AirLamp::Spent);
+    assert!(s.observe().dive_end.is_none() && o2(&s) > 40.0);
+
+    let mut s = start();
+    s.act(PilotCommand {
+        throttle: 1.0,
+        ..Default::default()
+    });
+    s.step(2);
+    let end = s.observe().dive_end.expect("nothing to breathe");
     assert_eq!(end.cause, DiveEndCause::O2Exhausted);
 }
 

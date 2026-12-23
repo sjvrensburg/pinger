@@ -214,7 +214,7 @@ pub struct ThreatEars {
 /// Signatures the pilot knows are harmless: the recorders' locator beacons
 /// and the extraction buoy's (P6-02, open question Q126). Machines, not
 /// creatures, so a cautious pilot does not run dark on them.
-pub const KNOWN_HARMLESS: [&str; 2] = ["recorder.beacon", "buoy.beacon"];
+pub const KNOWN_HARMLESS: [&str; 3] = ["recorder.beacon", "buoy.beacon", "drone.motor"];
 
 impl ThreatEars {
     /// Whether `cue` is an unknown or threat signature: anything not the

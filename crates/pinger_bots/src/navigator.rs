@@ -65,7 +65,8 @@
 use std::collections::VecDeque;
 
 use pinger_agent_protocol::{
-    GuidanceFrame, GuidanceGoal, MacroAction, Observation, PingKind, Request,
+    GuidanceFrame, GuidanceGoal, MacroAction, Observation, PilotAction, PilotCommand, PingKind,
+    Request,
 };
 
 use crate::briefing::{Leg, LegKind, LegTask, Waypoint};
@@ -189,6 +190,9 @@ pub struct NavigatorConfig {
     pub retarget_share: f32,
     /// No new leg called for this long while flying: lost, seconds.
     pub lost_after_s: f32,
+    /// Call for the bottle of air with the O2 gauge under this, percent
+    /// (Q326).
+    pub call_air_below_pct: f32,
 }
 
 impl Default for NavigatorConfig {
@@ -205,6 +209,7 @@ impl Default for NavigatorConfig {
             retarget_m: 3.0,
             retarget_share: 0.15,
             lost_after_s: 360.0,
+            call_air_below_pct: 30.0,
         }
     }
 }
@@ -248,6 +253,8 @@ pub struct NavigatorStats {
     pub recorders_aboard: u8,
     /// Recorders the contract asks for.
     pub recorders_total: u8,
+    /// Times it called for the bottle of air (Q326).
+    pub air_calls: u32,
     /// The dive ended in extraction.
     pub extracted: bool,
     /// It gave up lost.
@@ -633,6 +640,7 @@ impl Navigator {
         let (sig, reach) = match leg.goal {
             GuidanceGoal::Recorder => ("recorder.beacon", 50.0),
             GuidanceGoal::Buoy => ("buoy.beacon", 110.0),
+            GuidanceGoal::Air => ("drone.motor", 60.0),
             GuidanceGoal::Waypoint => return,
         };
         let Some(heard) = &obs.heard else {
@@ -747,6 +755,7 @@ impl Navigator {
             GuidanceGoal::Waypoint => None,
             GuidanceGoal::Recorder => Some(LegTask::Recover),
             GuidanceGoal::Buoy => Some(LegTask::Extract),
+            GuidanceGoal::Air => Some(LegTask::TakeAir),
         };
         // Along a tunnel: the depth changes on the way, a passage. In open
         // water, onto a site and where the passage got it nowhere: straight
@@ -949,6 +958,23 @@ impl Navigator {
         out
     }
 
+    /// Ask for the bottle of air when it runs short (Q326). Moss's legs then
+    /// lead to the drone.
+    fn call_air(&mut self, obs: &Observation, cmd: &mut PilotCommand) {
+        let Some(hud) = &obs.hud else {
+            return;
+        };
+        let callable = hud.cargo.is_some_and(|c| c.air_callable);
+        if callable
+            && hud.o2_pct < self.cfg.call_air_below_pct
+            && self.status == PolicyStatus::Running
+        {
+            cmd.actions.push(PilotAction::CallAir);
+            self.stats.air_calls += 1;
+            self.note(format!("calling for air at {:.0} %", hud.o2_pct));
+        }
+    }
+
     fn update_cargo(&mut self, obs: &Observation) {
         if let Some(cargo) = obs.hud.as_ref().and_then(|h| h.cargo) {
             if cargo.recorders_aboard > self.stats.recorders_aboard {
@@ -1039,6 +1065,7 @@ impl Policy for Navigator {
             }
         };
         self.react.finish(&mut cmd, g.co2);
+        self.call_air(obs, &mut cmd);
         let mut out = self.drain_notes();
         out.push(Request::Macro {
             action: MacroAction::Hold {
@@ -1068,8 +1095,7 @@ impl Policy for Navigator {
 #[cfg(test)]
 mod tests {
     use pinger_agent_protocol::{
-        CargoFrame, GuidanceFrame, HeardCue, HearingReadout, HudFrame, MacroAction, PilotAction,
-        PilotCommand, SonarGauge, SonarReady,
+        CargoFrame, GuidanceFrame, HeardCue, HearingReadout, HudFrame, SonarGauge, SonarReady,
     };
 
     use super::*;
@@ -1249,6 +1275,28 @@ mod tests {
         assert!(command(&out).yaw > 0.2, "{:?}", command(&out));
         assert_eq!(nav.stats().legs, 1);
         assert_eq!(nav.stats().fixes, 1);
+    }
+
+    /// Q326: with the air short and the bottle to be had it calls, once, and
+    /// goes where Moss then sends it.
+    #[test]
+    fn it_calls_for_air_when_it_runs_short() {
+        let mut nav = Navigator::new();
+        let mut act = |t: f64, o2: f32, callable: bool| {
+            let g = guidance(1, GuidanceGoal::Waypoint, 0, 100, 0);
+            let mut o = obs(t, 0.0, 0, Some(g), &[]);
+            let hud = o.hud.as_mut().expect("hud");
+            hud.o2_pct = o2;
+            hud.cargo.as_mut().expect("cargo").air_callable = callable;
+            command(&nav.act(&o))
+                .actions
+                .contains(&PilotAction::CallAir)
+        };
+        assert!(!act(0.0, 60.0, true), "plenty left");
+        assert!(!act(0.5, 29.0, false), "no link, or no bottle");
+        assert!(act(1.0, 29.0, true));
+        assert!(!act(1.5, 29.0, false), "it is on its way");
+        assert_eq!(nav.stats().air_calls, 1);
     }
 
     #[test]

@@ -1,8 +1,11 @@
 //! Q248: the campaign, driven headlessly through `UiCommand`s only.
 //!
 //! * a whole campaign: each sector is generated from the campaign seed and
-//!   the sectors cleared; only a fulfilled contract clears one; a lost
-//!   contract is dived again in the same sector; the last one completes it;
+//!   the sectors cleared; only a fulfilled contract clears one; the last one
+//!   completes it;
+//! * a lost sub or a dive given up ends it, and its bottle of air is one for
+//!   all its dives (Q326); under the rules before that, a lost contract is
+//!   dived again in the same sector;
 //! * a single dive beside a campaign leaves it alone;
 //! * `load_campaign` restores a save, and the save file is read as that
 //!   command and rewritten when the campaign changes;
@@ -25,7 +28,8 @@ use pinger::trench::sector::SectorTask;
 use pinger::trench::{SectorChoice, SectorLayout, SectorLoadMode, SectorRequest, SectorSource};
 use pinger::{AppState, LaunchOptions, RuntimeMode};
 use pinger_agent_protocol::{
-    CampaignRun, CampaignSave, CampaignStatus, Channel, Observation, PingRec, UiCommand,
+    AirLamp, CampaignRun, CampaignSave, CampaignStatus, Channel, Observation, PilotAction, PingRec,
+    UiCommand,
 };
 use pinger_core::Seed;
 
@@ -114,12 +118,20 @@ fn extract(app: &mut App, recorders: u32) -> Observation {
     go(app, select("continue"), AppState::Debrief)
 }
 
+/// The rules before Q326, under which a lost sub or an abandoned dive leaves
+/// the contract standing (what recordings from before it keep).
+fn old_rules(app: &mut App) {
+    pinger::tuning::apply_tunable_text(app.world_mut(), "flow", "(loss_ends_campaign: false)")
+        .expect("override");
+}
+
 #[test]
 fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
     let mut app = app(LaunchOptions {
         seed: SEED,
         ..Default::default()
     });
+    old_rules(&mut app);
     let text = GameText::default();
     let title = to_title(&mut app);
     // No campaign yet: nothing to continue, and none in the observation.
@@ -184,7 +196,7 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
     // same map.
     let brief = go(&mut app, UiCommand::Advance, AppState::Briefing);
     assert!(body(&brief).contains("SECTOR 1 OF 3"), "{}", body(&brief));
-    assert!(body(&brief).contains("DIVES 1"), "{}", body(&brief));
+    assert_eq!(status(&brief).dives, 1);
     go(&mut app, UiCommand::Advance, AppState::Dive);
     assert_eq!(sector(&app), (first, first_hash));
 
@@ -306,11 +318,12 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
 }
 
 #[test]
-fn a_lost_sub_is_counted_and_the_sector_stands() {
+fn before_q326_a_lost_sub_is_counted_and_the_sector_stands() {
     let mut app = app(LaunchOptions {
         seed: SEED,
         ..Default::default()
     });
+    old_rules(&mut app);
     pinger::tuning::apply_tunable_text(app.world_mut(), "resources", "(battery_capacity_wh: 0.5)")
         .expect("override");
     to_title(&mut app);
@@ -331,6 +344,130 @@ fn a_lost_sub_is_counted_and_the_sector_stands() {
         "{}",
         body(&debrief)
     );
+}
+
+/// Q326: one life. The sub lost, the campaign is over: the debrief offers a
+/// new one, with other maps, and the title nothing to continue.
+#[test]
+fn a_lost_sub_ends_the_campaign() {
+    let mut app = app(LaunchOptions {
+        seed: SEED,
+        ..Default::default()
+    });
+    pinger::tuning::apply_tunable_text(app.world_mut(), "resources", "(battery_capacity_wh: 0.5)")
+        .expect("override");
+    to_title(&mut app);
+    let brief = go(&mut app, select("new_campaign"), AppState::Briefing);
+    assert!(
+        body(&brief).contains("ONE SPARE BOTTLE OF AIR FOR ALL 3 SECTORS"),
+        "{}",
+        body(&brief)
+    );
+    go(&mut app, select("start_dive"), AppState::Dive);
+    let first = sector(&app);
+    run_until(
+        &mut app,
+        |w| *w.resource::<State<AppState>>().get() == AppState::Debrief,
+        120 * 60,
+    )
+    .expect("the battery dies");
+    let debrief = obs(&app);
+    let s = status(&debrief);
+    assert!(s.over && !s.complete);
+    assert_eq!((s.sector, s.dives, s.lost), (0, 1, 1));
+    assert_eq!(ids(&debrief), ["new_campaign", "title"]);
+    assert!(
+        body(&debrief).contains("THE CAMPAIGN ENDS HERE, IN SECTOR 1 OF 3"),
+        "{}",
+        body(&debrief)
+    );
+    // No diving it again.
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(select("new_dive"));
+    step_fixed(&mut app, 3);
+    assert_eq!(state(&app), AppState::Debrief);
+    // A new one, straight from the debrief: from sector 1, on other maps.
+    let brief = go(&mut app, UiCommand::Advance, AppState::Briefing);
+    let s = status(&brief);
+    assert!(s.active && !s.over);
+    assert_eq!((s.sector, s.dives, s.lost), (0, 0, 0));
+    go(&mut app, select("start_dive"), AppState::Dive);
+    assert_ne!(sector(&app).1, first.1);
+}
+
+/// Q326: giving up is losing, by the pause menu's one item for it (and by the
+/// one it no longer shows).
+#[test]
+fn giving_up_a_campaign_dive_ends_the_campaign() {
+    for (id, to) in [
+        ("abandon_dive", AppState::Debrief),
+        ("quit_to_title", AppState::Title),
+    ] {
+        let mut app = app(LaunchOptions {
+            seed: SEED,
+            ..Default::default()
+        });
+        to_title(&mut app);
+        go(&mut app, select("new_campaign"), AppState::Briefing);
+        go(&mut app, select("start_dive"), AppState::Dive);
+        app.world_mut()
+            .resource_mut::<PendingCommands>()
+            .push_ui(select("pause"));
+        app.update();
+        app.update();
+        let paused = obs(&app);
+        assert_eq!(ids(&paused), ["resume", "settings", "abandon_dive"]);
+        let items = &paused.ui.as_ref().expect("ui").items;
+        assert!(items[2].label.contains("ENDS THE CAMPAIGN"), "{items:?}");
+        app.world_mut()
+            .resource_mut::<PendingCommands>()
+            .push_ui(select("resume"));
+        app.update();
+        app.update();
+        let out = go(&mut app, select(id), to);
+        assert!(status(&out).over, "{id}");
+        if to == AppState::Debrief {
+            go(&mut app, select("title"), AppState::Title);
+        }
+        // Nothing to continue.
+        assert_eq!(ids(&obs(&app))[0], "new_campaign", "{id}");
+    }
+}
+
+/// Q326: one bottle of air for all the campaign's dives.
+#[test]
+fn the_bottle_is_one_for_the_whole_campaign() {
+    let mut app = app(LaunchOptions {
+        seed: SEED,
+        ..Default::default()
+    });
+    pinger::tuning::apply_tunable_text(app.world_mut(), "resources", "(o2_use_pct_per_min: 360.0)")
+        .expect("override");
+    let lamp = |app: &App| {
+        let hud = obs(app).hud.expect("hud");
+        hud.cargo.expect("cargo").air
+    };
+    to_title(&mut app);
+    go(&mut app, select("new_campaign"), AppState::Briefing);
+    go(&mut app, select("start_dive"), AppState::Dive);
+    step_fixed(&mut app, 6 * 60);
+    assert_eq!(lamp(&app), AirLamp::Ready);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_action(PilotAction::CallAir);
+    step_fixed(&mut app, 2);
+    assert_eq!(lamp(&app), AirLamp::Coming);
+    assert!(status(&obs(&app)).bottle_used);
+    extract(&mut app, 3);
+    let brief = go(&mut app, UiCommand::Advance, AppState::Briefing);
+    assert!(status(&brief).bottle_used);
+    assert!(body(&brief).contains("NO SPARE BOTTLE"), "{}", body(&brief));
+    go(&mut app, select("start_dive"), AppState::Dive);
+    step_fixed(&mut app, 6 * 60);
+    assert_eq!(lamp(&app), AirLamp::Spent);
+    let cargo = obs(&app).hud.expect("hud").cargo.expect("cargo");
+    assert!(!cargo.air_callable);
 }
 
 #[test]
@@ -373,6 +510,8 @@ fn saved() -> CampaignSave {
             dives: 6,
             lost: 3,
             recorders: 7,
+            bottle_used: true,
+            over: false,
         }),
     }
 }
@@ -408,7 +547,8 @@ fn the_save_file_is_read_as_a_command_and_rewritten_on_change() {
     // Continuing dives the saved campaign's sector.
     let brief = go(&mut app, select("continue_campaign"), AppState::Briefing);
     assert!(body(&brief).contains("SECTOR 2 OF 3"), "{}", body(&brief));
-    assert!(body(&brief).contains("DIVES 6   SUBS LOST 3"));
+    // Its bottle of air was used in an earlier dive (Q326).
+    assert!(body(&brief).contains("NO SPARE BOTTLE"), "{}", body(&brief));
     go(&mut app, select("start_dive"), AppState::Dive);
     assert!(
         matches!(

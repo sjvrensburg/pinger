@@ -7,7 +7,7 @@ SEED1_DIR holds the seed-1 takes, one per sound, named after it
 (`ping_tick.wav`, ...), generated with exactly the prompts and lengths of the
 table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
 the re-prompted takes `<name>-s<seed>.wav` (vent_hiss,
-clatter_click, condensation_drip, manipulator_whine) and the creature
+clatter_click, condensation_drip, manipulator_whine, air_drone) and the creature
 takes re-prompted to sound alive, `<name>-alive-s<seed>.wav` (chatterer_click,
 latcher_scrape, listener_presence, listener_warning, listener_kill). OUT_DIR defaults to assets/audio. The raw
 takes are not in the repository: regenerate them from the prompt and seed in
@@ -78,6 +78,8 @@ SOUNDS = {
     "latcher_scrape": ("redo:latcher_scrape-alive-s3.wav", dict(loop=True, length_s=(11.2, 10.4), start_s=np.arange(0.0, 2.4, 0.005), nudge_s=0.0, xfade_s=0.1, seam="event")),
     # Three 4 s swells.
     "listener_presence": ("redo:listener_presence-alive-s2.wav", dict(loop=True, length_s=12.0, start_s=(2.0,), nudge_s=0.0, xfade_s=0.25)),
+    # Five whole seconds of a steady motor (Q326).
+    "air_drone": ("redo:air_drone-s11.wav", dict(loop=True, length_s=5.0, start_s=(0.4,), nudge_s=0.02, xfade_s=0.1)),
     # --- the Listener's other sounds, matched to its voice (after it) ----
     "listener_warning": ("redo:listener_warning-alive-s3.wav", dict(keep_s=2.9, fade_s=0.15, match="listener_presence")),
     "listener_kill": ("redo:listener_kill-alive-s1.wav", dict(keep_s=1.8, fade_s=0.4, match="listener_presence")),

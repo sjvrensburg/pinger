@@ -13,9 +13,16 @@
 //!   dive (`new_dive`, the quick `dive`) is untouched by the campaign.
 //! * **Only a fulfilled contract clears a sector** (an extraction with every
 //!   recorder, [`DebriefReport::success`](pinger_agent_protocol::DebriefReport)):
-//!   the next dive is one sector on. A lost sub, an abandoned dive or a
-//!   partial haul leaves the contract standing: the next dive is the *same*
-//!   sector (the same map, so what the pilot learned of it counts).
+//!   the next dive is one sector on.
+//! * **One life, one bottle** (Q326): a lost sub, or a dive given up from the
+//!   pause menu (abandoned, or quit to the title), **ends the campaign**
+//!   ([`CampaignRun::over`]; `flow.ron` `loss_ends_campaign`). The next one is
+//!   new, with new maps. And the spare bottle of air ([`crate::drone`]) is
+//!   one for all its dives ([`CampaignRun::bottle_used`]). A game closed in
+//!   the middle of a dive is neither: the dive starts again from its
+//!   briefing, without the bottle if it was called.
+//!   (Before Q326 a lost sub, an abandoned dive or a partial haul left the
+//!   contract standing: the next dive was the same sector and map, Q249.)
 //! * After `flow.ron` `campaign_sectors` sectors the campaign is complete.
 //! * Leaving for the title keeps the campaign; `continue_campaign` resumes it.
 //!
@@ -90,7 +97,22 @@ impl Campaign {
 
     /// There is a campaign with sectors left, of `sectors`.
     pub fn continuable(&self, sectors: u32) -> bool {
-        self.run.is_some_and(|r| r.sector < sectors)
+        self.run.is_some_and(|r| r.sector < sectors && !r.over)
+    }
+
+    /// The bottle of air was called (Q326): a campaign's dive uses its only one.
+    pub fn use_bottle(&mut self) {
+        if let Some(run) = self.run.as_mut().filter(|_| self.active) {
+            run.bottle_used = true;
+        }
+    }
+
+    /// The pilot left the campaign's dive for the title: with
+    /// [`FlowTuning::loss_ends_campaign`] that gives it up (Q326).
+    pub fn give_up(&mut self) {
+        if let Some(run) = self.run.as_mut().filter(|_| self.active) {
+            run.over = true;
+        }
     }
 
     /// Where it stands, for the screens and observations; `None` without a
@@ -104,6 +126,8 @@ impl Campaign {
             lost: r.lost,
             recorders: r.recorders,
             complete: r.sector >= sectors,
+            bottle_used: r.bottle_used,
+            over: r.over,
         })
     }
 
@@ -118,9 +142,10 @@ impl Campaign {
         self.scored = false;
     }
 
-    /// Count a finished dive: a fulfilled contract clears the sector.
-    /// Does nothing outside a campaign dive or when already counted.
-    pub fn score(&mut self, report: &pinger_agent_protocol::DebriefReport) {
+    /// Count a finished dive: a fulfilled contract clears the sector, and
+    /// with `loss_ends` a lost sub or an abandoned dive ends the campaign
+    /// (Q326). Does nothing outside a campaign dive or when already counted.
+    pub fn score(&mut self, report: &pinger_agent_protocol::DebriefReport, loss_ends: bool) {
         if self.scored || !self.active {
             return;
         }
@@ -138,6 +163,9 @@ impl Campaign {
         if report.success {
             run.sector = run.sector.saturating_add(1);
         }
+        if loss_ends && report.outcome != DiveOutcome::Extracted {
+            run.over = true;
+        }
     }
 
     /// Feed into a checksum.
@@ -152,6 +180,10 @@ impl Campaign {
                 .write_u64(u64::from(r.dives))
                 .write_u64(u64::from(r.lost))
                 .write_u64(u64::from(r.recorders));
+            // Only once set: recordings from before Q326 have neither.
+            if r.bottle_used || r.over {
+                h.write_bool(r.bottle_used).write_bool(r.over);
+            }
         }
     }
 }
@@ -237,14 +269,18 @@ fn score_dive(
     if campaign.scored || !campaign.active || campaign.run.is_none() {
         return;
     }
-    campaign.score(&report.0);
+    campaign.score(&report.0, flow.loss_ends_campaign);
     if let Some(s) = campaign.status(flow.campaign_sectors) {
         info!(
             "campaign: dive {} counted; sector {} of {}{}",
             s.dives,
             s.sector.min(s.sectors.saturating_sub(1)) + 1,
             s.sectors,
-            if s.complete { " (complete)" } else { "" }
+            match (s.complete, s.over) {
+                (true, _) => " (complete)",
+                (_, true) => " (over)",
+                _ => "",
+            }
         );
     }
 }
@@ -305,22 +341,22 @@ mod tests {
         let mut c = Campaign::default();
         c.begin(Seed(1));
         // Lost: the sector stands, the loss is counted, once.
-        c.score(&report(DiveOutcome::Lost, 2));
-        c.score(&report(DiveOutcome::Lost, 2));
+        c.score(&report(DiveOutcome::Lost, 2), false);
+        c.score(&report(DiveOutcome::Lost, 2), false);
         let r = c.run.expect("run");
         assert_eq!((r.sector, r.lost, r.recorders), (0, 1, 0));
         // A partial haul: recorders count, the sector stands.
         c.scored = false;
-        c.score(&report(DiveOutcome::Extracted, 2));
+        c.score(&report(DiveOutcome::Extracted, 2), false);
         c.scored = false;
-        c.score(&report(DiveOutcome::Abandoned, 1));
+        c.score(&report(DiveOutcome::Abandoned, 1), false);
         let r = c.run.expect("run");
         assert_eq!((r.sector, r.lost, r.recorders), (0, 1, 2));
         assert!(c.continuable(3));
         // The contract, three times: complete.
         for _ in 0..3 {
             c.scored = false;
-            c.score(&report(DiveOutcome::Extracted, 3));
+            c.score(&report(DiveOutcome::Extracted, 3), true);
         }
         let s = c.status(3).expect("status");
         assert_eq!((s.sector, s.recorders, s.complete), (3, 11, true));
@@ -328,9 +364,41 @@ mod tests {
         // Not a campaign dive: nothing is counted.
         c.active = false;
         c.scored = false;
-        c.score(&report(DiveOutcome::Lost, 0));
+        c.score(&report(DiveOutcome::Lost, 0), true);
         assert_eq!(c.run.expect("run").lost, 1);
         assert_eq!(dive_sector(&World::new()), None);
+    }
+
+    /// Q326: a lost sub or a dive given up ends the campaign; the bottle is
+    /// one for all of it, and a new campaign has its own.
+    #[test]
+    fn one_life_and_one_bottle_a_campaign() {
+        for give_up in [
+            |c: &mut Campaign| c.score(&report(DiveOutcome::Lost, 2), true),
+            |c: &mut Campaign| c.score(&report(DiveOutcome::Abandoned, 0), true),
+            Campaign::give_up,
+        ] {
+            let mut c = Campaign::default();
+            c.begin(Seed(1));
+            c.use_bottle();
+            c.score(&report(DiveOutcome::Extracted, 3), true);
+            c.scored = false;
+            let s = c.status(3).expect("status");
+            assert!(s.bottle_used && !s.over && c.continuable(3));
+            give_up(&mut c);
+            let s = c.status(3).expect("status");
+            assert!(s.over && !s.complete && !c.continuable(3));
+            assert_eq!(s.sector, 1);
+            c.begin(Seed(1));
+            let s = c.status(3).expect("status");
+            assert!(!s.over && !s.bottle_used && c.continuable(3));
+            // Outside a campaign dive neither means anything.
+            c.active = false;
+            c.use_bottle();
+            c.give_up();
+            let r = c.run.expect("run");
+            assert!(!r.over && !r.bottle_used);
+        }
     }
 
     #[test]
@@ -344,7 +412,7 @@ mod tests {
         c.begin(Seed(3));
         let base = hash(&c);
         let mut seen = vec![base];
-        for f in 0..7 {
+        for f in 0..9 {
             let mut d = c;
             let run = d.run.as_mut().expect("run");
             match f {
@@ -354,6 +422,8 @@ mod tests {
                 3 => run.sector += 1,
                 4 => run.dives += 1,
                 5 => run.lost += 1,
+                6 => run.bottle_used = true,
+                7 => run.over = true,
                 _ => run.recorders += 1,
             }
             let h = hash(&d);

@@ -154,7 +154,7 @@ pub fn screen_model(world: &World) -> UiScreen {
         }
         AppState::Title => {
             screen.title = TITLE_TEXT.into();
-            if let Some(c) = campaign.filter(|c| !c.complete) {
+            if let Some(c) = campaign.filter(|c| !c.complete && !c.over) {
                 screen.items.push(UiItem::new(
                     CONTINUE_CAMPAIGN_ID,
                     fill_campaign("CONTINUE CAMPAIGN (SECTOR {number} OF {sectors})", &c),
@@ -252,6 +252,8 @@ pub fn screen_model(world: &World) -> UiScreen {
                         .title
                         .clone_from(&text.debrief.campaign_complete_title);
                     &text.debrief.campaign_complete_line
+                } else if c.over {
+                    &text.debrief.campaign_over_line
                 } else if cleared {
                     &text.debrief.campaign_cleared_line
                 } else {
@@ -262,6 +264,11 @@ pub fn screen_model(world: &World) -> UiScreen {
                     // The story's end (Q321): the Tern's last recorder.
                     vec![
                         UiItem::new(PLAY_RECORDER_ID, "PLAY THE TERN'S LAST RECORDER"),
+                        UiItem::new(TITLE_ID, "RETURN TO TITLE"),
+                    ]
+                } else if c.over {
+                    vec![
+                        UiItem::new(NEW_CAMPAIGN_ID, "NEW CAMPAIGN"),
                         UiItem::new(TITLE_ID, "RETURN TO TITLE"),
                     ]
                 } else {
@@ -313,12 +320,26 @@ fn menu_screen(world: &World, menu: Menu, text: &GameText) -> UiScreen {
         Menu::Paused => {
             screen.title = "PAUSED".into();
             screen.body = vec!["THE DIVE IS HELD. NOTHING MOVES UNTIL YOU RESUME.".into()];
+            // Giving up a campaign's dive ends the campaign (Q326): one item
+            // that says so, no second way out beside it.
+            let ends = campaign_status(world).is_some_and(|c| c.active)
+                && world
+                    .get_resource::<Tuned<FlowTuning>>()
+                    .is_some_and(|f| f.loss_ends_campaign);
             screen.items = vec![
                 UiItem::new(RESUME_ID, "RESUME"),
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
-                UiItem::new(ABANDON_ID, "ABANDON DIVE"),
-                UiItem::new(QUIT_ID, "QUIT TO TITLE"),
             ];
+            if ends {
+                screen
+                    .items
+                    .push(UiItem::new(ABANDON_ID, "GIVE UP (ENDS THE CAMPAIGN)"));
+            } else {
+                screen.items.extend([
+                    UiItem::new(ABANDON_ID, "ABANDON DIVE"),
+                    UiItem::new(QUIT_ID, "QUIT TO TITLE"),
+                ]);
+            }
         }
         Menu::Settings => {
             screen.title = "SETTINGS".into();

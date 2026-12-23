@@ -3,8 +3,10 @@
 //! The contract (`flow.ron` `recorders_contract`, 3): recover the recorders
 //! with the arm and dock at the buoy. Docking ends the dive in extraction
 //! (P6-01's [`ExtractionRequested`]); it is a success only with every
-//! recorder the contract asks for. A partial haul is allowed, and so is
-//! none at all (Q302): the buoy takes any sub up.
+//! recorder the contract asks for, and the buoy hangs only once they are all
+//! aboard (Q326, below). In recordings from before that rule the buoy hangs
+//! from the start and takes any sub up, with part of the contract or none of
+//! it (Q302).
 //!
 //! # Where they are
 //! A generated sector places them ([`SectorLayout::recorders`] and
@@ -24,11 +26,8 @@
 //!   ([`EmissionKind::RecorderBeacon`], `recorder_beacon`: 94 dB, High,
 //!   every 1.5 s; the recorders' clicks are spread over the period by
 //!   index). The buoy pings slower and louder ([`EmissionKind::BuoyBeacon`],
-//!   `buoy_beacon`: 105 dB, High, every 2.5 s) **from the start of the
-//!   dive** (Q301; before, only once a recorder was aboard, on the grounds
-//!   that the descent starts at the buoy. That holds in the test sector
-//!   alone: a generated sector hangs it in another chamber, Q85, and since
-//!   Q302 it takes an empty-handed sub up too). They are ordinary sounds in
+//!   `buoy_beacon`: 105 dB, High, every 2.5 s) as soon as it hangs (Q326;
+//!   under Q301 from the start of the dive). They are ordinary sounds in
 //!   the shared sounds-in-flight store, so the hydrophone hears them as
 //!   `recorder.beacon` / `buoy.beacon` cues with a bearing (and so the
 //!   bearing ring and the sweep smear show them), coalesced into one steady
@@ -88,6 +87,22 @@
 //! that left a pilot who runs low on air before the first recorder with no
 //! way out but the pause menu, while Moss sent them to the buoy.)
 //!
+//! # The way out is in the recorders (Q326)
+//! User decision (2026-12-23, after the lead's fourth dive: "the fact that we
+//! can extract anytime we want has removed a lot of the tension"). The ship
+//! lowers the sub and leaves at once, or the Listener would hear it. The
+//! *Tern* had found a place to be lifted from, and her log of it is split
+//! over the three recorders. So **nobody knows the exit until the whole
+//! contract is aboard**; then Moss works it out and drops the buoy there
+//! ([`RecorderState::exit`]). Until then there is no buoy: no beacon, no
+//! mark, no leg to it, nothing on the briefing's map, and nothing at its
+//! place. Leaving early (above) is off, and what Moss can do for a sub short
+//! of air is send it a bottle ([`crate::drone`]), which the arm takes like a
+//! recorder.
+//!
+//! [`RecorderTuning::exit_in_recorders`] is this rule. Recordings from before
+//! Q326 do not have it, and keep the buoy from the start of the dive.
+//!
 //! # Order and determinism
 //! `FixedUpdate`, in a dive:
 //!
@@ -99,7 +114,7 @@
 //!   and the dock.
 //!
 //! [`RecorderState`] is inserted on entering a dive, removed on leaving it,
-//! and hashed (`recorders`).
+//! and hashed (`recorders`), with the drone.
 //!
 //! # Fairness (ADR 0008)
 //! The fair observation carries the recorders aboard and the contract's
@@ -119,12 +134,17 @@ use pinger_core::units::FIXED_TICK_HZ;
 use pinger_core::{Band, Emission, EmissionKind, StableHasher, TrenchPos};
 use serde::{Deserialize, Serialize};
 
+use pinger_core::DensityField;
+
 use crate::acoustics::AcousticsSystems;
+use crate::campaign::Campaign;
 use crate::command::{CommandSystems, CurrentCommands};
 use crate::determinism::{DeterminismSystems, StateHash};
+use crate::drone::{Drone, DroneTuning, route};
 use crate::emission::SoundEmitted;
 use crate::flow::{ExtractionRequested, FlowSystems, FlowTuning};
-use crate::perception::PerceptionSystems;
+use crate::perception::guidance::{GuidanceTuning, clear_for_sub};
+use crate::perception::{CommsDropout, PerceptionSystems};
 use crate::sim::SimTick;
 use crate::state::AppState;
 use crate::trench::{SectorLayout, SectorSource, SectorSystems};
@@ -205,8 +225,20 @@ pub struct RecorderTuning {
     pub recorder_beacon: BeaconSpec,
     /// The buoy's homing beacon.
     pub buoy_beacon: BeaconSpec,
+    /// The exit is known only with the whole contract aboard (Q326), and
+    /// there is a bottle of air to call. Tunables without this field are a
+    /// recording from before it, and mean `false`.
+    #[serde(default = "before_q326")]
+    pub exit_in_recorders: bool,
+    /// The bottle of air and its drone (Q326).
+    pub drone: DroneTuning,
     /// The test sector's recorders and buoy (open question Q125).
     pub test_sector: SectorSites,
+}
+
+/// [`RecorderTuning::exit_in_recorders`] of tunables that do not say.
+fn before_q326() -> bool {
+    false
 }
 
 impl Default for RecorderTuning {
@@ -231,6 +263,8 @@ impl Default for RecorderTuning {
                 duration_s: 0.3,
                 period_s: 2.5,
             },
+            exit_in_recorders: true,
+            drone: DroneTuning::default(),
             test_sector: SectorSites {
                 recorders: vec![
                     // B: on the floor (3095 m) between the centre and the
@@ -278,6 +312,7 @@ impl RecorderTuning {
         }
         self.recorder_beacon.validate("recorder_beacon")?;
         self.buoy_beacon.validate("buoy_beacon")?;
+        self.drone.validate()?;
         let sites = &self.test_sector;
         if sites.recorders.len() > MAX_RECORDERS {
             return Err(format!(
@@ -312,11 +347,11 @@ impl RecorderTuning {
     }
 }
 
-fn secs_to_ticks(s: f32) -> u64 {
+pub(crate) fn secs_to_ticks(s: f32) -> u64 {
     (f64::from(s.max(0.0)) * FIXED_TICK_HZ).round() as u64
 }
 
-fn distance(a: TrenchPos, b: TrenchPos) -> f32 {
+pub(crate) fn distance(a: TrenchPos, b: TrenchPos) -> f32 {
     let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
@@ -339,13 +374,16 @@ impl Recorder {
     }
 }
 
+/// [`Arm::Working`]'s target when it is the drone's bottle of air (Q326).
+pub const BOTTLE: u32 = u32::MAX;
+
 /// What the arm is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Arm {
     /// Stowed.
     #[default]
     Idle,
-    /// Working on recorder `target` for `elapsed_ticks` ticks so far
+    /// Working on recorder `target` ([`BOTTLE`]: the bottle of air) for `elapsed_ticks` ticks so far
     /// (counting this one).
     Working {
         /// The recorder's index.
@@ -364,6 +402,8 @@ pub enum ArmOutcome {
     Cancelled,
     /// `Manipulator` with nothing in reach.
     NothingInReach,
+    /// The bottle of air is aboard (Q326).
+    AirAboard,
 }
 
 impl ArmOutcome {
@@ -372,6 +412,7 @@ impl ArmOutcome {
             Self::Recovered => 0,
             Self::Cancelled => 1,
             Self::NothingInReach => 2,
+            Self::AirAboard => 3,
         }
     }
 }
@@ -387,8 +428,8 @@ pub struct ArmNotice {
 
 /// Whether this tick's command is "input" that stops the arm: a lever
 /// beyond `deadzone` or any action but `Manipulator`, the scope's range
-/// switch and the console's focus (Q270), which are only instruments (see the
-/// [module docs](self#the-arm-open-question-q123)).
+/// switch and the console's focus (Q270), which are only instruments, and the
+/// call for air (Q326), which is only talk (see the [module docs](self#the-arm-open-question-q123)).
 pub fn cancels_arm(cmd: &PilotCommand, deadzone: f32) -> bool {
     let lever = |v: f32| !v.is_finite() || v.abs() > deadzone;
     lever(cmd.throttle)
@@ -396,7 +437,10 @@ pub fn cancels_arm(cmd: &PilotCommand, deadzone: f32) -> bool {
         || cmd.actions.iter().any(|a| {
             !matches!(
                 a,
-                PilotAction::Manipulator | PilotAction::ScopeRange | PilotAction::Focus { .. }
+                PilotAction::Manipulator
+                    | PilotAction::ScopeRange
+                    | PilotAction::Focus { .. }
+                    | PilotAction::CallAir
             )
         })
 }
@@ -407,8 +451,15 @@ pub fn cancels_arm(cmd: &PilotCommand, deadzone: f32) -> bool {
 pub struct RecorderState {
     /// Every recorder of the sector, in placement order.
     pub recorders: Vec<Recorder>,
-    /// The extraction buoy, if the sector has one.
+    /// The extraction buoy's place, if the sector has one. Whether it hangs
+    /// there yet is [`exit`](Self::exit)'s to say.
     pub buoy: Option<TrenchPos>,
+    /// The buoy hangs only once the whole contract is aboard (Q326).
+    pub exit_hidden: bool,
+    /// Where the sub was on the dive's first tick: the drone goes in there.
+    pub entry: Option<TrenchPos>,
+    /// The bottle of air and its drone (Q326).
+    pub drone: Drone,
     /// The tick the dive began on (the beacons' phase).
     pub started_tick: u64,
     /// The arm.
@@ -480,6 +531,33 @@ impl RecorderState {
         self.haul_complete() || self.dock_hooked
     }
 
+    /// The buoy, once it hangs: from the start under the rules before Q326,
+    /// else once the whole contract is aboard and the way out is known.
+    /// Everything the pilot perceives of it goes by this.
+    pub fn exit(&self) -> Option<TrenchPos> {
+        self.buoy
+            .filter(|_| !self.exit_hidden || self.haul_complete())
+    }
+
+    /// The surface would send the bottle now (Q326): one is left, the link
+    /// is up and the O2 gauge (`o2_pct`) low enough.
+    pub fn air_callable(&self, o2_pct: f64, link: bool, tuning: &RecorderTuning) -> bool {
+        self.drone == Drone::Ready && link && o2_pct < f64::from(tuning.drone.below_pct)
+    }
+
+    /// The drone waits with its bottle within `reach_m` of `pos`.
+    pub fn air_in_reach(&self, pos: TrenchPos, reach_m: f32) -> bool {
+        self.drone
+            .waiting_at()
+            .is_some_and(|at| distance(pos, at) <= reach_m)
+    }
+
+    /// Air that runs out now does not end the dive: the sub is docking
+    /// (Q313), or its arm is on the bottle (Q326).
+    pub fn air_held(&self) -> bool {
+        self.docking() || matches!(self.arm, Arm::Working { target: BOTTLE, .. })
+    }
+
     /// The nearest recorder still on the floor within `reach_m` of `pos`
     /// (ties: the lowest index).
     pub fn in_reach(&self, pos: TrenchPos, reach_m: f32) -> Option<u32> {
@@ -494,7 +572,7 @@ impl RecorderState {
 
     /// Whether `pos` is at the buoy's dock.
     pub fn at_buoy(&self, pos: TrenchPos, tuning: &RecorderTuning) -> bool {
-        self.buoy
+        self.exit()
             .is_some_and(|b| distance(pos, b) <= tuning.dock_radius_m)
     }
 
@@ -512,10 +590,26 @@ impl RecorderState {
         self.notice = Some(ArmNotice { outcome, tick });
     }
 
+    /// The arm has `target` aboard. Returns whether it was the bottle.
+    fn secure(&mut self, target: u32, tick: u64) -> bool {
+        self.arm = Arm::Idle;
+        if target == BOTTLE {
+            self.drone = Drone::Spent;
+            self.notify(ArmOutcome::AirAboard, tick);
+            return true;
+        }
+        if let Some(r) = self.recorders.get_mut(target as usize) {
+            r.recovered_tick = Some(tick);
+        }
+        self.notify(ArmOutcome::Recovered, tick);
+        false
+    }
+
     /// One tick of the arm (pure apart from its arguments): `cmd` is this
     /// tick's pilot command, `sub` the hull centre (`None`: no sub), `dead`
     /// whether the dive is over. See the
-    /// [module docs](self#the-arm-open-question-q123).
+    /// [module docs](self#the-arm-open-question-q123). Returns `true` on the
+    /// tick the bottle of air is aboard (Q326).
     pub fn arm_step(
         &mut self,
         cmd: &PilotCommand,
@@ -523,7 +617,7 @@ impl RecorderState {
         dead: bool,
         tick: u64,
         tuning: &RecorderTuning,
-    ) {
+    ) -> bool {
         self.worked = false;
         let input = cancels_arm(cmd, tuning.lever_deadzone);
         match self.arm {
@@ -532,6 +626,9 @@ impl RecorderState {
                 elapsed_ticks,
             } => {
                 let reachable = sub.is_some_and(|p| {
+                    if target == BOTTLE {
+                        return self.air_in_reach(p, tuning.reach_m);
+                    }
                     self.recorders
                         .get(target as usize)
                         .is_some_and(|r| r.waiting() && distance(p, r.pos) <= tuning.reach_m)
@@ -539,31 +636,32 @@ impl RecorderState {
                 if dead || input || !reachable {
                     self.arm = Arm::Idle;
                     self.notify(ArmOutcome::Cancelled, tick);
-                    return;
+                    return false;
                 }
                 let elapsed_ticks = elapsed_ticks + 1;
                 self.worked = true;
                 if elapsed_ticks >= tuning.work_ticks() {
-                    if let Some(r) = self.recorders.get_mut(target as usize) {
-                        r.recovered_tick = Some(tick);
-                    }
-                    self.arm = Arm::Idle;
-                    self.notify(ArmOutcome::Recovered, tick);
-                } else {
-                    self.arm = Arm::Working {
-                        target,
-                        elapsed_ticks,
-                    };
+                    return self.secure(target, tick);
                 }
+                self.arm = Arm::Working {
+                    target,
+                    elapsed_ticks,
+                };
             }
             Arm::Idle => {
                 if dead || !cmd.actions.contains(&PilotAction::Manipulator) {
-                    return;
+                    return false;
                 }
-                let Some(target) = sub.and_then(|p| self.in_reach(p, tuning.reach_m)) else {
+                // The bottle first: it is what a pilot who came for it wants.
+                let target = sub.and_then(|p| {
+                    self.air_in_reach(p, tuning.reach_m)
+                        .then_some(BOTTLE)
+                        .or_else(|| self.in_reach(p, tuning.reach_m))
+                });
+                let Some(target) = target else {
                     // At the buoy with less than the contract (or nothing,
                     // Q302): the arm hooks the line, and the dock is ready
-                    // (Q242).
+                    // (Q242). Not since Q326: there is no buoy yet.
                     let hooks =
                         !self.haul_complete() && sub.is_some_and(|p| self.at_buoy(p, tuning));
                     if hooks {
@@ -571,32 +669,30 @@ impl RecorderState {
                     } else {
                         self.notify(ArmOutcome::NothingInReach, tick);
                     }
-                    return;
+                    return false;
                 };
                 if input {
                     self.notify(ArmOutcome::Cancelled, tick);
-                    return;
+                    return false;
                 }
                 self.worked = true;
                 if tuning.work_ticks() <= 1 {
-                    if let Some(r) = self.recorders.get_mut(target as usize) {
-                        r.recovered_tick = Some(tick);
-                    }
-                    self.notify(ArmOutcome::Recovered, tick);
-                } else {
-                    self.arm = Arm::Working {
-                        target,
-                        elapsed_ticks: 1,
-                    };
+                    return self.secure(target, tick);
                 }
+                self.arm = Arm::Working {
+                    target,
+                    elapsed_ticks: 1,
+                };
             }
         }
+        false
     }
 
     /// This tick's beacon clicks (pure): each recorder still on the floor
     /// clicks once per `recorder_beacon.period_s`, recorder `i` of `n`
     /// offset by `i / n` of the period; the buoy once per
-    /// `buoy_beacon.period_s`, half a period in, from the start (Q301).
+    /// `buoy_beacon.period_s`, half a period in, as soon as it hangs
+    /// ([`exit`](Self::exit); from the start before Q326, Q301).
     pub fn beacons(&self, tick: u64, tuning: &RecorderTuning) -> Vec<Emission> {
         let elapsed = tick.saturating_sub(self.started_tick);
         let mut out = Vec::new();
@@ -609,7 +705,7 @@ impl RecorderState {
                 out.push(sound(EmissionKind::RecorderBeacon, r.pos, tick, &spec));
             }
         }
-        if let Some(buoy) = self.buoy {
+        if let Some(buoy) = self.exit() {
             let spec = tuning.buoy_beacon;
             let period = spec.period_ticks();
             if elapsed % period == period / 2 {
@@ -694,6 +790,7 @@ impl RecorderState {
             .write_u64(u64::from(self.contract))
             .write_bool(self.dock_hooked)
             .write_bool(self.extraction_requested);
+        self.drone.hash_into(h);
     }
 }
 
@@ -724,6 +821,38 @@ pub enum ArmLamp {
     Cancelled,
     /// Just found nothing in reach.
     NothingInReach,
+    /// Just took the bottle of air (Q326).
+    AirAboard,
+}
+
+/// The bottle of air as the cockpit shows it (Q326).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AirLamp {
+    /// This dive's rules have none (before Q326).
+    #[default]
+    None,
+    /// One on the surface.
+    Ready,
+    /// The drone is on its way (`air_eta_s`).
+    Coming,
+    /// The drone waits for the arm.
+    Waiting,
+    /// Used.
+    Spent,
+}
+
+impl AirLamp {
+    /// The lamp for `drone`.
+    pub fn of(drone: &Drone) -> Self {
+        match drone {
+            Drone::Off => Self::None,
+            Drone::Ready => Self::Ready,
+            Drone::Coming { .. } => Self::Coming,
+            Drone::Waiting { .. } => Self::Waiting,
+            Drone::Spent => Self::Spent,
+        }
+    }
 }
 
 /// The cockpit's cargo panel (P6-02): what [`crate::perception::HudState`]
@@ -747,6 +876,14 @@ pub struct HudCargo {
     pub dock_ready: bool,
     /// Docking progress, whole percent, while docking.
     pub docking_pct: Option<u8>,
+    /// The bottle of air (Q326).
+    pub air: AirLamp,
+    /// The surface would send it now.
+    pub air_callable: bool,
+    /// The drone waits within the arm's reach.
+    pub air_in_reach: bool,
+    /// Seconds until the drone is there, while it is on its way.
+    pub air_eta_s: Option<u16>,
 }
 
 fn pct(f: f32) -> u8 {
@@ -754,11 +891,14 @@ fn pct(f: f32) -> u8 {
 }
 
 impl HudCargo {
-    /// The panel for `state`, the sub at `pos`, on `tick`, with a contract
-    /// of `total` recorders.
+    /// The panel for `state`, the sub at `pos` with `o2_pct` of air and the
+    /// comms link up or not (`link`), on `tick`, with a contract of `total`
+    /// recorders.
     pub fn read(
         state: &RecorderState,
         pos: TrenchPos,
+        o2_pct: f64,
+        link: bool,
         tick: u64,
         total: u32,
         tuning: &RecorderTuning,
@@ -770,6 +910,7 @@ impl HudCargo {
                     ArmOutcome::Recovered => ArmLamp::Recovered,
                     ArmOutcome::Cancelled => ArmLamp::Cancelled,
                     ArmOutcome::NothingInReach => ArmLamp::NothingInReach,
+                    ArmOutcome::AirAboard => ArmLamp::AirAboard,
                 }
             }
             _ => ArmLamp::Idle,
@@ -783,6 +924,10 @@ impl HudCargo {
             at_buoy: state.at_buoy(pos, tuning),
             dock_ready: state.at_buoy(pos, tuning) && state.dock_ready(),
             docking_pct: state.dock_progress(tuning).map(pct),
+            air: AirLamp::of(&state.drone),
+            air_callable: state.air_callable(o2_pct, link, tuning),
+            air_in_reach: state.air_in_reach(pos, tuning.reach_m),
+            air_eta_s: state.drone.eta_s(&tuning.drone).map(|s| s.ceil() as u16),
         }
     }
 }
@@ -826,7 +971,7 @@ impl Plugin for RecorderPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    work_arm.in_set(RecorderSystems::Arm),
+                    (work_arm, call_air).chain().in_set(RecorderSystems::Arm),
                     beacons_and_dock.in_set(RecorderSystems::Step),
                 )
                     .run_if(in_state(AppState::Dive))
@@ -857,6 +1002,7 @@ fn place_recorders(
     layout: Option<Res<SectorLayout>>,
     tuning: Res<Tuned<RecorderTuning>>,
     flow: Res<Tuned<FlowTuning>>,
+    campaign: Option<Res<Campaign>>,
     tick: Res<SimTick>,
 ) {
     let sites = layout.map_or_else(|| tuning.test_sector.clone(), |l| sector_sites(&l, &tuning));
@@ -867,8 +1013,19 @@ fn place_recorders(
             flow.recorders_contract
         );
     }
+    // One bottle a campaign (Q326).
+    let used = campaign
+        .as_deref()
+        .and_then(Campaign::diving)
+        .is_some_and(|r| r.bottle_used);
     commands.insert_resource(RecorderState {
         contract: flow.recorders_contract,
+        exit_hidden: tuning.exit_in_recorders,
+        drone: match (tuning.exit_in_recorders, used) {
+            (false, _) => Drone::Off,
+            (true, true) => Drone::Spent,
+            (true, false) => Drone::Ready,
+        },
         ..RecorderState::new(&sites.recorders, sites.buoy, tick.0)
     });
 }
@@ -878,19 +1035,74 @@ fn clear_recorders(mut commands: Commands) {
 }
 
 /// `FixedUpdate` ([`RecorderSystems::Arm`]): one [`RecorderState::arm_step`].
+/// The bottle's air goes into the sub's supply (Q326).
 fn work_arm(
     cmds: Res<CurrentCommands>,
     tick: Res<SimTick>,
     tuning: Res<Tuned<RecorderTuning>>,
     ended: Option<Res<DiveEnded>>,
-    subs: Query<&Vessel>,
+    mut subs: Query<&mut Vessel>,
     mut state: ResMut<RecorderState>,
 ) {
-    let sub = subs.iter().next().map(|v| v.state.pos);
-    state.arm_step(&cmds.pilot, sub, ended.is_some(), tick.0, &tuning);
+    let mut sub = subs.iter_mut().next();
+    let pos = sub.as_ref().map(|v| v.state.pos);
+    if state.arm_step(&cmds.pilot, pos, ended.is_some(), tick.0, &tuning)
+        && let Some(v) = &mut sub
+    {
+        info!("tick {}: the bottle of air is aboard", tick.0);
+        v.resources.refill_oxygen(f64::from(tuning.drone.air_pct));
+    }
 }
 
-/// `FixedUpdate` ([`RecorderSystems::Step`]): the beacons, then the dock.
+/// `FixedUpdate` ([`RecorderSystems::Arm`], after [`work_arm`]): the pilot's
+/// call for the bottle of air (Q326, [`crate::drone`]).
+fn call_air(
+    cmds: Res<CurrentCommands>,
+    tick: Res<SimTick>,
+    tuning: Res<Tuned<RecorderTuning>>,
+    guidance: Res<Tuned<GuidanceTuning>>,
+    layout: Option<Res<SectorLayout>>,
+    dropout: Option<Res<CommsDropout>>,
+    ended: Option<Res<DiveEnded>>,
+    subs: Query<&Vessel>,
+    mut state: ResMut<RecorderState>,
+    mut campaign: Option<ResMut<Campaign>>,
+) {
+    let (Some(sub), Some(layout)) = (subs.iter().next(), layout) else {
+        return;
+    };
+    let pos = sub.state.pos;
+    let entry = *state.entry.get_or_insert(pos);
+    let link = dropout.is_none_or(|d| !d.active(tick.0));
+    if ended.is_some()
+        || !cmds.pilot.actions.contains(&PilotAction::CallAir)
+        || !state.air_callable(sub.resources.o2_pct, link, &tuning)
+    {
+        return;
+    }
+    let field: &dyn DensityField = layout.volume.as_ref();
+    let clear =
+        |a: TrenchPos, b: TrenchPos, wide: bool| clear_for_sub(field, a, b, wide, &guidance);
+    let path = route(
+        &layout.sub_nav,
+        entry,
+        pos,
+        tuning.drone.stop_short_m,
+        &clear,
+    );
+    state.drone = Drone::Coming { path, ticks: 0 };
+    info!(
+        "tick {}: the bottle of air is called, {:.0} s off",
+        tick.0,
+        state.drone.eta_s(&tuning.drone).unwrap_or(0.0)
+    );
+    if let Some(c) = campaign.as_deref_mut() {
+        c.use_bottle();
+    }
+}
+
+/// `FixedUpdate` ([`RecorderSystems::Step`]): the beacons, the drone, then
+/// the dock.
 fn beacons_and_dock(
     mut commands: Commands,
     tick: Res<SimTick>,
@@ -901,6 +1113,10 @@ fn beacons_and_dock(
     mut sounds: MessageWriter<SoundEmitted>,
 ) {
     sounds.write_batch(state.beacons(tick.0, &tuning).into_iter().map(SoundEmitted));
+    if state.drone.step(&tuning.drone) {
+        info!("tick {}: the drone waits with the bottle of air", tick.0);
+    }
+    sounds.write_batch(state.drone.sound(tick.0, &tuning.drone).map(SoundEmitted));
     let sub = subs.iter().next().map(|v| SubAtDock {
         pos: v.state.pos,
         speed_mps: v.state.vel.length(),
@@ -1147,6 +1363,93 @@ mod tests {
         );
     }
 
+    /// Q326: with the way out in the recorders there is no buoy until the
+    /// whole contract is aboard, whatever the pilot tries at its place.
+    #[test]
+    fn the_buoy_hangs_only_once_the_contract_is_aboard() {
+        let t = tuning();
+        let at = TrenchPos::new(0.0, 95.0, 52.0);
+        let still = Some(SubAtDock {
+            pos: at,
+            speed_mps: 0.0,
+        });
+        let mut s = RecorderState {
+            contract: 2,
+            exit_hidden: true,
+            ..state()
+        };
+        let pings = |s: &RecorderState| {
+            (1..=600)
+                .flat_map(|tick| s.beacons(tick, &t))
+                .filter(|e| e.kind == EmissionKind::BuoyBeacon)
+                .count()
+        };
+        s.recorders[0].recovered_tick = Some(1);
+        assert_eq!((s.exit(), pings(&s)), (None, 0));
+        assert!(!s.at_buoy(at, &t));
+        s.arm_step(&press(), Some(at), false, 2, &t);
+        assert!(!s.dock_hooked && !s.dock_ready());
+        assert_eq!(
+            s.notice.map(|n| n.outcome),
+            Some(ArmOutcome::NothingInReach)
+        );
+        for _ in 0..1000 {
+            assert!(!s.dock_step(still, false, &t));
+        }
+        s.recorders[1].recovered_tick = Some(3);
+        assert_eq!(s.exit(), s.buoy);
+        assert!(s.exit().is_some() && s.at_buoy(at, &t) && pings(&s) > 0);
+        for _ in 1..t.dock_ticks() {
+            assert!(!s.dock_step(still, false, &t));
+        }
+        assert!(s.dock_step(still, false, &t), "up");
+    }
+
+    /// Q326: the arm takes the bottle from the waiting drone, before a
+    /// recorder, and the air holds while it works on it.
+    #[test]
+    fn the_arm_takes_the_bottle_once() {
+        let t = tuning();
+        let at = TrenchPos::new(0.0, 4.0, 100.0);
+        let mut s = RecorderState {
+            contract: 2,
+            exit_hidden: true,
+            drone: Drone::Ready,
+            ..state()
+        };
+        assert!(s.air_callable(60.0, true, &t));
+        assert!(!s.air_callable(75.0, true, &t), "nearly full");
+        assert!(!s.air_callable(60.0, false, &t), "no link");
+        assert!(!s.air_in_reach(at, t.reach_m));
+        s.drone = Drone::Waiting {
+            at: TrenchPos::new(0.0, 8.0, 100.0),
+        };
+        assert!(!s.air_callable(60.0, true, &t));
+        assert!(s.air_in_reach(at, t.reach_m) && s.in_reach(at, t.reach_m).is_some());
+        // Stopped short: the bottle stays.
+        assert!(!s.arm_step(&press(), Some(at), false, 1, &t));
+        assert!(s.worked && s.air_held());
+        let ahead = PilotCommand {
+            throttle: 1.0,
+            ..Default::default()
+        };
+        assert!(!s.arm_step(&ahead, Some(at), false, 2, &t));
+        assert!(!s.air_held() && s.drone.waiting_at().is_some());
+        // Taken.
+        assert!(!s.arm_step(&press(), Some(at), false, 3, &t));
+        for tick in 4..3 + t.work_ticks() - 1 {
+            assert!(!s.arm_step(&still(), Some(at), false, tick, &t));
+        }
+        assert!(s.arm_step(&still(), Some(at), false, 200, &t));
+        assert_eq!(s.drone, Drone::Spent);
+        assert_eq!(s.notice.map(|n| n.outcome), Some(ArmOutcome::AirAboard));
+        assert_eq!(s.aboard(), 0, "the recorder still lies there");
+        assert!(!s.air_callable(5.0, true, &t), "there is no other");
+        // The next press goes to the recorder.
+        assert!(!s.arm_step(&press(), Some(at), false, 201, &t));
+        assert!(matches!(s.arm, Arm::Working { target: 0, .. }));
+    }
+
     #[test]
     fn part_of_the_contract_docks_only_after_the_arm_hooks_the_line() {
         let t = tuning();
@@ -1287,7 +1590,7 @@ mod tests {
         let t = tuning();
         let mut s = state();
         let at = TrenchPos::new(0.0, 3.0, 100.0);
-        let p = HudCargo::read(&s, at, 1, 3, &t);
+        let p = HudCargo::read(&s, at, 60.0, true, 1, 3, &t);
         assert_eq!(
             (p.recorders, p.recorders_total, p.in_reach, p.arm),
             (0, 3, true, ArmLamp::Idle)
@@ -1296,7 +1599,7 @@ mod tests {
         for tick in 2..=90 {
             s.arm_step(&still(), Some(at), false, tick, &t);
         }
-        let p = HudCargo::read(&s, at, 90, 3, &t);
+        let p = HudCargo::read(&s, at, 60.0, true, 90, 3, &t);
         assert_eq!((p.arm, p.arm_pct), (ArmLamp::Working, 50));
         s.arm_step(
             &PilotCommand {
@@ -1308,9 +1611,17 @@ mod tests {
             91,
             &t,
         );
-        assert_eq!(HudCargo::read(&s, at, 91, 3, &t).arm, ArmLamp::Cancelled);
-        assert_eq!(HudCargo::read(&s, at, 91 + 120, 3, &t).arm, ArmLamp::Idle);
-        assert!(!HudCargo::read(&s, TrenchPos::new(0.0, 7.0, 100.0), 1, 3, &t).in_reach);
+        assert_eq!(
+            HudCargo::read(&s, at, 60.0, true, 91, 3, &t).arm,
+            ArmLamp::Cancelled
+        );
+        assert_eq!(
+            HudCargo::read(&s, at, 60.0, true, 91 + 120, 3, &t).arm,
+            ArmLamp::Idle
+        );
+        assert!(
+            !HudCargo::read(&s, TrenchPos::new(0.0, 7.0, 100.0), 60.0, true, 1, 3, &t).in_reach
+        );
     }
 
     #[test]

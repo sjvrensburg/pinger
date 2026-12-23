@@ -119,6 +119,7 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Heater on/off | `X` | D-pad right | `heater` lever |
 | Thrusters on/off | `C` | Select | `thrusters` lever |
 | Manipulator arm (recover a recorder) | `E` | South (A) | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
+| Call for air: the one bottle, by drone (Q326) | `O` | none | `PilotAction::CallAir` (once per campaign, oxygen below 75 %, with a link) |
 | Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
 | Scope range: long / close | `Tab` | left trigger | `PilotAction::ScopeRange` |
 | Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
@@ -155,12 +156,20 @@ Notes:
   the turn keys and press nothing else meanwhile, or it cancels; trim and the
   switches are fine. Find recorders by their beacon clicks (bearing on the
   ring and the sweep smear). **Dock** by holding still within 8 m of the
-  extraction buoy (its slower, louder ping) for 5 s. With the whole
-  contract aboard that is all; with less, or with nothing, press the arm's
-  key there first (`BUOY: ARM TO DOCK - PRESS E`) to hook its line (Q242,
-  Q302). The buoy takes any sub up: it is the way out when the air runs
-  low. A ring on the scope's rim, labelled `BUOY NE 170 M / 45 DOWN`, shows
-  which way it hangs from your last fix, from the start of the dive (Q301).
+  extraction buoy (its slower, louder ping) for 5 s. **There is no buoy
+  until the last recorder is aboard** (Q326): the way out is in the *Tern*'s
+  log, split across the recorders. Then Moss drops it, it begins to ping,
+  and a ring on the scope's rim, labelled `BUOY NE 170 M / 45 DOWN`, shows
+  which way it hangs from your last fix.
+* **The bottle of air** (Q326): one for the whole campaign. Once the oxygen
+  is below 75 % the prompt reads `CALL FOR AIR - PRESS O`; from anywhere with a
+  link, that sends a drone from where the dive started. It is slow and
+  loud, and you are not the only one who hears it. The prompt counts it
+  down (`AIR COMING 70 S`); it stops near where you called, and Moss's legs
+  lead to it. Take the bottle with the arm, like a recorder: about ten more
+  minutes. Tunables in `assets/tuning/recorders.ron` (`drone`).
+* **One life** (Q326): a lost sub ends the campaign, and a new one has other
+  maps. So does giving up from the pause menu.
 * **Bearing ring** (P5-06): an accessibility aid that shows where heard
   contacts are as faint arcs just inside the scope's rim, one per 30° sector,
   brighter for louder sounds, fading over 3 s. It shows only what the
@@ -219,8 +228,8 @@ Notes:
   stale; ping and Moss works it again from where you are. The hollow
   square on the scope's rim marks the called compass point, with `NE 220 M`
   under it; it shows which way, not where, and dims once the fix is more
-  than 30 s old. Legs lead to the nearest recorder still on the floor,
-  then to the buoy. Crossing a thermocline drops the link for a couple of
+  than 30 s old. Legs lead to the nearest recorder still on the floor (or
+  to the bottle of air while it waits), then to the buoy. Crossing a thermocline drops the link for a couple of
   seconds: the row reads `-- NO LINK --`, the square is gone and a ping is
   not heard. Tunables in `assets/tuning/guidance.ron`, the lines in
   `assets/text/comms.ron`.

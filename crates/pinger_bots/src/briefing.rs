@@ -39,6 +39,9 @@ pub enum LegTask {
     /// The extraction buoy is here: stop at its dock and hold still until
     /// the dive ends.
     Extract,
+    /// The drone waits here with the bottle of air (Q326): stop, and work the
+    /// arm once the cargo panel shows it in reach, until the air is aboard.
+    TakeAir,
 }
 
 /// One leg of a route.
@@ -149,6 +152,7 @@ impl Briefing {
             match l.task {
                 Some(LegTask::Recover) => place.push_str("; recover the recorder"),
                 Some(LegTask::Extract) => place.push_str("; dock at the buoy"),
+                Some(LegTask::TakeAir) => place.push_str("; take the air"),
                 None => {}
             }
             match l.kind {

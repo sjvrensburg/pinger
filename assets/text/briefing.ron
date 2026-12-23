@@ -11,7 +11,7 @@
     test_sector: [
         "CONTRACT: TEST SECTOR",
         "",
-        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
+        "RECOVER THE {recorders} RECORDERS. ONLY THE LOG IN THEM KNOWS A WAY OUT.",
         "",
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
@@ -22,7 +22,7 @@
     generated_sector: [
         "CONTRACT: SECTOR {sector}",
         "",
-        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
+        "RECOVER THE {recorders} RECORDERS. ONLY THE LOG IN THEM KNOWS A WAY OUT.",
         "",
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
@@ -31,16 +31,21 @@
     ],
     // A campaign's sector (Q248). More substitutions: {number}: the sector, counted
     // from 1; {sectors}: sectors in the campaign (flow.ron `campaign_sectors`);
-    // {dives}: dives started; {lost}: subs lost; {hauled}: recorders brought up so far.
+    // {dives}: dives started; {lost}: subs lost; {hauled}: recorders brought up so far;
+    // {bottle}: `bottle_left` or `bottle_used` below (Q326).
     campaign_sector: [
         "CONTRACT: SECTOR {number} OF {sectors}",
-        "DIVES {dives}   SUBS LOST {lost}",
-        "RECOVER THE {recorders} RECORDERS. EXTRACT AT THE BUOY.",
         // The job (Q321): why the pilot is here.
         "THE TERN WENT SILENT HERE. HER RECORDERS SAY WHY.",
+        // Q326: nobody knows the exit until all of them are aboard.
+        "RECOVER THE {recorders} RECORDERS. ONLY HER LOG KNOWS A WAY OUT.",
+        "THE SHIP DROPS YOU AND LEAVES. IT WOULD BE HEARD.",
+        "{bottle}",
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
-        "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
         "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
+    // The campaign's one spare bottle of air (Q326).
+    bottle_left: "ONE SPARE BOTTLE OF AIR FOR ALL {sectors} SECTORS. A LOUD DRONE BRINGS IT.",
+    bottle_used: "NO SPARE BOTTLE OF AIR. YOU HAVE USED IT.",
 )

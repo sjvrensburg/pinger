@@ -115,6 +115,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                         completed = true;
                         break;
                     }
+                    // One life (Q326): a lost dive ended it.
+                    if obs.campaign.as_ref().is_some_and(|c| c.over) {
+                        break;
+                    }
                     ui("new_dive")
                 }
                 "extraction" => ui("continue"),

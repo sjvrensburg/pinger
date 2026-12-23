@@ -234,7 +234,7 @@ fn draw_marks(
     let arm_key = bindings.as_deref().and_then(|b| b.label("manipulator"));
     let prompt = gauges
         .as_deref()
-        .and_then(|h| crate::hud::cargo_prompt(h, arm_key.as_deref()))
+        .and_then(|h| crate::hud::cargo_prompt(h, arm_key.as_deref(), None))
         .filter(|(_, wants_arm)| *wants_arm)
         .map(|(line, _)| line.value);
     let prompt_font_px = (PROMPT_SCALE * font_px).round();

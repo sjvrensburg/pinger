@@ -93,7 +93,8 @@ fn it_charts_the_campaigns_sector_and_the_recorders_rooms() {
         (layout.spawn, layout.spawn_heading),
         (map.start, map.heading)
     );
-    assert_eq!(layout.extraction, map.buoy);
+    // The sector has an exit; the map does not say where (Q326).
+    assert!(layout.extraction.is_some() && map.buoy.is_none());
     let recorders = app.world().resource::<RecorderState>();
     assert_eq!(recorders.contract, 3);
     let mut rooms = vec![0; map.survey.rooms.len()];

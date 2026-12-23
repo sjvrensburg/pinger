@@ -126,7 +126,7 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
         "{:?}",
         model.body
     );
-    assert!(model.body.iter().any(|l| l.contains("BUOY")));
+    assert!(model.body.iter().any(|l| l.contains("WAY OUT")));
     assert_eq!(ids(&b), ["start_dive", "back"]);
     assert!(model.back);
     assert!(b.hud.is_none(), "no gauges before the dive");

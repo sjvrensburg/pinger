@@ -78,6 +78,7 @@ pub mod command;
 pub mod console;
 pub mod crt;
 pub mod determinism;
+pub mod drone;
 pub mod emission;
 pub mod fathometer;
 pub mod flow;

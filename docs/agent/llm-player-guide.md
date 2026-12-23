@@ -44,6 +44,7 @@ with the tools. `act` sets levers and fires actions; time passes only with `step
 | thrusters | C | `act {"pilot":{"thrusters":false}}` / `true` |
 | **Work** | | |
 | manipulator arm: recover a recorder within 6 m (hold still 3 s) | E | action `{"type":"manipulator"}` with throttle and yaw at 0, then let 3 s pass. A throttle or yaw lever off 0 (one you left set counts too), any other action, or drifting out of reach cancels it. |
+| call for the one bottle of air (oxygen below 75 %, with a link; a loud drone brings it near to where you called; take it with the arm) | O | action `{"type":"call_air"}` |
 | throw a clatter charge (3 per dive) | G | action `{"type":"decoy"}` |
 | scope range: 220 m / 80 m close view | Tab | action `{"type":"scope_range"}` (`hud.scope_range_m` says which is on) |
 | bearing ring on/off (accessibility aid) | H | `act {"ui":[{"type":"set_setting","key":"access.bearing_ring","value":true}]}` (it is drawn on the screen image only; the text always gives bearings) |
@@ -82,7 +83,7 @@ the hull and the hydrophone through headphones. Every answer shows the same as t
 | `[s1] tick N (T s) \| screen S` | the session, the game time and the screen (`title`, `briefing`, `dive`, `extraction`, `debrief`, the menus) |
 | `RESULT` | how the last `hold`, `wait_until` or `ping_and_listen` went |
 | `SCREEN "TITLE"`, `\|` lines, `items:` | a menu screen: its title, its text, and the items you can select, as `id "LABEL"` |
-| `MAP` | the wireframe map beside the briefing: the rooms, the main passages, which rooms hold recorders, the buoy, the thermal layers, and where and which way you start, as metres east (E), west (W), north (N) and south (S) of the start. It does not show every opening, and you do not see it again in the dive |
+| `MAP` | the wireframe map beside the briefing: the rooms, the main passages, which rooms hold recorders, the thermal layers, and where and which way you start, as metres east (E), west (W), north (N) and south (S) of the start. It does not show every opening, and you do not see it again in the dive |
 | `DEPTH`, `HEADING`, `SPEED`, `THROTTLE`, `TRIM` | the navigation and trim panels (heading in compass degrees, 0 north, clockwise) |
 | `POWER`, `O2`, `CO2`, `cabin`, `HULL` | the life panel |
 | `SYSTEMS` | the switch panel, the silent-running lamp, and `CAVITATING` when the propeller lamp shows it |

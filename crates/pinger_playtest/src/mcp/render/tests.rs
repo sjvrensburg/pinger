@@ -588,6 +588,7 @@ fn cockpit_words() {
         at_buoy,
         dock_ready: at_buoy && aboard == 3,
         docking_pct,
+        ..Default::default()
     };
     assert_eq!(
         cargo_prompt(&c(ArmLamp::Working, None, true, false, 0)).as_deref(),
@@ -610,6 +611,30 @@ fn cockpit_words() {
         Some("AT BUOY: HOLD STILL")
     );
     assert_eq!(cargo_prompt(&c(ArmLamp::Idle, None, false, false, 2)), None);
+    // Q326: the bottle of air.
+    let b = |air, air_callable, air_in_reach, air_eta_s| {
+        cargo_prompt(&CargoFrame {
+            air,
+            air_callable,
+            air_in_reach,
+            air_eta_s,
+            ..c(ArmLamp::Idle, None, false, false, 1)
+        })
+    };
+    use AirLamp::{Coming, Ready, Spent, Waiting};
+    assert_eq!(b(Ready, true, false, None).as_deref(), Some("CALL FOR AIR"));
+    assert_eq!(b(Ready, false, false, None), None);
+    let coming = b(Coming, false, false, Some(90));
+    assert_eq!(coming.as_deref(), Some("AIR COMING 90 S"));
+    assert_eq!(
+        b(Waiting, false, false, None).as_deref(),
+        Some("AIR WAITING")
+    );
+    assert_eq!(
+        b(Waiting, false, true, None).as_deref(),
+        Some("AIR IN REACH")
+    );
+    assert_eq!(b(Spent, false, false, None), None);
 }
 
 fn frame(size: u32) -> ScopeFrame {

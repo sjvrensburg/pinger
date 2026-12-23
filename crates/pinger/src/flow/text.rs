@@ -38,6 +38,11 @@ pub struct BriefingText {
     pub generated_sector: Vec<String>,
     /// Body lines for a campaign's sector (Q248).
     pub campaign_sector: Vec<String>,
+    /// `{bottle}` in them while the campaign's spare bottle of air is left
+    /// (Q326).
+    pub bottle_left: String,
+    /// ... and once it has been used.
+    pub bottle_used: String,
 }
 
 /// `line` with the campaign's numbers filled in: `{number}` (the sector,
@@ -75,11 +80,18 @@ impl BriefingText {
     }
 
     /// The body for the campaign's current sector, with `{recorders}` and
-    /// the campaign's numbers ([`fill_campaign`]) filled in.
+    /// the campaign's numbers ([`fill_campaign`]) and its `{bottle}` (Q326)
+    /// filled in.
     pub fn campaign_body(&self, campaign: &CampaignStatus, recorders: u32) -> Vec<String> {
+        let bottle = if campaign.bottle_used {
+            &self.bottle_used
+        } else {
+            &self.bottle_left
+        };
         self.campaign_sector
             .iter()
-            .map(|l| fill_campaign(&l.replace("{recorders}", &recorders.to_string()), campaign))
+            .map(|l| l.replace("{recorders}", &recorders.to_string()))
+            .map(|l| fill_campaign(&l.replace("{bottle}", bottle), campaign))
             .collect()
     }
 }
@@ -118,6 +130,8 @@ pub struct DebriefText {
     pub abandoned_title: String,
     /// The debrief's line after the pilot abandoned the dive.
     pub abandoned_line: String,
+    /// A campaign debrief's last line when it ended with the sub (Q326).
+    pub campaign_over_line: String,
     /// A campaign debrief's last line when the dive cleared its sector and
     /// more are left (Q248; [`fill_campaign`], `{number}` is the next one).
     pub campaign_cleared_line: String,
@@ -201,6 +215,14 @@ pub struct CommsText {
     pub other_recorder: String,
     /// The call for a leg that ends at the buoy.
     pub leg_buoy: String,
+    /// The leg ends at the drone with the bottle of air (Q326).
+    pub leg_air: String,
+    /// The drone is right under the fix.
+    pub air_under: String,
+    /// The drone is right above the fix.
+    pub air_over: String,
+    /// The fix is on the drone.
+    pub air_here: String,
     /// Under the call, how old the fix it stands on is: `{age}` is whole
     /// seconds.
     pub fix: String,
@@ -238,6 +260,25 @@ impl CommsText {
             on_top
         } else {
             &self.leg_recorder
+        };
+        Self::fill(template, direction, distance_m, depth_m)
+            .replace("{height}", height)
+            .replace("{metres}", &metres)
+    }
+
+    /// [`recorder_call`](Self::recorder_call) for the drone with the bottle
+    /// of air (Q326).
+    pub fn air_call(&self, direction: &str, distance_m: u32, depth_m: i32, down_m: i32) -> String {
+        let metres = down_m.unsigned_abs().to_string();
+        let (height, on_top) = match down_m.signum() {
+            1 => (&self.height_below, &self.air_under),
+            -1 => (&self.height_above, &self.air_over),
+            _ => (&self.height_level, &self.air_here),
+        };
+        let template = if distance_m == 0 {
+            on_top
+        } else {
+            &self.leg_air
         };
         Self::fill(template, direction, distance_m, depth_m)
             .replace("{height}", height)
@@ -386,6 +427,7 @@ mod tests {
             lost: 2,
             recorders: 5,
             complete: false,
+            ..CampaignStatus::default()
         };
         let campaign = briefing.campaign_body(&status, 3);
         assert!(
@@ -395,14 +437,26 @@ mod tests {
                     .any(|l| l.contains("RECOVER THE 3 RECORDERS"))
                 && campaign
                     .iter()
-                    .any(|l| l.contains("DIVES 4") && l.contains("LOST 2")),
+                    .any(|l| l.contains("ONE") && l.contains("BOTTLE")),
             "{campaign:?}"
+        );
+        let spent = CampaignStatus {
+            bottle_used: true,
+            ..status
+        };
+        let without = briefing.campaign_body(&spent, 3);
+        assert!(
+            without
+                .iter()
+                .any(|l| l.contains("NO") && l.contains("BOTTLE")),
+            "{without:?}"
         );
         // More would not fit beside the map (Q314, Q324).
         for body in [&test, &generated, &campaign] {
             assert!(body.len() <= 8, "{body:?}");
         }
         for line in [
+            &debrief.campaign_over_line,
             &debrief.campaign_cleared_line,
             &debrief.campaign_stands_line,
             &debrief.campaign_complete_title,

@@ -50,7 +50,7 @@ pub use command::{
 };
 pub use log::{CommandLog, CommandRun};
 pub use observation::{
-    ArmLamp, ArmOutcome, BriefingMapFrame, BuoyBearing, CargoFrame, CrossingDirection,
+    AirLamp, ArmLamp, ArmOutcome, BriefingMapFrame, BuoyBearing, CargoFrame, CrossingDirection,
     CueElevation, DiveEnd, DiveEndCause, EchoSurface, FathometerAhead, FathometerAheadSample,
     FathometerBlip, FathometerFrame, FathometerSample, FaultReadout, GuidanceFrame, GuidanceGoal,
     HeardCue, HearingReadout, HudFrame, HudImpact, HudSystems, HudWarning, HullSide, ImpactFelt,

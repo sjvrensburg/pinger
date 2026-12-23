@@ -207,6 +207,8 @@ pub struct ConsoleData<'a> {
     pub ranges_m: [u16; 2],
     /// The key the arm is bound to, as the screens name it (Q290).
     pub arm_key: Option<String>,
+    /// The key that calls for the bottle of air (Q326).
+    pub air_key: Option<String>,
 }
 
 fn cols(n: f32, font: f32) -> f32 {
@@ -382,13 +384,14 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
 
 /// The annunciator strip: cargo and prompt, the alarms in words, the lamps.
 /// A prompt that asks for the arm (a recorder in reach, the buoy's line) is
-/// a lit lamp that names `arm_key` (Q290); the others are plain text.
+/// a lit lamp that names `arm_key` (Q290); the others are plain text, the
+/// offer of air naming `air_key` (Q326).
 pub fn annunciator(
     rect: Rect,
     font: f32,
     floor: f32,
     hud: &HudState,
-    arm_key: Option<&str>,
+    [arm_key, air_key]: [Option<&str>; 2],
     c: &Colours,
 ) -> Vec<Draw> {
     let mut out = Vec::new();
@@ -420,7 +423,7 @@ pub fn annunciator(
         out.extend(hud_row(r, line, font, c));
         left += w;
     }
-    match crate::hud::cargo_prompt(hud, arm_key) {
+    match crate::hud::cargo_prompt(hud, arm_key, air_key) {
         Some((line, true)) => {
             let w = cols(line.value.chars().count() as f32 + 2.5, font).round();
             let y = (rect.center().y - 0.5 * lamp_h).round();
@@ -949,7 +952,7 @@ pub fn all(layout: &ConsoleLayout, data: &ConsoleData, c: &Colours) -> Vec<Draw>
         layout.annunciator_font_px,
         layout.text_floor_px,
         data.hud,
-        data.arm_key.as_deref(),
+        [data.arm_key.as_deref(), data.air_key.as_deref()],
         c,
     ));
     let focused = layout.focused();
@@ -1141,6 +1144,7 @@ mod tests {
             gauges: gauges(hud, &ResourceTuning::default()),
             ranges_m: [220, 80],
             arm_key: Some("E".into()),
+            air_key: Some("O".into()),
         }
     }
 
@@ -1225,7 +1229,7 @@ mod tests {
                     l.annunciator_font_px,
                     l.text_floor_px,
                     &hud,
-                    Some("E"),
+                    [Some("E"), Some("O")],
                     &c,
                 ) {
                     let r = draw.rect();
@@ -1249,7 +1253,7 @@ mod tests {
             l.annunciator_font_px,
             l.text_floor_px,
             &hud,
-            Some("E"),
+            [Some("E"), Some("O")],
             &c,
         );
         let t = texts(&d).join("|");
@@ -1272,7 +1276,7 @@ mod tests {
             l.annunciator_font_px,
             l.text_floor_px,
             &busy_arm,
-            Some("E"),
+            [Some("E"), Some("O")],
             &c,
         );
         let t2 = texts(&d2).join("|");

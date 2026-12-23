@@ -224,6 +224,8 @@ mod tests {
                 dives: 5,
                 lost: 3,
                 recorders: 4,
+                bottle_used: true,
+                over: true,
             }),
         };
         save(&path, kept).expect("write");

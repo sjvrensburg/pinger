@@ -62,6 +62,12 @@ pub enum PilotAction {
     /// recorder within reach (6 m); the sub must then hold still, no
     /// throttle, no yaw, no other action, for 3 s. Anything else cancels it.
     Manipulator,
+    /// Ask the surface for the campaign's one spare bottle of air (Q326). A
+    /// slow, loud drone brings it from where the dive started to near where
+    /// the sub is now; the arm takes it there. Works while
+    /// `HudFrame.cargo.air_callable`; else nothing happens. It is only talk:
+    /// it makes no sound and does not disturb the manipulator arm.
+    CallAir,
     /// Throw a clatter charge (a decoy, P3-07) along the heading: it sinks,
     /// lands and then clicks like a ping for about 10 s, so creatures that
     /// hunt by ear go to it. Does nothing with the rack empty

@@ -79,9 +79,11 @@ screen to the debrief using only the fair channel. The automated playtest report
    at the start, no threat from a Listener met at arm's length, and leaving at any time takes the tension out.
    The first is done on `p6/Q324-briefing-map`: a wireframe map of the sector on the briefing, and Moss keeps to
    one recorder (Q324). The second on `p6/Q325-first-sector-listener`: the first sector's Listener warns, then
-   bites (Q325 replaces Q322). Open with the lead: how a dive may be left (Q242, Q302).
+   bites (Q325 replaces Q322). The third on `p6/Q326-one-life`: one life and one bottle of air for the whole
+   game, and the recorders hold the way out (Q326). Next: the lead flies the three together.
+   Then review Moss's lines and clips with the lead: fewer words, longer pauses (Q327).
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
-   shed, the cost of a lost dive (Q249).
+   shed. (The cost of a lost dive is decided: Q326.)
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
    eight dives plus the check-out dive for phase 7's campaign; for phase 9 the playback console with an
    oscilloscope trace and Ines's log notes (no crew scenes), scripted Moss lines by dive, the Mimic's voice,

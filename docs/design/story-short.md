@@ -8,6 +8,12 @@ to know why they are there and why they should care (lead, 2026-12-22). Three pi
 3. **One recording** is the payoff: when the third sector is cleared, the *Tern*'s last recorder plays on the
    debrief, with its transcript.
 
+**The way out** (Q326, 2026-12-23). The ship cannot wait above the pilot, because the Listener would hear her: she drops
+the sub and leaves. The *Tern* had found places to be lifted from in safety, and each sector's is in her log, split
+across that sector's recorders. With the last one aboard Moss works it out and drops the buoy there. So nobody is
+left to die for a recorder: until then, nobody knows where a sub can be taken up. The one bottle of air goes down by
+drone, to where the dive started, and it is loud.
+
 Everything else from `story-draft.md` (the hub, Ines's log notes, Mimics, the check word, both endings) is out.
 
 ## 1. The briefing (campaign only)

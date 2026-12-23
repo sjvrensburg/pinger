@@ -65,6 +65,7 @@ actions! {
     "heater", "HEATER", [KeyX];
     "thrusters", "THRUSTERS", [KeyC];
     "manipulator", "MANIPULATOR ARM", [KeyE];
+    "call_air", "CALL FOR AIR", [KeyO];
     "decoy", "CLATTER CHARGE", [KeyG];
     "scope_range", "SCOPE RANGE", [Tab];
     "bearing_ring", "BEARING RING", [KeyH];

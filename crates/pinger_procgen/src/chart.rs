@@ -353,6 +353,7 @@ mod tests {
                         recorders += 1;
                     }
                     LegTask::Extract => assert!(near(&p.extraction), "seed {seed}"),
+                    LegTask::TakeAir => panic!("seed {seed}: no chart knows the drone"),
                 }
             }
             assert_eq!(recorders, p.recorders.len(), "seed {seed}");

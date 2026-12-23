@@ -8,16 +8,18 @@
     extraction_title: "EXTRACTION",
     extraction_line: "THE WINCH TAKES THE STRAIN. ASCENDING.",
     extracted_line: "RECOVERED AT THE BUOY.",
-    // An extraction with some recorders left in the trench (P6-02).
+    // An extraction with some recorders left in the trench (P6-02; not since Q326).
     partial_title: "DIVE ENDED: CONTRACT SHORT",
     partial_line: "RECOVERED AT THE BUOY. RECORDERS LEFT BEHIND.",
     // The pilot abandoned the dive from the pause menu (P6-04).
     abandoned_title: "DIVE ABANDONED",
-    abandoned_line: "THE PILOT CALLED THE DIVE OFF. THE WINCH HAULS THE SUB UP.",
+    abandoned_line: "THE PILOT GAVE UP. THE SUB STAYS DOWN.",
     // In a campaign (Q248), the debrief's last line. Substitutions: {number}: the
     // sector of the next dive, counted from 1; {sectors}; {dives}; {lost}; {hauled}.
     campaign_cleared_line: "SECTOR CLEARED. NEXT: SECTOR {number} OF {sectors}.",
     campaign_stands_line: "THE CONTRACT FOR SECTOR {number} OF {sectors} STANDS.",
+    // The sub was lost or the dive given up, and the campaign with it (Q326).
+    campaign_over_line: "THE CAMPAIGN ENDS HERE, IN SECTOR {number} OF {sectors}.",
     campaign_complete_title: "CAMPAIGN COMPLETE",
     campaign_complete_line: "ALL {sectors} SECTORS CLEARED. DIVES {dives}   SUBS LOST {lost}",
     // The Tern's last recorder (Q321), from the debrief after the last sector: the

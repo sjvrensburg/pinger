@@ -308,6 +308,8 @@ pub enum ArmLamp {
     Cancelled,
     /// `Manipulator` with no recorder in reach (shown for a moment).
     NothingInReach,
+    /// It just took the bottle of air (shown for a moment, Q326).
+    AirAboard,
 }
 
 /// How an attempt of the manipulator arm ended (Q311): the three results
@@ -322,6 +324,8 @@ pub enum ArmOutcome {
     Cancelled,
     /// `Manipulator` with no recorder in reach.
     NothingInReach,
+    /// The bottle of air is aboard (Q326).
+    AirAboard,
 }
 
 /// What the current leg of Moss's guidance ends at (Q255).
@@ -333,8 +337,11 @@ pub enum GuidanceGoal {
     Waypoint,
     /// A flight recorder: bring the arm to it.
     Recorder,
-    /// The extraction buoy: dock there.
+    /// The extraction buoy: dock there. Known only with the whole contract
+    /// aboard (Q326).
     Buoy,
+    /// The drone with the bottle of air (Q326): take it with the arm.
+    Air,
 }
 
 /// A place on the briefing's map (Q324), relative to where the dive starts.
@@ -509,16 +516,43 @@ pub struct CargoFrame {
     pub arm_pct: u8,
     /// The hull is at the buoy's dock (within the dock radius).
     pub at_buoy: bool,
-    /// At the buoy and holding still would dock. True by itself with the
-    /// whole contract aboard; with part of it only after a `Manipulator`
-    /// at the buoy with no recorder in reach (the arm hooks the buoy's
-    /// line, Q242), until the hull leaves the buoy.
+    /// At the buoy and holding still would dock: the whole contract is
+    /// aboard. (With `air` `none`, a recording from before Q326, also after a
+    /// `Manipulator` at the buoy hooked its line, Q242.)
     pub dock_ready: bool,
     /// Docking at the buoy, whole percent: present while the sub holds
     /// still at the dock with `dock_ready`; at 100 the dive
     /// ends in extraction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docking_pct: Option<u8>,
+    /// The one spare bottle of air (Q326).
+    pub air: AirLamp,
+    /// `CallAir` would send for it now: one is left, the link is up and the
+    /// O2 gauge low enough.
+    pub air_callable: bool,
+    /// The drone waits within the arm's reach: `Manipulator` takes its
+    /// bottle, as it would a recorder.
+    pub air_in_reach: bool,
+    /// Seconds until the drone is there, while it is on its way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air_eta_s: Option<u16>,
+}
+
+/// The spare bottle of air (Q326).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AirLamp {
+    /// The dive's rules have none (recordings from before Q326).
+    #[default]
+    None,
+    /// One waits on the surface.
+    Ready,
+    /// A drone is bringing it (`air_eta_s`), loudly.
+    Coming,
+    /// The drone waits with it; Moss's legs lead there.
+    Waiting,
+    /// Used: there is no other.
+    Spent,
 }
 
 /// One fathometer sounding. Mirrors `pinger::perception::TraceSample`.

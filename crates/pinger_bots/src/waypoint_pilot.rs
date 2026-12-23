@@ -34,7 +34,7 @@
 //! * **Impacts**: back off from the side that hit and mark the rock in the map.
 
 use pinger_agent_protocol::{
-    ArmLamp, GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, ObsConfig,
+    AirLamp, ArmLamp, GameEventKind, HudFrame, HullSide, ImpactSeverity, MacroAction, ObsConfig,
     Observation, PilotAction, PilotCommand, PingKind, Request, SalientEvent, TrimSetting,
 };
 
@@ -1115,12 +1115,18 @@ impl WaypointPilot {
         let here = match task {
             LegTask::Recover => cargo.in_reach || cargo.arm == ArmLamp::Working,
             LegTask::Extract => cargo.at_buoy,
+            LegTask::TakeAir => cargo.air_in_reach || cargo.arm == ArmLamp::Working,
         };
         if task == LegTask::Recover && cargo.recorders_aboard > self.aboard_at_leg {
             self.note(format!(
                 "recorder aboard ({}/{})",
                 cargo.recorders_aboard, cargo.recorders_total
             ));
+            self.next_leg(g);
+            return rest;
+        }
+        if task == LegTask::TakeAir && cargo.air == AirLamp::Spent {
+            self.note("the air is aboard");
             self.next_leg(g);
             return rest;
         }
@@ -1134,11 +1140,11 @@ impl WaypointPilot {
             // Moss turns the legs there when the air runs short, Q300) the
             // dock waits for the arm to hook the line (Q242).
             let hook = task == LegTask::Extract && !cargo.dock_ready;
-            let start = hook || (task == LegTask::Recover && cargo.arm != ArmLamp::Working);
+            let start = hook || (task != LegTask::Extract && cargo.arm != ArmLamp::Working);
             if hook {
                 self.note("at the buoy with less than the contract: hooking the line");
             } else if start {
-                self.note("recorder in reach: working the arm");
+                self.note("in reach: working the arm");
             }
             self.still = Some(start);
             return Plan {
@@ -1163,6 +1169,7 @@ impl WaypointPilot {
                         match task {
                             LegTask::Recover => "the recorder",
                             LegTask::Extract => "the buoy",
+                            LegTask::TakeAir => "the drone",
                         }
                     ));
                 } else {
@@ -1668,6 +1675,29 @@ mod tests {
             assert!(p.stats().extracted);
             assert_eq!(p.goal_met(), met, "{aboard} of 3 aboard");
         }
+    }
+
+    /// Q326: the drone with the bottle of air is worked like a recorder.
+    #[test]
+    fn the_drones_bottle_gets_the_arm() {
+        let mut p = pilot(vec![leg(0.0, Some(LegTask::TakeAir)), leg(50.0, None)]);
+        let panel = |air, air_in_reach, arm| CargoFrame {
+            recorders_total: 3,
+            air,
+            air_in_reach,
+            arm,
+            ..Default::default()
+        };
+        let there = panel(AirLamp::Waiting, true, ArmLamp::Idle);
+        p.act(&obs(0.0, there));
+        let out = p.act(&obs(0.5, there));
+        assert_eq!(command(&out).actions, [PilotAction::Manipulator]);
+        assert!(at_rest(command(&out)));
+        let out = p.act(&obs(1.0, panel(AirLamp::Waiting, true, ArmLamp::Working)));
+        assert!(command(&out).actions.is_empty() && at_rest(command(&out)));
+        assert_eq!(p.leg(), 0);
+        p.act(&obs(4.0, panel(AirLamp::Spent, false, ArmLamp::AirAboard)));
+        assert_eq!(p.leg(), 1);
     }
 
     #[test]

@@ -83,7 +83,7 @@ use super::hud::{HudState, SwitchLamp, WarningKind};
 use super::impact::{ImpactObservation, ImpactSeverity};
 use super::thermocline::CommsDropout;
 use crate::flow::GameText;
-use crate::recorders::RecorderState;
+use crate::recorders::{AirLamp, RecorderState};
 use crate::sim::SimTick;
 use crate::tuning::Tuned;
 use crate::wave::{PendingEmissions, WaveTick};
@@ -147,6 +147,14 @@ pub enum MossTrigger {
     NearLayer,
     /// Q323: the Listener's movement (`listener.presence`) was heard.
     ListenerHeard,
+    /// Q326: the pilot called for the spare bottle of air.
+    BottleCalled,
+    /// Q326: the drone waits with it.
+    BottleWaiting,
+    /// Q326: its air is aboard.
+    BottleAboard,
+    /// Q326: the whole contract is aboard, and with it the way out.
+    ExitFound,
 }
 
 /// How things stand when a line is said (Q295): from the hull gauge, see
@@ -184,6 +192,10 @@ pub struct MossLine {
     /// from 0 (Q323: what the first dives teach); `None`: on any dive.
     #[serde(default)]
     pub until_sector: Option<u32>,
+    /// Said only while the bottle of air is still to be called (`true`), or
+    /// once it is used (`false`); `None`: whatever became of it (Q326).
+    #[serde(default)]
+    pub bottle_left: Option<bool>,
     /// What he says (the subtitle and the transcript).
     pub text: String,
     /// The take's length, milliseconds (how long the line holds the link).
@@ -452,6 +464,11 @@ pub struct MossInputs {
     pub near_layer: bool,
     /// A `listener.presence` cue started this tick.
     pub listener_heard: bool,
+    /// The spare bottle of air, on the cargo panel (Q326).
+    pub bottle: AirLamp,
+    /// The whole contract is aboard and the exit was hidden until then
+    /// (Q326).
+    pub exit_found: bool,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -477,6 +494,8 @@ pub struct MossComms {
     last_battery: Option<Severity>,
     last_docked: bool,
     last_faults: u8,
+    last_bottle: AirLamp,
+    last_exit: bool,
     /// Last tick's speed gauge (Q304: what the sub was doing before a hit).
     last_speed: Option<f32>,
     /// Headway on the called leg: (leg, best distance, tick of the last
@@ -566,6 +585,13 @@ impl MossComms {
             && inp.battery.is_some_and(|a| a >= Severity::Critical);
         let extract = inp.docked && !self.last_docked;
         let knock = inp.faults > self.last_faults;
+        // (A drone called for beside the start is there at once.)
+        let bottle = |now| inp.bottle == now && self.last_bottle != now;
+        let was_off = self.last_bottle == AirLamp::None;
+        let bottle_called = bottle(AirLamp::Coming);
+        let bottle_waiting = bottle(AirLamp::Waiting);
+        let bottle_aboard = bottle(AirLamp::Spent) && !was_off;
+        let exit_found = inp.exit_found && !self.last_exit;
         let stuck = self.headway(tick, &inp, more_aboard, lines);
         self.last_link = Some(inp.link);
         self.last_aboard = Some(inp.aboard);
@@ -575,6 +601,8 @@ impl MossComms {
         self.last_battery = inp.battery;
         self.last_docked = inp.docked;
         self.last_faults = inp.faults;
+        self.last_bottle = inp.bottle;
+        self.last_exit = inp.exit_found;
         self.last_speed = inp.speed_mps;
 
         // Routine chatter yields to the hydrophone. Finish an already-started
@@ -624,6 +652,10 @@ impl MossComms {
             MossTrigger::Knock => knock,
             MossTrigger::NearLayer => inp.near_layer,
             MossTrigger::ListenerHeard => inp.listener_heard,
+            MossTrigger::BottleCalled => bottle_called,
+            MossTrigger::BottleWaiting => bottle_waiting,
+            MossTrigger::BottleAboard => bottle_aboard,
+            MossTrigger::ExitFound => exit_found,
         };
         // The highest-priority line that fired and may be said. Ties: the
         // first, but of one trigger's variants the one said longest ago
@@ -637,6 +669,9 @@ impl MossComms {
                     .is_none_or(|c| inp.campaign_sector == Some(c))
                 && l.until_sector
                     .is_none_or(|u| inp.campaign_sector.is_some_and(|c| c <= u))
+                && l.bottle_left.is_none_or(|left| {
+                    inp.bottle == if left { AirLamp::Ready } else { AirLamp::Spent }
+                })
                 && relevant(l.trigger, &inp)
                 && self.allowed(i, l, tick, lines)
                 && best.is_none_or(|b| {
@@ -916,6 +951,13 @@ pub(super) fn derive_moss(
             _ => false,
         },
         listener_heard: started("listener.presence").next().is_some(),
+        exit_found: recorders
+            .as_deref()
+            .is_some_and(|r| r.exit_hidden && r.haul_complete()),
+        bottle: hud
+            .as_deref()
+            .and_then(|h| h.cargo)
+            .map_or(AirLamp::None, |c| c.air),
     };
     moss.step(t, inp, lines);
 }
@@ -933,6 +975,7 @@ mod tests {
     fn up() -> MossInputs {
         MossInputs {
             link: true,
+            bottle: AirLamp::Ready,
             ..MossInputs::default()
         }
     }
@@ -980,6 +1023,10 @@ mod tests {
             MossTrigger::AmberLines,
             MossTrigger::Extract,
             MossTrigger::Knock,
+            MossTrigger::BottleCalled,
+            MossTrigger::BottleWaiting,
+            MossTrigger::BottleAboard,
+            MossTrigger::ExitFound,
         ] {
             assert!(l.lines.iter().any(|x| x.trigger == t), "{t:?}");
         }

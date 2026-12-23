@@ -32,7 +32,7 @@ use crate::perception::hud::{
     HudState, HudTrim, PumpActivity, SonarGauge, SwitchLamp, WarningKind,
 };
 use crate::perception::{ImpactSeverity, ImpactSide};
-use crate::recorders::{ArmLamp, HudCargo};
+use crate::recorders::{AirLamp, ArmLamp, HudCargo};
 
 /// Advance width of one glyph of the HUD font (VT323: 400 of 1000 units per
 /// em), as a fraction of the font size.
@@ -308,33 +308,52 @@ fn cargo_line(c: HudCargo) -> HudLine {
     )
 }
 
-/// The arm / buoy prompt (P6-02), the most urgent first: the arm working or
-/// its last result, docking, a recorder in reach, at the buoy with less
-/// than the contract aboard (the arm hooks the line, Q242; with nothing
-/// aboard too, Q302) or ready to dock.
+/// The arm / buoy / air prompt (P6-02), the most urgent first: the arm
+/// working or its last result, docking, something in the arm's reach (the
+/// bottle of air before a recorder, Q326), at the buoy ready to dock or
+/// (under the rules before Q326) to hook its line (Q242, Q302), then the
+/// bottle: waiting, on its way, or to be called.
 fn prompt_line(c: HudCargo) -> HudLine {
     let (text, tone) = match c.arm {
         ArmLamp::Working => (format!("ARM WORKING {:>3}%", c.arm_pct), Tone::Normal),
         ArmLamp::Recovered => ("RECORDER SECURED".into(), Tone::Normal),
+        ArmLamp::AirAboard => ("AIR ABOARD".into(), Tone::Normal),
         ArmLamp::Cancelled => ("ARM CANCELLED".into(), Tone::Warning),
         ArmLamp::NothingInReach => ("NOTHING IN REACH".into(), Tone::Dim),
-        ArmLamp::Idle => match c.docking_pct {
-            Some(p) => (format!("DOCKING {p:>3}%"), Tone::Normal),
-            None if c.in_reach => ("RECORDER IN REACH".into(), Tone::Normal),
-            None if c.at_buoy && !c.dock_ready => ("BUOY: ARM TO DOCK".into(), Tone::Normal),
-            None if c.at_buoy => ("AT BUOY: HOLD STILL".into(), Tone::Normal),
-            None => return HudLine::blank(),
+        ArmLamp::Idle => match (c.docking_pct, c.air) {
+            (Some(p), _) => (format!("DOCKING {p:>3}%"), Tone::Normal),
+            _ if c.air_in_reach => ("AIR IN REACH".into(), Tone::Normal),
+            _ if c.in_reach => ("RECORDER IN REACH".into(), Tone::Normal),
+            _ if c.at_buoy && !c.dock_ready => ("BUOY: ARM TO DOCK".into(), Tone::Normal),
+            _ if c.at_buoy => ("AT BUOY: HOLD STILL".into(), Tone::Normal),
+            (None, AirLamp::Waiting) => ("AIR WAITING".into(), Tone::Normal),
+            (None, AirLamp::Coming) => (
+                format!("AIR COMING {:>3} S", c.air_eta_s.unwrap_or(0)),
+                Tone::Normal,
+            ),
+            _ if c.air_callable => ("CALL FOR AIR".into(), Tone::Dim),
+            _ => return HudLine::blank(),
         },
     };
     HudLine::new("", text, tone)
 }
 
-/// Whether the prompt asks for the arm (Q290): a recorder in reach, or the
-/// buoy's line to hook with less than the contract aboard (Q242, Q302).
+/// Whether the prompt asks for the arm (Q290): the bottle of air (Q326) or a
+/// recorder in reach, or the buoy's line to hook with less than the contract
+/// aboard (Q242, Q302; not since Q326).
 pub fn prompt_wants_arm(c: HudCargo) -> bool {
     c.arm == ArmLamp::Idle
         && c.docking_pct.is_none()
-        && (c.in_reach || (c.at_buoy && !c.dock_ready))
+        && (c.air_in_reach || c.in_reach || (c.at_buoy && !c.dock_ready))
+}
+
+/// Whether the prompt offers the call for the bottle of air (Q326).
+fn prompt_offers_air(c: HudCargo) -> bool {
+    c.air_callable
+        && c.arm == ArmLamp::Idle
+        && c.docking_pct.is_none()
+        && c.air == AirLamp::Ready
+        && !(c.air_in_reach || c.in_reach || c.at_buoy)
 }
 
 /// The arm / buoy prompt as the cockpit shows it to a human (Q290: on the
@@ -342,17 +361,27 @@ pub fn prompt_wants_arm(c: HudCargo) -> bool {
 /// unanswered). `None` with nothing to say. The flag is
 /// [`prompt_wants_arm`]: the cockpit then lights the prompt up, and with
 /// `arm_key` (the label of the key the arm is bound to) it names the key:
-/// `RECORDER IN REACH - PRESS E`. The words before the key are the fair
+/// `RECORDER IN REACH - PRESS E`. The offer of air names `air_key` the same
+/// way, unlit (Q326). The words before the key are the fair
 /// prompt's own ([`panel_lines`]); the key is the player's binding, which
 /// an agent has no use for.
-pub fn cargo_prompt(hud: &HudState, arm_key: Option<&str>) -> Option<(HudLine, bool)> {
+pub fn cargo_prompt(
+    hud: &HudState,
+    arm_key: Option<&str>,
+    air_key: Option<&str>,
+) -> Option<(HudLine, bool)> {
     let c = hud.cargo?;
     let mut line = prompt_line(c);
     if line.value.is_empty() {
         return None;
     }
     let wants_arm = prompt_wants_arm(c);
-    if let (true, Some(key)) = (wants_arm, arm_key.filter(|k| !k.is_empty())) {
+    let key = if wants_arm {
+        arm_key
+    } else {
+        air_key.filter(|_| prompt_offers_air(c))
+    };
+    if let Some(key) = key.filter(|k| !k.is_empty()) {
         line.value = format!("{} - PRESS {key}", line.value);
     }
     Some((line, wants_arm))
@@ -610,6 +639,10 @@ mod tests {
                 at_buoy: true,
                 dock_ready: true,
                 docking_pct: Some(100),
+                air: AirLamp::Coming,
+                air_callable: true,
+                air_in_reach: true,
+                air_eta_s: Some(600),
             }),
             view: Default::default(),
             faults: Vec::new(),
@@ -711,6 +744,12 @@ mod tests {
         c.docking_pct = None;
         assert_eq!(
             prompt_of(&mut hud, c),
+            ("AIR IN REACH".into(), Tone::Normal)
+        );
+        (c.air, c.air_callable) = (AirLamp::None, false);
+        (c.air_in_reach, c.air_eta_s) = (false, None);
+        assert_eq!(
+            prompt_of(&mut hud, c),
             ("RECORDER IN REACH".into(), Tone::Normal)
         );
         c.in_reach = false;
@@ -746,11 +785,15 @@ mod tests {
         let mut c = HudCargo {
             arm: ArmLamp::Idle,
             docking_pct: None,
+            air: AirLamp::None,
+            air_callable: false,
+            air_in_reach: false,
+            air_eta_s: None,
             ..hud.cargo.expect("cargo")
         };
         let mut prompt = |c: HudCargo, key: Option<&str>| {
             hud.cargo = Some(c);
-            cargo_prompt(&hud, key).map(|(line, lit)| (line.value, lit))
+            cargo_prompt(&hud, key, key.map(|_| "O")).map(|(line, lit)| (line.value, lit))
         };
         assert!(c.in_reach && prompt_wants_arm(c));
         assert_eq!(
@@ -774,6 +817,29 @@ mod tests {
             prompt(c, Some("E")),
             Some(("BUOY: ARM TO DOCK - PRESS E".into(), true))
         );
+        // Q326: the bottle of air. In reach it wants the arm, before a
+        // recorder; the rest only tells.
+        c.at_buoy = false;
+        c.air = AirLamp::Ready;
+        assert_eq!(prompt(c, Some("E")), None);
+        c.air_callable = true;
+        let call = Some(("CALL FOR AIR - PRESS O".into(), false));
+        assert_eq!(prompt(c, Some("E")), call);
+        assert_eq!(prompt(c, None), Some(("CALL FOR AIR".into(), false)));
+        c.air_callable = false;
+        c.air = AirLamp::Coming;
+        c.air_eta_s = Some(90);
+        let coming = Some(("AIR COMING  90 S".into(), false));
+        assert_eq!(prompt(c, Some("E")), coming);
+        c.air = AirLamp::Waiting;
+        c.air_eta_s = None;
+        let waiting = Some(("AIR WAITING".into(), false));
+        assert_eq!(prompt(c, Some("E")), waiting);
+        c.air_in_reach = true;
+        c.in_reach = true;
+        let take = Some(("AIR IN REACH - PRESS E".into(), true));
+        assert_eq!(prompt(c, Some("E")), take);
+        c.air_in_reach = false;
         // The arm already working, or nothing to say.
         c.in_reach = true;
         c.arm = ArmLamp::Working;

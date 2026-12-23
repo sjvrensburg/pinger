@@ -32,7 +32,7 @@ use pinger::perception::{Guidance, MossComms};
 use pinger::recorders::RecorderState;
 use pinger::trench::SectorLayout;
 use pinger_agent_protocol::{
-    ArmLamp, Channel, DiveOutcome, GuidanceFrame, GuidanceGoal, PilotAction, PilotCommand,
+    AirLamp, ArmLamp, Channel, DiveOutcome, GuidanceFrame, GuidanceGoal, PilotAction, PilotCommand,
     PingKind, TrimSetting, UiCommand,
 };
 use pinger_core::{DensityField, TrenchPos};
@@ -488,7 +488,8 @@ fn guidance_is_fair_and_deterministic() {
     for leak in ["recorders", "buoy", "x_m", "y_m", "z_m", "target", "pos"] {
         assert!(!keys.contains(leak), "fair has {leak:?}");
     }
-    let frame = &json["guidance"];
+    // The exit known from the start, so the frame has every field.
+    let frame = &serde_json::to_value(full_frame()).expect("json");
     let mut frame_keys = BTreeSet::new();
     collect_keys(frame, &mut frame_keys);
     let mut want: BTreeSet<String> = [
@@ -523,6 +524,114 @@ fn guidance_is_fair_and_deterministic() {
     assert_eq!(mark_keys, mark_want);
 }
 
+/// A frame of a dive whose exit is known from the start (before Q326).
+fn full_frame() -> GuidanceFrame {
+    let s = dive_at(7, OVER_B, &[OLD_RULES]);
+    guidance(&s)
+}
+
+/// The rules before Q326: the buoy hangs from the start of the dive.
+const OLD_RULES: (&str, &str) = ("recorders", "(exit_in_recorders: false)");
+
+/// Q326: until the whole contract is aboard nothing says where the buoy will
+/// hang, or turns the legs to it, whatever the air does. Then Moss knows.
+#[test]
+fn the_exit_is_unknown_until_every_recorder_is_aboard() {
+    // All three within the arm's reach of where the sub hangs.
+    let cluster = "(exit_in_recorders: true, test_sector: (recorders: [(x: 300.0, y: 350.0, z: 3092.0), (x: 303.0, y: 351.0, z: 3092.0), (x: 297.0, y: 351.0, z: 3092.0)], buoy: Some((x: 100.0, y: 250.0, z: 3030.0))))";
+    let air = ("resources", "(o2_use_pct_per_min: 15.0)");
+    let mut s = dive_at(7, OVER_B, &[air, ("recorders", cluster)]);
+    for second in 0..360 {
+        let g = guidance(&s);
+        assert!(
+            g.buoy_mark.is_none() && !g.turn_back,
+            "{second} s in: {g:?}"
+        );
+        assert_ne!(g.goal, GuidanceGoal::Buoy);
+        s.step(HZ);
+    }
+    assert!(s.observe().hud.expect("hud").o2_pct < 11.0);
+    let heard = |s: &AgentSession| {
+        let h = s.observe().heard.expect("hearing");
+        h.active.iter().any(|c| c.signature_id == "buoy.beacon")
+    };
+    assert!(!heard(&s));
+    // The recorders come aboard.
+    for _ in 0..3 {
+        s.act(PilotCommand {
+            actions: vec![PilotAction::Manipulator],
+            ..Default::default()
+        });
+        s.step(1);
+        s.act(PilotCommand::default());
+        s.step(3 * HZ);
+    }
+    s.step(6 * HZ);
+    let g = guidance(&s);
+    assert!(g.buoy_mark.is_some() && !g.turn_back, "{g:?}");
+    let lines = pinger::flow::GameText::default().moss.lines;
+    let said = &s.world().resource::<MossComms>().said;
+    assert!(
+        said.iter().any(|(_, l)| lines[*l].id == "exit_found"),
+        "{said:?}"
+    );
+}
+
+/// Q326: called from some way off, the drone comes from where the dive began
+/// and stops short of the sub; the surface has a fix from the call, and once
+/// the drone waits the legs lead to it, not to a recorder, until the arm has
+/// its bottle.
+#[test]
+fn the_legs_lead_to_the_drone_while_it_waits() {
+    let fast = "(o2_use_pct_per_min: 40.0)";
+    let start = [100.0, 220.0, 3033.0];
+    let mut s = dive_at(7, start, &[("resources", fast)]);
+    s.act(PilotCommand {
+        throttle: 1.0,
+        ..Default::default()
+    });
+    let range = |s: &AgentSession| (sub(s).x - start[0]).hypot(sub(s).y - start[1]);
+    while range(&s) < 45.0 {
+        s.step(HZ);
+        assert!(s.tick() < 60 * HZ, "stuck at {:?}", sub(&s));
+    }
+    s.act(PilotCommand::default());
+    let cargo = |s: &AgentSession| s.observe().hud.expect("hud").cargo.expect("cargo");
+    while !cargo(&s).air_callable {
+        s.step(HZ);
+        assert!(s.tick() < 90 * HZ, "{:?}", cargo(&s));
+    }
+    let called_at = sub(&s);
+    s.act(PilotCommand {
+        actions: vec![PilotAction::CallAir],
+        ..Default::default()
+    });
+    s.step(1);
+    s.act(PilotCommand::default());
+    s.step(5);
+    let before = guidance(&s);
+    assert_ne!(before.goal, GuidanceGoal::Air, "still at sea");
+    assert!(before.fix_tick + 10 >= s.tick(), "a fix by the call");
+    let eta = cargo(&s).air_eta_s.expect("coming");
+    assert!((16..=40).contains(&eta), "{eta}");
+    s.step(u64::from(eta) * HZ + 5 * HZ);
+    assert_eq!(cargo(&s).air, AirLamp::Waiting);
+    let at = {
+        let state = s.world().resource::<RecorderState>();
+        state.drone.waiting_at().expect("there")
+    };
+    let off = pinger_fauna::nav::distance(at, called_at);
+    assert!((20.0..=30.0).contains(&off), "{off} m from the call");
+    let g = guidance(&s);
+    assert_eq!(g.goal, GuidanceGoal::Air, "{g:?}");
+    assert!(g.call.contains("YOUR AIR IS ON THIS LEG"), "{g:?}");
+    assert_eq!(
+        g.bearing_deg,
+        compass_point_deg(bearing_deg(called_at, at), 8),
+        "{g:?}"
+    );
+}
+
 /// Q300 (the lead's third dive: with one recorder aboard and five minutes of
 /// air Moss said "return to the buoy" while his legs led to the next
 /// recorder, and the sub followed them away from it). The legs lead to
@@ -533,7 +642,8 @@ fn guidance_is_fair_and_deterministic() {
 fn moss_turns_the_legs_to_the_buoy_when_the_air_just_covers_the_way() {
     // Air for 400 s in place of 1200, over the B recorder: the buoy is some
     // 230 m off as the crow flies.
-    let mut s = dive_at(7, OVER_B, &[("resources", "(o2_use_pct_per_min: 15.0)")]);
+    let air = ("resources", "(o2_use_pct_per_min: 15.0)");
+    let mut s = dive_at(7, OVER_B, &[air, OLD_RULES]);
     s.step(5);
     let opened = guidance(&s);
     assert_eq!(opened.goal, GuidanceGoal::Recorder, "{opened:?}");
@@ -626,7 +736,7 @@ fn a_critical_co2_or_battery_alarm_turns_the_legs_while_it_lasts() {
     };
     // Breath fouls the air ten times as fast, and the scrubber keeps up.
     let co2 = "(co2_production_pct_per_min: 8.0, scrubber_removal_pct_per_min: 12.0)";
-    let mut s = dive_at(7, OVER_B, &[("resources", co2)]);
+    let mut s = dive_at(7, OVER_B, &[("resources", co2), OLD_RULES]);
     let scrub = |on| PilotCommand {
         scrubber: on,
         ..PilotCommand::default()
@@ -649,7 +759,7 @@ fn a_critical_co2_or_battery_alarm_turns_the_legs_while_it_lasts() {
 
     // A battery for a minute or so. It does not come back.
     let small = "(battery_capacity_wh: 12.0)";
-    let mut s = dive_at(7, OVER_B, &[("resources", small)]);
+    let mut s = dive_at(7, OVER_B, &[("resources", small), OLD_RULES]);
     s.step(5);
     until(&mut s, false);
     until(&mut s, true);
@@ -666,7 +776,7 @@ fn a_critical_co2_or_battery_alarm_turns_the_legs_while_it_lasts() {
 /// fix, whatever the leg leads to, and a ping reads it again.
 #[test]
 fn the_buoy_is_marked_from_the_start_and_a_ping_reads_it_again() {
-    let mut s = dive_at(7, [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0], &[]);
+    let mut s = dive_at(7, [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0], &[OLD_RULES]);
     s.step(5);
     let buoy = s.oracle().expect("oracle").buoy.expect("a buoy");
     let buoy = TrenchPos::new(buoy.x_m, buoy.y_m, buoy.z_m);

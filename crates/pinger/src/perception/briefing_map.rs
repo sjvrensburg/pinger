@@ -3,7 +3,7 @@
 //!
 //! [`BriefingMap`] holds the rooms, the main passages, a low-poly wireframe
 //! of their walls ([`Wireframe`]), which rooms hold recorders, the start with
-//! its heading, the buoy and the thermal layers. It is made on the briefing
+//! its heading and the thermal layers. It is made on the briefing
 //! from the [`PreparedSector`] the dive will take over, and is gone once the
 //! briefing is left: in the dive the pilot has only memory and Moss.
 //!
@@ -14,6 +14,9 @@
 //!   over it.
 //! * A recorder is known by its room, not its spot.
 //! * Nothing about the creatures.
+//! * Where the exit is: nobody knows it before the recorders are read (Q326,
+//!   [`RecorderTuning::exit_in_recorders`]; replays from before it show the
+//!   buoy).
 //!
 //! In the windowed game the sector is generated while the briefing is read,
 //! so the map appears when that is done ([`crate::trench::sector`]). No rule
@@ -138,7 +141,7 @@ pub struct BriefingMap {
     pub start: TrenchPos,
     /// The sub's heading there, compass radians.
     pub heading: f32,
-    /// The extraction buoy.
+    /// The extraction buoy, under the rules before Q326.
     pub buoy: Option<TrenchPos>,
     /// Depths of the thermal layers, metres, shallowest first.
     pub layers_m: Vec<f32>,
@@ -169,7 +172,7 @@ impl BriefingMap {
             recorders: in_room,
             start,
             heading,
-            buoy: sites.buoy,
+            buoy: sites.buoy.filter(|_| !recorders.exit_in_recorders),
             layers_m: layout
                 .volume
                 .thermoclines()
@@ -305,7 +308,7 @@ mod tests {
         let recorders = RecorderTuning::default().test_sector.recorders.len() as u32;
         assert_eq!(f.rooms.iter().map(|r| r.recorders).sum::<u32>(), recorders);
         assert_eq!(f.start_room, 0);
-        assert!(f.buoy.is_some());
+        assert_eq!(f.buoy, None, "the way out is in the recorders (Q326)");
         assert_eq!(f.layers_m.len(), 1);
         // Places are relative to the start, so nothing says where that is.
         let home = &f.rooms[f.start_room as usize].at;

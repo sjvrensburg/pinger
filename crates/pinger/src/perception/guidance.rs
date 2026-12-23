@@ -108,6 +108,16 @@
 //! "return to the buoy" twice while his legs led to the next recorder, and
 //! the sub followed them from 172 m to 301 m from the buoy.)
 //!
+//! **None of that since Q326** ([`RecorderTuning::exit_in_recorders`]): there
+//! is no buoy to turn to until the whole contract is aboard, and then the
+//! legs lead there anyway. A sub short of air calls the bottle instead
+//! ([`crate::drone`]), and once the drone waits with it **the legs lead to
+//! the drone** ([`GuidanceGoal::Air`], called in relative terms as a recorder
+//! is) until the arm has it. The surface takes a fix from the call for it,
+//! and from taking it.
+//!
+//! [`RecorderTuning::exit_in_recorders`]: crate::recorders::RecorderTuning::exit_in_recorders
+//!
 //! # The buoy's mark (Q301)
 //!
 //! Besides the leg, the surface says where the **buoy** hangs
@@ -118,7 +128,8 @@
 //! a ring. (On the lead's third dive the buoy hung 171 m from the start in
 //! a chamber the sub never entered, nothing marked it, and "return to the
 //! buoy" could not be followed.) A generated sector never starts the dive
-//! at its buoy (Q85).
+//! at its buoy (Q85). Since Q326 the mark is there only once the buoy is
+//! ([`RecorderState::exit`]).
 //!
 //! All of the call is built in [`Called::of`] and [`Called::text`]. A later
 //! rule that makes Moss say less with depth (the option kept open in Q259:
@@ -146,7 +157,7 @@ use serde::{Deserialize, Serialize};
 use super::thermocline::CommsDropout;
 use crate::emission::SoundEmitted;
 use crate::flow::{CommsText, GameText};
-use crate::recorders::RecorderState;
+use crate::recorders::{AirLamp, RecorderState};
 use crate::sim::SimTick;
 use crate::trench::SectorLayout;
 use crate::tuning::Tuned;
@@ -369,7 +380,7 @@ const NODE_TRIES: usize = 8;
 /// them with open water to them (`clear`; a tunnel behind the wall can be
 /// nearer than the room), then the site. `(points, length in metres)`; just
 /// the site when the graph is empty or has no path.
-fn way(
+pub(crate) fn way(
     nav: &NavGraph,
     sub: TrenchPos,
     site: TrenchPos,
@@ -448,6 +459,25 @@ pub fn clear_way(
             ))
         })
     })
+}
+
+/// [`clear_way`] with the room Moss gives a leg (`wide`), or the bare line.
+pub(crate) fn clear_for_sub(
+    field: &dyn DensityField,
+    a: TrenchPos,
+    b: TrenchPos,
+    wide: bool,
+    tuning: &GuidanceTuning,
+) -> bool {
+    let room = if wide {
+        Clearance {
+            side_m: tuning.clearance_m,
+            vertical_m: tuning.clearance_vertical_m,
+        }
+    } else {
+        Clearance::NONE
+    };
+    clear_way(field, a, b, room, tuning.sight_step_m)
 }
 
 /// Whether `p` is on the way from `a` to `b`: past `a`, short of `b`, and
@@ -610,7 +640,7 @@ pub struct Called {
     pub distance_m: u32,
     /// The end's charted depth, whole metres.
     pub depth_m: i32,
-    /// On a recorder leg (Q291): how far the recorder lies **below** the
+    /// On a recorder leg (Q291), or one to the bottle of air (Q326): how far the recorder lies **below** the
     /// fix, to the nearest `height_round_m`, metres. Negative: above it.
     /// 0: level with it. `None` on every other leg.
     pub down_m: Option<i32>,
@@ -620,7 +650,7 @@ impl Called {
     /// The call for `leg` from a sub fixed at `from`.
     pub fn of(from: TrenchPos, leg: Leg, tuning: &GuidanceTuning) -> Self {
         let range = ground_range_m(from, leg.pos);
-        let recorder = leg.goal == GuidanceGoal::Recorder;
+        let recorder = matches!(leg.goal, GuidanceGoal::Recorder | GuidanceGoal::Air);
         let rounded = if recorder && range < tuning.close_within_m {
             // Close to a recorder: finer, and 0 is "right under you".
             let step = tuning.close_round_m.max(1.0);
@@ -647,6 +677,14 @@ impl Called {
         let template = match (goal, self.down_m) {
             (GuidanceGoal::Recorder, Some(down_m)) => {
                 return text.recorder_call(direction, self.distance_m, self.depth_m, down_m);
+            }
+            (GuidanceGoal::Air, down_m) => {
+                return text.air_call(
+                    direction,
+                    self.distance_m,
+                    self.depth_m,
+                    down_m.unwrap_or(0),
+                );
             }
             (GuidanceGoal::Recorder, None) => &text.leg_recorder,
             (GuidanceGoal::Waypoint, _) => &text.leg_waypoint,
@@ -803,6 +841,9 @@ pub struct Guidance {
     /// Recorders still waiting at the last step (one fewer: a recovery, and
     /// so a fix).
     pub waiting: Option<usize>,
+    /// The bottle of air was still to be called, or to be taken, at the last
+    /// step (Q326): when one or the other is done the surface has a fix.
+    pub air: AirLamp,
     /// The recorder Moss leads the sub to (Q324, [`choose_site`]); kept
     /// while the legs lead to the buoy.
     pub site: Option<TrenchPos>,
@@ -986,24 +1027,21 @@ pub(super) fn derive_guidance(
         .map(|r| r.pos)
         .collect();
     let field: &dyn DensityField = layout.volume.as_ref();
-    let clear = |a: TrenchPos, b: TrenchPos, wide: bool| {
-        let room = if wide {
-            Clearance {
-                side_m: tuning.clearance_m,
-                vertical_m: tuning.clearance_vertical_m,
-            }
-        } else {
-            Clearance::NONE
-        };
-        clear_way(field, a, b, room, tuning.sight_step_m)
-    };
+    let clear = |a: TrenchPos, b: TrenchPos, wide: bool| clear_for_sub(field, a, b, wide, &tuning);
     // While the link is down nothing is worked out (and nothing is shown),
     // and the surface takes no fix.
     let link = !dropout.active(tick.0);
     let mut next = guidance.clone();
     let recovered = next.waiting.is_some_and(|n| waiting.len() < n);
     next.waiting = Some(waiting.len());
-    let fixed = link && (next.sub_fix.is_none() || pinged || recovered);
+    // Q326: the call for air says where the sub is, and so does taking it.
+    let air = AirLamp::of(&recorders.drone);
+    let air_fix = matches!(
+        (next.air, air),
+        (AirLamp::Ready, AirLamp::Coming | AirLamp::Waiting) | (AirLamp::Waiting, AirLamp::Spent)
+    );
+    next.air = air;
+    let fixed = link && (next.sub_fix.is_none() || pinged || recovered || air_fix);
     if fixed {
         next.fix_sub(sub, tick.0);
     }
@@ -1026,7 +1064,7 @@ pub(super) fn derive_guidance(
     }
     // Q300: once the air only just covers the way to the buoy, the legs
     // lead there whatever recorders wait.
-    let air = resources.as_deref().map(|r| AirLeft {
+    let air_left = resources.as_deref().map(|r| AirLeft {
         left_s: vessel.resources.o2_pct as f32 / r.o2_use_pct_per_min.max(1e-6) * 60.0,
         critical: vessel.resources.o2_pct as f32 <= r.oxygen_alarms.critical,
     });
@@ -1044,22 +1082,33 @@ pub(super) fn derive_guidance(
         None
     };
     // One recorder to lead to, or none: then the buoy.
-    let to_buoy = next.turn(air, alarm, way_m, link, tick.0, &tuning);
-    let site = next.site.filter(|_| !to_buoy);
+    // Q326: with the exit still unknown there is nowhere to turn to, and once
+    // it is known the legs lead there anyway.
+    let to_buoy =
+        !recorders.exit_hidden && next.turn(air_left, alarm, way_m, link, tick.0, &tuning);
+    let bottle = recorders.drone.waiting_at();
+    let site = bottle.or(next.site.filter(|_| !to_buoy));
     let leg = link
         .then(|| {
             next_leg(
                 &layout.sub_nav,
                 next.sub_fix?.pos,
                 site.as_slice(),
-                recorders.buoy,
+                recorders.exit(),
                 tuning.arrive_m,
                 tuning.keep_leg_m,
                 guidance.fix.as_ref().map(|f| f.target.pos),
                 &clear,
             )
         })
-        .flatten();
+        .flatten()
+        .map(|leg| match leg.goal {
+            GuidanceGoal::Recorder if bottle.is_some() => Leg {
+                goal: GuidanceGoal::Air,
+                ..leg
+            },
+            _ => leg,
+        });
     let fallback;
     let comms = match text.as_deref() {
         Some(t) => &t.comms,
@@ -1069,7 +1118,7 @@ pub(super) fn derive_guidance(
         }
     };
     next.step(leg, link, tick.0, &tuning, comms);
-    next.mark_buoy(recorders.buoy, link, &tuning);
+    next.mark_buoy(recorders.exit(), link, &tuning);
     if *guidance != next {
         *guidance = next;
     }

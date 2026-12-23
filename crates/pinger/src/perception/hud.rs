@@ -440,10 +440,11 @@ pub(super) fn read_gauges(
     sonar: Res<Tuned<SonarTuning>>,
     ended: Option<Res<crate::vessel::DiveEnded>>,
     rack: Option<Res<crate::vessel::ClatterState>>,
-    (cargo, cargo_tuning, flow): (
+    (cargo, cargo_tuning, flow, dropout): (
         Option<Res<crate::recorders::RecorderState>>,
         Res<Tuned<crate::recorders::RecorderTuning>>,
         Res<Tuned<crate::flow::FlowTuning>>,
+        Res<super::CommsDropout>,
     ),
     (range, crt, focus): (
         Res<super::ScopeRange>,
@@ -468,6 +469,8 @@ pub(super) fn read_gauges(
             crate::recorders::HudCargo::read(
                 &c,
                 vessel.state.pos,
+                vessel.resources.o2_pct,
+                !dropout.active(tick.0),
                 tick.0,
                 flow.recorders_contract,
                 &cargo_tuning,

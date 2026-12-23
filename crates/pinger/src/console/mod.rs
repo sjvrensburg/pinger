@@ -582,6 +582,7 @@ fn fill_readouts(
         gauges: readouts::gauges(&hud, &resources),
         ranges_m: [range(false), range(true)],
         arm_key: bindings.as_deref().and_then(|b| b.label("manipulator")),
+        air_key: bindings.as_deref().and_then(|b| b.label("call_air")),
     };
     draws.0 = readouts::all(&screen.layout, &data, &colours);
 }

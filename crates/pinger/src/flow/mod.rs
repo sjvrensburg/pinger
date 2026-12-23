@@ -22,9 +22,10 @@
 //! | `debrief` | `Select("title")`, `Advance`, `Back` | `title` |
 //! | `debrief` | `Select("new_dive")` | `briefing` |
 //! | `debrief` (campaign, sectors left) | `Select("new_dive")`, `Advance` | `briefing` of the next sector, or of the same one if the contract stands |
+//! | `debrief` (campaign over: the sub lost or the dive given up, Q326) | `Select("new_campaign")`, `Advance` | `briefing` of a new campaign |
 //! | `debrief` (campaign complete) | `Select("play_recorder")`, `Advance` | the same, with the `recorder` menu over it (Q321: the *Tern*'s last recorder) |
 //! | `dive` | `Select("abandon_dive")` (the pause menu, P6-04) | `debrief`, outcome `abandoned`, no death sequence |
-//! | `dive` | `Select("quit_to_title")` (the pause menu) | `title`, no debrief |
+//! | `dive` | `Select("quit_to_title")` (the pause menu; not offered in a campaign dive, which it gives up, Q326) | `title`, no debrief |
 //!
 //! The pause, settings, controls and credits menus are over these screens
 //! and hold the clock while open ([`menu`], P6-04): `Select("pause")` in a
@@ -46,7 +47,7 @@
 //!
 //! # Extraction
 //! [`ExtractionRequested`] is inserted when the sub has docked at the buoy
-//! with at least one recorder aboard ([`crate::recorders`], P6-02). A dive
+//! with the contract aboard ([`crate::recorders`], P6-02, Q326). A dive
 //! that has ended cannot be extracted. The [`DiveReport`] counts the
 //! recorders aboard at the end (also when the sub was lost with them) and
 //! is a `success` only for an extraction with all the contract's
@@ -115,8 +116,17 @@ pub struct FlowTuning {
     /// Sectors in a campaign ([`crate::campaign`], Q248): clearing this many
     /// completes it.
     pub campaign_sectors: u32,
+    /// A lost sub or a dive given up ends the campaign (Q326). Tunables
+    /// without this field are a recording from before it, and mean `false`.
+    #[serde(default = "before_q326")]
+    pub loss_ends_campaign: bool,
     /// The CRT side of the death sequence.
     pub death_look: DeathLook,
+}
+
+/// [`FlowTuning::loss_ends_campaign`] of tunables that do not say.
+fn before_q326() -> bool {
+    false
 }
 
 impl Default for FlowTuning {
@@ -127,6 +137,7 @@ impl Default for FlowTuning {
             listener_blame_s: 3.0,
             recorders_contract: 3,
             campaign_sectors: 3,
+            loss_ends_campaign: true,
             death_look: DeathLook::default(),
         }
     }
@@ -514,6 +525,7 @@ fn dive_rules(
     clock: Option<Res<DiveClock>>,
     subs: Query<&Vessel>,
     cargo: Option<Res<crate::recorders::RecorderState>>,
+    mut campaign: ResMut<Campaign>,
     mut death: Option<ResMut<DeathSequence>>,
     mut started: MessageWriter<DeathSequenceStarted>,
     mut next: ResMut<NextState<AppState>>,
@@ -567,6 +579,9 @@ fn dive_rules(
         next.set(AppState::Debrief);
     } else if chose(ui(&cmds), menu::QUIT_ID, false) {
         info!("tick {}: quit to the title", tick.0);
+        if flow.loss_ends_campaign && campaign.diving().is_some() {
+            campaign.give_up();
+        }
         next.set(AppState::Title);
     } else if let Some(req) = extraction.as_deref() {
         commands.insert_resource(DiveReport(report(
@@ -603,15 +618,26 @@ fn extraction_rules(
 /// `FixedUpdate` (debrief): `title` / `Advance` / `Back` to the title,
 /// `new_dive` to a new briefing. In a campaign with sectors left `new_dive`
 /// is the first item (the next sector, or the same one again) and `Advance`
-/// takes it; a complete campaign has only the title to go to.
+/// takes it; a complete campaign has only the title to go to, and one that
+/// is over (Q326) the title or a new campaign, which `Advance` takes.
 fn debrief_rules(
     cmds: Res<CurrentCommands>,
     flow: Res<Tuned<FlowTuning>>,
-    campaign: Res<Campaign>,
+    seed: Option<Res<crate::runtime::RunSeed>>,
+    mut campaign: ResMut<Campaign>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let cmds = ui(&cmds);
     let in_campaign = campaign.diving().is_some();
+    if campaign.diving().is_some_and(|r| r.over) && chose(cmds, NEW_CAMPAIGN_ID, true) {
+        campaign.begin(crate::campaign::run_seed(seed.as_deref()));
+        // The lost dive's report still stands on this screen: it is not the
+        // new campaign's to count.
+        campaign.scored = true;
+        info!("campaign: begun {:?}", campaign.run);
+        next.set(AppState::Briefing);
+        return;
+    }
     let goes_on = in_campaign && campaign.continuable(flow.campaign_sectors);
     if (goes_on || !in_campaign) && chose(cmds, NEW_DIVE_ID, goes_on) {
         next.set(AppState::Briefing);

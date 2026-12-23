@@ -20,11 +20,11 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use pinger_agent_protocol::{
-    ArmLamp, ArmOutcome, BriefingMapFrame, CargoFrame, CueElevation, DiveEndCause, EchoSurface,
-    FathometerAhead, FathometerFrame, GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal,
-    HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult, MacroStop, MapPoint,
-    Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity, SwitchLamp,
-    UiScreen, WarningKind,
+    AirLamp, ArmLamp, ArmOutcome, BriefingMapFrame, CargoFrame, CueElevation, DiveEndCause,
+    EchoSurface, FathometerAhead, FathometerFrame, GameEvent, GameEventKind, GuidanceFrame,
+    GuidanceGoal, HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult,
+    MacroStop, MapPoint, Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue,
+    Severity, SwitchLamp, UiScreen, WarningKind,
 };
 
 use super::params::TICKS_PER_S;
@@ -201,6 +201,7 @@ fn guidance_line(tick: u64, g: &GuidanceFrame) -> String {
         GuidanceGoal::Waypoint => "the next point on the way",
         GuidanceGoal::Recorder => "a recorder",
         GuidanceGoal::Buoy => "the buoy",
+        GuidanceGoal::Air => "the drone with your air",
     };
     let mut s = format!(
         "GUIDANCE from your last fix, {} ago: leg {} to {goal} {}, ",
@@ -500,12 +501,17 @@ fn cargo_prompt(c: &CargoFrame) -> Option<String> {
         ArmLamp::Recovered => "RECORDER SECURED".into(),
         ArmLamp::Cancelled => "ARM CANCELLED".into(),
         ArmLamp::NothingInReach => "NOTHING IN REACH".into(),
-        ArmLamp::Idle => match c.docking_pct {
-            Some(p) => format!("DOCKING {p}%"),
-            None if c.in_reach => "RECORDER IN REACH".into(),
-            None if c.at_buoy && !c.dock_ready => "BUOY: ARM TO DOCK".into(),
-            None if c.at_buoy => "AT BUOY: HOLD STILL".into(),
-            None => return None,
+        ArmLamp::AirAboard => "AIR ABOARD".into(),
+        ArmLamp::Idle => match (c.docking_pct, c.air) {
+            (Some(p), _) => format!("DOCKING {p}%"),
+            _ if c.air_in_reach => "AIR IN REACH".into(),
+            _ if c.in_reach => "RECORDER IN REACH".into(),
+            _ if c.at_buoy && !c.dock_ready => "BUOY: ARM TO DOCK".into(),
+            _ if c.at_buoy => "AT BUOY: HOLD STILL".into(),
+            (None, AirLamp::Waiting) => "AIR WAITING".into(),
+            (None, AirLamp::Coming) => format!("AIR COMING {} S", c.air_eta_s.unwrap_or(0)),
+            _ if c.air_callable => "CALL FOR AIR".into(),
+            _ => return None,
         },
     })
 }
@@ -764,6 +770,7 @@ fn known_sound(signature_id: &str) -> Option<&'static str> {
         "clatter.click" => "sharp metallic clicks",
         "recorder.beacon" => "regular high click",
         "buoy.beacon" => "slow, loud high ping",
+        "drone.motor" => "slow, heavy motor",
         "impact" => "thud",
         "hull_creak" => "groan",
         "ping.tick" | "ping.sweep" => "ping",
@@ -1077,6 +1084,7 @@ pub fn event_text(e: &GameEvent, heard: Option<&HearingReadout>) -> String {
             ArmOutcome::Recovered => "RECORDER SECURED: it is aboard".into(),
             ArmOutcome::Cancelled => "ARM CANCELLED: the recorder is not aboard".into(),
             ArmOutcome::NothingInReach => "NOTHING IN REACH: the arm found no recorder".into(),
+            ArmOutcome::AirAboard => "AIR ABOARD: the bottle is used".into(),
         },
         GameEventKind::DiveEnded { cause } => format!("DIVE OVER: {}", dive_over_text(*cause)),
     }

@@ -144,6 +144,10 @@ pub enum EmissionKind {
     /// sub after a strike. A creature's sound and a periodic impulse: the
     /// hydrophone hears one ongoing cue for as long as the warning lasts.
     ListenerWarning,
+    /// The drone that brings the spare bottle of air (Q326): its motor on the
+    /// way, loud, and its idle while it waits. A continuous source, never one
+    /// of the sub's own sounds.
+    AirDrone,
 }
 
 impl EmissionKind {
@@ -161,6 +165,7 @@ impl EmissionKind {
                 | Self::LatcherScrape
                 | Self::ListenerPresence
                 | Self::ManipulatorWhine
+                | Self::AirDrone
         )
     }
 
@@ -200,7 +205,7 @@ impl EmissionKind {
         self.is_creature()
             || matches!(
                 self,
-                Self::ClatterClick | Self::RecorderBeacon | Self::BuoyBeacon
+                Self::ClatterClick | Self::RecorderBeacon | Self::BuoyBeacon | Self::AirDrone
             )
     }
 
@@ -238,6 +243,7 @@ impl EmissionKind {
             Self::ChattererClick => 20,
             Self::ListenerKill => 21,
             Self::ListenerWarning => 22,
+            Self::AirDrone => 23,
         }
     }
 }
@@ -424,6 +430,9 @@ mod tests {
         assert!(EmissionKind::ManipulatorWhine.is_continuous());
         assert!(!EmissionKind::ManipulatorWhine.is_foreign());
         assert!(!EmissionKind::ManipulatorWhine.is_periodic());
+        let drone = EmissionKind::AirDrone;
+        assert!(drone.is_continuous() && drone.is_foreign());
+        assert!(!drone.is_periodic() && !drone.is_creature());
         let click = EmissionKind::ChattererClick;
         assert!(click.is_periodic() && click.is_creature() && click.is_foreign());
         assert!(!click.is_continuous());

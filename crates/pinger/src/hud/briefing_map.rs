@@ -517,10 +517,14 @@ mod tests {
     use crate::vessel::DiveTuning;
 
     fn test_map() -> BriefingMap {
+        map_of(&RecorderTuning::default())
+    }
+
+    fn map_of(recorders: &RecorderTuning) -> BriefingMap {
         BriefingMap::new(
             &SectorLayout::test(),
             &DiveTuning::default(),
-            &RecorderTuning::default(),
+            recorders,
             &BriefingMapTuning::default().detail(),
         )
     }
@@ -601,11 +605,18 @@ mod tests {
 
     #[test]
     fn the_labels_name_what_the_map_marks_and_never_overlap() {
-        let map = test_map();
         let size = Vec2::new(520.0, 330.0);
-        for k in 0..12 {
+        let known = map_of(&RecorderTuning {
+            exit_in_recorders: false,
+            ..Default::default()
+        });
+        assert!(test_map().buoy.is_none() && known.buoy.is_some());
+        for (map, k) in [test_map(), known]
+            .iter()
+            .flat_map(|m| (0..12).map(move |k| (m, k)))
+        {
             let (_, labels) = paint(
-                &map,
+                map,
                 size.as_uvec2(),
                 TAU * k as f32 / 12.0,
                 k as f32 / 11.0,
@@ -613,9 +624,11 @@ mod tests {
                 &Palette::default(),
             );
             let texts: Vec<&str> = labels.iter().map(|l| l.text.as_str()).collect();
-            for want in ["START", "BUOY", "N"] {
+            for want in ["START", "N"] {
                 assert_eq!(texts.iter().filter(|t| **t == want).count(), 1, "{want}");
             }
+            // The way out is not known yet (Q326); before, the map marked it.
+            assert_eq!(texts.contains(&"BUOY"), map.buoy.is_some());
             assert!(texts.iter().any(|t| t.contains("RECORDER")), "{texts:?}");
             assert!(texts.iter().any(|t| t.starts_with("SCOPE AT")));
             assert!(texts.iter().any(|t| t.starts_with("THERMAL LAYER")));

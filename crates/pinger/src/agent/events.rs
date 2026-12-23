@@ -310,6 +310,7 @@ fn arm_outcome(o: ArmOutcome) -> pinger_agent_protocol::ArmOutcome {
         ArmOutcome::Recovered => pinger_agent_protocol::ArmOutcome::Recovered,
         ArmOutcome::Cancelled => pinger_agent_protocol::ArmOutcome::Cancelled,
         ArmOutcome::NothingInReach => pinger_agent_protocol::ArmOutcome::NothingInReach,
+        ArmOutcome::AirAboard => pinger_agent_protocol::ArmOutcome::AirAboard,
     }
 }
 

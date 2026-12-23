@@ -415,6 +415,7 @@ fn play_bot(
                 "pings_stuck": st.by_reason[3],
                 "pings_look": st.by_reason[4],
                 "fixes": st.fixes,
+                "air_calls": st.air_calls,
                 "legs": st.legs,
                 "beacon_sightings": st.beacon_sightings,
                 "arrivals": st.arrivals,

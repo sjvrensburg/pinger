@@ -530,7 +530,7 @@ fn step_vessel(
                 &out.alarms,
                 listener,
                 vessel.resources.latch(ResourceKind::Oxygen).failure,
-                arm.as_ref().is_some_and(|a| a.docking()),
+                arm.as_ref().is_some_and(|a| a.air_held()),
             )
         {
             info!("tick {}: the dive is over ({cause:?})", tick.0);

@@ -12,11 +12,14 @@
     listener_blame_s: 3.0,
     // Recorders the contract asks for (briefing text, debrief total; P6-02 places them).
     recorders_contract: 3,
-    // Sectors in a campaign (Q248): each is dived until its contract is fulfilled,
-    // then the next dive is one sector on (the map's threat dial, procgen.ron
+    // Sectors in a campaign (Q248): a fulfilled contract clears it,
+    // and the next dive is one sector on (the map's threat dial, procgen.ron
     // `threat`, and the Listener's tiers, fauna.ron `listener_later_sectors`, go by
     // the sector). Clearing this many completes the campaign.
     campaign_sectors: 3,
+    // Q326: a lost sub, or a dive given up, ends the campaign. The next is a new one,
+    // with new maps. (false: the sector is dived again.)
+    loss_ends_campaign: true,
     // How the CRT dies (flicker is never raised: photosensitivity, review B6).
     death_look: (
         // Hull breach, Listener: static rises to this noise intensity as the picture goes.

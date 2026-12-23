@@ -51,3 +51,7 @@ leg, ping when you're clear") to `out/moss-q319/`; `render-q319-clips.sh` render
 Q321 and Q323 (2026-12-22): `render-q321.py` writes Moss's three story openers (`story_1`..`3`) and `render-q323.py`
 his four teaching lines (`teach_*`) to `out/moss-q321/` and `out/moss-q323/`; `render-q321-clips.sh` and
 `render-q323-clips.sh` render their clips and bake. The *Tern*'s last recorder is made by `scripts/story/render-tern-last.py`.
+
+Q326 (one life, one bottle of air, 2026-12-23): `render-q326.py` writes the bottle's three lines, `exit_found`, the
+two air alarms with no bottle left (`air_*_last`) and the reworded alarms to `out/moss-q326/`;
+`render-q326-clips.sh` renders the ten clips and bakes takes and clips.

@@ -84,6 +84,7 @@ fn every_signature_maps_to_a_sound() {
         (EmissionKind::ChattererClick, Sound::ChattererClick),
         (EmissionKind::ListenerKill, Sound::ListenerKill),
         (EmissionKind::ListenerWarning, Sound::ListenerWarning),
+        (EmissionKind::AirDrone, Sound::AirDrone),
     ];
     for (kind, sound) in mapped {
         assert_eq!(Sound::for_signature(signature_id(kind)), Some(sound));
@@ -251,6 +252,10 @@ fn sheet_bands_agree_with_the_simulation_bands() {
         (EmissionKind::ChattererClick, chatterer.click.band),
         (EmissionKind::ListenerKill, chatterer.kill.band),
         (EmissionKind::ListenerWarning, Band::Low),
+        (
+            EmissionKind::AirDrone,
+            crate::recorders::RecorderTuning::default().drone.motor.band,
+        ),
     ];
     for (kind, band) in kinds {
         let sound = Sound::for_signature(signature_id(kind)).expect("mapped");

@@ -106,6 +106,9 @@ pub enum Sound {
     /// The Listener's warning call (Q240): four slow, hollow knocks. Synth
     /// placeholder until the user approves a take.
     ListenerWarning,
+    /// The drone that brings the bottle of air (Q326): a slow, heavy motor
+    /// and the thump of its propeller.
+    AirDrone,
     /// Pilot's own breath, calm (Q288): the first of three breath loops on
     /// the hull bus, crossfaded as CO2 rises ([`super::foley::BreathTuning`]).
     /// Presentation only: no emission, creatures do not hear it.
@@ -133,7 +136,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 26] = [
+    pub const ALL: [Sound; 27] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -156,6 +159,7 @@ impl Sound {
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
+        Sound::AirDrone,
         Sound::BreathCalm,
         Sound::BreathHeavy,
         Sound::BreathLaboured,
@@ -198,6 +202,7 @@ impl Sound {
             Sound::ChattererClick => "chatterer_click",
             Sound::ListenerKill => "listener_kill",
             Sound::ListenerWarning => "listener_warning",
+            Sound::AirDrone => "air_drone",
             Sound::BreathCalm => "breath_calm",
             Sound::BreathHeavy => "breath_heavy",
             Sound::BreathLaboured => "breath_laboured",
@@ -215,7 +220,8 @@ impl Sound {
             | Sound::ClatterClick
             | Sound::ChattererClick
             | Sound::ListenerKill
-            | Sound::ListenerWarning => BusKind::Hydrophone,
+            | Sound::ListenerWarning
+            | Sound::AirDrone => BusKind::Hydrophone,
             _ => BusKind::Hull,
         }
     }
@@ -233,6 +239,7 @@ impl Sound {
                 | Sound::LeakHiss
                 | Sound::LatcherScrape
                 | Sound::ListenerPresence
+                | Sound::AirDrone
                 | Sound::BreathCalm
                 | Sound::BreathHeavy
                 | Sound::BreathLaboured
@@ -266,6 +273,7 @@ impl Sound {
             Sound::ChattererClick => (1200.0, 2400.0),
             Sound::ListenerKill => (500.0, 1600.0),
             Sound::ListenerWarning => (120.0, 400.0),
+            Sound::AirDrone => (120.0, 500.0),
             // The synth placeholder's band; the recorded takes are broader
             // (the laboured one wheezes up to ~2.6 kHz).
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => (100.0, 600.0),
@@ -298,6 +306,7 @@ impl Sound {
             "chatterer.click" => Sound::ChattererClick,
             "listener.kill" => Sound::ListenerKill,
             "listener.warning" => Sound::ListenerWarning,
+            "drone.motor" => Sound::AirDrone,
             _ => return None,
         })
     }
@@ -330,6 +339,7 @@ impl Sound {
             Sound::ChattererClick => chatterer_click(sr, &mut rng),
             Sound::ListenerKill => listener_kill(sr, &mut rng),
             Sound::ListenerWarning => listener_warning(sr, &mut rng),
+            Sound::AirDrone => air_drone(sr, &mut rng),
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
                 breathing(sr, &mut rng)
             }
@@ -766,6 +776,27 @@ fn listener_warning(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
             (knock + 1.5 * skin.process(noise(rng) * drive)) * fade(i, n, frames(sr, 0.02))
         })
         .collect()
+}
+
+fn air_drone(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Low. A slow, heavy electric motor (140 Hz and two harmonics)
+    // through a three-bladed propeller turning over at 2 Hz (6 thumps a
+    // second), over a low churn. 2 s holds whole cycles of each.
+    let n = frames(sr, 2.0);
+    let mut churn = Biquad::bandpass(260.0, 0.9, sr).then(Biquad::lowpass(500.0, 0.7, sr));
+    let mut body: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let thump = 0.5 + 0.5 * (TAU * 6.0 * t).sin();
+            let lame = 0.85 + 0.15 * (TAU * 2.0 * t).sin();
+            let motor = (TAU * 140.0 * t).sin()
+                + 0.6 * (TAU * 280.0 * t).sin()
+                + 0.3 * (TAU * 420.0 * t).sin();
+            (motor * (0.4 + 0.6 * thump) + 3.0 * thump * churn.process(noise(rng))) * lame
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.05));
+    body
 }
 
 fn breathing(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
