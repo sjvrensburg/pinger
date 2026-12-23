@@ -77,12 +77,11 @@ screen to the debrief using only the fair channel. The automated playtest report
    cancel reason, and two harness gaps (the pilot can override the seed; `hold` stops on every cue).
    **The lead's fourth dive (2026-12-23, `out/fourth-dive`, three dives in sector 0, none cleared)**: fun, but lost
    at the start, no threat from a Listener met at arm's length, and leaving at any time takes the tension out.
-   The first is done on `p6/Q324-briefing-map`: a wireframe map of the sector on the briefing, and Moss keeps to
-   one recorder (Q324). The second on `p6/Q325-first-sector-listener`: the first sector's Listener warns, then
-   bites (Q325 replaces Q322). The third on `p6/Q326-one-life`: one life and one bottle of air for the whole
-   game, and the recorders hold the way out (Q326). Next: the lead flies the three together.
-   Moss's lines are reviewed with the lead on `p6/Q327-moss-says-less`: fewer words, longer pauses (Q327).
-   The story's loose ends are closed on `p6/Q328-story-holds`, with text and one new sentence (Q328).
+   All answered and merged on 2026-12-23: a wireframe map of the sector on the briefing, and Moss keeps to one
+   recorder (Q324); the first sector's Listener warns, then bites (Q325, replaces Q322); one life and one bottle
+   of air for the whole game, and the recorders hold the way out (Q326); Moss's lines with fewer words and longer
+   pauses, voiced and filmed again (Q327); the story's loose ends closed (Q328). The lead flew it once before the
+   merge ("It was fun. We have a game"): all three recorders, out of air shortly before the exit.
 5. The 2026-12-18 tuning list, reordered by what the dives show: ping economy, the sector ramp, the Latcher
    shed. (The cost of a lost dive is decided: Q326.)
 6. **P6-08 gate**, then write phases 7-9 as task files. The story is decided (`docs/design/story-draft.md`):
