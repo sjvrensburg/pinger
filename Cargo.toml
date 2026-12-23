@@ -25,7 +25,12 @@ pinger_fauna = { path = "crates/pinger_fauna" }
 # --- engine (only the `pinger` crate may depend on these) ---
 # No default features: we take 2D + UI and leave out 3D and bevy_audio
 # (audio goes through bevy_seedling / Firewheel, see docs/adr/0007).
-bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "png"] }
+# Bevy's `2d` and `ui` spelled out, without `bevy_gilrs` (no gamepads, Q330) and `webgl2`.
+bevy = { version = "0.20.1", default-features = false, features = [
+    "default_app", "2d_bevy_render", "ui_api", "ui_bevy_render", "bevy_ui_widgets", "scene", "picking", "png",
+    "std", "bevy_winit", "bevy_clipboard", "default_font", "multi_threaded", "x11", "wayland", "custom_cursor",
+    "sysinfo_plugin",
+] }
 # Pinned for later phases; versions checked against bevy 0.20.1 on 2026-12-12.
 bevy_seedling = { version = "0.9.0", default-features = false }
 # bevy_seedling's own Firewheel (same version), only to switch on its state-variable filter node

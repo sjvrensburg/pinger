@@ -14,8 +14,7 @@
 //! ([`KEY_NAMES`]). A value is refused ([`BindError`]) when a name is
 //! unknown, when it names [`RESERVED_KEYS`] (`Escape` pauses), or when a
 //! key is already bound to another action (a **conflict**: nothing
-//! changes; rebind the other action first). Gamepad buttons are fixed
-//! (`docs/controls.md`).
+//! changes; rebind the other action first).
 
 use std::collections::BTreeMap;
 

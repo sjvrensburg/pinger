@@ -14,9 +14,7 @@
 //!    whether it hurt), which the HUD (P2-12) and the agent observation
 //!    (P2-14) read;
 //! 3. presentation, which only draws that entry: a short CRT jolt
-//!    ([`crate::crt::jolt`]) and a gamepad rumble
-//!    ([`crate::haptics`], windowed only: it is a device output, added
-//!    with the device mapping).
+//!    ([`crate::crt::jolt`]).
 //!
 //! # Scrape or damage
 //! Whether an impact hurts is the resources model's rule
@@ -26,7 +24,7 @@
 //! `damage_pct == 0`, a quiet thud (≈ 129 dB) and a small jolt. A head-on ram
 //! at the 3 m/s top speed costs 15 % of the hull.
 //!
-//! The feel of an impact (jolt and rumble) is in [`ImpactTuning`]
+//! The feel of an impact (the jolt) is in [`ImpactTuning`]
 //! (`assets/tuning/impact.ron`).
 
 use bevy::prelude::*;
@@ -71,11 +69,11 @@ impl HullImpact {
     }
 }
 
-/// How an impact feels: the CRT jolt and the gamepad rumble
+/// How an impact feels: the CRT jolt
 /// (`assets/tuning/impact.ron`). Presentation only; the damage is
 /// [`ResourceTuning`](pinger_vessel::ResourceTuning)'s.
 ///
-/// Both scale linearly with the impact speed `v` (m/s into the wall), up to a
+/// It scales linearly with the impact speed `v` (m/s into the wall), up to a
 /// cap: amplitude `min(per_mps · v, max)`, duration `min(per_mps · v, max)`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -91,14 +89,6 @@ pub struct ImpactTuning {
     pub jolt_duration_max_s: f32,
     /// Shake frequency of the jolt, Hz (0 = a single decaying push).
     pub jolt_frequency_hz: f32,
-    /// Rumble strength per m/s of impact speed (motor intensity, 0–1).
-    pub rumble_strength_per_mps: f32,
-    /// Largest rumble strength (0–1).
-    pub rumble_strength_max: f32,
-    /// Rumble duration per m/s of impact speed, seconds.
-    pub rumble_duration_per_mps: f32,
-    /// Longest rumble, seconds.
-    pub rumble_duration_max_s: f32,
 }
 
 impl Default for ImpactTuning {
@@ -109,16 +99,12 @@ impl Default for ImpactTuning {
             jolt_duration_per_mps: 0.12,
             jolt_duration_max_s: 0.45,
             jolt_frequency_hz: 14.0,
-            rumble_strength_per_mps: 0.3,
-            rumble_strength_max: 1.0,
-            rumble_duration_per_mps: 0.1,
-            rumble_duration_max_s: 0.4,
         }
     }
 }
 
 impl ImpactTuning {
-    /// Reject negative or non-finite values and strengths above 1.
+    /// Reject negative or non-finite values.
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
             ("jolt_amplitude_per_mps", self.jolt_amplitude_per_mps),
@@ -126,20 +112,10 @@ impl ImpactTuning {
             ("jolt_duration_per_mps", self.jolt_duration_per_mps),
             ("jolt_duration_max_s", self.jolt_duration_max_s),
             ("jolt_frequency_hz", self.jolt_frequency_hz),
-            ("rumble_strength_per_mps", self.rumble_strength_per_mps),
-            ("rumble_strength_max", self.rumble_strength_max),
-            ("rumble_duration_per_mps", self.rumble_duration_per_mps),
-            ("rumble_duration_max_s", self.rumble_duration_max_s),
         ] {
             if !(v >= 0.0 && v.is_finite()) {
                 return Err(format!("{name} {v} must be finite and >= 0"));
             }
-        }
-        if self.rumble_strength_max > 1.0 {
-            return Err(format!(
-                "rumble_strength_max {} must be <= 1",
-                self.rumble_strength_max
-            ));
         }
         Ok(())
     }
@@ -153,22 +129,6 @@ impl ImpactTuning {
     /// Jolt duration at impact speed `speed` m/s, seconds.
     pub fn jolt_duration(&self, speed: f32) -> f32 {
         scaled(speed, self.jolt_duration_per_mps, self.jolt_duration_max_s)
-    }
-
-    /// The rumble for an impact at `speed` m/s: `(strength 0–1, seconds)`, or
-    /// `None` when it would not be felt.
-    pub fn rumble(&self, speed: f32) -> Option<(f32, f32)> {
-        let strength = scaled(
-            speed,
-            self.rumble_strength_per_mps,
-            self.rumble_strength_max,
-        );
-        let secs = scaled(
-            speed,
-            self.rumble_duration_per_mps,
-            self.rumble_duration_max_s,
-        );
-        (strength > 0.0 && secs > 0.0).then_some((strength, secs))
     }
 }
 
@@ -211,19 +171,10 @@ mod tests {
         assert!(t.jolt_duration(0.86) < t.jolt_duration(3.0));
         assert_eq!(t.jolt_amplitude(1e6), t.jolt_amplitude_max);
         assert_eq!(t.jolt_duration(1e6), t.jolt_duration_max_s);
-        let (s, d) = t.rumble(1.0).expect("felt");
-        assert!((s - 0.3).abs() < 1e-6 && (d - 0.1).abs() < 1e-6);
-        assert_eq!(t.rumble(1e6), Some((1.0, 0.4)));
-        assert_eq!(t.rumble(0.0), None);
-        let off = ImpactTuning {
-            rumble_strength_per_mps: 0.0,
-            ..t
-        };
-        assert_eq!(off.rumble(3.0), None);
     }
 
     #[test]
-    fn rumble_takes_each_impact_once() {
+    fn each_impact_is_taken_once() {
         use crate::perception::{ImpactFeel, ImpactSeverity, ImpactSide};
         let feel = |tick| ImpactFeel {
             tick,
@@ -256,10 +207,6 @@ mod tests {
             },
             ImpactTuning {
                 jolt_frequency_hz: f32::NAN,
-                ..default()
-            },
-            ImpactTuning {
-                rumble_strength_max: 1.5,
                 ..default()
             },
         ] {

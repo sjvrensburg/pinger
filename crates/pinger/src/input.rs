@@ -1,4 +1,4 @@
-//! Human input (P2-08, ADR 0008 R1): keyboard and gamepad →
+//! Human input (P2-08, ADR 0008 R1): keyboard and mouse →
 //! [`PendingCommands`], through `bevy_enhanced_input` (BEI) 0.27. This is the
 //! **only** file that maps BEI actions to commands; the rules read
 //! [`CurrentCommands`](crate::command::CurrentCommands) and never this.
@@ -20,12 +20,12 @@
 //!   The rows come from the screen model ([`screen_model`]). (`F5` for the
 //!   sandbox stays in `sandbox/input.rs`.)
 //! * [`DiveControls`] (in a dive): the pilot's levers and actions below,
-//!   plus [`PauseGame`] (`Esc`, gamepad Start: `Select("pause")`). Inactive
+//!   plus [`PauseGame`] (`Esc`: `Select("pause")`). Inactive
 //!   while a menu is open over the dive.
 //!
 //! Each context entity is spawned on entering its state and despawned (with
 //! its actions and bindings) on leaving it; the dive's is rebuilt when the
-//! [`KeyBindings`] or the stick inversion change. Menu actions and the pause
+//! [`KeyBindings`] change. Menu actions and the pause
 //! need their keys released first (`require_reset`), so the key that opens
 //! a menu does not also act in it.
 //!
@@ -41,39 +41,35 @@
 //! # Dive mapping
 //! Defaults ([`KeyBindings`]; rebindable, P6-04), also in `docs/controls.md`:
 //!
-//! | Action | Keyboard | Gamepad | Command |
-//! |---|---|---|---|
-//! | [`Throttle`] (axis) | `W` / `S`, `↑` / `↓` | left stick Y | `throttle` lever, while held |
-//! | [`Yaw`] (axis) | `D` / `A`, `→` / `←` | left stick X | `yaw` lever, while held (positive = starboard) |
-//! | [`PingTick`] | `1` | West (X) | `PilotAction::Ping { kind: tick }` |
-//! | [`PingSweep`] | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` |
-//! | [`TrimUp`] | `R` | D-pad up | `trim` lever one step toward positive (rise) |
-//! | [`TrimDown`] | `F` | D-pad down | `trim` lever one step toward negative (sink) |
-//! | [`Retrim`] | `T` | right stick click | hold this depth: `trim` lever to neutral, and `PilotAction::Retrim` |
-//! | [`Blow`] | `B` | left bumper | `PilotAction::Blow` |
-//! | [`Flood`] | `V` | right bumper | `PilotAction::Flood` |
-//! | [`SilentRunning`] | `Q` | left stick click | toggles the `silent_running` lever |
-//! | [`ToggleScrubber`] | `Z` | D-pad left | toggles the `scrubber` lever |
-//! | [`ToggleHeater`] | `X` | D-pad right | toggles the `heater` lever |
-//! | [`ToggleThrusters`] | `C` | Select | toggles the `thrusters` lever |
-//! | [`Manipulator`] | `E` | South (A) | `PilotAction::Manipulator` |
-//! | [`CallAir`] | `O` | none | `PilotAction::CallAir` (the bottle of air, Q326) |
-//! | [`ThrowDecoy`] | `G` | right trigger | `PilotAction::Decoy` (a clatter charge, P3-07) |
-//! | [`ScopeRangeSwitch`] | `Tab` | left trigger | `PilotAction::ScopeRange` (the scope's range switch, Q256) |
-//! | [`ToggleBearingRing`] | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
-//! | [`FocusCycle`] | `3` | East (B) | `PilotAction::Focus`: the next view (console, sonar, BTR, fathometer, comms, systems) (Q270) |
-//! | [`FocusSonar`] … [`FocusSystems`] | `4` sonar, `5` BTR, `6` fathometer, `7` comms, `8` systems | none | `PilotAction::Focus` on that instrument; again: back to the console |
-//! | [`FocusConsole`] | `0` | none | `PilotAction::Focus { view: console }` |
-//! | left click | (mouse) | none | on the console: focus the instrument clicked; in a focus view: the tile clicked, or the console from its title plate or the CONSOLE tile |
-//! | [`PauseGame`] | `Esc` (fixed) | Start | in a focus view `Focus { view: console }`; on the console `UiCommand::Select { id: "pause" }` (P6-04) |
+//! | Action | Keyboard | Command |
+//! |---|---|---|
+//! | [`Throttle`] (axis) | `W` / `S`, `↑` / `↓` | `throttle` lever, while held |
+//! | [`Yaw`] (axis) | `D` / `A`, `→` / `←` | `yaw` lever, while held (positive = starboard) |
+//! | [`PingTick`] | `1` | `PilotAction::Ping { kind: tick }` |
+//! | [`PingSweep`] | `2` | `PilotAction::Ping { kind: sweep }` |
+//! | [`TrimUp`] | `R` | `trim` lever one step toward positive (rise) |
+//! | [`TrimDown`] | `F` | `trim` lever one step toward negative (sink) |
+//! | [`Retrim`] | `T` | hold this depth: `trim` lever to neutral, and `PilotAction::Retrim` |
+//! | [`Blow`] | `B` | `PilotAction::Blow` |
+//! | [`Flood`] | `V` | `PilotAction::Flood` |
+//! | [`SilentRunning`] | `Q` | toggles the `silent_running` lever |
+//! | [`ToggleScrubber`] | `Z` | toggles the `scrubber` lever |
+//! | [`ToggleHeater`] | `X` | toggles the `heater` lever |
+//! | [`ToggleThrusters`] | `C` | toggles the `thrusters` lever |
+//! | [`Manipulator`] | `E` | `PilotAction::Manipulator` |
+//! | [`CallAir`] | `O` | `PilotAction::CallAir` (the bottle of air, Q326) |
+//! | [`ThrowDecoy`] | `G` | `PilotAction::Decoy` (a clatter charge, P3-07) |
+//! | [`ScopeRangeSwitch`] | `Tab` | `PilotAction::ScopeRange` (the scope's range switch, Q256) |
+//! | [`ToggleBearingRing`] | `H` | `UiCommand::SetSetting { key: "access.bearing_ring" }`, flipped (P5-06) |
+//! | [`FocusCycle`] | `3` | `PilotAction::Focus`: the next view (console, sonar, BTR, fathometer, comms, systems) (Q270) |
+//! | [`FocusSonar`] … [`FocusSystems`] | `4` sonar, `5` BTR, `6` fathometer, `7` comms, `8` systems | `PilotAction::Focus` on that instrument; again: back to the console |
+//! | [`FocusConsole`] | `0` | `PilotAction::Focus { view: console }` |
+//! | left click | (mouse) | on the console: focus the instrument clicked; in a focus view: the tile clicked, or the console from its title plate or the CONSOLE tile |
+//! | [`PauseGame`] | `Esc` (fixed) | in a focus view `Focus { view: console }`; on the console `UiCommand::Select { id: "pause" }` (P6-04) |
 //!
-//! The axes are spring-loaded: the lever follows the key or stick every
-//! frame and returns to 0 on release. `input.invert_throttle` /
-//! `input.invert_yaw` invert the sticks (not the keys). Buttons act once per press
+//! The axes are spring-loaded: the lever follows the key every frame and
+//! returns to 0 on release. Buttons act once per press
 //! (`Start<A>`). Toggles flip the lever held in [`PendingCommands`].
-//!
-//! # Output
-//! Gamepad rumble is [`crate::haptics`] (P5-07), added beside this plugin.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -289,7 +285,7 @@ pub struct FocusSystems;
 #[action_output(bool)]
 pub struct FocusConsole;
 
-/// Keyboard and gamepad → [`PendingCommands`]. Added by
+/// Keyboard and mouse → [`PendingCommands`]. Added by
 /// [`PingerCorePlugin`](crate::PingerCorePlugin) when
 /// [`human_input_available`]; needs `InputPlugin`, `StatesPlugin`, the
 /// [`AppState`] state and [`PendingCommands`].
@@ -625,21 +621,14 @@ fn spawn_menu_controls(commands: &mut Commands, state: AppState) {
 
 /// The menu actions of context `ctx`.
 fn menu_bindings(commands: &mut Commands, ctx: Entity) {
-    use GamepadButton as G;
     use KeyCode as K;
     let s = Some(needs_reset());
-    button::<MenuControls, MenuUp>(commands, ctx, &[K::ArrowUp, K::KeyW], &[G::DPadUp], s);
-    button::<MenuControls, MenuDown>(commands, ctx, &[K::ArrowDown, K::KeyS], &[G::DPadDown], s);
-    button::<MenuControls, MenuLeft>(commands, ctx, &[K::ArrowLeft, K::KeyA], &[G::DPadLeft], s);
-    button::<MenuControls, MenuRight>(commands, ctx, &[K::ArrowRight, K::KeyD], &[G::DPadRight], s);
-    button::<MenuControls, MenuConfirm>(
-        commands,
-        ctx,
-        &[K::Enter, K::NumpadEnter, K::Space],
-        &[G::Start, G::South],
-        s,
-    );
-    button::<MenuControls, MenuBack>(commands, ctx, &[K::Escape, K::Backspace], &[G::East], s);
+    button::<MenuControls, MenuUp>(commands, ctx, &[K::ArrowUp, K::KeyW], s);
+    button::<MenuControls, MenuDown>(commands, ctx, &[K::ArrowDown, K::KeyS], s);
+    button::<MenuControls, MenuLeft>(commands, ctx, &[K::ArrowLeft, K::KeyA], s);
+    button::<MenuControls, MenuRight>(commands, ctx, &[K::ArrowRight, K::KeyD], s);
+    button::<MenuControls, MenuConfirm>(commands, ctx, &[K::Enter, K::NumpadEnter, K::Space], s);
+    button::<MenuControls, MenuBack>(commands, ctx, &[K::Escape, K::Backspace], s);
 }
 
 /// `Update`: while a menu is open over a dive, a menu context of its own
@@ -886,35 +875,26 @@ fn capture_key(
 fn spawn_dive_controls(
     mut commands: Commands,
     bindings: Option<Res<KeyBindings>>,
-    settings: Option<Res<Settings>>,
     overlay: Option<Res<MenuOverlay>>,
 ) {
     let bindings = bindings.map(|b| b.clone()).unwrap_or_default();
-    let settings = settings.map(|s| *s).unwrap_or_default();
     let active = overlay.is_none_or(|o| !o.is_open());
-    dive_context(&mut commands, &bindings, &settings, active);
+    dive_context(&mut commands, &bindings, active);
 }
 
-/// `Update` (dive): rebuild the pilot's context when the bindings or the
-/// stick inversion changed.
+/// `Update` (dive): rebuild the pilot's context when the bindings changed.
 fn rebuild_dive_controls(
     mut commands: Commands,
     bindings: Res<KeyBindings>,
-    settings: Res<Settings>,
     overlay: Option<Res<MenuOverlay>>,
     contexts: Query<Entity, With<DiveControls>>,
-    mut built: Local<Option<(KeyBindings, bool, bool)>>,
+    mut built: Local<Option<KeyBindings>>,
 ) {
-    let now = (
-        bindings.clone(),
-        settings.invert_throttle,
-        settings.invert_yaw,
-    );
-    if built.as_ref() == Some(&now) {
+    if built.as_ref() == Some(&*bindings) {
         return;
     }
     let first = built.is_none();
-    *built = Some(now);
+    *built = Some(bindings.clone());
     if first && !contexts.is_empty() {
         // `OnEnter(Dive)` just built it from these.
         return;
@@ -923,11 +903,11 @@ fn rebuild_dive_controls(
         commands.entity(e).despawn();
     }
     let active = overlay.is_none_or(|o| !o.is_open());
-    dive_context(&mut commands, &bindings, &settings, active);
+    dive_context(&mut commands, &bindings, active);
 }
 
 /// Spawn the pilot's context (see the [module docs](self)).
-fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, active: bool) {
+fn dive_context(commands: &mut Commands, b: &KeyBindings, active: bool) {
     let ctx = commands
         .spawn((
             Name::new("dive controls"),
@@ -937,48 +917,33 @@ fn dive_context(commands: &mut Commands, b: &KeyBindings, settings: &Settings, a
         ))
         .id();
     let c = commands;
-    axis::<Throttle>(
-        c,
-        ctx,
-        b.keys("throttle_ahead"),
-        b.keys("throttle_astern"),
-        GamepadAxis::LeftStickY,
-        settings.invert_throttle,
-    );
-    axis::<Yaw>(
-        c,
-        ctx,
-        b.keys("yaw_starboard"),
-        b.keys("yaw_port"),
-        GamepadAxis::LeftStickX,
-        settings.invert_yaw,
-    );
-    use GamepadButton as G;
+    axis::<Throttle>(c, ctx, b.keys("throttle_ahead"), b.keys("throttle_astern"));
+    axis::<Yaw>(c, ctx, b.keys("yaw_starboard"), b.keys("yaw_port"));
     let k = |id: &str| b.keys(id);
-    button::<DiveControls, PingTick>(c, ctx, k("ping_tick"), &[G::West], None);
-    button::<DiveControls, PingSweep>(c, ctx, k("ping_sweep"), &[G::North], None);
-    button::<DiveControls, TrimUp>(c, ctx, k("trim_up"), &[G::DPadUp], None);
-    button::<DiveControls, TrimDown>(c, ctx, k("trim_down"), &[G::DPadDown], None);
-    button::<DiveControls, Retrim>(c, ctx, k("retrim"), &[G::RightThumb], None);
-    button::<DiveControls, Blow>(c, ctx, k("blow"), &[G::LeftTrigger], None);
-    button::<DiveControls, Flood>(c, ctx, k("flood"), &[G::RightTrigger], None);
-    button::<DiveControls, SilentRunning>(c, ctx, k("silent_running"), &[G::LeftThumb], None);
-    button::<DiveControls, ToggleScrubber>(c, ctx, k("scrubber"), &[G::DPadLeft], None);
-    button::<DiveControls, ToggleHeater>(c, ctx, k("heater"), &[G::DPadRight], None);
-    button::<DiveControls, ToggleThrusters>(c, ctx, k("thrusters"), &[G::Select], None);
-    button::<DiveControls, Manipulator>(c, ctx, k("manipulator"), &[G::South], None);
-    button::<DiveControls, CallAir>(c, ctx, k("call_air"), &[], None);
-    button::<DiveControls, ThrowDecoy>(c, ctx, k("decoy"), &[G::RightTrigger2], None);
-    button::<DiveControls, ScopeRangeSwitch>(c, ctx, k("scope_range"), &[G::LeftTrigger2], None);
-    button::<DiveControls, ToggleBearingRing>(c, ctx, k("bearing_ring"), &[], None);
-    button::<DiveControls, FocusCycle>(c, ctx, k("focus_cycle"), &[G::East], None);
-    button::<DiveControls, FocusSonar>(c, ctx, k("focus_sonar"), &[], None);
-    button::<DiveControls, FocusBtr>(c, ctx, k("focus_btr"), &[], None);
-    button::<DiveControls, FocusFathometer>(c, ctx, k("focus_fathometer"), &[], None);
-    button::<DiveControls, FocusComms>(c, ctx, k("focus_comms"), &[], None);
-    button::<DiveControls, FocusSystems>(c, ctx, k("focus_systems"), &[], None);
-    button::<DiveControls, FocusConsole>(c, ctx, k("focus_console"), &[], None);
-    button::<DiveControls, PauseGame>(c, ctx, &[KeyCode::Escape], &[G::Start], Some(needs_reset()));
+    button::<DiveControls, PingTick>(c, ctx, k("ping_tick"), None);
+    button::<DiveControls, PingSweep>(c, ctx, k("ping_sweep"), None);
+    button::<DiveControls, TrimUp>(c, ctx, k("trim_up"), None);
+    button::<DiveControls, TrimDown>(c, ctx, k("trim_down"), None);
+    button::<DiveControls, Retrim>(c, ctx, k("retrim"), None);
+    button::<DiveControls, Blow>(c, ctx, k("blow"), None);
+    button::<DiveControls, Flood>(c, ctx, k("flood"), None);
+    button::<DiveControls, SilentRunning>(c, ctx, k("silent_running"), None);
+    button::<DiveControls, ToggleScrubber>(c, ctx, k("scrubber"), None);
+    button::<DiveControls, ToggleHeater>(c, ctx, k("heater"), None);
+    button::<DiveControls, ToggleThrusters>(c, ctx, k("thrusters"), None);
+    button::<DiveControls, Manipulator>(c, ctx, k("manipulator"), None);
+    button::<DiveControls, CallAir>(c, ctx, k("call_air"), None);
+    button::<DiveControls, ThrowDecoy>(c, ctx, k("decoy"), None);
+    button::<DiveControls, ScopeRangeSwitch>(c, ctx, k("scope_range"), None);
+    button::<DiveControls, ToggleBearingRing>(c, ctx, k("bearing_ring"), None);
+    button::<DiveControls, FocusCycle>(c, ctx, k("focus_cycle"), None);
+    button::<DiveControls, FocusSonar>(c, ctx, k("focus_sonar"), None);
+    button::<DiveControls, FocusBtr>(c, ctx, k("focus_btr"), None);
+    button::<DiveControls, FocusFathometer>(c, ctx, k("focus_fathometer"), None);
+    button::<DiveControls, FocusComms>(c, ctx, k("focus_comms"), None);
+    button::<DiveControls, FocusSystems>(c, ctx, k("focus_systems"), None);
+    button::<DiveControls, FocusConsole>(c, ctx, k("focus_console"), None);
+    button::<DiveControls, PauseGame>(c, ctx, &[KeyCode::Escape], Some(needs_reset()));
 }
 
 /// A button action `A` in context `C` bound to `keys` and `buttons`.
@@ -986,7 +951,6 @@ fn button<C: Component, A: InputAction>(
     commands: &mut Commands,
     ctx: Entity,
     keys: &[KeyCode],
-    buttons: &[GamepadButton],
     settings: Option<ActionSettings>,
 ) {
     let mut action = commands.spawn((Action::<A>::new(), ActionOf::<C>::new(ctx)));
@@ -997,21 +961,15 @@ fn button<C: Component, A: InputAction>(
     for &key in keys {
         commands.spawn((Binding::from(key), BindingOf(action)));
     }
-    for &button in buttons {
-        commands.spawn((Binding::from(button), BindingOf(action)));
-    }
 }
 
 /// A 1D axis action `A` in the dive context: `positive` keys give +1,
-/// `negative` keys −1, plus a gamepad axis with a dead zone (`invert`:
-/// negated).
+/// `negative` keys −1.
 fn axis<A: InputAction>(
     commands: &mut Commands,
     ctx: Entity,
     positive: &[KeyCode],
     negative: &[KeyCode],
-    stick: GamepadAxis,
-    invert: bool,
 ) {
     let action = commands
         .spawn((Action::<A>::new(), ActionOf::<DiveControls>::new(ctx)))
@@ -1021,10 +979,6 @@ fn axis<A: InputAction>(
     }
     for &key in negative {
         commands.spawn((Binding::from(key), Negate::all(), BindingOf(action)));
-    }
-    let mut stick = commands.spawn((Binding::from(stick), DeadZone::default(), BindingOf(action)));
-    if invert {
-        stick.insert(Negate::all());
     }
 }
 

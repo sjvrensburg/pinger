@@ -29,11 +29,8 @@
 //!   or a replay export): the cockpit console (Q270), its readouts drawn
 //!   from [`perception::HudState`].
 //!
-//! * [`input`]: keyboard and gamepad → commands (`bevy_enhanced_input`,
+//! * [`input`]: keyboard and mouse → commands (`bevy_enhanced_input`,
 //!   P2-08), only where a human can press keys.
-//!
-//! * [`haptics::HapticsPlugin`] (with the human input only): gamepad rumble
-//!   on impacts, blows and the Listener's heard presence (P5-07).
 //!
 //! * [`fathometer::FathometerRenderPlugin`] (part of the presentation
 //!   plugin): draws the fathometer strip from
@@ -83,7 +80,6 @@ pub mod emission;
 pub mod fathometer;
 pub mod flow;
 pub mod guidance;
-pub mod haptics;
 pub mod hud;
 pub mod input;
 pub mod palette;

@@ -248,7 +248,7 @@ mod tests {
         let settings = Settings {
             bearing_ring: true,
             flicker: 0.25,
-            invert_yaw: true,
+            crt_static: 0.5,
             audio: AudioSettings {
                 hydrophone_db: -9.0,
                 ..AudioSettings::default()
@@ -275,6 +275,14 @@ mod tests {
         let (s, b, _) = load(&path).expect("read").expect("present");
         assert_eq!(s.flicker, 1.0, "never above the shipped flicker");
         assert_eq!(b, KeyBindings::default());
+        // A file from before Q330 still has the gamepad's settings.
+        std::fs::write(
+            &path,
+            "(settings: (haptics: false, invert_yaw: true, flicker: 0.5))",
+        )
+        .expect("write");
+        let (s, _, _) = load(&path).expect("read").expect("present");
+        assert_eq!(s.flicker, 0.5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

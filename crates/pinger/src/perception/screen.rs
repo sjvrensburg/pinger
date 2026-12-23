@@ -20,7 +20,7 @@
 //! |---|---|---|---|---|
 //! | `paused` | `PAUSED` | the clock is held | `resume`, `settings`, `abandon_dive`, `quit_to_title` | the [`Settings`] |
 //! | `settings` | `SETTINGS` | why the last change was refused, if it was | `back`, `controls`, `credits`, `reset_settings` | the [`Settings`] |
-//! | `controls` | `CONTROLS` | the capture prompt or refusal; gamepad note | `back`, `reset_controls` | the [`KeyBindings`] (`Key` range) |
+//! | `controls` | `CONTROLS` | the capture prompt or refusal | `back`, `reset_controls` | the [`KeyBindings`] (`Key` range) |
 //! | `credits` | `credits.ron` `title` | `credits.ron` `lines` | `back` | the [`Settings`] |
 //! | `recorder` (Q321, from the debrief after the last sector) | `debrief.ron` `ending_title` | `ending_lines`, the take's transcript, while it plays | `back` | the [`Settings`] |
 //!
@@ -363,7 +363,7 @@ fn menu_screen(world: &World, menu: Menu, text: &GameText) -> UiScreen {
                     (None, Some(s)) => s,
                     (None, None) => "CHOOSE AN ACTION, THEN PRESS ITS NEW KEY.".into(),
                 },
-                "GAMEPAD BUTTONS ARE FIXED. ESC ALWAYS PAUSES.".into(),
+                "ESC ALWAYS PAUSES.".into(),
             ];
             screen.items = vec![
                 UiItem::new(MENU_BACK_ID, "BACK"),

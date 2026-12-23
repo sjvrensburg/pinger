@@ -21,7 +21,7 @@ use crate::sim::SimTick;
 /// Who fills the command stream.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommandSource {
-    /// Keyboard/gamepad through `input.rs` (P2-08). Default in windowed mode.
+    /// Keyboard and mouse through `input.rs` (P2-08). Default in windowed mode.
     Human,
     /// An agent session or bot (P2-14). Default in headless modes.
     Agent,

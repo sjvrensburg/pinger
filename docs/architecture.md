@@ -189,9 +189,9 @@ P6-07 measured whole dives on the dev box (`docs/perf.md`, `scripts/perf-dive.sh
 
 - Toolchain pinned in `rust-toolchain.toml` (1.99.1, plus the `x86_64-pc-windows-gnu` target).
 - Linker: rust-lld is the default on x86_64 Linux, so nothing to configure.
-- Linux system packages (Fedora): `alsa-lib-devel systemd-devel libxkbcommon-devel
+- Linux system packages (Fedora): `alsa-lib-devel libxkbcommon-devel
   wayland-devel vulkan-loader-devel` (all present on the dev box).
-  Debian/Ubuntu: `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev`.
+  Debian/Ubuntu: `libasound2-dev libxkbcommon-dev libwayland-dev`.
 - `cargo dev`: run with dynamic linking, asset hot-reload and frame diagnostics.
 - `cargo lint`, `scripts/check.sh [--quick]`, `cargo trenchgen --seed N`.
 - `BEVY_ASSET_ROOT` is set in `.cargo/config.toml`, so every crate uses the

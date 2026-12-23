@@ -43,7 +43,7 @@ scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, 
   time, and no `HashMap` iteration order in generated content.
 - **Shaders:** plain, self-contained `.wgsl` in `assets/shaders/` (no `#import`). Each Rust struct shared with
   WGSL is `#[repr(C)]` + `Pod`, with a layout test. The CPU reference in `pinger_acoustics` is canonical, and the GPU must match it.
-- **Agent parity (ADR 0008).** The rules read only `PilotCommand`/`UiCommand` (never keyboard or gamepad state).
+- **Agent parity (ADR 0008).** The rules read only `PilotCommand`/`UiCommand` (never keyboard or mouse state).
   Everything the player can perceive is produced as data in `perception`, and renderers/audio only draw it.
   Gameplay runs in `FixedUpdate` (including the wave clock) and must be deterministic for a given seed and
   command log. Fair observations never leak hidden state, and oracle data is a separate type. Every

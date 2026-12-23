@@ -1,15 +1,11 @@
 # Controls
 
-Default keyboard and gamepad bindings (P2-08). Every control only produces
+Default keyboard and mouse bindings (P2-08; gamepad support was removed in Q330). Every control only produces
 commands (`PilotCommand` / `UiCommand`, ADR 0008 R1), so an agent can do
 everything listed here through the protocol; the "Command" column says how.
 The bindings live in `crates/pinger/src/input.rs` (`bevy_enhanced_input`
 0.27). The dive's keyboard keys can be rebound on the CONTROLS menu (P6-04,
-below); gamepad buttons are fixed.
-
-Gamepad names follow Bevy: South/East/West/North are the face buttons
-(A/B/X/Y on an Xbox pad, ✕/○/□/△ on a PlayStation pad), the bumpers are
-LB/RB (L1/R1).
+below).
 
 ## Menu screens (title, briefing, extraction, debrief, and the menus)
 
@@ -17,13 +13,13 @@ Every menu screen is a list of items with stable ids (P6-01; the screen
 model is `Observation.ui`). The keys move a highlight over the items and
 select the highlighted one; agents select by id.
 
-| Action | Keyboard | Gamepad | Command |
-|---|---|---|---|
-| Highlight the previous / next item | `↑` / `↓` (or `W` / `S`) | D-pad up / down | none (the highlight is presentation) |
-| Select the highlighted item | `Enter` (or `Space`) | Start, South (A) | `UiCommand::Select { id }` of that item |
-| Settings and controls menus: change the highlighted setting | `←` / `→` (or `A` / `D`); `Enter` flips a toggle | D-pad left / right | `UiCommand::SetSetting { key, value }` |
-| Back | `Esc` (or `Backspace`) | East (B) | `UiCommand::Back` |
-| Wave/phosphor sandbox (developer scene, title only) | `F5` | none | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
+| Action | Keyboard | Command |
+|---|---|---|
+| Highlight the previous / next item | `↑` / `↓` (or `W` / `S`) | none (the highlight is presentation) |
+| Select the highlighted item | `Enter` (or `Space`) | `UiCommand::Select { id }` of that item |
+| Settings and controls menus: change the highlighted setting | `←` / `→` (or `A` / `D`); `Enter` flips a toggle | `UiCommand::SetSetting { key, value }` |
+| Back | `Esc` (or `Backspace`) | `UiCommand::Back` |
+| Wave/phosphor sandbox (developer scene, title only) | `F5` | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
 
 `UiCommand::Advance` selects a screen's first item. The items:
 
@@ -34,14 +30,14 @@ select the highlighted one; agents select by id.
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
 | Debrief | `title`, `new_dive` (a fresh briefing; there are no saves) | the title |
-| Paused (`Esc` / Start in a dive) | `resume`, `settings`, `abandon_dive` (to the debrief), `quit_to_title` | resume |
+| Paused (`Esc` in a dive) | `resume`, `settings`, `abandon_dive` (to the debrief), `quit_to_title` | resume |
 | Settings | `back`, `controls`, `credits`, `reset_settings` (every setting to its default); then the settings | back |
 | Controls | `back`, `reset_controls` (every key to its default); then the dive's key bindings | back |
 | Credits | `back` (the credits and third-party notices, `assets/text/credits.ron`) | back |
 
 ## Pause and the menus (P6-04)
 
-`Esc` (gamepad Start) in a dive opens the pause menu (`UiCommand::Select {
+`Esc` in a dive opens the pause menu (`UiCommand::Select {
 id: "pause" }`). While the pause, settings, controls or credits menu is open
 **the game is frozen**: no tick runs, so nothing moves, nothing is heard
 coming and no timer runs (open question Q150). Sounds already playing go on.
@@ -77,9 +73,6 @@ SINGLE DIVE is one dive outside the campaign (the test sector by default).
 | `video.crt_effects` | 0 … 1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise, down from the shipped look |
 | `video.flicker` | 0 … 1 | 1 | the CRT's brightness flicker (at most 3 %), down to none |
 | `video.static` | 0 … 1 | 1 | the static of thermocline crossings and of the death sequence |
-| `haptics.enabled` | on / off | on | gamepad rumble |
-| `haptics.intensity` | 0 … 1 | 1 | rumble strength |
-| `input.invert_throttle`, `input.invert_yaw` | on / off | off | invert the gamepad's left stick (not the keys) |
 
 **Photosensitivity:** the video settings only ever reduce effects; no
 setting can make the screen flicker or flash more than the shipped look.
@@ -103,38 +96,38 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 
 ## Dive
 
-| Action | Keyboard | Gamepad | Command |
-|---|---|---|---|
-| Throttle ahead / astern | `W` / `S` (or `↑` / `↓`) | left stick up / down | `throttle` lever |
-| Turn to starboard / port | `D` / `A` (or `→` / `←`) | left stick right / left | `yaw` lever (positive = clockwise) |
-| Tick ping | `1` | West (X) | `PilotAction::Ping { kind: tick }` |
-| Sweep ping (forward cone) | `2` | North (Y) | `PilotAction::Ping { kind: sweep }` (`aim_deg` only from agents for now) |
-| Trim up (toward positive: rise) | `R` | D-pad up | `trim` lever, one notch |
-| Trim down (toward negative: sink) | `F` | D-pad down | `trim` lever, one notch |
-| Hold this depth (trim to neutral, re-trim here) | `T` | right stick click | `trim` lever to neutral + `PilotAction::Retrim` |
-| Blow ballast (rise fast, loud) | `B` | left bumper | `PilotAction::Blow` |
-| Flood ballast (sink fast, loud) | `V` | right bumper | `PilotAction::Flood` |
-| Silent running on/off | `Q` | left stick click | `silent_running` lever |
-| CO2 scrubber on/off | `Z` | D-pad left | `scrubber` lever |
-| Heater on/off | `X` | D-pad right | `heater` lever |
-| Thrusters on/off | `C` | Select | `thrusters` lever |
-| Manipulator arm (recover a recorder) | `E` | South (A) | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
-| Call for air: the one bottle, by drone (Q326) | `O` | none | `PilotAction::CallAir` (once per campaign, oxygen below 75 %, with a link) |
-| Throw a clatter charge (decoy) | `G` | right trigger | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
-| Scope range: long / close | `Tab` | left trigger | `PilotAction::ScopeRange` |
-| Bearing ring on/off (accessibility) | `H` | none | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
-| Next console view (console, sonar, BTR, fathometer, comms, life support) | `3` | East (B) | `PilotAction::Focus { view }` (Q270) |
-| Sonar / BTR / fathometer / comms / life support large (again: the console) | `4` / `5` / `6` / `7` / `8` | none | `PilotAction::Focus { view }` |
-| The whole console | `0` | none | `PilotAction::Focus { view: console }` |
-| Focus an instrument (console); switch to a tile, or back from the title plate or the CONSOLE tile (focus view) | left click | none | `PilotAction::Focus { view }` |
-| Back to the console (in a focus view); pause menu (on the console) | `Esc` (not rebindable) | Start (pause only) | `PilotAction::Focus { view: console }`; `UiCommand::Select { id: "pause" }` |
+| Action | Keyboard | Command |
+|---|---|---|
+| Throttle ahead / astern | `W` / `S` (or `↑` / `↓`) | `throttle` lever |
+| Turn to starboard / port | `D` / `A` (or `→` / `←`) | `yaw` lever (positive = clockwise) |
+| Tick ping | `1` | `PilotAction::Ping { kind: tick }` |
+| Sweep ping (forward cone) | `2` | `PilotAction::Ping { kind: sweep }` (`aim_deg` only from agents for now) |
+| Trim up (toward positive: rise) | `R` | `trim` lever, one notch |
+| Trim down (toward negative: sink) | `F` | `trim` lever, one notch |
+| Hold this depth (trim to neutral, re-trim here) | `T` | `trim` lever to neutral + `PilotAction::Retrim` |
+| Blow ballast (rise fast, loud) | `B` | `PilotAction::Blow` |
+| Flood ballast (sink fast, loud) | `V` | `PilotAction::Flood` |
+| Silent running on/off | `Q` | `silent_running` lever |
+| CO2 scrubber on/off | `Z` | `scrubber` lever |
+| Heater on/off | `X` | `heater` lever |
+| Thrusters on/off | `C` | `thrusters` lever |
+| Manipulator arm (recover a recorder) | `E` | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
+| Call for air: the one bottle, by drone (Q326) | `O` | `PilotAction::CallAir` (once per campaign, oxygen below 75 %, with a link) |
+| Throw a clatter charge (decoy) | `G` | `PilotAction::Decoy` (3 per dive; thrown along the heading, it sinks, lands and clicks for ~10 s) |
+| Scope range: long / close | `Tab` | `PilotAction::ScopeRange` |
+| Bearing ring on/off (accessibility) | `H` | `UiCommand::SetSetting { key: "access.bearing_ring", value: true / false }` (off by default) |
+| Next console view (console, sonar, BTR, fathometer, comms, life support) | `3` | `PilotAction::Focus { view }` (Q270) |
+| Sonar / BTR / fathometer / comms / life support large (again: the console) | `4` / `5` / `6` / `7` / `8` | `PilotAction::Focus { view }` |
+| The whole console | `0` | `PilotAction::Focus { view: console }` |
+| Focus an instrument (console); switch to a tile, or back from the title plate or the CONSOLE tile (focus view) | left click | `PilotAction::Focus { view }` |
+| Back to the console (in a focus view); pause menu (on the console) | `Esc` (not rebindable) | `PilotAction::Focus { view: console }`; `UiCommand::Select { id: "pause" }` |
 
 The keys above are the defaults; the CONTROLS menu rebinds them.
 
 Notes:
 
 * **Throttle and yaw are spring-loaded** for humans: the lever follows the key
-  or stick and returns to 0 when released. Agents hold any lever value for as
+  and returns to 0 when released. Agents hold any lever value for as
   long as they like.
 * **Trim** has three notches: positive, neutral, negative. Moving the lever
   re-calibrates "neutral" at the current depth; the `Retrim` action does that without
@@ -244,13 +237,6 @@ Notes:
   trace that drifts across is passing or circling, and your own noise hides
   quiet sounds from it as it does from your ears. Tunables in
   `assets/tuning/waterfall.ron`.
-* **Rumble** (P5-07): a gamepad rumbles on hull impacts (a ram low and
-  heavy, a scrape light and high), on a ballast blow, and with a slow low
-  pulse while the Listener's presence is heard, stronger and quicker the
-  louder it is heard (its heard level, never its true distance). Settings:
-  `haptics.enabled` (on by default) and `haptics.intensity` (0–1, default
-  1), through `UiCommand::SetSetting` or the SETTINGS menu. Tunables in `assets/tuning/haptics.ron`. Only in the windowed
-  game, and only with a pad connected.
 * **System knocks** (Q286): a hard hull impact (1.5 m/s or more into the
   wall) knocks out one system for a while, depending on where the hull
   hit: the sonar in the bow (no pings fire), the thrusters in the stern

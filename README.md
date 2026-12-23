@@ -14,7 +14,7 @@ A 2.5D top-down sonar horror / stealth exploration game, in Rust with Bevy 0.20.
 
 ## Quick start
 ```bash
-# Fedora: sudo dnf install alsa-lib-devel systemd-devel libxkbcommon-devel wayland-devel vulkan-loader-devel
+# Fedora: sudo dnf install alsa-lib-devel libxkbcommon-devel wayland-devel vulkan-loader-devel
 cargo dev              # run with hot reload + diagnostics
 scripts/check.sh       # format, lint, test
 ```

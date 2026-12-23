@@ -1,5 +1,5 @@
-//! P2-08: human input → commands (`bevy_enhanced_input`). Keys, gamepad
-//! buttons and sticks, and BEI `ActionMock`s on the dive actions must land in
+//! P2-08: human input → commands (`bevy_enhanced_input`). Keys and
+//! BEI `ActionMock`s on the dive actions must land in
 //! `PendingCommands` as the documented `PilotCommand` (docs/controls.md).
 
 use bevy::input::InputPlugin;
@@ -206,45 +206,6 @@ fn keys_map_to_pilot_commands() {
     assert_eq!(take_actions(&mut app), [sweep()]);
 }
 
-#[test]
-fn gamepad_maps_to_pilot_commands() {
-    let mut app = app();
-    go(&mut app, AppState::Dive);
-    let pad = app.world_mut().spawn(Gamepad::default()).id();
-    app.update();
-    let press = |app: &mut App, b: GamepadButton, down: bool| {
-        let mut e = app.world_mut().entity_mut(pad);
-        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
-        // BEI reads a button's analog value; the digital state is what Bevy keeps.
-        if down {
-            g.digital_mut().press(b);
-            g.analog_mut().set(b, 1.0);
-        } else {
-            g.digital_mut().release(b);
-            g.analog_mut().set(b, 0.0);
-        }
-        app.update();
-    };
-    press(&mut app, GamepadButton::North, true);
-    press(&mut app, GamepadButton::North, false);
-    assert_eq!(take_actions(&mut app), [sweep()]);
-    press(&mut app, GamepadButton::DPadDown, true);
-    press(&mut app, GamepadButton::DPadDown, false);
-    assert_eq!(levers(&app).trim, TrimSetting::Negative);
-
-    // The left stick: Y is the throttle, X the yaw (past the dead zone).
-    {
-        let mut e = app.world_mut().entity_mut(pad);
-        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
-        g.analog_mut().set(GamepadAxis::LeftStickY, 1.0);
-        g.analog_mut().set(GamepadAxis::LeftStickX, -1.0);
-    }
-    app.update();
-    let l = levers(&app);
-    assert!(l.throttle > 0.9, "{}", l.throttle);
-    assert!(l.yaw < -0.9, "{}", l.yaw);
-}
-
 /// The entity of action `A`.
 fn action<A: InputAction>(app: &mut App) -> Entity {
     let mut q = app.world_mut().query_filtered::<Entity, With<Action<A>>>();
@@ -301,75 +262,6 @@ fn dive_controls_exist_only_in_a_dive() {
     go(&mut app, AppState::Title);
     assert_eq!(q.iter(app.world()).count(), 0);
     assert!(tap(&mut app, KeyCode::Digit2).is_empty());
-}
-
-#[test]
-fn a_felt_impact_rumbles_each_gamepad_once() {
-    use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
-    use pinger::perception::{ImpactFeel, ImpactObservation, ImpactSeverity, ImpactSide};
-    use pinger::tuning::Tuned;
-    use pinger::vessel::ImpactTuning;
-
-    use pinger::haptics::{HapticsPlugin, HapticsTuning};
-
-    #[derive(Resource, Default)]
-    struct Rumbles(Vec<GamepadRumbleRequest>);
-    // `app()` plus the haptics the windowed game adds beside the input (P5-07).
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
-        .init_resource::<PendingCommands>()
-        .init_state::<AppState>()
-        .init_resource::<pinger::sim::SimTick>()
-        .init_resource::<pinger::settings::Settings>()
-        .init_resource::<ImpactObservation>()
-        .insert_resource(Tuned(ImpactTuning::default()))
-        .insert_resource(Tuned(HapticsTuning::default()))
-        .init_resource::<Rumbles>()
-        .add_plugins((HumanInputPlugin, HapticsPlugin))
-        .add_systems(
-            Last,
-            |mut r: MessageReader<GamepadRumbleRequest>, mut out: ResMut<Rumbles>| {
-                out.0.extend(r.read().cloned());
-            },
-        );
-    prepare_manual(&mut app);
-    go(&mut app, AppState::Dive);
-    let pad = app.world_mut().spawn(Gamepad::default()).id();
-    app.update();
-    assert!(app.world().resource::<Rumbles>().0.is_empty());
-
-    app.world_mut()
-        .resource_mut::<ImpactObservation>()
-        .feel(ImpactFeel {
-            tick: 10,
-            speed_mps: 3.0,
-            severity: ImpactSeverity::Damaging,
-            side: ImpactSide::Bow,
-        });
-    app.update();
-    app.update();
-    let rumbles = &app.world().resource::<Rumbles>().0;
-    let (strength, secs) = ImpactTuning::default().rumble(3.0).expect("felt");
-    assert_eq!(rumbles.len(), 1, "once per impact");
-    match rumbles[0] {
-        GamepadRumbleRequest::Add {
-            gamepad,
-            intensity,
-            duration,
-        } => {
-            assert_eq!(gamepad, pad);
-            assert_eq!(
-                intensity,
-                // A damaging hit: the strong motor, a little of the weak one.
-                GamepadRumbleIntensity {
-                    strong_motor: strength,
-                    weak_motor: strength * HapticsTuning::default().impact_weak_share,
-                }
-            );
-            assert_eq!(duration, std::time::Duration::from_secs_f32(secs));
-        }
-        GamepadRumbleRequest::Stop { .. } => panic!("a stop request"),
-    }
 }
 
 /// `app()` plus the menus (P6-04), as the windowed game has them.
@@ -525,35 +417,6 @@ fn esc_pauses_and_the_menu_keys_drive_the_menus() {
     };
     assert_eq!(tap(&mut app, KeyCode::KeyI), [tick]);
     assert!(tap(&mut app, KeyCode::Digit1).is_empty());
-}
-
-/// P6-04: `input.invert_throttle` inverts the stick, not the keys.
-#[test]
-fn inverted_sticks_follow_the_setting() {
-    let mut app = app_with_menus();
-    go(&mut app, AppState::Dive);
-    let pad = app.world_mut().spawn(Gamepad::default()).id();
-    app.update();
-    app.world_mut()
-        .resource_mut::<pinger::settings::Settings>()
-        .invert_throttle = true;
-    app.update();
-    app.update();
-    {
-        let mut e = app.world_mut().entity_mut(pad);
-        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
-        g.analog_mut().set(GamepadAxis::LeftStickY, 1.0);
-    }
-    app.update();
-    assert!(levers(&app).throttle < -0.9, "{}", levers(&app).throttle);
-    {
-        let mut e = app.world_mut().entity_mut(pad);
-        let mut g = e.get_mut::<Gamepad>().expect("gamepad");
-        g.analog_mut().set(GamepadAxis::LeftStickY, 0.0);
-    }
-    keys(&mut app).press(KeyCode::KeyW);
-    app.update();
-    assert_eq!(levers(&app).throttle, 1.0, "keys are not inverted");
 }
 
 /// Q324: LEFT/RIGHT held on the briefing turn the map. That is how the

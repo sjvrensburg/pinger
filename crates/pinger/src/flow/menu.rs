@@ -31,7 +31,7 @@
 //! # Screens and commands
 //! | Menu | Opened by | Items | `Back` |
 //! |---|---|---|---|
-//! | `paused` | `Select("pause")` in a dive that has not ended (Esc, gamepad Start) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | resumes |
+//! | `paused` | `Select("pause")` in a dive that has not ended (Esc) | `resume`, `settings`, `abandon_dive`, `quit_to_title` | resumes |
 //! | `settings` | `Select("settings")` on the title or the pause menu | `back`, `controls`, `credits`, `reset_settings` | back |
 //! | `controls` | `Select("controls")` on the settings | `back`, `reset_controls` | back |
 //! | `credits` | `Select("credits")` on the title or the settings | `back` | back |

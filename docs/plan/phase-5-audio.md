@@ -15,7 +15,7 @@ corresponds to a `HeardCue` in the agent observation, and vice versa, so agents 
 | P5-04 | Thermocline crossing effect (audio + CRT static) | P5-03, P1-07 | F | done (4615d9a) |
 | P5-05 | Creature signatures + signature sheet | P5-03, P3-05, P3-06 | F | done (641d756) |
 | P5-06 | Accessibility bearing ring (reduced precision) | P3-01, P2-12 | F | done (7bca61e) |
-| P5-07 | Haptics (gamepad rumble) | P2-13 | F | done (4615d9a) |
+| P5-07 | Haptics (gamepad rumble) | P2-13 | F | done (4615d9a), removed with the gamepad (Q330) |
 | P5-08 | Audio scheduling tests | P5-03 | F | done (d0b04cf) |
 | P5-09 | Asset licence ledger + placeholder sound pass | P5-01 | F | done (6a65335) |
 | P5-10 | Audio/perception parity test | P5-03, P3-10 | G | done (d0b04cf) |

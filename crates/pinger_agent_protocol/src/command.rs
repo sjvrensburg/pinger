@@ -122,7 +122,7 @@ impl ConsoleView {
         ConsoleView::Systems,
     ];
 
-    /// The view after this one (the gamepad's cycle), back to the console
+    /// The view after this one (the cycle key), back to the console
     /// after the last.
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|v| *v == self).unwrap_or(0);

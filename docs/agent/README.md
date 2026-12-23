@@ -588,8 +588,7 @@ the first sector of the first and every other campaign, Q327).
 The passive sonar's bearing-time record (Q254, always on in a dive) is another drawing of the same `heard` cues:
 it shows in `screenshot` frames only and adds nothing to the observation.
 `video.static` (P5-04, number 0–1, default 1) scales the CRT static burst of a thermocline crossing (0 = none;
-it shows only in `screenshot` frames). `haptics.enabled` (P5-07, bool, default on) and `haptics.intensity`
-(number 0–1, default 1) switch and scale a human's gamepad rumble; they change nothing an agent observes.
+it shows only in `screenshot` frames).
 
 Moss's voice (2026-12-18): besides the leg calls, Moss says short voiced lines when something the pilot perceives
 happens, and each one raises a `moss_said` event `{line, text}` on the tick it starts: the same words the comms

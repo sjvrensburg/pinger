@@ -2,7 +2,7 @@
 //! instrument large ([`ConsoleFocus`]).
 //!
 //! A presentation choice the player makes with `PilotAction::Focus` (a key,
-//! the gamepad's cycle or a click on an instrument). It is a command, not
+//! the cycle key or a click on an instrument). It is a command, not
 //! hidden presentation state (ADR 0008): latched, recorded and replayed, so
 //! a replay or an exported video shows what the player was looking at, and
 //! offline analysis can count which instrument players watch. It changes nothing

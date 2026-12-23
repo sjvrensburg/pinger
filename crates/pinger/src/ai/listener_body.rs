@@ -207,7 +207,7 @@ pub struct ListenerBodyTuning {
     pub contact_damage_pct: f32,
     /// Seconds after a contact before the same body can hit again.
     pub contact_cooldown_s: f32,
-    /// A contact is felt (jolt, rumble, `ImpactObservation`) and heard (the
+    /// A contact is felt (jolt, `ImpactObservation`) and heard (the
     /// impact thud) like a ram at this speed, m/s.
     pub contact_feel_speed_mps: f32,
     /// How the small creatures show on the scope (Q253).

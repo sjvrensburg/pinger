@@ -172,10 +172,6 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
         "video.crt_effects",
         "video.flicker",
         "video.static",
-        "haptics.enabled",
-        "haptics.intensity",
-        "input.invert_throttle",
-        "input.invert_yaw",
     ] {
         assert!(keys.contains(&k), "{k} missing from {keys:?}");
     }
@@ -189,8 +185,8 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
     assert_eq!(setting(&o, "video.flicker"), SettingValue::Number(0.5));
     let o = set(&mut s, "audio.hull", SettingValue::Number(-12.0));
     assert_eq!(setting(&o, "audio.hull"), SettingValue::Number(-12.0));
-    let o = set(&mut s, "input.invert_yaw", SettingValue::Text("on".into()));
-    assert_eq!(setting(&o, "input.invert_yaw"), SettingValue::Bool(true));
+    let o = set(&mut s, "video.static", SettingValue::Text("off".into()));
+    assert_eq!(setting(&o, "video.static"), SettingValue::Number(0.0));
     // Above the shipped flicker is clamped to it (photosensitivity).
     let o = set(&mut s, "video.flicker", SettingValue::Number(3.0));
     assert_eq!(setting(&o, "video.flicker"), SettingValue::Number(1.0));
@@ -284,7 +280,7 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
         latched.ui
     );
     let settings = *s.world().resource::<Settings>();
-    assert!(settings.bearing_ring && settings.invert_yaw);
+    assert!(settings.bearing_ring && settings.crt_static == 0.0);
     assert_eq!(settings.audio.hull_db, -12.0);
     assert_eq!(settings.flicker, 1.0);
 
@@ -635,12 +631,12 @@ fn settings_files_load_with_dash_dash_settings_and_save_on_change() {
         .insert_resource(SettingsStore { path: out.clone() });
     app.update();
     assert!(!out.exists(), "nothing changed, nothing written");
-    app.world_mut().resource_mut::<Settings>().invert_throttle = true;
+    app.world_mut().resource_mut::<Settings>().bearing_ring = true;
     app.update();
     let (s, b, _) = pinger::settings::store::load(&out)
         .expect("read")
         .expect("written");
-    assert!(s.invert_throttle);
+    assert!(s.bearing_ring);
     assert_eq!(b, KeyBindings::default());
     let _ = save_on_change;
     let _ = std::fs::remove_dir_all(&dir);

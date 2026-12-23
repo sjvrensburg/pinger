@@ -66,10 +66,7 @@ impl Plugin for PingerCorePlugin {
         )
         .add_systems(Update, finish_boot.run_if(in_state(AppState::Boot)));
         if crate::input::human_input_available(app) {
-            app.add_plugins((
-                crate::input::HumanInputPlugin,
-                crate::haptics::HapticsPlugin,
-            ));
+            app.add_plugins(crate::input::HumanInputPlugin);
         }
     }
 }

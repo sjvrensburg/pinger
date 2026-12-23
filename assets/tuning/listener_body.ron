@@ -24,7 +24,7 @@
     // hit again for the cooldown. 33 % and 8 s: Q222, user decision 2026-12-14.
     contact_damage_pct: 33.0,
     contact_cooldown_s: 8.0,
-    // A contact feels (jolt, rumble) and sounds (the thud) like a ram at this speed.
+    // A contact feels (jolt) and sounds (the thud) like a ram at this speed.
     contact_feel_speed_mps: 4.0,
     // How the small creatures show on the scope (Q253): body cells in the wave
     // window, outlined where a ping's front passes (never between pings).

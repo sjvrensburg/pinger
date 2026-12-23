@@ -12,7 +12,7 @@
 //!   saw them. The game is built by [`build_app`] as usual and fed the
 //!   recorded command log through [`ReplayFeed`](crate::command::ReplayFeed)
 //!   (`CommandSource::Replay`): the rules see only the replayed commands, and
-//!   a replay app never reads keyboard or gamepad into the command stream
+//!   a replay app never reads the keyboard into the command stream
 //!   ([`ReplayRun`] keeps the human input plugin out) nor hot-reloads tunables
 //!   (the header's tunables are in force). The seed, tunables and channel come
 //!   from the header; the dive or sandbox is entered by the recorded

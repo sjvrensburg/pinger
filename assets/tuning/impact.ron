@@ -1,6 +1,6 @@
-// How a hull impact feels (pinger::vessel::ImpactTuning, P2-13): the CRT jolt and the gamepad
-// rumble. Presentation only; the hull damage is resources.ron's (`impact_threshold_mps` 0.5,
-// `impact_damage_pct_per_mps2` 2.0). Both scale with the impact speed `v` (m/s into the wall),
+// How a hull impact feels (pinger::vessel::ImpactTuning, P2-13): the CRT jolt.
+// Presentation only; the hull damage is resources.ron's (`impact_threshold_mps` 0.5,
+// `impact_damage_pct_per_mps2` 2.0). It scales with the impact speed `v` (m/s into the wall),
 // capped: `min(per_mps · v, max)`. Crawl ≈ 0.86 m/s (a scrape, no damage), full speed 3 m/s
 // (a ram, about 17.5 % hull).
 // Hot-reloads under `cargo dev`.
@@ -15,12 +15,4 @@
     jolt_duration_max_s: 0.45,
     // Shake frequency of the jolt, Hz (0 = one decaying push).
     jolt_frequency_hz: 14.0,
-    // Gamepad rumble strength per m/s (motor intensity 0–1). 0 turns the rumble off.
-    rumble_strength_per_mps: 0.3,
-    // Largest rumble strength (0–1).
-    rumble_strength_max: 1.0,
-    // Rumble duration per m/s, s.
-    rumble_duration_per_mps: 0.1,
-    // Longest rumble, s.
-    rumble_duration_max_s: 0.4,
 )

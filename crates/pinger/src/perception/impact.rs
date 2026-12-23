@@ -10,7 +10,7 @@
 //!
 //! Updated in `FixedUpdate` right after the vessel step
 //! ([`PerceptionSystems::Impact`](super::PerceptionSystems::Impact)); reset on
-//! entering a dive. The CRT jolt and the rumble draw from it; the HUD (P2-12)
+//! entering a dive. The CRT jolt draws from it; the HUD (P2-12)
 //! and the agent observation (P2-14) include it.
 
 use bevy::prelude::*;

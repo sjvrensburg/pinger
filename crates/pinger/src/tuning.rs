@@ -351,14 +351,6 @@ impl Tunable for crate::perception::ThermoclineFxTuning {
     }
 }
 
-impl Tunable for crate::haptics::HapticsTuning {
-    const NAME: &'static str = "haptics";
-
-    fn validate(&self) -> Result<(), String> {
-        crate::haptics::HapticsTuning::validate(self)
-    }
-}
-
 impl Tunable for HudTuning {
     const NAME: &'static str = "hud";
 
@@ -457,9 +449,21 @@ fn apply<T: Tunable>(world: &mut World, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Tunables that no longer exist but that older recordings carry: `haptics`,
+/// a gamepad's rumble (removed in Q330).
+const RETIRED: [&str; 1] = ["haptics"];
+
 /// Replace tunable `name` with the values in `text` (used by replays and agent
-/// `Reset`). Errors name the file and the problem.
+/// `Reset`). Errors name the file and the problem. The text of a [`RETIRED`]
+/// one is only kept, so an older recording's checksum still covers it.
 pub fn apply_tunable_text(world: &mut World, name: &str, text: &str) -> Result<(), String> {
+    if RETIRED.contains(&name) {
+        world
+            .resource_mut::<TunablesInForce>()
+            .0
+            .insert(name.to_string(), text.to_string());
+        return Ok(());
+    }
     let applier = world
         .get_resource::<TunableRegistry>()
         .and_then(|r| r.0.get(name).copied())
@@ -708,7 +712,6 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::flow::FlowTuning>::default(),
             TunablesPlugin::<crate::recorders::RecorderTuning>::default(),
             TunablesPlugin::<crate::perception::ThermoclineFxTuning>::default(),
-            TunablesPlugin::<crate::haptics::HapticsTuning>::default(),
             TunablesPlugin::<crate::palette::Palette>::default(),
             TunablesPlugin::<crate::squeeze::SqueezeTuning>::default(),
             TunablesPlugin::<crate::perception::BriefingMapTuning>::default(),
@@ -871,7 +874,7 @@ mod tests {
             parse_tunable::<ImpactTuning>(&read("impact")).expect("parse"),
             ImpactTuning::default()
         );
-        assert!(parse_tunable::<ImpactTuning>("(rumble_strength_max: 2.0)").is_err());
+        assert!(parse_tunable::<ImpactTuning>("(jolt_amplitude_max: -0.1)").is_err());
         assert_eq!(
             parse_tunable::<SonarTuning>(&read("sonar")).expect("parse"),
             SonarTuning::default()

@@ -63,7 +63,7 @@ INSTA_UPDATE=always cargo test -p pinger_procgen --test snapshots     # sector h
   (hashed, unless it follows entirely from hashed state), a field of the fair `Observation` filled in
   `agent::observe` from `&World`, the regenerated schema, and a renderer that only draws the resource.
   Hidden state goes into `OracleObservation` (`agent::oracle`), a separate type that fair bots cannot name.
-- **Presentation never feeds back.** Audio, the console, haptics and the replay viewer are added only in
+- **Presentation never feeds back.** Audio, the console and the replay viewer are added only in
   the modes that present them (see `audio_enabled`, `RuntimeMode::renders()`), and nothing in them is
   hashed. What they show still exists headless as perception data (`HeardCue`s, `HudState`, `MossComms`),
   and that is what tests assert on.

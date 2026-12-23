@@ -20,10 +20,6 @@
 //! | [`CRT_EFFECTS_KEY`] (`video.crt_effects`) | number 0–1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise floor, scaled down from the shipped look |
 //! | [`FLICKER_KEY`] (`video.flicker`) | number 0–1 | 1 | the CRT's brightness flicker, scaled down from the shipped 3 % (photosensitivity, review B6) |
 //! | [`STATIC_KEY`] (`video.static`) | number 0–1 | 1 | the CRT static bursts of a thermocline crossing ([`crate::crt::static_burst`], P5-04) and of the death sequence |
-//! | [`HAPTICS_KEY`] (`haptics.enabled`) | bool | on | gamepad rumble ([`crate::haptics`], P5-07) |
-//! | [`HAPTICS_INTENSITY_KEY`] (`haptics.intensity`) | number 0–1 | 1 | gamepad rumble strength |
-//! | [`INVERT_THROTTLE_KEY`] (`input.invert_throttle`) | bool | off | the gamepad's throttle stick inverted |
-//! | [`INVERT_YAW_KEY`] (`input.invert_yaw`) | bool | off | the gamepad's yaw stick inverted |
 //! | `bind.<action>` | key names | `docs/controls.md` | the dive's keys ([`bindings`]) |
 //!
 //! **Photosensitivity (review B6):** the video settings only ever *reduce*
@@ -68,14 +64,6 @@ pub const CRT_EFFECTS_KEY: &str = "video.crt_effects";
 pub const FLICKER_KEY: &str = "video.flicker";
 /// The key of the CRT static strength (P5-04).
 pub const STATIC_KEY: &str = "video.static";
-/// The key of the gamepad rumble switch (P5-07).
-pub const HAPTICS_KEY: &str = "haptics.enabled";
-/// The key of the gamepad rumble strength (P5-07).
-pub const HAPTICS_INTENSITY_KEY: &str = "haptics.intensity";
-/// The key of the inverted throttle stick (P6-04).
-pub const INVERT_THROTTLE_KEY: &str = "input.invert_throttle";
-/// The key of the inverted yaw stick (P6-04).
-pub const INVERT_YAW_KEY: &str = "input.invert_yaw";
 
 /// The step the settings screen offers for volumes, dB.
 pub const VOLUME_STEP_DB: f64 = 3.0;
@@ -96,14 +84,6 @@ pub struct Settings {
     pub flicker: f32,
     /// Strength of CRT static bursts, `[0, 1]` ([`STATIC_KEY`]); 1 by default.
     pub crt_static: f32,
-    /// Gamepad rumble on ([`HAPTICS_KEY`]); on by default.
-    pub haptics: bool,
-    /// Gamepad rumble strength, `[0, 1]` ([`HAPTICS_INTENSITY_KEY`]); 1 by default.
-    pub haptics_intensity: f32,
-    /// The throttle stick inverted ([`INVERT_THROTTLE_KEY`]); off by default.
-    pub invert_throttle: bool,
-    /// The yaw stick inverted ([`INVERT_YAW_KEY`]); off by default.
-    pub invert_yaw: bool,
 }
 
 impl Default for Settings {
@@ -114,10 +94,6 @@ impl Default for Settings {
             crt_effects: 1.0,
             flicker: 1.0,
             crt_static: 1.0,
-            haptics: true,
-            haptics_intensity: 1.0,
-            invert_throttle: false,
-            invert_yaw: false,
         }
     }
 }
@@ -132,13 +108,9 @@ impl Settings {
         }
         let slot = match key {
             BEARING_RING_KEY => return set_bool(&mut self.bearing_ring, value),
-            HAPTICS_KEY => return set_bool(&mut self.haptics, value),
-            INVERT_THROTTLE_KEY => return set_bool(&mut self.invert_throttle, value),
-            INVERT_YAW_KEY => return set_bool(&mut self.invert_yaw, value),
             CRT_EFFECTS_KEY => &mut self.crt_effects,
             FLICKER_KEY => &mut self.flicker,
             STATIC_KEY => &mut self.crt_static,
-            HAPTICS_INTENSITY_KEY => &mut self.haptics_intensity,
             _ => return false,
         };
         match setting_unit(value) {
@@ -191,18 +163,6 @@ impl Settings {
             unit(CRT_EFFECTS_KEY, "CRT EFFECTS", self.crt_effects),
             unit(FLICKER_KEY, "CRT FLICKER", self.flicker),
             unit(STATIC_KEY, "CRT STATIC", self.crt_static),
-            toggle(HAPTICS_KEY, "RUMBLE", self.haptics),
-            unit(
-                HAPTICS_INTENSITY_KEY,
-                "RUMBLE STRENGTH",
-                self.haptics_intensity,
-            ),
-            toggle(
-                INVERT_THROTTLE_KEY,
-                "INVERT THROTTLE STICK",
-                self.invert_throttle,
-            ),
-            toggle(INVERT_YAW_KEY, "INVERT TURN STICK", self.invert_yaw),
         ]
     }
 
@@ -210,19 +170,7 @@ impl Settings {
     pub fn get_bool(&self, key: &str) -> Option<bool> {
         match key {
             BEARING_RING_KEY => Some(self.bearing_ring),
-            HAPTICS_KEY => Some(self.haptics),
-            INVERT_THROTTLE_KEY => Some(self.invert_throttle),
-            INVERT_YAW_KEY => Some(self.invert_yaw),
             _ => None,
-        }
-    }
-
-    /// The rumble strength in force: 0 when rumble is off.
-    pub fn rumble_scale(&self) -> f32 {
-        if self.haptics {
-            self.haptics_intensity.clamp(0.0, 1.0)
-        } else {
-            0.0
         }
     }
 
@@ -247,7 +195,6 @@ impl Settings {
             crt_effects: unit(self.crt_effects, d.crt_effects),
             flicker: unit(self.flicker, d.flicker),
             crt_static: unit(self.crt_static, d.crt_static),
-            haptics_intensity: unit(self.haptics_intensity, d.haptics_intensity),
             ..self
         }
     }
@@ -426,13 +373,9 @@ mod tests {
     }
 
     #[test]
-    fn static_and_haptics_settings_default_on_and_clamp() {
+    fn static_defaults_on_and_clamps() {
         let mut s = Settings::default();
-        assert_eq!(
-            (s.crt_static, s.haptics, s.haptics_intensity),
-            (1.0, true, 1.0)
-        );
-        assert_eq!(s.rumble_scale(), 1.0);
+        assert_eq!(s.crt_static, 1.0);
         assert!(s.apply(STATIC_KEY, &SettingValue::Number(0.4)));
         assert_eq!(s.crt_static, 0.4);
         assert!(s.apply(STATIC_KEY, &SettingValue::Number(7.0)));
@@ -441,11 +384,6 @@ mod tests {
         assert_eq!(s.crt_static, 0.0);
         assert!(!s.apply(STATIC_KEY, &SettingValue::Number(f64::NAN)));
         assert_eq!(s.crt_static, 0.0);
-        assert!(s.apply(HAPTICS_INTENSITY_KEY, &SettingValue::Number(0.5)));
-        assert_eq!(s.rumble_scale(), 0.5);
-        assert!(s.apply(HAPTICS_KEY, &SettingValue::Bool(false)));
-        assert_eq!(s.get_bool(HAPTICS_KEY), Some(false));
-        assert_eq!(s.rumble_scale(), 0.0, "off is off whatever the strength");
     }
 
     #[test]
@@ -462,10 +400,6 @@ mod tests {
                 CRT_EFFECTS_KEY,
                 FLICKER_KEY,
                 STATIC_KEY,
-                HAPTICS_KEY,
-                HAPTICS_INTENSITY_KEY,
-                INVERT_THROTTLE_KEY,
-                INVERT_YAW_KEY,
             ]
         );
         // Each takes a value in its range, and the listing shows it.
@@ -480,7 +414,6 @@ mod tests {
             assert_eq!(shown.map(|x| x.value), Some(v), "{}", l.key);
         }
         assert_eq!(s.audio.master_db, MUTE_DB);
-        assert_eq!((s.invert_throttle, s.invert_yaw), (true, true));
         assert_eq!((s.crt_effects, s.flicker), (0.0, 0.0));
         // Volumes clamp to −60…+6 dB.
         assert!(s.apply(HULL_VOLUME_KEY, &SettingValue::Number(40.0)));
