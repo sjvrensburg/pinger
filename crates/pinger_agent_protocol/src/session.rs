@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PilotCommand, PingKind, UiCommand};
 use crate::observation::{
-    ArmOutcome, CrossingDirection, CueElevation, DiveEnd, DiveEndCause, FathometerFrame,
-    GuidanceFrame, HearingReadout, HudFrame, HullSide, ImpactReadout, ImpactSeverity, ObsConfig,
-    OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity, SonarReadout,
+    ArmOutcome, BriefingMapFrame, CrossingDirection, CueElevation, DiveEnd, DiveEndCause,
+    FathometerFrame, GuidanceFrame, HearingReadout, HudFrame, HullSide, ImpactReadout,
+    ImpactSeverity, ObsConfig, OracleSector, OracleSonar, OracleVessel, PassiveReadout, Severity,
+    SonarReadout,
 };
 use crate::oracle::{
     OracleCreature, OracleDecoy, OracleNav, OraclePoint, OraclePrey, OracleRecorder,
@@ -535,6 +536,10 @@ pub struct Observation {
     /// while a campaign exists, on every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub campaign: Option<CampaignStatus>,
+    /// The map of the sector (Q324), on the `briefing` screen only: it is
+    /// not there in the dive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub briefing_map: Option<BriefingMapFrame>,
     /// Moss's guidance (Q255): the next leg toward the contract's next
     /// stop. In a dive whose sector has a recorder left or a buoy.
     #[serde(skip_serializing_if = "Option::is_none")]

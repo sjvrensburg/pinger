@@ -18,6 +18,9 @@
     recorder_under: "RECORDER RIGHT UNDER YOU, ABOUT {metres} METRES DOWN.",
     recorder_over: "RECORDER RIGHT ABOVE YOU, ABOUT {metres} METRES UP.",
     recorder_here: "YOU ARE ON THE RECORDER. HOLD STILL AND USE THE ARM.",
+    // Said before a call when Moss changes to another recorder with the old one
+    // still down there (Q324).
+    other_recorder: "ANOTHER RECORDER IS MUCH NEARER NOW.",
     // The leg ends at the buoy.
     leg_buoy: "THE BUOY IS ON THIS LEG. {direction}, ABOUT {distance} METRES. DEPTH {depth}.",
     // Under the call: how old the fix it stands on is. {age} is whole seconds.

@@ -88,6 +88,69 @@
         }
       ]
     },
+    "BriefingMapFrame": {
+      "description": "The support ship's map of the sector, on the `briefing` screen only\n(Q324): a human sees it as a turning wireframe. It shows the rooms, the\nmain passages, which rooms hold recorders, where the dive starts and the\nbuoy. It does **not** show the blind side passages, and it warns of\nnothing that lives there. It is gone once the dive begins.",
+      "type": "object",
+      "properties": {
+        "buoy": {
+          "description": "Where the extraction buoy hangs.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MapPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layers_m": {
+          "description": "Depths of the thermal layers, to the nearest 5 m, shallowest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "passages": {
+          "description": "The main passages between them.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MapPassage"
+          }
+        },
+        "rooms": {
+          "description": "The rooms.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MapRoom"
+          }
+        },
+        "start_depth_m": {
+          "description": "The depth the dive starts at, to the nearest 5 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "start_heading_deg": {
+          "description": "The way the bow points then, to the nearest 5 degrees (0 north,\nclockwise).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "start_room": {
+          "description": "The room the dive starts in ([`MapRoom::id`]).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
     "BuoyBearing": {
       "description": "The buoy's rim mark (Q301): which way the extraction buoy hangs and\nroughly how far, **straight from the last fix of the sub**, not along\nthe passages and not from where the sub is now. From the start of the\ndive, whatever the current leg leads to. Like the leg it only changes\nwith a fix (a ping buys one), and is held while the link is down.",
       "type": "object",
@@ -1822,6 +1885,112 @@
         }
       ]
     },
+    "MapPassage": {
+      "description": "A main passage on the briefing's map (Q324).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The room it starts in ([`MapRoom::id`]).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "path": {
+          "description": "The way along its middle, from room to room.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MapPoint"
+          }
+        },
+        "radius_m": {
+          "description": "How far its walls stand from its middle, about, metres.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "to": {
+          "description": "The room it ends in.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      }
+    },
+    "MapPoint": {
+      "description": "A place on the briefing's map (Q324), relative to where the dive starts.",
+      "type": "object",
+      "properties": {
+        "depth_m": {
+          "description": "Depth, to the nearest 5 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "east_m": {
+          "description": "Metres east of the start (negative: west), to the nearest 10 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "north_m": {
+          "description": "Metres north of the start (negative: south), to the nearest 10 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        }
+      }
+    },
+    "MapRoom": {
+      "description": "A room on the briefing's map (Q324).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Its middle.",
+          "$ref": "#/$defs/MapPoint",
+          "default": {
+            "depth_m": 0,
+            "east_m": 0,
+            "north_m": 0
+          }
+        },
+        "bottom_m": {
+          "description": "Depth of its floor, to the nearest 5 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "id": {
+          "description": "Its number; [`MapPassage`]s name their rooms by it.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "radius_m": {
+          "description": "How far its walls stand from the middle, about, metres.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "recorders": {
+          "description": "Flight recorders somewhere in this room. The map marks the room, not\nthe spot.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "top_m": {
+          "description": "Depth of its ceiling, to the nearest 5 m.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        }
+      }
+    },
     "Note": {
       "description": "Think-aloud text from the agent, stamped with the tick it was written at.",
       "type": "object",
@@ -1895,6 +2064,17 @@
       "description": "One observation as a session sends it ([`Response::Observation`],\n`AgentSession::observe_msg`): the fair [`Observation`] and, only on the oracle\nchannel, the [`OracleObservation`]. On the wire it is one JSON object: the\nfair fields with an `oracle` key beside them.\n\nThe split is the fairness guard (ADR 0008 R4, P3-11). A fair-channel bot\nis handed `&Observation`, which has no oracle data, so code that reads\nthe truth does not compile; only a harness holding the whole message can.\nThe message derefs to its fair part (`msg.tick`, `msg.hud`).",
       "type": "object",
       "properties": {
+        "briefing_map": {
+          "description": "The map of the sector (Q324), on the `briefing` screen only: it is\nnot there in the dive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefingMapFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "campaign": {
           "description": "Where the campaign stands (Q248): sector, dives, subs lost. Present\nwhile a campaign exists, on every screen.",
           "anyOf": [

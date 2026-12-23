@@ -196,6 +196,9 @@ pub struct CommsText {
     pub recorder_over: String,
     /// The whole call when the fix is on the recorder.
     pub recorder_here: String,
+    /// Said before the call when Moss leads the sub to another recorder than
+    /// before, with the old one still waiting (Q324).
+    pub other_recorder: String,
     /// The call for a leg that ends at the buoy.
     pub leg_buoy: String,
     /// Under the call, how old the fix it stands on is: `{age}` is whole
@@ -348,6 +351,7 @@ mod tests {
             assert_eq!(said.contains("NORTH-EAST"), distance > 0, "{said}");
         }
         assert!(!comms.speaker.is_empty() && !comms.link_down.is_empty());
+        assert!(comms.other_recorder.contains("ANOTHER RECORDER"));
         let age = comms.fix_age(42);
         assert!(age.contains("42") && !age.contains('{'), "{age}");
         assert_eq!(GameText::default().briefing, briefing);
@@ -394,9 +398,9 @@ mod tests {
                     .any(|l| l.contains("DIVES 4") && l.contains("LOST 2")),
             "{campaign:?}"
         );
-        // An eighth line pushes the title off the top of the screen (Q314).
+        // More would not fit beside the map (Q314, Q324).
         for body in [&test, &generated, &campaign] {
-            assert!(body.len() <= 7, "{body:?}");
+            assert!(body.len() <= 8, "{body:?}");
         }
         for line in [
             &debrief.campaign_cleared_line,

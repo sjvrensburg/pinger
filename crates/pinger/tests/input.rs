@@ -555,3 +555,40 @@ fn inverted_sticks_follow_the_setting() {
     app.update();
     assert_eq!(levers(&app).throttle, 1.0, "keys are not inverted");
 }
+
+/// Q324: LEFT/RIGHT held on the briefing turn the map. That is how the
+/// picture is seen, not a command: nothing is queued for the rules.
+#[test]
+fn left_and_right_turn_the_briefings_map() {
+    use pinger::hud::MapView;
+    use pinger::perception::BriefingMap;
+    use pinger::recorders::RecorderTuning;
+    use pinger::trench::SectorLayout;
+    use pinger::vessel::DiveTuning;
+    let mut app = app();
+    app.init_resource::<MapView>();
+    go(&mut app, AppState::Briefing);
+    let hold = |app: &mut App, key: KeyCode| {
+        keys(app).press(key);
+        for _ in 0..4 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        keys(app).release(key);
+        app.update();
+        app.world().resource::<MapView>().yaw
+    };
+    assert_eq!(hold(&mut app, KeyCode::ArrowRight), 0.0, "no map yet");
+    app.insert_resource(BriefingMap::new(
+        &SectorLayout::test(),
+        &DiveTuning::default(),
+        &RecorderTuning::default(),
+        &Default::default(),
+    ));
+    let right = hold(&mut app, KeyCode::ArrowRight);
+    assert!(right > 0.005 && right < 3.0, "{right}");
+    assert!(app.world().resource::<MapView>().by_hand);
+    let left = hold(&mut app, KeyCode::KeyA);
+    assert!(left < right || left > 3.0, "{left}, back from {right}");
+    assert!(queued_ui(&app).is_empty());
+}

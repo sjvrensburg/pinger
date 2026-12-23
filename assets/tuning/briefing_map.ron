@@ -1,0 +1,22 @@
+// The briefing's wireframe map (pinger::perception::BriefingMapTuning, Q324): how
+// it is drawn. Presentation only, not hashed: what is charted comes from the sector.
+// Hot-reloads under `cargo dev`.
+(
+    // Corners of the rings around a room and along a passage: fewer is plainer.
+    room_corners: 12,
+    passage_corners: 6,
+    // Distance between a passage's rings, metres.
+    passage_step_m: 18.0,
+    // A ray that meets no rock within this many radii went down an opening, and
+    // the wall is drawn closed there.
+    reach: 1.35,
+    // How far the view looks down on the map, degrees (0 from the side, 90 from above).
+    tilt_deg: 32.0,
+    // Depths are stretched by this against the ground.
+    depth_scale: 1.0,
+    // Seconds per turn while nobody turns it, and how fast LEFT/RIGHT turn it.
+    turn_s: 60.0,
+    hand_deg_per_s: 80.0,
+    // Seconds the level plane takes from top to bottom and back.
+    sweep_s: 18.0,
+)

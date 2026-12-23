@@ -85,14 +85,16 @@ use pinger_agent_protocol::{
 use crate::command::PendingCommands;
 use crate::console::{ConsoleLayout, ConsoleScreen};
 use crate::flow::menu::{MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
+use crate::hud::MapView;
 use crate::perception::ConsoleFocus;
 use crate::perception::console::focus_after;
 use crate::perception::screen::edits_settings;
-use crate::perception::{MenuCursor, screen_model};
+use crate::perception::{BriefingMap, BriefingMapTuning, MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
 use crate::settings::bindings::{BIND_PREFIX, key_name};
 use crate::settings::{BEARING_RING_KEY, KeyBindings, Settings};
 use crate::state::AppState;
+use crate::tuning::Tuned;
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
 /// Bevy's input and window plugins (tests build windowed-mode cores on
@@ -337,6 +339,12 @@ impl Plugin for HumanInputPlugin {
             })
             .add_observer(|_: On<Start<MenuRight>>, mut commands: Commands| {
                 commands.queue(|world: &mut World| step_setting(world, 1));
+            })
+            .add_observer(|_: On<Fire<MenuLeft>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| turn_map(world, -1.0));
+            })
+            .add_observer(|_: On<Fire<MenuRight>>, mut commands: Commands| {
+                commands.queue(|world: &mut World| turn_map(world, 1.0));
             })
             .add_observer(
                 |_: On<Start<MenuBack>>,
@@ -773,6 +781,28 @@ fn step_setting(world: &mut World, dir: i32) {
                 key: setting.key.clone(),
                 value,
             });
+    }
+}
+
+/// Turn the briefing's map for one frame of the key held (Q324). It only
+/// changes how the picture is seen, so it is no command.
+fn turn_map(world: &mut World, dir: f32) {
+    if !world.contains_resource::<BriefingMap>()
+        || world
+            .get_resource::<MenuOverlay>()
+            .is_some_and(MenuOverlay::is_open)
+    {
+        return;
+    }
+    let dt = world.resource::<Time<Real>>().delta_secs();
+    let speed = world
+        .get_resource::<Tuned<BriefingMapTuning>>()
+        .map(|t| t.0)
+        .unwrap_or_default()
+        .hand_deg_per_s
+        .to_radians();
+    if let Some(mut view) = world.get_resource_mut::<MapView>() {
+        view.turn(dir * speed * dt);
     }
 }
 

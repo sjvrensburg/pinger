@@ -29,6 +29,10 @@
 //!   dive ended through the debrief.
 //! * `debrief`: the [`DiveReport`](crate::flow::DiveReport) on the
 //!   extraction and debrief screens.
+//! * `briefing_map`: the [`BriefingMap`](crate::perception::BriefingMap)
+//!   (Q324), on the briefing only: rooms, main passages, recorder rooms,
+//!   start and buoy, relative to the start and rounded. Never the side
+//!   passages, the recorders' spots or anything that lives there.
 //! * `guidance`: Moss's directions ([`crate::perception::guidance`], Q255,
 //!   Q259): the current leg as called from the last fix of the sub (compass
 //!   point, rough distance, charted depth), the tick of that fix and the
@@ -442,6 +446,9 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         ui: Some(ui),
         debrief,
         campaign: crate::perception::screen::campaign_status(world),
+        briefing_map: world
+            .get_resource::<crate::perception::BriefingMap>()
+            .map(crate::perception::BriefingMap::frame),
         guidance: world
             .get_resource::<crate::perception::Guidance>()
             .and_then(crate::perception::Guidance::frame),

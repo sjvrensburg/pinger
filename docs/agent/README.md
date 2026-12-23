@@ -520,6 +520,15 @@ command so a replay shows what the pilot was looking at: it changes nothing in t
 does not interrupt the arm, and every other observation is the same in every view. It is in the checksum only while
 off the console, so runs that never use it keep their checksums.
 
+The briefing's map (Q324): on the `briefing` screen, and only there, `briefing_map` is the surface's chart of the
+sector the dive will be in: `rooms` (`id`, the middle `at`, `radius_m`, `top_m`, `bottom_m`, and `recorders`, how
+many lie somewhere in that room), the main `passages` between them (`from`, `to`, `radius_m`, `path`), `start_room`,
+`start_depth_m`, `start_heading_deg`, the `buoy` and the depths of the thermal layers (`layers_m`). Every place is
+`{east_m, north_m, depth_m}` **from the dive's start**, to the nearest 10 m over the ground and 5 m in depth. It does
+not chart the blind side passages, and says nothing of what lives there. A human sees the same as a turning wireframe
+and cannot take it along; an agent may remember it. Headless the map is there on the briefing's first tick; the
+windowed game makes the sector while the briefing is read. The quick dive (`dive` on the title) skips it.
+
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,
 bearing_deg, distance_m, depth_m, down_m, fix_tick, link, call, call_tick, buoy_mark, turn_back}`. Moss knows the chart, not where the sub is:
 only where it last **fixed** the sub (`fix_tick`), which happens when the dive starts, on each of the sub's own
@@ -534,7 +543,9 @@ was, however far the sub has moved, so steer by it only as far as the fix is fre
 worked again from where you are. `leg` counts the legs from 1; the same leg read again from a new fix keeps its
 number and gets a new `call`. While `link` is false (a thermocline crossing's comms dropout) the values are held
 and a ping gives no fix. Legs lead to the nearest waiting recorder by the sector's passages, then to the buoy,
-each one a straight line from the fix that a sub could fly. It is fair: the same call is on the screen (the mark
+each one a straight line from the fix that a sub could fly. Moss keeps to the recorder first picked until another is
+far nearer by the way (`switch_ratio`, `switch_gain_m` in `guidance.ron`), and then says so once, before the call
+("ANOTHER RECORDER IS MUCH NEARER NOW.", Q324). It is fair: the same call is on the screen (the mark
 on the scope's rim and the comms readout). It never gives a position.
 `buoy_mark` (Q301) is the cockpit's second rim mark, a ring: `{bearing_deg, distance_m, down_m, fix_tick}`, which
 way the extraction buoy hangs **straight from the last fix** (the compass point, the ground range to the nearest
@@ -668,5 +679,6 @@ Shown without ids; on the wire each may carry one.
 {"type":"observation","tick":5,"time_s":0.08333333333333333,"channel":"fair","screen":"briefing","ui":{"id":"briefing","title":"BRIEFING","body":["CONTRACT: TEST SECTOR","","RECOVER THE 3 RECORDERS.","EXTRACT AT THE BUOY.","","EVERY PING YOU SEND CAN BE HEARD."],"items":[{"id":"start_dive","label":"BEGIN DESCENT"},{"id":"back","label":"BACK"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"events":[{"tick":1,"type":"screen_changed","screen":"title"},{"tick":4,"type":"screen_changed","screen":"briefing"}]}
 {"type":"observation","tick":1210,"time_s":20.166666666666668,"channel":"fair","screen":"debrief","ui":{"id":"debrief","title":"DIVE LOST","body":["THE CO2 BUILT UP UNTIL THE PILOT BLACKED OUT.","","TIME       00:15","HULL       100 %","RECORDERS  0 / 3"],"items":[{"id":"title","label":"RETURN TO TITLE"},{"id":"new_dive","label":"NEW DIVE"}],"settings":[{"key":"access.bearing_ring","label":"BEARING RING","value":false,"range":{"kind":"toggle"}}],"back":true},"debrief":{"outcome":"lost","cause":"co2_blackout","duration_s":15,"hull_pct":100.0,"recorders_recovered":0,"recorders_total":3,"success":false},"events":[{"tick":962,"type":"dive_ended","cause":"co2_blackout"},{"tick":1203,"type":"screen_changed","screen":"debrief"}],"dive_end":{"tick":962,"cause":"co2_blackout"}}
 {"type":"observation","tick":4180,"time_s":69.66666666666667,"channel":"fair","screen":"dive","events":[{"tick":4180,"type":"arm","outcome":"cancelled"}],"macro_result":{"ticks":60,"stop":"salient","trigger":{"tick":4180,"type":"arm","outcome":"cancelled"}}}
+{"type":"observation","tick":130,"time_s":2.1666666666666665,"channel":"fair","screen":"briefing","briefing_map":{"start_room":0,"start_depth_m":3040,"start_heading_deg":45,"buoy":{"east_m":-10,"north_m":0,"depth_m":3030},"layers_m":[3100],"rooms":[{"id":0,"at":{"east_m":0,"north_m":0,"depth_m":3040},"radius_m":45,"top_m":3020,"bottom_m":3060},{"id":1,"at":{"east_m":180,"north_m":90,"depth_m":3070},"radius_m":55,"top_m":3040,"bottom_m":3095,"recorders":1}],"passages":[{"from":0,"to":1,"radius_m":10,"path":[{"east_m":30,"north_m":20,"depth_m":3045},{"east_m":180,"north_m":100,"depth_m":3070}]}]}}
 ```
 <!-- END GENERATED EXAMPLES -->

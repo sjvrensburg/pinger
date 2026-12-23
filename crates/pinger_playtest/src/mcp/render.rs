@@ -20,11 +20,11 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use pinger_agent_protocol::{
-    ArmLamp, ArmOutcome, CargoFrame, CueElevation, DiveEndCause, EchoSurface, FathometerAhead,
-    FathometerFrame, GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal, HeardCue,
-    HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult, MacroStop, Observation,
-    PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity, SwitchLamp, UiScreen,
-    WarningKind,
+    ArmLamp, ArmOutcome, BriefingMapFrame, CargoFrame, CueElevation, DiveEndCause, EchoSurface,
+    FathometerAhead, FathometerFrame, GameEvent, GameEventKind, GuidanceFrame, GuidanceGoal,
+    HeardCue, HearingReadout, HudFrame, HullSide, ImpactSeverity, MacroResult, MacroStop, MapPoint,
+    Observation, PassiveReadout, ScopeFrame, SettingRange, SettingValue, Severity, SwitchLamp,
+    UiScreen, WarningKind,
 };
 
 use super::params::TICKS_PER_S;
@@ -75,6 +75,9 @@ pub fn render(obs: &Observation, opts: &RenderOpts) -> String {
         && (obs.screen != "dive" || !ui.items.is_empty() || !ui.body.is_empty())
     {
         screen_block(&mut out, ui);
+    }
+    if let Some(m) = &obs.briefing_map {
+        map_block(&mut out, m);
     }
     if let Some(d) = &obs.debrief {
         let cause = d
@@ -223,6 +226,75 @@ fn guidance_line(tick: u64, g: &GuidanceFrame) -> String {
         s.push_str(" | Moss has turned you back to the buoy");
     }
     s
+}
+
+/// `120 E, 40 S`: metres over the ground from the start.
+fn from_start(p: &MapPoint) -> String {
+    let side = |v: i32, plus: char, minus: char| {
+        format!("{} {}", v.unsigned_abs(), if v < 0 { minus } else { plus })
+    };
+    format!(
+        "{}, {}",
+        side(p.east_m, 'E', 'W'),
+        side(p.north_m, 'N', 'S')
+    )
+}
+
+/// The briefing's map (Q324) in words: every place as metres east and north
+/// of the start.
+fn map_block(out: &mut String, m: &BriefingMapFrame) {
+    let _ = writeln!(
+        out,
+        "MAP (metres from the start; main passages only, side passages are not charted; \
+         not shown again in the dive)"
+    );
+    let layers: Vec<String> = m.layers_m.iter().map(|z| format!("{z} m")).collect();
+    let _ = writeln!(
+        out,
+        "  start: in room {}, depth {} m, heading {:03} | thermal layers: {}",
+        m.start_room,
+        m.start_depth_m,
+        m.start_heading_deg,
+        if layers.is_empty() {
+            "none".into()
+        } else {
+            layers.join(", ")
+        }
+    );
+    for r in &m.rooms {
+        let recorders = match r.recorders {
+            0 => String::new(),
+            1 => " | A RECORDER".into(),
+            n => format!(" | {n} RECORDERS"),
+        };
+        let _ = writeln!(
+            out,
+            "  room {}: {}, depth {}-{} m, about {} m across{recorders}",
+            r.id,
+            from_start(&r.at),
+            r.top_m,
+            r.bottom_m,
+            2 * r.radius_m
+        );
+    }
+    for p in &m.passages {
+        let way: Vec<String> = p
+            .path
+            .iter()
+            .map(|q| format!("({} at {} m)", from_start(q), q.depth_m))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  passage {}-{}: about {} m wide, {}",
+            p.from,
+            p.to,
+            2 * p.radius_m,
+            way.join(" ")
+        );
+    }
+    if let Some(b) = &m.buoy {
+        let _ = writeln!(out, "  buoy: {}, depth {} m", from_start(b), b.depth_m);
+    }
 }
 
 fn screen_block(out: &mut String, ui: &UiScreen) {

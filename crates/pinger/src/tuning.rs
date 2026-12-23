@@ -375,6 +375,15 @@ impl Tunable for GenConfig {
     }
 }
 
+impl Tunable for crate::perception::BriefingMapTuning {
+    const NAME: &'static str = "briefing_map";
+    const HASHED: bool = false;
+
+    fn validate(&self) -> Result<(), String> {
+        crate::perception::BriefingMapTuning::validate(self)
+    }
+}
+
 impl Tunable for crate::squeeze::SqueezeTuning {
     const NAME: &'static str = "squeeze";
     const HASHED: bool = false;
@@ -702,6 +711,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::haptics::HapticsTuning>::default(),
             TunablesPlugin::<crate::palette::Palette>::default(),
             TunablesPlugin::<crate::squeeze::SqueezeTuning>::default(),
+            TunablesPlugin::<crate::perception::BriefingMapTuning>::default(),
         ));
     }
 }

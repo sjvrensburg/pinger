@@ -1,7 +1,7 @@
 // The pre-dive briefing (P6-01): the contract the pilot reads before the descent.
 // Placeholder text, neutral on purpose: the story is still open (open questions Q1-Q5).
-// One string per line as shown; "" is a blank line. At most 7 lines: an eighth
-// pushes the title off the top of the screen (Q314). Substitutions:
+// One string per paragraph, wrapped beside the map (Q324); "" is a small gap. At most
+// 8: more would not fit beside the map with the title on screen (Q314). Substitutions:
 // {recorders}: recorders the contract asks for (flow.ron `recorders_contract`);
 // {sector}: the generated sector's index, two digits (not in `campaign_sector`).
 // Read at start-up from assets/text/; a copy is built into the game as the fallback.
@@ -16,6 +16,7 @@
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
+        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
     // A generated sector (`--sector generated`).
     generated_sector: [
@@ -26,6 +27,7 @@
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
+        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
     // A campaign's sector (Q248). More substitutions: {number}: the sector, counted
     // from 1; {sectors}: sectors in the campaign (flow.ron `campaign_sectors`);
@@ -39,5 +41,6 @@
         "EVERY PING CAN BE HEARD. IF WARNED, GO QUIET.",
         "A THERMAL LAYER MUFFLES SOUND, BOTH WAYS.",
         "AMBER LINES ARE ROCK ABOVE OR BELOW YOU.",
+        "LEARN THE MAP. IT STAYS HERE, AND NOT EVERY OPENING IS ON IT.",
     ],
 )

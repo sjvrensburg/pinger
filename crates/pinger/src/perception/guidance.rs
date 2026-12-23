@@ -25,8 +25,15 @@
 //!
 //! [`next_leg`], worked **from the fix**, not from the sub:
 //!
-//! 1. The goal is the waiting recorder with the shortest way to it through
-//!    the graph (the lowest index on a tie), or the buoy once none waits.
+//! 1. The goal is a waiting recorder, or the buoy once none waits. The first
+//!    pick is the recorder with the shortest way to it through the graph (the
+//!    lowest index on a tie), and Moss **keeps to it** until it is aboard
+//!    ([`choose_site`], Q324): he changes only when another is far nearer
+//!    (its way at most `switch_ratio` of the way to his, and shorter by at
+//!    least `switch_gain_m`), and then says so (`comms.ron`
+//!    `other_recorder`, before the call). (On the lead's fourth dive he took
+//!    the nearest one afresh at every ping, and turned the sub from one
+//!    recorder to another, and back, without a word.)
 //! 2. The way is the graph's path from the node nearest the fix to the node
 //!    nearest the goal, then the goal itself. A node with rock between it
 //!    and its end is passed over for the next nearest (Q315).
@@ -177,6 +184,12 @@ pub struct GuidanceTuning {
     /// On a recorder leg, how far it lies below or above the fix is called
     /// to the nearest this, metres; within half of it is "level".
     pub height_round_m: f32,
+    /// Q324: Moss leaves the recorder he is leading the sub to for another
+    /// only when the way to that one is at most this share of the way to
+    /// his, in `(0, 1]` ...
+    pub switch_ratio: f32,
+    /// ... and shorter by at least this, metres.
+    pub switch_gain_m: f32,
     /// A fix older than this is shown as old (dim), seconds.
     pub stale_s: f32,
     /// The mark's side, as a share of the screen height.
@@ -207,6 +220,8 @@ impl Default for GuidanceTuning {
             close_within_m: 20.0,
             close_round_m: 5.0,
             height_round_m: 5.0,
+            switch_ratio: 0.5,
+            switch_gain_m: 40.0,
             stale_s: 30.0,
             marker_size: 0.022,
             rim_inset: 0.05,
@@ -243,6 +258,7 @@ impl GuidanceTuning {
             ("clearance_vertical_m", self.clearance_vertical_m),
             ("call_bright_s", self.call_bright_s),
             ("stale_s", self.stale_s),
+            ("switch_gain_m", self.switch_gain_m),
             ("turn_back_reserve_s", self.turn_back_reserve_s),
         ] {
             if !(v.is_finite() && v >= 0.0) {
@@ -259,6 +275,12 @@ impl GuidanceTuning {
             return Err(format!(
                 "turn_back_margin {} must be >= 1",
                 self.turn_back_margin
+            ));
+        }
+        if !(self.switch_ratio > 0.0 && self.switch_ratio <= 1.0) {
+            return Err(format!(
+                "switch_ratio {} must be in (0, 1]",
+                self.switch_ratio
             ));
         }
         if !(0.0..0.5).contains(&self.rim_inset) {
@@ -459,6 +481,41 @@ fn off_stretch_m(p: TrenchPos, a: TrenchPos, b: TrenchPos) -> f32 {
         p,
         TrenchPos::new(a.x + ab.0 * t, a.y + ab.1 * t, a.z + ab.2 * t),
     )
+}
+
+/// The recorder Moss leads a sub at `sub` to (Q324): the one he is on
+/// (`held`) while it waits, unless another is far nearer (`switch_ratio`,
+/// `switch_gain_m`); without one, the nearest by the way. `recorders` are
+/// the waiting ones, in index order; `None` when none waits. See the
+/// [module docs](self).
+pub fn choose_site(
+    nav: &NavGraph,
+    sub: TrenchPos,
+    recorders: &[TrenchPos],
+    held: Option<TrenchPos>,
+    tuning: &GuidanceTuning,
+    clear: &dyn Fn(TrenchPos, TrenchPos, bool) -> bool,
+) -> Option<TrenchPos> {
+    let mut nearest: Option<(TrenchPos, f32)> = None;
+    let mut kept: Option<f32> = None;
+    for &site in recorders {
+        let (_, way_m) = way(nav, sub, site, clear);
+        if held == Some(site) {
+            kept = Some(way_m);
+        }
+        if nearest.is_none_or(|(_, m)| way_m < m) {
+            nearest = Some((site, way_m));
+        }
+    }
+    let (site, way_m) = nearest?;
+    match kept {
+        Some(kept_m)
+            if way_m > tuning.switch_ratio * kept_m || kept_m - way_m < tuning.switch_gain_m =>
+        {
+            held
+        }
+        _ => Some(site),
+    }
 }
 
 /// The current leg for a sub at `sub`: see the [module docs](self).
@@ -746,6 +803,12 @@ pub struct Guidance {
     /// Recorders still waiting at the last step (one fewer: a recovery, and
     /// so a fix).
     pub waiting: Option<usize>,
+    /// The recorder Moss leads the sub to (Q324, [`choose_site`]); kept
+    /// while the legs lead to the buoy.
+    pub site: Option<TrenchPos>,
+    /// He has changed to another recorder while the old one still waits, and
+    /// has not said so yet: the next call to a recorder does.
+    pub changed_site: bool,
     /// The current call; `None` outside a dive, before the first call and
     /// when there is nowhere to send the sub.
     pub fix: Option<GuidanceFix>,
@@ -800,6 +863,16 @@ impl Guidance {
         self.turn_back.is_some()
     }
 
+    /// Take the recorder [`choose_site`] chose (Q324). A change from one that
+    /// still waits (`waiting`) is news for the next call.
+    pub fn lead_to(&mut self, site: Option<TrenchPos>, waiting: &[TrenchPos]) {
+        if site == self.site {
+            return;
+        }
+        self.changed_site = self.site.is_some_and(|old| waiting.contains(&old));
+        self.site = site;
+    }
+
     /// One fixed tick of the buoy's mark (Q301): read again from the
     /// [fix](Self::sub_fix) while the link is up, held while it is down.
     pub fn mark_buoy(&mut self, buoy: Option<TrenchPos>, link: bool, tuning: &GuidanceTuning) {
@@ -836,9 +909,12 @@ impl Guidance {
             return;
         };
         let called = Called::of(seen.pos, leg, tuning);
+        // Q324: another recorder than before, not said yet (a leg to the buoy
+        // is no place to say it).
+        let news = self.changed_site && self.turn_back.is_none();
         match &mut self.fix {
             // The newest fix reads as the call does: the call stands on it.
-            Some(fix) if fix.target == leg && fix.called == called => {
+            Some(fix) if fix.target == leg && fix.called == called && !news => {
                 fix.fix_tick = seen.tick;
                 fix.link = true;
             }
@@ -852,13 +928,20 @@ impl Guidance {
                     Some(fix) => fix.leg + 1,
                     None => 1,
                 };
+                let call = called.text(leg.goal, text);
+                let call = if news {
+                    format!("{} {call}", text.other_recorder)
+                } else {
+                    call
+                };
+                self.changed_site &= !news;
                 self.fix = Some(GuidanceFix {
                     leg: leg_no,
                     target: leg,
                     called,
                     fix_tick: seen.tick,
                     link: true,
-                    call: called.text(leg.goal, text),
+                    call,
                     call_tick: tick,
                 });
             }
@@ -896,7 +979,7 @@ pub(super) fn derive_guidance(
         return;
     };
     let sub = vessel.state.pos;
-    let mut waiting: Vec<TrenchPos> = recorders
+    let waiting: Vec<TrenchPos> = recorders
         .recorders
         .iter()
         .filter(|r| r.waiting())
@@ -920,8 +1003,26 @@ pub(super) fn derive_guidance(
     let mut next = guidance.clone();
     let recovered = next.waiting.is_some_and(|n| waiting.len() < n);
     next.waiting = Some(waiting.len());
-    if link && (next.sub_fix.is_none() || pinged || recovered) {
+    let fixed = link && (next.sub_fix.is_none() || pinged || recovered);
+    if fixed {
         next.fix_sub(sub, tick.0);
+    }
+    // Q324: which recorder to lead to is looked at again at each fix, and
+    // when the one he leads to came aboard without one (in a dropout).
+    let aboard = next.site.is_some_and(|s| !waiting.contains(&s));
+    if link
+        && (fixed || aboard)
+        && let Some(fix) = next.sub_fix
+    {
+        let site = choose_site(
+            &layout.sub_nav,
+            fix.pos,
+            &waiting,
+            next.site,
+            &tuning,
+            &clear,
+        );
+        next.lead_to(site, &waiting);
     }
     // Q300: once the air only just covers the way to the buoy, the legs
     // lead there whatever recorders wait.
@@ -942,15 +1043,15 @@ pub(super) fn derive_guidance(
     } else {
         None
     };
-    if next.turn(air, alarm, way_m, link, tick.0, &tuning) {
-        waiting.clear();
-    }
+    // One recorder to lead to, or none: then the buoy.
+    let to_buoy = next.turn(air, alarm, way_m, link, tick.0, &tuning);
+    let site = next.site.filter(|_| !to_buoy);
     let leg = link
         .then(|| {
             next_leg(
                 &layout.sub_nav,
                 next.sub_fix?.pos,
-                &waiting,
+                site.as_slice(),
                 recorders.buoy,
                 tuning.arrive_m,
                 tuning.keep_leg_m,
@@ -1365,6 +1466,74 @@ mod tests {
         assert_eq!(next_leg(&g, sub, &[], None, 8.0, 25.0, None, &walls), None);
     }
 
+    /// Q324, the lead's fourth dive: every ping took the nearest recorder
+    /// afresh, and the legs turned from one to another without a word.
+    #[test]
+    fn moss_keeps_to_one_recorder_until_another_is_far_nearer() {
+        let g = NavGraph::new(&[]);
+        let t = GuidanceTuning::default();
+        let (west, east) = (p(0.0, 0.0, 3000.0), p(300.0, 0.0, 3000.0));
+        let choose = |x: f32, waiting: &[TrenchPos], held| {
+            choose_site(&g, p(x, 0.0, 3000.0), waiting, held, &t, &|_, _, _| true)
+        };
+        let both = [west, east];
+        // The first pick is the nearest.
+        assert_eq!(choose(140.0, &both, None), Some(west));
+        // Past the middle the other is nearer, but not far nearer: he stays.
+        assert_eq!(choose(160.0, &both, Some(west)), Some(west));
+        assert_eq!(choose(190.0, &both, Some(west)), Some(west));
+        // 210 m from his and 90 m from the other: he changes, and stays there.
+        assert_eq!(choose(210.0, &both, Some(west)), Some(east));
+        assert_eq!(choose(190.0, &both, Some(east)), Some(east));
+        // Close in, half the way is no reason: the gain must be worth it.
+        let near = [west, p(40.0, 0.0, 3000.0)];
+        assert_eq!(choose(28.0, &near, Some(west)), Some(west));
+        // Aboard: the nearest of the rest. None left: nowhere.
+        assert_eq!(choose(10.0, &[east], Some(west)), Some(east));
+        assert_eq!(choose(10.0, &[], Some(west)), None);
+    }
+
+    #[test]
+    fn a_change_of_recorder_is_said_once_and_a_recovery_is_no_change() {
+        let (t, text) = (GuidanceTuning::default(), GameText::default().comms);
+        let (one, two) = (p(0.0, 0.0, 3000.0), p(300.0, 0.0, 3000.0));
+        let leg = |pos| {
+            Some(Leg {
+                pos,
+                goal: GuidanceGoal::Recorder,
+            })
+        };
+        let said = |g: &Guidance| {
+            g.fix
+                .as_ref()
+                .expect("a call")
+                .call
+                .contains(&text.other_recorder)
+        };
+        let mut g = Guidance::default();
+        g.fix_sub(p(150.0, 0.0, 3000.0), 0);
+        g.lead_to(Some(one), &[one, two]);
+        g.step(leg(one), true, 0, &t, &text);
+        assert!(!said(&g), "the first recorder is no change");
+        // Another one, with the first still down there. Too soon after the
+        // last call, so it waits, and is said with the next.
+        g.lead_to(Some(two), &[one, two]);
+        g.step(leg(two), true, 60, &t, &text);
+        assert!(!said(&g));
+        g.step(leg(two), true, 600, &t, &text);
+        assert!(said(&g), "{:?}", g.fix);
+        // The next call does not repeat it.
+        g.fix_sub(p(250.0, 0.0, 3000.0), 1200);
+        g.step(leg(two), true, 1200, &t, &text);
+        assert_eq!(g.fix.as_ref().map(|f| f.call_tick), Some(1200));
+        assert!(!said(&g));
+        // Aboard, so on to the other: no news.
+        g.lead_to(Some(one), &[one]);
+        g.step(leg(one), true, 1800, &t, &text);
+        assert_eq!(g.fix.as_ref().map(|f| f.call_tick), Some(1800));
+        assert!(!said(&g));
+    }
+
     #[test]
     fn without_a_graph_the_leg_is_the_goal() {
         let leg = next_leg(
@@ -1628,6 +1797,14 @@ mod tests {
             },
             GuidanceTuning {
                 close_within_m: f32::NAN,
+                ..Default::default()
+            },
+            GuidanceTuning {
+                switch_ratio: 1.5,
+                ..Default::default()
+            },
+            GuidanceTuning {
+                switch_gain_m: -1.0,
                 ..Default::default()
             },
         ] {

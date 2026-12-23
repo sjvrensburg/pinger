@@ -1,8 +1,9 @@
 use super::*;
 use pinger_agent_protocol::{
     BuoyBearing, DebriefReport, DiveEnd, DiveOutcome, FathometerAhead, FathometerAheadSample,
-    FathometerBlip, FathometerSample, HudSystems, HudWarning, ImpactReadout, PassiveDot,
-    ScreenshotFrame, SonarGauge, SonarReadout, SonarReady, SoundBand, TrimSetting, UiItem,
+    FathometerBlip, FathometerSample, HudSystems, HudWarning, ImpactReadout, MapPassage, MapRoom,
+    PassiveDot, ScreenshotFrame, SonarGauge, SonarReadout, SonarReady, SoundBand, TrimSetting,
+    UiItem,
 };
 
 fn opts(after: Option<u64>) -> RenderOpts<'static> {
@@ -279,6 +280,60 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     let text = render(&obs, &opts(None));
     let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("no {s} in {text}"));
     assert!(at("\nWARNINGS") < at("\nGUIDANCE") && at("\nGUIDANCE") < at("\nFATHOMETER"));
+}
+
+#[test]
+fn the_briefings_map_reads_as_places_from_the_start() {
+    let at = |east_m, north_m, depth_m| MapPoint {
+        east_m,
+        north_m,
+        depth_m,
+    };
+    let obs = Observation {
+        screen: "briefing".into(),
+        briefing_map: Some(BriefingMapFrame {
+            start_room: 0,
+            start_depth_m: 3040,
+            start_heading_deg: 45,
+            buoy: Some(at(-10, 0, 3030)),
+            layers_m: vec![3100],
+            rooms: vec![
+                MapRoom {
+                    id: 0,
+                    at: at(0, 0, 3040),
+                    radius_m: 45,
+                    top_m: 3020,
+                    bottom_m: 3060,
+                    recorders: 0,
+                },
+                MapRoom {
+                    id: 1,
+                    at: at(180, -90, 3070),
+                    radius_m: 55,
+                    top_m: 3040,
+                    bottom_m: 3095,
+                    recorders: 2,
+                },
+            ],
+            passages: vec![MapPassage {
+                from: 0,
+                to: 1,
+                radius_m: 10,
+                path: vec![at(0, 0, 3040), at(180, -90, 3070)],
+            }],
+        }),
+        ..Default::default()
+    };
+    let want = "\
+[s1] tick 0 (0.0 s) | screen briefing
+MAP (metres from the start; main passages only, side passages are not charted; not shown again in the dive)
+  start: in room 0, depth 3040 m, heading 045 | thermal layers: 3100 m
+  room 0: 0 E, 0 N, depth 3020-3060 m, about 90 m across
+  room 1: 180 E, 90 S, depth 3040-3095 m, about 110 m across | 2 RECORDERS
+  passage 0-1: about 20 m wide, (0 E, 0 N at 3040 m) (180 E, 90 S at 3070 m)
+  buoy: 10 W, 0 N, depth 3030 m
+";
+    assert_eq!(render(&obs, &opts(None)), want);
 }
 
 #[test]

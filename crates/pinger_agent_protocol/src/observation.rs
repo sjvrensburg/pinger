@@ -337,6 +337,82 @@ pub enum GuidanceGoal {
     Buoy,
 }
 
+/// A place on the briefing's map (Q324), relative to where the dive starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MapPoint {
+    /// Metres east of the start (negative: west), to the nearest 10 m.
+    pub east_m: i32,
+    /// Metres north of the start (negative: south), to the nearest 10 m.
+    pub north_m: i32,
+    /// Depth, to the nearest 5 m.
+    pub depth_m: i32,
+}
+
+/// A room on the briefing's map (Q324).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MapRoom {
+    /// Its number; [`MapPassage`]s name their rooms by it.
+    pub id: u32,
+    /// Its middle.
+    pub at: MapPoint,
+    /// How far its walls stand from the middle, about, metres.
+    pub radius_m: u32,
+    /// Depth of its ceiling, to the nearest 5 m.
+    pub top_m: i32,
+    /// Depth of its floor, to the nearest 5 m.
+    pub bottom_m: i32,
+    /// Flight recorders somewhere in this room. The map marks the room, not
+    /// the spot.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub recorders: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A main passage on the briefing's map (Q324).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MapPassage {
+    /// The room it starts in ([`MapRoom::id`]).
+    pub from: u32,
+    /// The room it ends in.
+    pub to: u32,
+    /// How far its walls stand from its middle, about, metres.
+    pub radius_m: u32,
+    /// The way along its middle, from room to room.
+    pub path: Vec<MapPoint>,
+}
+
+/// The support ship's map of the sector, on the `briefing` screen only
+/// (Q324): a human sees it as a turning wireframe. It shows the rooms, the
+/// main passages, which rooms hold recorders, where the dive starts and the
+/// buoy. It does **not** show the blind side passages, and it warns of
+/// nothing that lives there. It is gone once the dive begins.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct BriefingMapFrame {
+    /// The room the dive starts in ([`MapRoom::id`]).
+    pub start_room: u32,
+    /// The depth the dive starts at, to the nearest 5 m.
+    pub start_depth_m: i32,
+    /// The way the bow points then, to the nearest 5 degrees (0 north,
+    /// clockwise).
+    pub start_heading_deg: u16,
+    /// Where the extraction buoy hangs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buoy: Option<MapPoint>,
+    /// Depths of the thermal layers, to the nearest 5 m, shallowest first.
+    pub layers_m: Vec<i32>,
+    /// The rooms.
+    pub rooms: Vec<MapRoom>,
+    /// The main passages between them.
+    pub passages: Vec<MapPassage>,
+}
+
 /// Moss's guidance (Q255, Q259), in a dive: the support ship calls the next
 /// leg of the way to the nearest recorder still on the floor, then to the
 /// buoy. It knows the chart but not where the sub is, only where it last

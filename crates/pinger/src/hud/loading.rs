@@ -1,5 +1,6 @@
 //! The loading screen (P4-10): shown while a generated sector is made off
-//! the main thread ([`SectorTask`](crate::trench::SectorTask) exists, the
+//! the main thread and the dive waits for it
+//! ([`SectorTask::holds_dive`](crate::trench::SectorTask::holds_dive), the
 //! fixed clock held). A black CRT card: "CALIBRATING HYDROPHONE…" in
 //! scope green, VT323, with the sector and campaign below and a blinking
 //! cursor. Rendering only: it reads the task, never changes the game.
@@ -56,8 +57,8 @@ pub fn detail_line(request: &SectorRequest, seconds: f32) -> String {
     }
 }
 
-/// `Update`: spawn the screen when a task starts, keep its line fresh,
-/// remove it when the task is done.
+/// `Update`: spawn the screen when the dive waits for a task, keep its line
+/// fresh, remove it when the task is done.
 fn loading_screen(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -66,7 +67,7 @@ fn loading_screen(
     screens: Query<Entity, With<LoadingScreen>>,
     mut detail: Query<&mut Text, With<LoadingDetail>>,
 ) {
-    let Some(task) = task else {
+    let Some(task) = task.filter(|t| t.holds_dive()) else {
         for e in &screens {
             commands.entity(e).despawn();
         }

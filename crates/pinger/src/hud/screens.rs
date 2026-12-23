@@ -9,6 +9,10 @@
 //! through. The settings and controls menus list their settings as rows
 //! under the items (`LABEL ..... VALUE`), walked by the same cursor.
 //!
+//! The briefing has two columns: the contract and the items on the left, the
+//! map of the sector on the right ([`super::briefing_map`], Q324). Its sizes
+//! follow the screen's height, so it looks the same at every size.
+//!
 //! The dive draws no card: its screen is the scope and the HUD, and its
 //! death sequence plays on the CRT composite ([`crate::crt::death`]).
 
@@ -17,6 +21,7 @@ use bevy::text::FontSize;
 use pinger_agent_protocol::{SettingRange, SettingValue, UiScreen, UiSetting};
 
 use super::HUD_FONT;
+use super::briefing_map::{MapPanel, MapView, draw_map};
 use crate::palette;
 use crate::perception::screen::edits_settings;
 use crate::perception::{MenuCursor, ScreenModel};
@@ -28,6 +33,10 @@ pub const HINT_TEXT: &str = "UP/DOWN CHOOSE    ENTER SELECT    ESC BACK";
 /// The key hint on the settings and controls menus.
 pub const SETTINGS_HINT_TEXT: &str =
     "UP/DOWN CHOOSE    LEFT/RIGHT CHANGE    ENTER SELECT    ESC BACK";
+
+/// The key hint on the briefing.
+pub const BRIEFING_HINT_TEXT: &str =
+    "UP/DOWN CHOOSE    LEFT/RIGHT TURN THE MAP    ENTER SELECT    ESC BACK";
 
 /// Screen ids that get a card.
 const CARD_SCREENS: [&str; 8] = [
@@ -51,9 +60,11 @@ impl Plugin for MenuScreenPlugin {
         if !app.is_plugin_added::<bevy::ui::UiPlugin>() {
             return;
         }
-        app.add_systems(
+        app.init_resource::<MapView>().add_systems(
             Update,
-            draw_menu.after(crate::perception::screen::refresh_screen_model),
+            (draw_menu, draw_map)
+                .chain()
+                .after(crate::perception::screen::refresh_screen_model),
         );
     }
 }
@@ -171,9 +182,15 @@ fn draw_menu(
     let font: Handle<Font> = assets.load(HUD_FONT);
     // The long screens are packed tighter, to fit a 540-line screen.
     let dense = matches!(want.screen.id.as_str(), "settings" | "controls" | "credits");
+    // The briefing's sizes are those of a 540-line screen, and grow with it.
+    let briefing = want.screen.id == "briefing";
     let text = |size: f32| TextFont {
         font: font.clone().into(),
-        font_size: FontSize::Px(size),
+        font_size: if briefing {
+            FontSize::Vh(size / 5.4)
+        } else {
+            FontSize::Px(size)
+        },
         ..default()
     };
     let root = commands
@@ -187,7 +204,7 @@ fn draw_menu(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: px(if dense { 3 } else { 10 }),
+                row_gap: px(if dense || briefing { 3 } else { 10 }),
                 ..default()
             },
             // Over a held dive the scope shows through.
@@ -201,14 +218,11 @@ fn draw_menu(
             GlobalZIndex(90),
         ))
         .id();
-    let line = |commands: &mut Commands, s: String, size: f32, color: Color| {
-        commands.spawn((Text::new(s), text(size), TextColor(color), ChildOf(root)));
-    };
     commands.spawn((
         Text::new(want.screen.title.clone()),
         text(if want.screen.id == "title" {
             96.0
-        } else if dense {
+        } else if dense || briefing {
             40.0
         } else {
             52.0
@@ -219,13 +233,54 @@ fn draw_menu(
             color: pal.screen_dim.color().with_alpha(0.8),
         },
         Node {
-            margin: UiRect::bottom(px(if dense { 6 } else { 18 })),
+            margin: UiRect::bottom(px(if dense || briefing { 6 } else { 18 })),
             ..default()
         },
         ChildOf(root),
     ));
+    let column = if briefing {
+        let row = commands
+            .spawn((
+                Node {
+                    width: percent(96),
+                    height: percent(72),
+                    column_gap: percent(1),
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let column = commands
+            .spawn((
+                Node {
+                    width: percent(40),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::Center,
+                    row_gap: vh(0.9),
+                    ..default()
+                },
+                ChildOf(row),
+            ))
+            .id();
+        commands.spawn((
+            MapPanel,
+            Node {
+                width: percent(59),
+                height: percent(100),
+                ..default()
+            },
+            ChildOf(row),
+        ));
+        column
+    } else {
+        root
+    };
+    let line = |commands: &mut Commands, s: String, size: f32, color: Color| {
+        commands.spawn((Text::new(s), text(size), TextColor(color), ChildOf(column)));
+    };
     // The long screens (credits, settings, controls) get smaller text.
     let (body_px, item_px, row_px) = match want.screen.id.as_str() {
+        "briefing" => (18.0, 24.0, 0.0),
         "credits" => (16.0, 24.0, 0.0),
         "settings" => (20.0, 22.0, 19.0),
         "controls" => (20.0, 22.0, 18.0),
@@ -243,10 +298,10 @@ fn draw_menu(
     }
     commands.spawn((
         Node {
-            height: px(if dense { 6 } else { 24 }),
+            height: px(if dense || briefing { 6 } else { 24 }),
             ..default()
         },
-        ChildOf(root),
+        ChildOf(column),
     ));
     let colour = |on: bool| {
         if on {
@@ -298,6 +353,8 @@ fn draw_menu(
     commands.spawn((
         Text::new(if edits_settings(&want.screen) {
             SETTINGS_HINT_TEXT
+        } else if briefing {
+            BRIEFING_HINT_TEXT
         } else {
             HINT_TEXT
         }),

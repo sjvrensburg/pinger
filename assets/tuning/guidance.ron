@@ -32,6 +32,11 @@
     // How far the recorder lies below or above the fix is called to the nearest
     // this, metres; within half of it is "level with you".
     height_round_m: 5.0,
+    // Q324: Moss keeps to one recorder until it is aboard. He changes to another
+    // only when the way to it is at most this share of the way to his ...
+    switch_ratio: 0.5,
+    // ... and shorter by at least this, metres; and he says so.
+    switch_gain_m: 40.0,
     // A fix older than this is shown as old (dim), seconds.
     stale_s: 30.0,
     // The mark's side, as a share of the screen height.

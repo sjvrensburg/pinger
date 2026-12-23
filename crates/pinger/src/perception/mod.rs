@@ -21,10 +21,12 @@
 //! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
 //! | [`console`] | [`ConsoleFocus`]: which view of the cockpit console is up (the whole console or one instrument), from `PilotAction::Focus` | Q270 |
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
+//! | [`briefing_map`] | [`BriefingMap`]: the wireframe map of the coming dive's sector, on the briefing only: rooms, main passages, recorder rooms, start, buoy, thermal layers | Q324 |
 //! | [`moss`] | [`MossComms`]: the voiced line Moss is saying (id, text, start), from perceived triggers and `moss_lines.ron` | 2026-12-18 |
 
 pub mod amber;
 pub mod bearing;
+pub mod briefing_map;
 pub mod console;
 pub mod fathometer;
 pub mod guidance;
@@ -43,6 +45,7 @@ pub mod waterfall;
 use bevy::prelude::*;
 
 pub use bearing::{BearingRing, BearingRingTuning, RingArc, Streak, SweepSmear};
+pub use briefing_map::{BriefingMap, BriefingMapTuning};
 pub use console::ConsoleFocus;
 pub use fathometer::{
     DepthRange, EchoBlip, EchoSurface, Fathometer, FathometerInput, FathometerState,
@@ -72,7 +75,7 @@ use crate::acoustics::AcousticsSystems;
 use crate::determinism::DeterminismSystems;
 use crate::settings::SettingsSystems;
 use crate::state::AppState;
-use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
+use crate::trench::{CurrentSector, PreparedSector, SliceStream, TrenchSystems};
 use crate::vessel::VesselSystems;
 use crate::wave::WaveSystems;
 
@@ -144,7 +147,8 @@ pub enum PerceptionSystems {
 /// [`HearingState`] (active and recent cues, the ear, own impulses). The
 /// [`BearingRing`], [`SweepSmear`] and [`BearingWaterfall`] are presentation
 /// derived from the cues and the sweep, and are not hashed; nor is Moss's
-/// [`Guidance`], which follows from the sub's track, the recorders and the dropout. The [`ThermoclineObservation`] and
+/// [`Guidance`], which follows from the sub's track, the recorders and the dropout,
+/// nor the [`BriefingMap`], which follows from the sector. The [`ThermoclineObservation`] and
 /// [`CommsDropout`] carry history (which side of each layer the sub is on),
 /// so they are hashed.
 pub struct PerceptionPlugin;
@@ -318,6 +322,13 @@ impl Plugin for PerceptionPlugin {
                 FixedLast,
                 thermocline::hash_thermocline.in_set(DeterminismSystems::Contribute),
             )
+            .add_systems(
+                FixedUpdate,
+                briefing_map::chart_sector
+                    .run_if(in_state(AppState::Briefing))
+                    .run_if(resource_exists::<PreparedSector>),
+            )
+            .add_systems(OnExit(AppState::Briefing), briefing_map::put_map_away)
             .init_resource::<Guidance>()
             .configure_sets(
                 FixedUpdate,

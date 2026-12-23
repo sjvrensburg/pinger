@@ -9,12 +9,15 @@
 //!   display and the scope lettering still use off the console.
 //! * [`tuning`]: [`HudTuning`] (`assets/tuning/hud.ron`).
 //! * [`loading`], [`screens`]: the loading card and the menu screens.
+//! * [`briefing_map`]: the wireframe map on the briefing's card (Q324).
 
+pub mod briefing_map;
 pub mod layout;
 pub mod loading;
 pub mod screens;
 pub mod tuning;
 
+pub use briefing_map::{MapPanel, MapView};
 pub use layout::{HudLayout, HudLine, HudPanel, Tone, cargo_prompt, panel_lines, prompt_wants_arm};
 pub use loading::{LOADING_TEXT, LoadingScreen, LoadingScreenPlugin};
 pub use screens::{MenuCard, MenuScreenPlugin};

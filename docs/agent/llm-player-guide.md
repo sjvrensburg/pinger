@@ -82,6 +82,7 @@ the hull and the hydrophone through headphones. Every answer shows the same as t
 | `[s1] tick N (T s) \| screen S` | the session, the game time and the screen (`title`, `briefing`, `dive`, `extraction`, `debrief`, the menus) |
 | `RESULT` | how the last `hold`, `wait_until` or `ping_and_listen` went |
 | `SCREEN "TITLE"`, `\|` lines, `items:` | a menu screen: its title, its text, and the items you can select, as `id "LABEL"` |
+| `MAP` | the wireframe map beside the briefing: the rooms, the main passages, which rooms hold recorders, the buoy, the thermal layers, and where and which way you start, as metres east (E), west (W), north (N) and south (S) of the start. It does not show every opening, and you do not see it again in the dive |
 | `DEPTH`, `HEADING`, `SPEED`, `THROTTLE`, `TRIM` | the navigation and trim panels (heading in compass degrees, 0 north, clockwise) |
 | `POWER`, `O2`, `CO2`, `cabin`, `HULL` | the life panel |
 | `SYSTEMS` | the switch panel, the silent-running lamp, and `CAVITATING` when the propeller lamp shows it |

@@ -25,16 +25,21 @@
 //! # When it is generated ([`SectorLoadMode`])
 //! The sector must exist on the dive's first tick, and the ticks must never
 //! depend on how long generation took in wall time.
+//! The briefing's map charts it too ([`SectorLayout::survey`], Q324), so it
+//! is made when the briefing opens ([`prepare_sector`]) and kept as the
+//! [`PreparedSector`], which the dive takes over.
 //! * **Sync** (headless, agents, replays, the replay viewer): generated
-//!   inside `OnEnter(Dive)` ([`SectorSystems::Setup`]), between ticks, so a
+//!   inside `OnEnter(Briefing)`, or for a dive without a briefing inside
+//!   `OnEnter(Dive)` ([`SectorSystems::Setup`]); between ticks, so a
 //!   headless run never sees it take time.
-//! * **Async** (the windowed game): the briefing's `Select { id:
-//!   "start_dive" }` (or the title's quick `Select { id: "dive" }`) at
-//!   tick N starts a task on the [`AsyncComputeTaskPool`] instead of
-//!   entering the dive, **holds the fixed clock** (pauses `Time<Virtual>`
-//!   and discards the rest of the frame's overstep, so no tick runs), and
-//!   the loading screen shows. When the task is done ([`poll_sector_task`],
-//!   `Update`) the result becomes a [`PreparedSector`], the dive is entered
+//! * **Async** (the windowed game): the briefing starts a [`SectorTask`] on
+//!   the [`AsyncComputeTaskPool`] and goes on; the map appears when it is
+//!   done. If the briefing's `Select { id: "start_dive" }` (or the title's
+//!   quick `Select { id: "dive" }`, which starts the task itself) comes
+//!   before that, at tick N, the dive is not entered yet: the game **holds
+//!   the fixed clock** (pauses `Time<Virtual>` and discards the rest of the
+//!   frame's overstep, so no tick runs) and the loading screen shows. When
+//!   the task is done ([`poll_sector_task`], `Update`) the dive is entered
 //!   and the clock runs again: the dive starts on tick N + 1, as in a
 //!   headless run of the same commands. The longest frame while it ran is
 //!   logged (`procgen: ... longest frame`) and kept in [`SectorLoadReport`].
@@ -59,7 +64,9 @@ use pinger_agent_protocol::telemetry::{ChamberRegion, ChamberShape};
 use pinger_core::{Seed, StableHasher, TrenchPos};
 use pinger_fauna::{NavGraph, test_sector_nav};
 use pinger_procgen::{CreatureKind, GenConfig, GeneratedSector, LinkKind, generate};
-use pinger_trench::{TestSector, TrenchSectorVolume, shared_test_sector};
+use pinger_trench::{
+    Survey, SurveyPassage, SurveyRoom, TestSector, TrenchSectorVolume, shared_test_sector,
+};
 use serde::{Deserialize, Serialize};
 
 use super::CurrentSector;
@@ -255,6 +262,10 @@ pub struct SectorLayout {
     /// attribution (P6-05, [`crate::telemetry`]). Derived from the sector,
     /// so not hashed apart from it; read only by offline summaries.
     pub chambers: Vec<ChamberRegion>,
+    /// What the briefing's map charts (Q324): the rooms and main passages,
+    /// **without** the side passages (spurs). Derived from the sector, so
+    /// not hashed apart from it; no rule reads it.
+    pub survey: Survey,
 }
 
 impl SectorLayout {
@@ -276,6 +287,7 @@ impl SectorLayout {
             extraction: None,
             content_hash: 0,
             chambers: test_sector_chambers(s),
+            survey: test_sector_survey(s),
         }
     }
 
@@ -284,6 +296,7 @@ impl SectorLayout {
     pub fn generated(sector: GeneratedSector, campaign: Seed, attempt: u32) -> Self {
         let content_hash = sector.content_hash();
         let chambers = generated_chambers(&sector);
+        let survey = generated_survey(&sector);
         let p = &sector.placements;
         let creatures = p
             .creatures
@@ -322,6 +335,7 @@ impl SectorLayout {
             extraction: Some(p.extraction.at),
             content_hash,
             chambers,
+            survey,
             volume: Arc::new(sector.volume),
         }
     }
@@ -430,6 +444,64 @@ pub fn generated_chambers(sector: &GeneratedSector) -> Vec<ChamberRegion> {
         .collect()
 }
 
+/// The test sector's rooms and passages, all of them.
+pub fn test_sector_survey(s: &TestSector) -> Survey {
+    Survey {
+        rooms: s
+            .chambers
+            .iter()
+            .map(|c| SurveyRoom {
+                centre: c.centre,
+                radius_m: c.radius_m,
+                top_m: c.ceiling_m,
+                bottom_m: c.floor_m,
+            })
+            .collect(),
+        passages: s
+            .passages()
+            .into_iter()
+            .map(|p| SurveyPassage {
+                from: p.from,
+                to: p.to,
+                path: vec![p.a, p.b],
+                radius_m: p.radius_m,
+            })
+            .collect(),
+    }
+}
+
+/// A generated sector's chambers and graph passages, in graph order. Its
+/// spurs (Q315) are left out: the chart does not know them (Q324).
+pub fn generated_survey(sector: &GeneratedSector) -> Survey {
+    let graph = &sector.graph;
+    Survey {
+        rooms: graph
+            .chambers
+            .iter()
+            .map(|c| SurveyRoom {
+                centre: c.centre,
+                radius_m: c.radius_m,
+                top_m: c.top_m(),
+                bottom_m: c.bottom_m(),
+            })
+            .collect(),
+        passages: sector
+            .carving
+            .paths
+            .iter()
+            .filter_map(|path| {
+                let p = graph.passages.get(path.passage)?;
+                Some(SurveyPassage {
+                    from: p.from,
+                    to: p.to,
+                    path: path.points.clone(),
+                    radius_m: path.radii_m.iter().sum::<f32>() / path.radii_m.len().max(1) as f32,
+                })
+            })
+            .collect(),
+    }
+}
+
 /// The sub's heading at a generated spawn: toward the first tunnel (lowest
 /// passage index) leaving the spawn's node, else the first passage of any
 /// kind, else north (open question Q102). Compass radians.
@@ -523,14 +595,17 @@ pub fn resolve(request: &SectorRequest) -> SectorLayout {
 /// When a generated sector is made. See the [module docs](self).
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SectorLoadMode {
-    /// In `OnEnter(Dive)`, between ticks (headless, agents, replays).
+    /// In `OnEnter(Briefing)` or `OnEnter(Dive)`, between ticks (headless,
+    /// agents, replays).
     #[default]
     Sync,
-    /// On the `AsyncComputeTaskPool` while the fixed clock is held (windowed).
+    /// On the `AsyncComputeTaskPool` (windowed): from the briefing on, and
+    /// with the fixed clock held once the dive waits for it.
     Async,
 }
 
-/// A sector generated ahead of the dive (async mode), for `request`.
+/// A sector made ahead of the dive (at the briefing, whose map charts it, or
+/// while the dive waited for it), for `request`.
 #[derive(Resource, Debug, Clone)]
 pub struct PreparedSector {
     /// What it was generated for; used only if the dive asks for the same.
@@ -552,8 +627,9 @@ pub struct SectorLoadReport {
     pub seconds: f32,
 }
 
-/// A generation in flight (async mode). While it exists the fixed clock is
-/// held and the loading screen shows.
+/// A generation in flight (async mode). Once the dive waits for it
+/// ([`holds_dive`](Self::holds_dive)) the fixed clock is held and the
+/// loading screen shows; until then the briefing goes on.
 #[derive(Resource)]
 pub struct SectorTask {
     request: SectorRequest,
@@ -561,10 +637,35 @@ pub struct SectorTask {
     frames: u32,
     longest_frame_s: f32,
     seconds: f32,
-    clock_was_paused: bool,
+    /// `Some` once the dive waits for it: whether the clock was already
+    /// paused then.
+    hold: Option<bool>,
 }
 
 impl SectorTask {
+    /// Generate `request` off the main thread.
+    fn start(request: SectorRequest) -> Self {
+        let job = request.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move {
+            let layout = resolve(&job);
+            (layout, std::thread::current().id())
+        });
+        info!("procgen: generating the dive's sector off the main thread");
+        Self {
+            request,
+            task,
+            frames: 0,
+            longest_frame_s: 0.0,
+            seconds: 0.0,
+            hold: None,
+        }
+    }
+
+    /// Whether the dive waits for it (the clock is held).
+    pub fn holds_dive(&self) -> bool {
+        self.hold.is_some()
+    }
+
     /// What is being generated.
     pub fn request(&self) -> &SectorRequest {
         &self.request
@@ -589,6 +690,8 @@ pub(super) fn build(app: &mut App) {
             OnEnter(AppState::Dive),
             setup_sector.in_set(SectorSystems::Setup),
         )
+        .add_systems(OnEnter(AppState::Briefing), prepare_sector)
+        .add_systems(OnExit(AppState::Briefing), drop_idle_task)
         .add_systems(OnExit(AppState::Dive), forget_layout)
         .add_systems(
             Update,
@@ -626,51 +729,74 @@ pub fn current_request(world: &World) -> SectorRequest {
     }
 }
 
-/// Called when the title selects a dive (fixed tick N). In async mode with a
-/// generated sector not yet prepared, start generating, hold the fixed
-/// clock and return `true`: the dive is entered when the task is done. Else
-/// `false`: enter the dive now.
+/// Whether the [`PreparedSector`] is the one `request` asks for.
+fn is_prepared(world: &World, request: &SectorRequest) -> bool {
+    world
+        .get_resource::<PreparedSector>()
+        .is_some_and(|p| p.request == *request)
+}
+
+/// `OnEnter(Briefing)`: make the coming dive's sector, which the briefing's
+/// map charts (Q324): now, or in async mode with a generated sector in a
+/// [`SectorTask`] that holds nothing up.
+pub fn prepare_sector(world: &mut World) {
+    let request = current_request(world);
+    if is_prepared(world, &request) {
+        return;
+    }
+    let later = world.get_resource::<SectorLoadMode>() == Some(&SectorLoadMode::Async);
+    if later && request.is_generated() {
+        world.insert_resource(SectorTask::start(request));
+    } else {
+        let layout = resolve(&request);
+        world.insert_resource(PreparedSector { request, layout });
+    }
+}
+
+/// `OnExit(Briefing)`: a generation no dive waits for is dropped.
+fn drop_idle_task(mut commands: Commands, task: Option<Res<SectorTask>>) {
+    if task.is_some_and(|t| !t.holds_dive()) {
+        commands.remove_resource::<SectorTask>();
+    }
+}
+
+/// Called when the title or the briefing selects a dive (fixed tick N). In
+/// async mode with a generated sector not yet prepared, start generating
+/// (unless the briefing has), hold the fixed clock and return `true`: the
+/// dive is entered when the task is done. Else `false`: enter the dive now.
 pub fn hold_dive_for_generation(world: &mut World) -> bool {
     if world.get_resource::<SectorLoadMode>() != Some(&SectorLoadMode::Async) {
         return false;
     }
-    if world.contains_resource::<SectorTask>() {
-        return true;
-    }
     let request = current_request(world);
-    if !request.is_generated()
-        || world
-            .get_resource::<PreparedSector>()
-            .is_some_and(|p| p.request == request)
-    {
+    if let Some(task) = world.get_resource::<SectorTask>() {
+        if task.holds_dive() {
+            return true;
+        }
+        if task.request != request {
+            world.remove_resource::<SectorTask>();
+        }
+    }
+    if !request.is_generated() || is_prepared(world, &request) {
         return false;
     }
-    let job = request.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move {
-        let layout = resolve(&job);
-        (layout, std::thread::current().id())
-    });
+    let mut task = world
+        .remove_resource::<SectorTask>()
+        .unwrap_or_else(|| SectorTask::start(request));
     // Hold the clock: no further tick this frame, none until it is done.
     world
         .resource_mut::<Time<Fixed>>()
         .discard_overstep(Duration::MAX);
     let mut virt = world.resource_mut::<Time<Virtual>>();
-    let clock_was_paused = virt.is_paused();
+    task.hold = Some(virt.is_paused());
     virt.pause();
-    info!("procgen: generating the dive's sector off the main thread");
-    world.insert_resource(SectorTask {
-        request,
-        task,
-        frames: 0,
-        longest_frame_s: 0.0,
-        seconds: 0.0,
-        clock_was_paused,
-    });
+    world.insert_resource(task);
     true
 }
 
 /// `Update` (async mode): poll the task; when it is done, keep the result
-/// as the [`PreparedSector`], enter the dive and let the clock run.
+/// as the [`PreparedSector`]; if the dive waits for it, enter the dive and
+/// let the clock run.
 pub fn poll_sector_task(
     mut commands: Commands,
     mut task: ResMut<SectorTask>,
@@ -708,7 +834,10 @@ pub fn poll_sector_task(
         layout,
     });
     commands.remove_resource::<SectorTask>();
-    if !task.clock_was_paused {
+    let Some(clock_was_paused) = task.hold else {
+        return;
+    };
+    if !clock_was_paused {
         virt.unpause();
     }
     if matches!(state.get(), AppState::Title | AppState::Briefing) {
@@ -717,7 +846,7 @@ pub fn poll_sector_task(
 }
 
 /// `OnEnter(Dive)` ([`SectorSystems::Setup`]): the prepared sector if it
-/// matches the dive's request, else resolve it now (sync mode); insert it
+/// matches the dive's request, else resolve it now; insert it
 /// as the [`SectorLayout`] and the [`CurrentSector`].
 pub fn setup_sector(world: &mut World) {
     let request = current_request(world);
