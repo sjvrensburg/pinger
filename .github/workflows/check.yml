@@ -65,4 +65,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.name }}
+      # 86 test programs of 200 MB each do not fit beside the SDKs a runner comes with; the linker then
+      # dies with a bus error.
+      - if: matrix.name == 'tests'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup && df -h /
       - run: ${{ matrix.run }}
