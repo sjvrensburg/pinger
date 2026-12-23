@@ -64,7 +64,7 @@ scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, 
   ranges in metres/cells and loudness in dB.
 
 ## Git workflow
-- Local repository, no remote yet. `main` is always green.
+- `main` is always green. Push only when the project lead asks.
 - One branch per task: `p<phase>/<ID>-<slug>`, for example `p1/P1-02-cpu-fdtd`. When agents run in parallel,
   use separate git worktrees.
 - Commit message subject: `P1-02: CPU reference FDTD solver`. The body says what, why, and any departures.

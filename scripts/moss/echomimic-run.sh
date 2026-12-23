@@ -3,7 +3,7 @@
 # Usage: run.sh TAG IMAGE AUDIO FRAMES [SIZE] [SEED] [PROMPT]
 # Output: ../TAG/<image>_output.mp4 and ../TAG.log (with /usr/bin/time -v).
 set -u
-O=/home/stefan/Projects/pinger/out/moss-video-2026-12-18
+O=$(cd "$(dirname "$0")/../.." && pwd)/out/moss-video-2026-12-18
 M=$HOME/models/echomimic-v3
 TAG=$1 IMG=$(realpath "$2") AUD=$(realpath "$3") FRAMES=$4 SIZE=${5:-512} SEED=${6:-43}
 PROMPT=${7:-"An older man with a headset is speaking into the microphone, steady, small natural head movements, blinking."}

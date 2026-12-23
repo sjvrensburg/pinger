@@ -3,21 +3,63 @@
 *A lone salvage pilot dives a small submersible into a lightless trench. Every
 ping that lets them see tells something else exactly where they are.*
 
-A 2.5D top-down sonar horror / stealth exploration game, in Rust with Bevy 0.20.
-**Status:** phase 0 (foundation, headless agent plumbing) is done; phase 1 (wave and phosphor sandbox) is in progress.
+![The cockpit console during a dive: sonar, fathometer, bearing display, comms and life support](docs/images/dive.png)
 
-- Design: [`docs/design/pinger_game_design_document_v0_2.md`](docs/design/pinger_game_design_document_v0_2.md)
-  and its [review](docs/design/gdd-review.md)
-- Plan: [`docs/plan/README.md`](docs/plan/README.md)
-- Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Contributing (humans and agents): [`AGENTS.md`](AGENTS.md)
+A 2.5D top-down sonar horror game about stealth and exploration, in Rust with Bevy 0.20. There is no window
+to look through: you fly by the sonar, by what you hear, and by what the ship above tells you.
 
-## Quick start
+- **Sound is simulated.** A ping is a wave that runs through the water, bends around rock and comes back.
+- **A ping costs you.** Creatures hear it as well as you do. Go dark near them, move at speed when they are far.
+- **Three dives are the whole game**, each in a generated cave. You have one sub, and one spare bottle of air.
+- **Agents can play it.** The whole game runs without a screen and is driven by commands, so scripted and
+  LLM pilots playtest it.
+
+**Status:** playable from the first briefing to the ending on Linux. The Windows build is made but not yet tested
+on a Windows machine ([`docs/windows.md`](docs/windows.md)). A browser version is in progress.
+
+## Play
+You need Rust (`rustup` picks the pinned version), [git-lfs](https://git-lfs.com) and, on Linux, a few
+development packages:
+
 ```bash
-# Fedora: sudo dnf install alsa-lib-devel libxkbcommon-devel wayland-devel vulkan-loader-devel
-cargo dev              # run with hot reload + diagnostics
-scripts/check.sh       # format, lint, test
-```
-Headphones strongly recommended (eventually).
+# Fedora
+sudo dnf install git-lfs alsa-lib-devel libxkbcommon-devel wayland-devel vulkan-loader-devel
+# Debian, Ubuntu
+sudo apt install git-lfs libasound2-dev libxkbcommon-dev libwayland-dev libvulkan-dev pkg-config
 
-© 2026 the PINGER authors. All rights reserved (see [`LICENSE`](LICENSE)).
+git lfs install && git lfs pull   # sound, font and pictures; without this they are small text files
+cargo run --release
+```
+Wear headphones: direction is audible.
+
+| Key | Does |
+|---|---|
+| `W` / `S`, `A` / `D` | throttle ahead / astern, turn |
+| `1`, `2` | tick ping (all round), sweep ping (ahead) |
+| `R` / `F`, `T` | trim up / down, hold this depth |
+| `Q` | silent running |
+| `Tab` | sonar range: long / close |
+| `E` | recover a recorder in reach |
+| `G` | throw a decoy |
+| `O` | call for the bottle of air |
+
+Every key, and how to change it: [`docs/controls.md`](docs/controls.md).
+
+## Develop
+```bash
+cargo dev              # hot reload and diagnostics
+scripts/check.sh       # format, lint, test: the gate for every change
+cargo run -- --headless cpu --seed 1 --ticks 600   # no GPU, no window
+```
+
+- How to work here, for humans and agents: [`AGENTS.md`](AGENTS.md)
+- Architecture: [`docs/architecture.md`](docs/architecture.md); decisions: [`docs/adr/`](docs/adr/README.md)
+- Design: [`docs/design/pinger_game_design_document_v0_2.md`](docs/design/pinger_game_design_document_v0_2.md),
+  its [review](docs/design/gdd-review.md) and the [decisions since](docs/design/open-questions.md)
+  (these give the story away)
+- Plan: [`docs/plan/README.md`](docs/plan/README.md)
+- Playing it as an agent: [`docs/agent/README.md`](docs/agent/README.md)
+
+## Licence
+© 2026 the PINGER authors. All rights reserved: see [`LICENSE`](LICENSE). Third-party assets and generated audio
+are listed in [`assets/LICENSES.md`](assets/LICENSES.md).

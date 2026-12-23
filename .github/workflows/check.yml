@@ -1,0 +1,64 @@
+# The gate (scripts/check.sh) on GitHub, split so that its parts run side by side.
+# GPU tests and the slow agent tests stay local: the runners have no GPU.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Debug info would take most of the runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  text:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all -- --check
+      - uses: crate-ci/typos@v1.53.0
+
+  cargo:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clippy
+            run: cargo clippy --workspace --all-targets -- -D warnings
+          - name: clippy-dev
+            run: cargo clippy -p pinger --features dev --all-targets -- -D warnings
+          - name: tests
+            run: cargo test --workspace
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      # Sounds and pictures are git-lfs files. The cache keeps them out of the LFS download quota.
+      - run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-files
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-files') }}
+          restore-keys: lfs-
+      - run: git lfs pull && rm .lfs-files
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libxkbcommon-dev libwayland-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - run: ${{ matrix.run }}

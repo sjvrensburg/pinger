@@ -4,7 +4,7 @@
 # attention block wants 44 GiB), each piece rendered from the same portrait, then joined.
 # Usage: batch-chunked.sh [SIZE]   (resumable: finished pieces and lines are skipped)
 set -u
-P=/home/stefan/Projects/pinger/out
+P=$(cd "$(dirname "$0")/../.." && pwd)/out
 O=$P/moss-video-2026-12-18
 SIZE=${1:-384}
 IMG=$P/moss-portrait-2026-12-18/moss-seed2.png

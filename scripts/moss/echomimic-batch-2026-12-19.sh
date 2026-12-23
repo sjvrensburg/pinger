@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 2026-12-19: Moss's new game lines (Q285, Q286, P6-03) and four silent idle loops (Q287), 256 px.
 set -u
-P=/home/stefan/Projects/pinger/out
+P=$(cd "$(dirname "$0")/../.." && pwd)/out
 R=$P/moss-video-2026-12-18/how-made/run.sh   # writes under out/moss-video-2026-12-18/<TAG>
 IMG=$P/moss-portrait-2026-12-18/moss-seed2.png
 B="An older man with a headset"

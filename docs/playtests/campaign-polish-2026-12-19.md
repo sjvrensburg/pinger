@@ -8,10 +8,10 @@ revision is `c775721`, retained as `backup/pre-polish-2026-12-19`.
 
 Backups outside the repository:
 
-- `/home/stefan/Backups/pinger/pinger-source-before-polish-2026-12-19.tar.gz`:
+- `~/Backups/pinger/pinger-source-before-polish-2026-12-19.tar.gz`:
   verified source, real LFS assets, Git history and local configuration; excludes
   build output and playtest recordings.
-- `/home/stefan/Backups/pinger/pinger-before-polish-2026-12-19.tar.gz`:
+- `~/Backups/pinger/pinger-before-polish-2026-12-19.tar.gz`:
   additionally includes existing output and recordings. Its listing verifies;
   the output directory changed during archival, so the separate source archive
   is the consistent restoration point.
