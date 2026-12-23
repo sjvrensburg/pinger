@@ -61,5 +61,5 @@ sentences, 0.5 s in whispered and urgent lines**, measured from the end of the s
 -35 dB), and no line that repeats what the pilot was already told. `render-q327.py` writes 40 takes to
 `out/moss-q327/game/`: it keeps the shipped takes' sentences where the words stay (it reads them from
 `out/moss-q327/from/`, the files of the commit before) and records the others. `render-q327-clips.sh` cuts the clips
-of seven lines out of the shipped ones (`cut-clip.py`), renders the other 33 and bakes them all. Before the first
+of six lines out of the shipped ones (`cut-clip.py`), renders the other 34 and bakes them all. Before the first
 `bake` of a changed line, copy the shipped `<id>.wav` and `<id>.png` to `from/`: the script cannot get them back.

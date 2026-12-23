@@ -9,6 +9,8 @@ Run with ~/venvs/echomimic/bin/python; the on-demand Qwen3-TTS service must be r
 The shipped takes as they were before Q327 are read from out/moss-q327/from/<id>.wav (from
 git: the commit before this one); the new ones go to out/moss-q327/game/.
 Usage: render-q327.py [id ...]
+Q328: the pilot of the Tern was called Hanne; the voice said that name differently in each line, so she
+is Hannah now, and the three sentences that name her are recorded again.
 Clips and baking: scripts/moss/render-q327-clips.sh.
 """
 import importlib.util
@@ -33,9 +35,9 @@ M, W, U, A, R, H = "moss", "moss_weary", "moss_urgent", "moss_alarm", "moss_reli
 # ("take", id, n, sentences in it): the n-th sentence of a shipped take.
 LINES = {
     "dive_start": (ORDINARY, [("take", "dive_start", 0, 3), ("take", "dive_start", 1, 3)]),
-    "story_1": (ORDINARY, [("take", "story_1", n, 4) for n in range(3)]),
+    "story_1": (ORDINARY, [("take", "story_1", 0, 4), (M, "The Tern's pilot was Hannah Strand."), ("take", "story_1", 2, 4)]),
     "story_2": (ORDINARY, [(M, "We played what you brought up."), (W, "It knocked on the Tern's hull, too.")]),
-    "story_3": (ORDINARY, [("take", "story_3", 0, 3)]),
+    "story_3": (ORDINARY, [(W, "This is where Hannah went quiet.")]),
     "teach_scope": (ORDINARY, [(M, "Green is rock at your depth."), (M, "It fades.")]),
     "amber_lines": (ORDINARY, [(M, "Amber is rock above or below you.")]),
     "teach_layer": (ORDINARY, [(M, "You're approaching a warm layer."), (M, "You might lose me for a moment.")]),
@@ -48,7 +50,7 @@ LINES = {
     "latcher": (URGENT, [(H, "Something's on the hull!"), (H, "Thrusters, scrubber, heater."), (H, "Off!")]),
     "recorder_in_reach": (ORDINARY, [("take", "recorder_in_reach", 0, 2), (M, "Use the arm.")]),
     "recorder_aboard": (ORDINARY, [(M, "Got it.")]),
-    "exit_found": (ORDINARY, [("take", "exit_found", 1, 3), (U, "The buoy's going in.")]),
+    "exit_found": (ORDINARY, [(R, "Hannah's log has a way up."), (U, "The buoy's going in.")]),
     "extract": (ORDINARY, [(R, "Got you."), ("take", "extract", 1, 2)]),
     "air_half": (ORDINARY, [("take", "air_half", 0, 2), ("take", "air_half", 1, 2)]),
     "air_warning": (ORDINARY, [("take", "air_warning", 0, 2), (W, "Say the word, and I'll send an oxygen bottle.")]),

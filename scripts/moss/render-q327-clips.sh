@@ -26,6 +26,7 @@ T=out/moss-q327/game
 declare -A prompt=(
     [story_1]="$B speaks quietly into the microphone, steady, a little sad, small head movements."
     [story_2]="$B speaks low and serious into the microphone, concerned, small head movements."
+    [story_3]="$B speaks softly into the microphone, tired and grave, very still."
     [dive_start]="$calm" [teach_scope]="$calm" [amber_lines]="$calm"
     [teach_layer]="$B speaks calmly into the microphone, a little concerned, small head movements."
     [teach_scrubber]="$whisper" [listener_warning]="$whisper" [struck_1]="$whisper"
@@ -47,7 +48,7 @@ declare -A prompt=(
     [no_progress_away]="$B speaks firmly into the microphone, shaking his head slightly, blinking."
     [bump_calm_4]="$B speaks wearily into the microphone, a small sigh, blinking."
 )
-cut=" story_3 struck_2 struck_3 battery_critical bottle_called bump_calm_3 bump_tense_3 "
+cut=" struck_2 struck_3 battery_critical bottle_called bump_calm_3 bump_tense_3 "
 ids="$cut ${!prompt[*]}"
 for id in ${MOSS_IDS:-$ids}; do
     tag="q327-$id"

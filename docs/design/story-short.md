@@ -8,6 +8,9 @@ to know why they are there and why they should care (lead, 2026-12-22). Three pi
 3. **One recording** is the payoff: when the third sector is cleared, the *Tern*'s last recorder plays on the
    debrief, with its transcript.
 
+**Hannah Strand** was Hanne until 2026-12-23: Moss's voice said that name differently in each line, so the lead chose
+one it knows (Q328). `story-draft.md` and `storyboard.md` keep the old name.
+
 **The *Tern*'s last dive** (Q328). It was one dive, planned by Moss, through all three sectors. The link was lost in the
 first; she went on and dropped her recorders as she went, three in each sector, with her chart and her log on them. In
 the third Joel's pings brought the Listener, which wrecked her motors and left her once she was silent. She had found
@@ -33,30 +36,30 @@ The second line of `campaign_sector`, one for each sector (`tern`, Q328):
 | 3 | MOSS PLANNED THE TERN'S DIVE. SHE GOT NO FURTHER THAN THIS. |
 
 Then why there is no lift at the start, and what the recorders are for. "Four knocks mean you are too close" is said here,
-so that the player knows what Hanne hears before she does. The map is "her map": the *Tern* made it, so it has gaps.
+so that the player knows what Hannah hears before she does. The map is "her map": the *Tern* made it, so it has gaps.
 
 ## 2. Moss, at the start of each campaign dive (voiced, whispered only where marked)
 
 | Sector | Line |
 |---|---|
-| 1 | "Moss on the *Ostrander*. The *Tern*'s pilot was Hanne Strand. I trained her." |
+| 1 | "Moss on the *Ostrander*. The *Tern*'s pilot was Hannah Strand. I trained her." |
 | 2 (the Listener) | "We played what you brought up. It knocked on the *Tern*'s hull, too." |
-| 3 (the hard Listener) | "This is where Hanne went quiet." |
+| 3 (the hard Listener) | "This is where Hannah went quiet." |
 
 ## 3. The *Tern*'s last recorder (after the third sector)
 
-Hanne Strand, the *Tern*'s pilot, talking to the recorder, calm and tired; Joel Achebe once, off-mic. Under it, the
+Hannah Strand, the *Tern*'s pilot, talking to the recorder, calm and tired; Joel Achebe once, off-mic. Under it, the
 Listener's four knocks, and at the end the same knocks going away.
 
-> HANNE: *Tern*, Strand. Joel wants one more pass at the knocking.
+> HANNAH: *Tern*, Strand. Joel wants one more pass at the knocking.
 > JOEL (off): Two more pings. That's all I need.
-> HANNE: It's close. Four knocks. That's not an echo, Joel. It's telling us to go.
-> HANNE: Cut the ping. Cut it.
+> HANNAH: It's close. Four knocks. That's not an echo, Joel. It's telling us to go.
+> HANNAH: Cut the ping. Cut it.
 > *(the knocks, near)*
-> HANNE: *Ostrander*, if this comes up: it isn't hunting. We were loud. Tell Moss it wasn't his plan.
+> HANNAH: *Ostrander*, if this comes up: it isn't hunting. We were loud. Tell Moss it wasn't his plan.
 > *(the knocks, going away)*
 
-Hanne also said "Recorder four"; Q328 cut it out of the take, because the player has brought up nine.
+Hannah also said "Recorder four"; Q328 cut it out of the take, because the player has brought up nine.
 
 The debrief shows the transcript as its body; agents read it there (ADR 0008). Under it, not on the recording:
 
