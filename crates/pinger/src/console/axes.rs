@@ -711,7 +711,11 @@ fn systems_tile(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
             Align::Right,
         ));
         let bx0 = cell.min.x + label_w;
-        let bx1 = (cell.max.x - value_w - 0.3 * f).max(bx0 + 1.0);
+        let bx1 = cell.max.x - value_w - 0.3 * f;
+        // On a phone's narrow panel the numbers have to do.
+        if bx1 - bx0 < 1.2 * f {
+            continue;
+        }
         let y = (cell.center().y - 0.5 * bar_h).round();
         out.push(Draw::fill(Rect::new(bx0, y, bx1, y + bar_h), c.track));
         let fill = g.fill.clamp(0.0, 1.0);

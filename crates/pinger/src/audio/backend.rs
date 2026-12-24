@@ -59,6 +59,16 @@ pub const OFFLINE_SAMPLE_RATE: NonZeroU32 = NonZeroU32::new(48_000).expect("nonz
 /// Largest block the offline processor is handed at once.
 const OFFLINE_BLOCK_FRAMES: usize = 512;
 
+/// The block size the offline processor is made for. In a browser it is the
+/// device's: a stream that fails to start has already sent the graph's
+/// schedule for its own block size, and a processor made for another one
+/// panics on it.
+const OFFLINE_MAX_BLOCK_FRAMES: u32 = if cfg!(target_arch = "wasm32") {
+    WEB_BLOCK_FRAMES
+} else {
+    OFFLINE_BLOCK_FRAMES as u32
+};
+
 /// Output channels of the offline processor (stereo, like the graph).
 pub const OFFLINE_CHANNELS: usize = 2;
 
@@ -213,7 +223,7 @@ fn activate_offline(context: &mut AudioContext, rate: NonZeroU32) -> Option<Offl
     let activated = context.with(move |cx| {
         cx.activate(ActivateInfo {
             sample_rate: rate,
-            max_block_frames: NonZeroU32::new(OFFLINE_BLOCK_FRAMES as u32).expect("nonzero"),
+            max_block_frames: NonZeroU32::new(OFFLINE_MAX_BLOCK_FRAMES).expect("nonzero"),
             num_stream_in_channels: OFFLINE_CHANNELS as u32,
             num_stream_out_channels: OFFLINE_CHANNELS as u32,
             input_to_output_latency_seconds: 0.0,

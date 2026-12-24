@@ -46,6 +46,40 @@ async function pickBuild() {
   return document.createElement('canvas').getContext('webgl2') ? 'webgl2' : null;
 }
 
+/**
+ * An Android phone's address bar takes a sixth of a low screen: ask to do without it. Never on an iPad
+ * or iPhone (a Mac with a touch screen is an iPad): Safari's full screen watches for typing and leaves by
+ * itself, and Firefox there answers the call with an exception about a video.
+ */
+function fillScreen() {
+  if (/iPad|iPhone|Mac/.test(navigator.userAgent)) return;
+  try {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+  } catch { /* the game plays without it */ }
+}
+
+/**
+ * Keep the sound on. Safari's engine lets an audio context start only within a moment of a tap, and the
+ * game makes its own a second or more after the one on Start; a call or another app also stops it. So every
+ * touch and key asks again. As "playback" it is heard on an iPad in silent mode too.
+ */
+function keepSoundOn() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* as it was */ }
+  const contexts = [];
+  globalThis.AudioContext = class extends AudioContext {
+    constructor(...options) {
+      super(...options);
+      contexts.push(this);
+    }
+  };
+  const wake = () => {
+    for (const context of contexts) {
+      if (context.state !== 'running' && context.state !== 'closed') context.resume().catch(() => {});
+    }
+  };
+  for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(kind, wake, true);
+}
+
 /** Fetch `path`, counting its bytes as they come in. */
 async function get(path, count) {
   const response = await fetch(path);
@@ -116,6 +150,7 @@ async function main() {
   // On a phone or a tablet the pointer is a finger (Q332).
   const touch = query.has('touch') ? query.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches;
   globalThis.pingerArgs = [...query.getAll('a'), ...(touch ? ['--touch'] : [])];
+  keepSoundOn(); // before the program loads: it takes hold of AudioContext then
   const program = versioned(`${build}/pinger.js`);
   const [module, game] = await Promise.all([
     get(versioned(`${build}/pinger_bg.wasm`), count).then(bytes => WebAssembly.compile(bytes)),
@@ -126,13 +161,15 @@ async function main() {
 
   $('bar').hidden = true;
   $('say').textContent = build === 'webgpu' ? 'Ready' : 'Ready. This browser simulates the water on the processor: on a slow device the game may stutter.';
+  // Safari's engine (every browser on an iPad or iPhone) runs a page that came over plain http without its
+  // fast compilers: starting took 23 s there, and a cave never got finished (Q332).
+  if (!isSecureContext) $('say').textContent = 'This page came over http. On an iPad, an iPhone or a Mac the game is then far too slow to play: open it over https.';
   $('start').hidden = false;
   $('start').focus();
   await new Promise(go => $('start').addEventListener('click', go, { once: true }));
   $('cover').hidden = true;
   $('game').focus();
-  // A phone's address bar takes a sixth of a low screen. Not every browser can do without it.
-  if (touch) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  if (touch) fillScreen();
   await game.default({ module_or_path: module });
 }
 

@@ -30,6 +30,15 @@ What differs from the desktop: no EXIT TO DESKTOP and no SANDBOX on the title, a
 block with WebGPU, 0.09 s with WebGL 2), and a frame catches up on at most 0.05 s of game time. Below 20 frames
 a second the game therefore slows down.
 
+## Serve it over https
+Safari's engine, which every browser on an iPad or iPhone uses, runs a page that came over plain `http` without
+its fast compilers ([`EnhancedSecurityTracking.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/EnhancedSecurityTracking.cpp)).
+`localhost` and `127.0.0.1` are exempt, so it never shows on the machine that serves the page. On the lead's iPad
+the game then took 23 s to start, minutes to make a cave, and drew 15 frames a second. The page says so on its first screen.
+WebGPU needs `https` too. To see the effect on Linux, start WebKitGTK with `JSC_useBBQJIT=0 JSC_useOMGJIT=0`.
+
+Safari's engine also lets sound start only just after a tap. `boot.js` therefore asks again at every tap and key.
+
 ## What it needs
 A download of 32 MB of sounds and pictures and one program (8 MB with Brotli, 12 MB with gzip). A web server
 should compress the `.wasm` file; its content type does not matter.
@@ -44,13 +53,14 @@ Measured on 2026-12-23 on the development machine (Ryzen AI Max+ 395), in the fi
 | Chrome, processor at 1/4 speed | WebGL 2 | 20 (the game a little slowed) | none |
 | Firefox (Linux) | WebGL 2 | 58 | none |
 
-**Not tested yet:** a real phone or tablet, Safari, Windows, macOS, and a whole dive to the end in a browser.
+**Not tested yet:** an iPad over `https`, Safari on a Mac, Windows, and a whole dive to the end in a browser.
 
 ## Phones and tablets (Q332)
 The [touch controls](controls.md#touch-q332) come by themselves on a device whose pointer is a finger. Start also
-goes fullscreen there, where the browser allows it (Safari on an iPhone does not).
+goes fullscreen on Android. Not on an iPad or iPhone: Firefox there throws an exception on the call.
 
 Checked with real touch events in headless Chrome, with both builds at 844×334 (a phone on its side, density 3),
 500×664 (upright) and 1024×690 (a tablet): every menu, the briefing's map, a dive with one finger on the stick and
-another on PING. 60 frames per second on the development machine; a phone's own speed is not known yet.
+another on PING. 60 frames per second on the development machine; it also runs on the lead's phone,
+where the console is a little cramped.
 The layouts are tested for sixteen screens from 360×620 to 1366×950 (`touch::layout`).
