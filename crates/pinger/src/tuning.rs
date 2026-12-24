@@ -375,6 +375,15 @@ impl Tunable for crate::perception::BriefingMapTuning {
     }
 }
 
+impl Tunable for crate::audio::MusicTuning {
+    const NAME: &'static str = "music";
+    const HASHED: bool = false;
+
+    fn validate(&self) -> Result<(), String> {
+        crate::audio::MusicTuning::validate(self)
+    }
+}
+
 impl Tunable for crate::squeeze::SqueezeTuning {
     const NAME: &'static str = "squeeze";
     const HASHED: bool = false;
@@ -712,6 +721,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::palette::Palette>::default(),
             TunablesPlugin::<crate::squeeze::SqueezeTuning>::default(),
             TunablesPlugin::<crate::perception::BriefingMapTuning>::default(),
+            TunablesPlugin::<crate::audio::MusicTuning>::default(),
         ));
     }
 }

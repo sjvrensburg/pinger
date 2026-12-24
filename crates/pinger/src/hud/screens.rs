@@ -812,7 +812,7 @@ mod tests {
         );
         assert!(rows[2].0.ends_with("+0 DB"), "{rows:?}");
         assert!(rows[0].0.ends_with("OFF"));
-        assert!(rows[5].0.ends_with("100 %"), "{rows:?}");
+        assert!(rows[6].0.ends_with("100 %"), "{rows:?}");
         let mute = UiSetting {
             value: SettingValue::Number(-60.0),
             ..settings[2].clone()

@@ -3,7 +3,8 @@
 //! ```text
 //!  HullPool samplers ─► [Volume] ─► HullBus ───────┐
 //!  (dry)                                           ├─► MainBus (master) ─► Limiter ─► output
-//!  HydrophonePool samplers ─► [Volume, Hrtf] ─► HydrophoneBus ─► Sweep ─┘
+//!  HydrophonePool samplers ─► [Volume, Hrtf] ─► HydrophoneBus ─► Sweep ─┤
+//!  MusicPool samplers ─► [Volume, low-pass] ─► MusicBus ─────────────────┘
 //! ```
 //!
 //! * [`HullBus`]: the sub's own machinery heard inside the hull, dry and
@@ -14,6 +15,7 @@
 //!   relative to the heading, and adds the per-emitter low-pass in front of it.
 //! * `Sweep`: the hydrophone bus's low-pass, wide open except for the half
 //!   second after a thermocline crossing ([`super::thermocline`], P5-04).
+//! * [`MusicBus`]: the menu music ([`super::music`], Q345), stereo as it is.
 //! * `MainBus` is the master; each bus volume comes from
 //!   [`AudioSettings`](super::AudioSettings).
 
@@ -45,6 +47,14 @@ pub struct HullPool;
 /// Sampler pool feeding [`HydrophoneBus`] (per-sampler HRTF).
 #[derive(PoolLabel, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HydrophonePool;
+
+/// The music's bus (Q345): the title and the briefing, never a dive.
+#[derive(NodeLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MusicBus;
+
+/// Sampler pool feeding [`MusicBus`] (a low-pass per sampler).
+#[derive(PoolLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MusicPool;
 
 /// Limiter on the master bus: attack and release, seconds (seedling's
 /// game template uses the same).
@@ -109,6 +119,26 @@ pub(crate) fn spawn_graph(
             sample_effects![VolumeNode::default(), default_hrtf()],
         ))
         .connect(HydrophoneBus);
+    commands
+        .spawn((
+            MusicBus,
+            VolumeNode {
+                volume: bus_volume(settings.music_db),
+                ..default()
+            },
+            Name::new("Music bus"),
+        ))
+        .connect(MainBus);
+    commands
+        .spawn((
+            SamplerPool(MusicPool),
+            Name::new("Music pool"),
+            sample_effects![
+                VolumeNode::default(),
+                super::music::music_filter(&super::MusicTuning::default())
+            ],
+        ))
+        .connect(MusicBus);
 }
 
 /// The hydrophone pool's HRTF baseline: straight ahead at 1 m (a zero
@@ -120,21 +150,30 @@ pub fn default_hrtf() -> HrtfNode {
     }
 }
 
+/// The buses, told apart by their labels.
+type Buses<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut VolumeNode,
+        Has<MainBus>,
+        Has<HullBus>,
+        Has<HydrophoneBus>,
+        Has<MusicBus>,
+    ),
+>;
+
 /// `Update`, when [`AudioSettings`] changed: push the volumes to the buses.
-pub(crate) fn apply_volumes(
-    settings: Res<AudioSettings>,
-    mut master: Query<&mut VolumeNode, (With<MainBus>, Without<HullBus>, Without<HydrophoneBus>)>,
-    mut hull: Query<&mut VolumeNode, (With<HullBus>, Without<MainBus>, Without<HydrophoneBus>)>,
-    mut hydro: Query<&mut VolumeNode, (With<HydrophoneBus>, Without<MainBus>, Without<HullBus>)>,
-) {
-    for mut v in &mut master {
-        v.volume = bus_volume(settings.master_db);
-    }
-    for mut v in &mut hull {
-        v.volume = bus_volume(settings.hull_db);
-    }
-    for mut v in &mut hydro {
-        v.volume = bus_volume(settings.hydrophone_db);
+pub(crate) fn apply_volumes(settings: Res<AudioSettings>, mut buses: Buses) {
+    for (mut node, master, hull, hydrophone, music) in &mut buses {
+        node.volume = bus_volume(match (master, hull, hydrophone, music) {
+            (true, ..) => settings.master_db,
+            (_, true, ..) => settings.hull_db,
+            (_, _, true, _) => settings.hydrophone_db,
+            (.., true) => settings.music_db,
+            // A sampler's own level.
+            _ => continue,
+        });
     }
 }
 

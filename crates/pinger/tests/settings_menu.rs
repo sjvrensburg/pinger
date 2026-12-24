@@ -161,6 +161,7 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
         "audio.master",
         "audio.hull",
         "audio.hydrophone",
+        "audio.music",
         "video.fullscreen",
         "video.crt_effects",
         "video.flicker",

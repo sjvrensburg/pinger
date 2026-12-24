@@ -1,0 +1,17 @@
+// The menu music (Q345, crates/pinger/src/audio/music.rs): title and briefing only, dives have none.
+// Presentation: not in the checksum. Hot-reloads.
+(
+    // Level of both tracks, dB over the files (-20 LUFS). The player's `audio.music` comes on top.
+    // A dive is quieter than the files, and people set their volume on the title.
+    level_db: -4.0,
+    // A track comes in, and gives way to the other, in this many seconds.
+    fade_in_s: 3.0,
+    fade_out_s: 2.5,
+    // The descent: the music goes dull down to `sink_floor_hz` and is gone after `sink_s`.
+    sink_s: 7.0,
+    open_hz: 18000.0,
+    sink_floor_hz: 110.0,
+    // How far it goes down while Moss speaks, and how fast.
+    duck_db: -9.0,
+    duck_s: 0.4,
+)

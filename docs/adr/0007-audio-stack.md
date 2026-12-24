@@ -34,5 +34,7 @@ has an `hrtf` feature backed by `firewheel-ircam-hrtf`, and Firewheel ships filt
   muffle filter (`muffle_cutoff_hz`, a one-pole low-pass applied with the HRTF), not a separate
   Firewheel filter node: one node per voice, and no `effects` feature (open question Q113). Distance
   gain comes from the cue's received level, so the HRTF node's distance attenuation is off (Q114).
+- **Music (Q345, 2026-12-24):** the menu loops are Ogg Vorbis, decoded with `lewton` 0.10 (MIT or Apache-2.0) into a
+  16-bit stereo resource, instead of seedling's `ogg` feature, for the reason `hound` reads the WAVs: no `symphonia`.
 - **`EffectsQuery::get_effect(_mut)` of `bevy_seedling` 0.9 fails for a sample with more than one effect** under Bevy 0.20
   (its count includes the effects that do not match). Use `audio::buses::effect_mut`.

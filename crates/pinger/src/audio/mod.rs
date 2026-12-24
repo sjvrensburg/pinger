@@ -23,6 +23,8 @@
 //!   a thermocline (P5-04), from the crossing as felt.
 //! * [`comms`]: Moss's voiced lines on the hull bus (the cabin speaker),
 //!   from `assets/audio/comms/<line id>.wav`, as `MossComms` says them.
+//! * [`music`]: a loop on the title, one on the briefing, none in a dive
+//!   (Q345), on a bus of its own.
 //! * [`bearing_test`]: `--audio-bearing-test`, the blindfold bearing test
 //!   (P5-03 acceptance, `docs/playtests/p5-bearing-test.md`).
 //!
@@ -48,6 +50,7 @@ pub mod comms;
 pub mod cue_voice;
 pub mod foley;
 pub mod hydrophone;
+pub mod music;
 pub mod settings;
 pub mod synth;
 pub mod test_tone;
@@ -62,10 +65,13 @@ use firewheel::nodes::svf::SvfNode;
 
 pub use backend::{AudioBackend, AudioOutput, OfflineAudio};
 pub use bank::SoundBank;
-pub use buses::{HullBus, HullPool, HydrophoneBus, HydrophonePool, spawn_on_bus};
+pub use buses::{
+    HullBus, HullPool, HydrophoneBus, HydrophonePool, MusicBus, MusicPool, spawn_on_bus,
+};
 pub use cue_voice::{CueAudioTuning, CueVoice};
 pub use foley::{FoleyPlugin, FoleyTuning, FoleyVoice};
 pub use hydrophone::{CueVoices, VoiceLog, VoiceOf, VoiceStart};
+pub use music::{MusicTuning, MusicVoice, Track};
 pub use settings::AudioSettings;
 pub use synth::{BusKind, Sound};
 pub use thermocline::HydrophoneSweep;
@@ -154,7 +160,13 @@ impl Plugin for PingerAudioPlugin {
             .add_observer(bank::on_stream_start)
             .add_observer(bank::on_stream_restart)
             .add_observer(comms::on_stream_start)
-            .add_observer(comms::on_stream_restart);
+            .add_observer(comms::on_stream_restart)
+            .add_observer(music::on_stream_start)
+            .add_observer(music::on_stream_restart);
+        // The listening tests are heard without music.
+        if !self.audio_test && !self.bearing_test {
+            app.add_systems(Update, (music::load_music, music::play_music).chain());
+        }
         if self.audio_test {
             app.init_resource::<test_tone::AudioTestRun>()
                 .add_systems(Update, test_tone::run_audio_test);

@@ -1,7 +1,7 @@
 # The browser version (Q329)
 
 Two builds of the game and a page that picks one: [ADR 0009](adr/0009-browser-version.md). The result is a
-folder of static files. Nothing publishes it yet.
+folder of static files. A release publishes it on itch.io.
 
 ## Build, run and test
 ```bash

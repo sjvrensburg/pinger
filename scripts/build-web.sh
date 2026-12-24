@@ -55,7 +55,7 @@ import hashlib, json, pathlib, sys
 out = pathlib.Path(sys.argv[1])
 web = pathlib.Path("web")
 first = [p for d in ("tuning", "text", "settings", "audio", "art") for p in sorted((out / "assets" / d).rglob("*"))
-         if p.suffix in (".ron", ".wav", ".png")]
+         if p.suffix in (".ron", ".wav", ".ogg", ".png")]
 programs = {p.parent.name: p for p in sorted(out.glob("*/pinger_bg.wasm"))}
 digest = hashlib.sha256()
 for p in [*first, *sorted(out.glob("web*/**/*.*")), *sorted(web.iterdir())]:

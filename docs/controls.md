@@ -74,7 +74,7 @@ The campaign is the whole game (Q339). For development there are dives outside i
 | Key | Values | Default | What |
 |---|---|---|---|
 | `access.bearing_ring` | on / off | off | the accessibility bearing ring (also `H` in a dive) |
-| `audio.master`, `audio.hull`, `audio.hydrophone` | −60 … +6 dB, steps of 3 | 0 dB | bus volumes (−60 = mute) |
+| `audio.master`, `audio.hull`, `audio.hydrophone`, `audio.music` | −60 … +6 dB, steps of 3 | 0 dB | bus volumes (−60 = mute); the music plays on the title and the briefing only |
 | `video.fullscreen` | on / off | off | the game fills the screen (also `F11`, anywhere; not in a browser, whose page has its own) |
 | `video.crt_effects` | 0 … 1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise, down from the shipped look |
 | `video.flicker` | 0 … 1 | 1 | the CRT's brightness flicker (at most 3 %), down to none |

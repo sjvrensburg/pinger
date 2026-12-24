@@ -17,6 +17,7 @@
 //! | [`MASTER_VOLUME_KEY`] (`audio.master`) | dB −60…+6 | 0 | the master bus (−60 mutes; [`crate::audio::settings`], Q89) |
 //! | [`HULL_VOLUME_KEY`] (`audio.hull`) | dB −60…+6 | 0 | the hull bus |
 //! | [`HYDROPHONE_VOLUME_KEY`] (`audio.hydrophone`) | dB −60…+6 | 0 | the hydrophone bus |
+//! | [`MUSIC_VOLUME_KEY`] (`audio.music`) | dB −60…+6 | 0 | the music of the title and the briefing (Q345) |
 //! | [`FULLSCREEN_KEY`] (`video.fullscreen`) | bool | off | the window fills the screen ([`crate::window`], Q338); a browser has its own |
 //! | [`CRT_EFFECTS_KEY`] (`video.crt_effects`) | number 0–1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise floor, scaled down from the shipped look |
 //! | [`FLICKER_KEY`] (`video.flicker`) | number 0–1 | 1 | the CRT's brightness flicker, scaled down from the shipped 3 % (photosensitivity, review B6) |
@@ -59,6 +60,8 @@ pub const MASTER_VOLUME_KEY: &str = "audio.master";
 pub const HULL_VOLUME_KEY: &str = "audio.hull";
 /// The key of the hydrophone bus volume, dB.
 pub const HYDROPHONE_VOLUME_KEY: &str = "audio.hydrophone";
+/// The key of the music volume, dB (Q345).
+pub const MUSIC_VOLUME_KEY: &str = "audio.music";
 /// The key of the full-screen switch (Q338).
 pub const FULLSCREEN_KEY: &str = "video.fullscreen";
 /// The key of the CRT effects strength (P6-04).
@@ -171,6 +174,7 @@ impl Settings {
                 "HYDROPHONE VOLUME",
                 self.audio.hydrophone_db,
             ),
+            volume(MUSIC_VOLUME_KEY, "MUSIC VOLUME", self.audio.music_db),
             unit(CRT_EFFECTS_KEY, "CRT EFFECTS", self.crt_effects),
             unit(FLICKER_KEY, "CRT FLICKER", self.flicker),
             unit(STATIC_KEY, "CRT STATIC", self.crt_static),
@@ -204,6 +208,7 @@ impl Settings {
                 master_db: db(self.audio.master_db, d.audio.master_db),
                 hull_db: db(self.audio.hull_db, d.audio.hull_db),
                 hydrophone_db: db(self.audio.hydrophone_db, d.audio.hydrophone_db),
+                music_db: db(self.audio.music_db, d.audio.music_db),
             },
             crt_effects: unit(self.crt_effects, d.crt_effects),
             flicker: unit(self.flicker, d.flicker),
@@ -376,7 +381,7 @@ mod tests {
         assert!(!s.apply(BEARING_RING_KEY, &SettingValue::Text("maybe".into())));
         assert!(!s.apply(BEARING_RING_KEY, &SettingValue::Number(f64::NAN)));
         assert!(!s.apply("video.brightness", &SettingValue::Number(0.5)));
-        assert!(!s.apply("audio.music", &SettingValue::Number(0.5)));
+        assert!(!s.apply("audio.radio", &SettingValue::Number(0.5)));
         assert!(s.bearing_ring);
         assert_eq!(s.get_bool("audio.master"), None);
         let listed = s.describe();
@@ -411,6 +416,7 @@ mod tests {
                 MASTER_VOLUME_KEY,
                 HULL_VOLUME_KEY,
                 HYDROPHONE_VOLUME_KEY,
+                MUSIC_VOLUME_KEY,
                 CRT_EFFECTS_KEY,
                 FLICKER_KEY,
                 STATIC_KEY,

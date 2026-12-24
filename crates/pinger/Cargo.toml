@@ -44,6 +44,7 @@ firewheel.workspace = true
 audioadapter-buffers.workspace = true
 # Sound files replacing synthesised placeholders (`audio/wav.rs`, Q119).
 hound.workspace = true
+lewton.workspace = true
 thiserror.workspace = true
 ron.workspace = true
 serde.workspace = true

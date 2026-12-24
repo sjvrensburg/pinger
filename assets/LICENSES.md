@@ -160,6 +160,21 @@ starts 2 ms before its onset with a 1 ms fade-in; "onset trim" gives where that 
 | `assets/audio/comms/dive_start.wav`, `latcher.wav`, `air_critical.wav`, `no_progress.wav`, `co2_warning.wav`, `co2_critical.wav` | CC0 1.0; local Qwen3-TTS-12Hz-1.7B-Base (Apache-2.0), the same synthetic Moss references described above | `scripts/moss/render-polish.py`; sentence-level voices and pauses, trimmed and normalised to -20 LUFS, mono 24 kHz PCM16; subtitles in `assets/text/moss_lines.ron` |
 | `assets/art/comms/clips/dive_start.png`, `latcher.png`, `air_critical.png`, `no_progress.png`, `co2_warning.png`, `co2_critical.png` | CC0 1.0; same fictional portrait, EchoMimicV3/Wan (Apache-2.0), wav2vec2 (MIT) | `scripts/moss/render-polish-clips.sh`; 256 px, 8 steps, seed 43, matching corrected audio; 10 fps greyscale 160 × 120 frame sheets |
 
+## Generated music (ACE Music V1 Flash, 2026-12-24)
+
+The two loops of the menus (Q345) come from the user's local **ACE Music V1 Flash** (`ACE-Music/ACE-Music-V1-Flash`, Q8_0
+GGUF, audio.cpp). The model has its own licence, *ACE Music v1 Flash Community License*, not an open-source one. What it
+says of the music (read 2026-12-24, sections 3, 5 and 6): its makers claim no rights in outputs, commercial use is
+allowed, and an audio file needs no credit. Whoever runs the model must not use its outputs to train other AI models.
+That binds us, as users of the model; the loops themselves are given on under CC0 like the rest of the assets. The model
+is not in the repository or in any package. The prompts and seeds are in `scripts/music/make-loops.py`, which also
+makes the loops from the takes.
+
+| File | Source | Seed and length | Author | Licence | Modifications |
+|---|---|---|---|---|---|
+| `audio/music/title.ogg` | generated with ACE Music V1 Flash, take `title-1-bowed-metal`, chosen by the user on 2026-12-24 | 11, 75 s | PINGER project | CC0 1.0 | the last 3 s laid under the first 3, -20 LUFS, Ogg Vorbis q5 |
+| `audio/music/briefing.ogg` | generated with ACE Music V1 Flash, take `briefing-1-bowed-pulse`, chosen by the user on 2026-12-24 | 21, 75 s | PINGER project | CC0 1.0 | the last 3 s laid under the first 3, -20 LUFS, Ogg Vorbis q5 |
+
 ## Beside the game in a package (Q338)
 
 | Files | Source and ownership | Licence |

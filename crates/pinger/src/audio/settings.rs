@@ -13,6 +13,7 @@
 //! | `audio.master` | [`AudioSettings::master_db`] | 0 dB |
 //! | `audio.hull` | [`AudioSettings::hull_db`] | 0 dB |
 //! | `audio.hydrophone` | [`AudioSettings::hydrophone_db`] | 0 dB |
+//! | `audio.music` | [`AudioSettings::music_db`] | 0 dB |
 //!
 //! Values are clamped to [`MUTE_DB`]`..=`[`MAX_DB`]; at [`MUTE_DB`] the bus is
 //! silent. They are part of the player [`Settings`](crate::settings::Settings)
@@ -44,6 +45,8 @@ pub struct AudioSettings {
     pub hull_db: f32,
     /// The hydrophone bus (the world outside).
     pub hydrophone_db: f32,
+    /// The music bus (title and briefing, Q345).
+    pub music_db: f32,
 }
 
 impl Default for AudioSettings {
@@ -52,6 +55,7 @@ impl Default for AudioSettings {
             master_db: 0.0,
             hull_db: 0.0,
             hydrophone_db: 0.0,
+            music_db: 0.0,
         }
     }
 }
@@ -104,6 +108,7 @@ impl AudioSettings {
             ("audio.master", raw.master_db),
             ("audio.hull", raw.hull_db),
             ("audio.hydrophone", raw.hydrophone_db),
+            ("audio.music", raw.music_db),
         ] {
             s.set(key, &SettingValue::Number(db as f64))
                 .map_err(|e| e.to_string())?;
@@ -121,6 +126,7 @@ impl AudioSettings {
             "audio.master" => &mut self.master_db,
             "audio.hull" => &mut self.hull_db,
             "audio.hydrophone" => &mut self.hydrophone_db,
+            "audio.music" => &mut self.music_db,
             _ => return Err(SettingError::UnknownKey(key.to_string())),
         };
         let db = match value {
@@ -224,7 +230,7 @@ mod tests {
             Ok(false)
         );
         assert!(matches!(
-            s.set("audio.music", &SettingValue::Number(0.0)),
+            s.set("audio.radio", &SettingValue::Number(0.0)),
             Err(SettingError::UnknownKey(_))
         ));
         assert!(matches!(
