@@ -4,7 +4,7 @@ name: check
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"] # ci/…: to try a change of this file
   pull_request:
 
 permissions:
@@ -44,8 +44,19 @@ jobs:
             run: >-
               cargo clippy -p pinger --target wasm32-unknown-unknown --features webgpu -- -D warnings &&
               cargo clippy -p pinger --target wasm32-unknown-unknown --features webgl2 -- -D warnings
-          - name: tests
-            run: cargo test --workspace
+          # `cargo test --workspace` on six machines (Q343).
+          - name: tests units
+            run: scripts/test-part.py units
+          - name: tests 1/5
+            run: scripts/test-part.py 1/5
+          - name: tests 2/5
+            run: scripts/test-part.py 2/5
+          - name: tests 3/5
+            run: scripts/test-part.py 3/5
+          - name: tests 4/5
+            run: scripts/test-part.py 4/5
+          - name: tests 5/5
+            run: scripts/test-part.py 5/5
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -65,9 +76,7 @@ jobs:
             pkg-config libasound2-dev libxkbcommon-dev libwayland-dev
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.name }}
-      # 86 test programs of 200 MB each do not fit beside the SDKs a runner comes with; the linker then
-      # dies with a bus error.
-      - if: matrix.name == 'tests'
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup && df -h /
+          # The test parts share the compiled libraries; `units` needs all of them, so it saves them.
+          key: ${{ startsWith(matrix.name, 'tests') && 'tests' || matrix.name }}
+          save-if: ${{ matrix.name == 'tests units' || !startsWith(matrix.name, 'tests') }}
       - run: ${{ matrix.run }}
