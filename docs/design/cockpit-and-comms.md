@@ -193,9 +193,9 @@ prompted gestures did not come through) plays
 every 30-90 s (Q287, `moss_lines.ron` `idle`), picked from the dive's ticks, so a replay shows the same.
 
 **After the lead's watch of the demo dive (2026-12-20):** "You'll hole her" was an odd phrase said far too
-often. A bump now has ten remarks in three moods (Q295): long and dry while the hull is sound (70 % and
+often. A bump now has nine remarks in three moods (Q295): long and dry while the hull is sound (70 % and
 above: "I remind you that damages will be docked from your pay."), short as it takes damage ("Dammit,
-pilot!"), shortest as it fails (below 40 %: "Shit!"). Mild profanity is fine; keep it PG-13. Of a trigger's
+pilot!"), shortest as it fails (below 40 %: "Pilot! The hull!"). Nothing stronger than "dammit" (Q335). Of a trigger's
 lines the one said longest ago goes first, and the cool-off (60, 45 and 30 s by mood) counts from the last
 remark on a bump, whichever it was. The three lines that ask for quiet are whispered (Q296, see the rules
 above).

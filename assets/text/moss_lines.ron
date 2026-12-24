@@ -494,16 +494,6 @@
             cooldown_s: 45,
         ),
         (
-            id: "bump_dire_1",
-            trigger: Bump,
-            mood: Some(Dire),
-            text: "SHIT!",
-            ms: 911,
-            frames: 8,
-            priority: 2,
-            cooldown_s: 30,
-        ),
-        (
             id: "bump_dire_2",
             trigger: Bump,
             mood: Some(Dire),

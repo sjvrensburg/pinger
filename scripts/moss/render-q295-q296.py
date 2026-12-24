@@ -39,7 +39,6 @@ voice.LINES = [
         ("moss_urgent", "She won't take much more.", 0),
     ]),
     # The hull is failing. Shortest.
-    ("game", "bump_dire_1", [("moss_panicked", "Shit!", 0)]),
     ("game", "bump_dire_2", [("moss_alarm", "Pilot!", 0.15), ("moss_alarm", "The hull!", 0)]),
     ("game", "bump_dire_3", [("moss_panicked", "One more and she's gone!", 0)]),
     # Q296: asking for quiet is whispered, with urgency (short pauses).

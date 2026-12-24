@@ -25,14 +25,13 @@ declare -A prompt=(
     [bump_tense_1]="$B snaps into the microphone, angry, brow furrowed, leaning forward."
     [bump_tense_2]="$B speaks sharply into the microphone, alarmed, leaning forward."
     [bump_tense_3]="$B speaks urgently into the microphone, tense, eyes on a gauge."
-    [bump_dire_1]="$B curses into the microphone, wincing, eyes wide."
     [bump_dire_2]="$B shouts into the microphone, alarmed, eyes wide, leaning forward."
     [bump_dire_3]="$B shouts into the microphone, afraid, eyes wide, shaking his head."
     [listener_warning]="$B whispers urgently, leaning close to the microphone, eyes wide, very still."
     [strike]="$B whispers fiercely, leaning close to the microphone, tense, eyes wide."
     [latcher]="$B whispers urgently, leaning close to the microphone, glancing aside, tense."
 )
-ids="bump_calm_1 bump_calm_2 bump_calm_3 bump_calm_4 bump_tense_1 bump_tense_2 bump_tense_3 bump_dire_1 bump_dire_2 bump_dire_3 listener_warning strike latcher"
+ids="bump_calm_1 bump_calm_2 bump_calm_3 bump_calm_4 bump_tense_1 bump_tense_2 bump_tense_3 bump_dire_2 bump_dire_3 listener_warning strike latcher"
 for id in ${MOSS_IDS:-$ids}; do
     tag="q295-$id"
     clip="out/moss-video-2026-12-18/$tag/${portrait_stem}_output.mp4"
