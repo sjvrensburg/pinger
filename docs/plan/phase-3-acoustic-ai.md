@@ -6,7 +6,7 @@ discipline and the thermocline drop.
 
 **Agent gate (ADR 0008):** a `cautious` bot playing from the fair channel, including `HeardCue`s, survives a
 scripted Listener encounter in `test_sector` by using the thermocline drop in ≥ 60 % of 50 seeded runs. A
-`reckless` bot does so in ≤ 20 %. That gap is the first automated evidence for pillar 1.
+`reckless` bot does so in ≤ 20 % (since Q337: unhurt in ≤ 20 %, alive in ≤ 50 %). That gap is the first automated evidence for pillar 1.
 
 **Gate result (P3-12, `agent_threat_bots_gate`, 2026-12-13):** **met.** `cautious` survives the scripted
 Listener encounter by the thermocline drop in **49/50 (98 %)** seeded runs; `reckless` survives **0/50 (0 %)**

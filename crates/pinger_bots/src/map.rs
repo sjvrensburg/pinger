@@ -18,6 +18,11 @@
 //! return passes through "water" brightness), unless water was seen there
 //! well after the rock (dead-reckoning drift, a better look).
 //!
+//! A creature glows in the green plane too, but in its own colour (the
+//! contact plane, Q303): it is no rock and moves on, so its pixels say
+//! nothing about the cave. (Until Q334 they were read as walls; an eel that
+//! swims through its own echo drew a new one with every look.)
+//!
 //! The amber (ghost) plane shows rock edges 15 m above and below; the map
 //! keeps none of it, but [`ScopeView::points`] lets the pilot look for a
 //! shaft's rim in it.
@@ -212,7 +217,9 @@ impl OccupancyMap {
         let quarter = view.metres_per_px / 4.0;
         let n = frame.size as usize;
         for (i, &q) in frame.green.iter().enumerate() {
-            if q < cfg.open_min {
+            // A creature, not the cave (`green` holds its pixels too).
+            let creature = frame.contact.get(i).is_some_and(|&c| c > 0 && c >= q);
+            if q < cfg.open_min || creature {
                 continue;
             }
             let (col, row) = ((i % n) as u32, (i / n) as u32);
@@ -553,6 +560,19 @@ mod tests {
             m.occupancy(Xy::new(93.0, 101.0), 30.0, 1.0),
             Occupancy::Unknown
         );
+    }
+
+    #[test]
+    fn a_creature_on_the_scope_is_not_a_wall() {
+        let mut f = frame(8, 2.0, &[(7, 3, 90), (7, 2, 90)]);
+        f.contact = vec![0; f.green.len()];
+        f.contact[3 * 8 + 7] = 90;
+        let mut m = OccupancyMap::new(MapConfig::default());
+        let s = m.integrate_scope(&f, Xy::new(100.0, 100.0), 30.0, 1.0);
+        assert_eq!((s.wall_px, s.open_px), (1, 0));
+        let at = |y| m.occupancy(Xy::new(107.0, y), 30.0, 1.0);
+        assert_eq!(at(101.0), Occupancy::Unknown, "the creature");
+        assert_eq!(at(103.0), Occupancy::Wall, "the rock beside it");
     }
 
     #[test]

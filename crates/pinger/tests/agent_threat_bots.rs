@@ -1,7 +1,9 @@
 //! P3-12, the phase-3 agent gate (ADR 0008): a `cautious` bot playing from
 //! the fair channel, including `HeardCue`s, survives a scripted Listener
 //! encounter in `test_sector` by using the thermocline drop in ≥ 60 % of
-//! 50 seeded runs; a `reckless` bot does so in ≤ 20 %.
+//! 50 seeded runs. A `reckless` bot comes through unhurt in ≤ 20 % and
+//! alive in ≤ 50 % (Q337; until then: alive in ≤ 20 %, which had become a
+//! race between the last bite and the finish line).
 //!
 //! * **The encounter** (`support/threat_encounter.rs`, open question Q62):
 //!   the sub starts in chamber B near the B–C chimney's mouth, a Listener
@@ -457,6 +459,11 @@ fn agent_threat_bots_gate() {
         count(&|r| r.first_threat_s.is_some()),
         count(&|r| r.hits() > 0),
     );
+    let r_unhurt = runs
+        .iter()
+        .filter(|r| r.bot == Bot::Reckless && r.survived() && r.hits() == 0)
+        .count();
+    println!("reckless: came through unhurt {r_unhurt}/{r_n}");
     println!(
         "{} runs, {game:.0} game s in {wall:.1} wall s ({parallel} games at once)",
         runs.len()
@@ -490,8 +497,12 @@ fn agent_threat_bots_gate() {
             "cautious survives by the drop in {c_drop}/{c_n} (< 60 %)"
         );
         assert!(
-            r_surv * 5 <= r_n,
-            "reckless survives in {r_surv}/{r_n} (> 20 %)"
+            r_unhurt * 5 <= r_n,
+            "reckless comes through unhurt in {r_unhurt}/{r_n} (> 20 %)"
+        );
+        assert!(
+            r_surv * 2 <= r_n,
+            "reckless survives in {r_surv}/{r_n} (> 50 %)"
         );
     }
 }
