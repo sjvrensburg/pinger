@@ -337,8 +337,8 @@ fn a_tap_on_a_menu_row_chooses_it() {
         app.world_mut().spawn((MenuRow(i), node(row(i))));
     }
     let select = |id: &str| UiCommand::Select { id: id.into() };
-    tap(&mut app, row(1).center());
-    assert_eq!(take(&mut app).1, [select("new_dive")]);
+    tap(&mut app, row(0).center());
+    assert_eq!(take(&mut app).1, [select("new_campaign")]);
     // Begun on one row and ended on another, or taken away: nothing.
     finger(&mut app, 2, TouchPhase::Started, row(0).center());
     finger(&mut app, 2, TouchPhase::Moved, row(2).center());

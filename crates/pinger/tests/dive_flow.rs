@@ -89,14 +89,7 @@ fn every_screen_is_data_and_navigable_by_ui_commands() {
     );
     assert_eq!(
         ids(&title),
-        [
-            "new_campaign",
-            "new_dive",
-            "dive",
-            "settings",
-            "credits",
-            "exit_to_desktop"
-        ]
+        ["new_campaign", "settings", "credits", "exit_to_desktop"]
     );
     assert!(!model.back);
     let ring = &model.settings[0];

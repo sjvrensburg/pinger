@@ -28,7 +28,7 @@ select the highlighted one; agents select by id.
 
 | Screen | Items (first = `Advance`) | `Back` |
 |---|---|---|
-| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `exit_to_desktop` (closes the game) | nothing |
+| Title | `continue_campaign` (with a campaign in progress), `new_campaign`, `settings`, `credits`, `exit_to_desktop` (closes the game) | nothing |
 | Briefing | `start_dive` (begin the descent), `back`; LEFT/RIGHT (held) turn the map of the sector (Q324) | the title |
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
@@ -67,7 +67,8 @@ game keeps the progress between sessions in `campaign.ron` in the platform
 data directory (Linux `~/.local/share/pinger/`, macOS
 `~/Library/Application Support/pinger/`, Windows `%APPDATA%\pinger\`);
 `--campaign-save FILE` uses another file. A dive in progress is never saved.
-SINGLE DIVE is one dive outside the campaign (the test sector by default).
+The campaign is the whole game (Q339). For development there are dives outside it, in the test sector unless
+`--sector` says otherwise: `--dive`, or `UiCommand::Select` `new_dive` (with the briefing) or `dive` (without).
 `--demo` (what the browser page starts, Q338) has only the first sector, which can be dived again after a loss.
 
 | Key | Values | Default | What |

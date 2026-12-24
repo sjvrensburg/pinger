@@ -6,7 +6,7 @@
 //!
 //! | Screen | Title | Body | Items | `Back` |
 //! |---|---|---|---|---|
-//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive), `settings`, `credits`, `sandbox`, `exit_to_desktop` (the last two not in a browser) | no |
+//! | `title` | `PINGER` | none | `continue_campaign` (only with a campaign in progress), `new_campaign`, `settings`, `credits`, `sandbox`, `exit_to_desktop` (the last two not in a browser) | no |
 //! | `briefing` | `briefing.ron` `title` | the contract for the sector (a campaign's: its sector of how many, dives, subs lost) | `start_dive`, `back` | to the title |
 //! | `dive` | `DIVE` (`DIVE OVER` once ended) | the cause's headline once ended | none | no |
 //! | `extraction` | `debrief.ron` `extraction_title` | its line | `continue` | no |
@@ -48,14 +48,10 @@ use crate::settings::{KeyBindings, Settings};
 use crate::state::AppState;
 use crate::trench::SectorChoice;
 use crate::tuning::Tuned;
-use crate::vessel::{DIVE_SELECT_ID, DiveEnded, DiveTuning};
+use crate::vessel::{DiveEnded, DiveTuning};
 
 /// The title screen's headline.
 pub const TITLE_TEXT: &str = "PINGER";
-/// The title's item that starts a dive without the briefing.
-pub const QUICK_DIVE_LABEL: &str = "QUICK DIVE (NO BRIEFING)";
-/// The title's item for one dive outside a campaign (`dive.ron` `sector`).
-pub const SINGLE_DIVE_LABEL: &str = "SINGLE DIVE";
 
 /// The current screen model, refreshed every frame (`Update`) for the
 /// renderer. Observations build theirs on demand with [`screen_model`].
@@ -160,18 +156,15 @@ pub fn screen_model(world: &World) -> UiScreen {
                     fill_campaign("CONTINUE CAMPAIGN (SECTOR {number} OF {sectors})", &c),
                 ));
             }
-            if flow.demo() {
-                screen
-                    .items
-                    .push(UiItem::new(NEW_CAMPAIGN_ID, "THE FIRST DIVE"));
+            let new = if flow.demo() {
+                "THE FIRST DIVE"
             } else {
-                screen.items.extend([
-                    UiItem::new(NEW_CAMPAIGN_ID, "NEW CAMPAIGN"),
-                    UiItem::new(NEW_DIVE_ID, SINGLE_DIVE_LABEL),
-                    UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
-                ]);
-            }
+                "NEW CAMPAIGN"
+            };
+            // Dives outside the campaign (`new_dive`, `dive`) are not listed (Q339): they
+            // are for `--dive`, the bots and the tests.
             screen.items.extend([
+                UiItem::new(NEW_CAMPAIGN_ID, new),
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
                 UiItem::new(CREDITS_ID, "CREDITS"),
             ]);

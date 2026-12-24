@@ -10,7 +10,6 @@ use pinger::AppState;
 use pinger::command::PendingCommands;
 use pinger::input::{Blow, HumanInputPlugin, PingSweep, Throttle};
 use pinger::runtime::prepare_manual;
-use pinger::vessel::DIVE_SELECT_ID;
 use pinger_agent_protocol::{PilotAction, PingKind, TrimSetting, UiCommand};
 
 /// Input, states, the command buffer and the human input plugin; no window.
@@ -105,12 +104,12 @@ fn menu_keys_select_the_highlighted_item() {
     app.update();
     *app.world_mut().resource_mut::<PendingCommands>() = PendingCommands::default();
 
-    // Down to the single dive, then the quick dive (the item `--dive`
-    // selects); confirm each.
+    // Down to the settings, then the credits; confirm each. No dive outside
+    // the campaign is offered (Q339).
     assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
-    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("new_dive")]);
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("settings")]);
     assert!(tap_ui(&mut app, KeyCode::ArrowDown).is_empty());
-    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select(DIVE_SELECT_ID)]);
+    assert_eq!(tap_ui(&mut app, KeyCode::Enter), [select("credits")]);
     // Up past the top wraps to the last item (exit to desktop).
     tap_ui(&mut app, KeyCode::ArrowUp);
     tap_ui(&mut app, KeyCode::ArrowUp);

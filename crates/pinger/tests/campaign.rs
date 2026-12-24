@@ -139,14 +139,7 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
     // No campaign yet: nothing to continue, and none in the observation.
     assert_eq!(
         ids(&title),
-        [
-            "new_campaign",
-            "new_dive",
-            "dive",
-            "settings",
-            "credits",
-            "exit_to_desktop"
-        ]
+        ["new_campaign", "settings", "credits", "exit_to_desktop"]
     );
     assert_eq!(title.campaign, None);
 

@@ -430,7 +430,7 @@ mod tests {
     fn the_instructions_lead_to_the_player_guide() {
         assert!(INSTRUCTIONS.contains("call `guide`"));
         assert!(INSTRUCTIONS.len() < 1000, "clients cut long instructions");
-        assert!(GUIDE.contains("choose SINGLE DIVE"));
+        assert!(GUIDE.contains("choose NEW CAMPAIGN"));
         assert!(!GUIDE.to_lowercase().contains("oracle"));
     }
 

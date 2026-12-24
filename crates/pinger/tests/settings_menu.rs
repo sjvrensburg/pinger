@@ -144,14 +144,7 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
     let title = s.observe();
     assert_eq!(
         ids(&title),
-        [
-            "new_campaign",
-            "new_dive",
-            "dive",
-            "settings",
-            "credits",
-            "exit_to_desktop"
-        ]
+        ["new_campaign", "settings", "credits", "exit_to_desktop"]
     );
     let t0 = s.tick();
 

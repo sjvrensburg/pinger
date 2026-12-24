@@ -209,7 +209,7 @@ fn agent_mcp_session_end_to_end() {
     assert!(refused(&mut m, "observe", json!({})), "no session yet");
 
     let guide = m.ok("guide", json!({}));
-    assert!(guide.contains("choose SINGLE DIVE"), "the player guide");
+    assert!(guide.contains("choose NEW CAMPAIGN"), "the player guide");
     assert!(guide.contains("| `GUIDANCE` |"), "all of it");
 
     let start = m.ok("start_session", json!({"seed":3}));
@@ -218,7 +218,7 @@ fn agent_mcp_session_end_to_end() {
         "{start}"
     );
     assert!(start.contains("screen title"), "{start}");
-    assert!(start.contains("new_dive"), "{start}");
+    assert!(start.contains("new_campaign"), "{start}");
 
     // Without and with the image.
     let plain = m.call("observe", json!({}));
