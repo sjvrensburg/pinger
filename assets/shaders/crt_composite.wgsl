@@ -82,10 +82,6 @@ struct CrtParams {
     tick_step_deg: f32,
     tick_major_deg: f32,
     tick_length: f32,
-    condensation_strength: f32,
-    condensation_noise_scale: f32,
-    condensation_reach: f32,
-    _pad_crt: f32,
 }
 
 // keep in sync with pinger::crt::passive::PassiveParams (32 bytes)
@@ -415,21 +411,6 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
 
     // Flicker: one seeded value per frame for the whole screen.
     let flicker = 1.0 - params.flicker_intensity * hash01(params.frame ^ pcg(params.seed ^ 0x9e3779b9u));
-
-    // Condensation fog (Q288): a frosted edge creeping in from the border
-    // when the cabin is cold.
-    var condensation_mask = 0.0;
-    if params.condensation_strength > 0.0 && scope.ok {
-        let from_edge = min(min(min(
-            c.x + 1.0, 1.0 - c.x), c.y + 1.0), 1.0 - c.y);
-        let reach = params.condensation_reach;
-        let edge = 1.0 - smoothstep(0.0, reach, from_edge);
-        let noise_cell = vec2<u32>(floor(in.position.xy / params.condensation_noise_scale));
-        let nh = hash01(noise_cell.x ^ pcg(noise_cell.y ^ pcg(params.seed ^ 0xac1dd1e9u)));
-        let noise = 0.75 + 0.25 * nh;
-        condensation_mask = edge * noise * params.condensation_strength;
-    }
-    colour = mix(colour, params.face.rgb, condensation_mask * 0.85);
 
     // Reflections live on the curved glass in front of the phosphor, so
     // scanlines do not cut them. Keep the central field clear. Scaling by

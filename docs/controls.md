@@ -91,7 +91,7 @@ one or more key names (Bevy `KeyCode` names: `KeyA`…`KeyZ`, `Digit0`…`Digit9
 punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 `throttle_astern`, `yaw_port`, `yaw_starboard`, `ping_tick`, `ping_sweep`,
 `trim_up`, `trim_down`, `retrim`, `blow`, `flood`,
-`silent_running`, `scrubber`, `heater`, `thrusters`, `manipulator`, `decoy`,
+`silent_running`, `scrubber`, `thrusters`, `manipulator`, `decoy`,
 `scope_range`, `bearing_ring`, `focus_cycle`, `focus_sonar`, `focus_btr`,
 `focus_fathometer`, `focus_comms`, `focus_systems`, `focus_console`. Bindings never change what a command does: agents fly with
 `PilotCommand`s whatever the keys are.
@@ -111,7 +111,6 @@ punctuation such as `Comma`, `Period`, `Slash`). Actions: `throttle_ahead`,
 | Flood ballast (sink fast, loud) | `V` | `PilotAction::Flood` |
 | Silent running on/off | `Q` | `silent_running` lever |
 | CO2 scrubber on/off | `Z` | `scrubber` lever |
-| Heater on/off | `X` | `heater` lever |
 | Thrusters on/off | `C` | `thrusters` lever |
 | Manipulator arm (recover a recorder) | `E` | `PilotAction::Manipulator` (within 6 m of a recorder; hold still 3 s) |
 | Call for air: the one bottle, by drone (Q326) | `O` | `PilotAction::CallAir` (once per campaign, oxygen below 75 %, with a link) |
@@ -135,14 +134,19 @@ mouse is one more finger, so `cargo dev -- --touch` tries them on a desktop.
 
 | Control | Key it stands for |
 |---|---|
-| Stick: forward and back, turn | `W` `S` `A` `D`, but by degrees |
+| Stick: point where to go | `W` `A` `D`: the sub turns there and drives, faster the further it is pushed |
 | PING, SWEEP | `1`, `2` |
 | RISE, HOLD, SINK | `R`, `T`, `F` |
 | RANGE, QUIET, ARM | `Tab`, `Q`, `E` |
-| AIR, DECOY, FLOOD, BLOW, SCRUB, HEAT, THRUST, RING | `O`, `G`, `V`, `B`, `Z`, `X`, `C`, `H` |
+| AIR, DECOY, FLOOD, BLOW, SCRUB, THRUST, RING | `O`, `G`, `V`, `B`, `Z`, `C`, `H` |
 | MENU | `Esc` |
 | An instrument: tap for large, tap again to go back | `4` … `8`, `0` |
 | Briefing: draw a finger across the map | `←` / `→` |
+
+**The stick points on the scope** (the lead, 2026-12-24): up is north, whichever way the sub heads. It was a lever
+for ahead, astern and turning, and felt backwards whenever the bow pointed south. The sub takes the short way round
+and drives once the bow is within 70° of the way to go. A small push only turns, which aims a sweep; the rim is
+full speed, loud. There is no going astern by touch: every passage is wide enough to turn in.
 
 The screen's size picks one of three arrangements (`touch::layout`):
 

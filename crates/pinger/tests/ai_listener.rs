@@ -4,8 +4,8 @@
 //!
 //! * **The thermocline drop** (the P3-06 acceptance): a sub hovers over the
 //!   B–C chimney's mouth and pings twice; the Listener, 45–70 m away in
-//!   chamber B, hunts it. The pilot floods (loud), kills thrusters and
-//!   scrubber (the heater stays on) and sinks down the chimney through the
+//!   chamber B, hunts it. The pilot floods (loud), kills the thrusters
+//!   (the scrubber stays on) and sinks down the chimney through the
 //!   3100 m thermocline. The Listener must lose track (give up the hunt
 //!   without a hit) within 30 s of the flood in ≥ 80 % of seeded runs.
 //!   **The control** is the same script over B's solid floor: the sub
@@ -41,7 +41,7 @@ use pinger::vessel::DiveEnded;
 use pinger_agent_protocol::{
     Channel, DiveEndCause, GameEventKind, ObsConfig, PilotAction, PilotCommand, PingKind, UiCommand,
 };
-use pinger_core::TrenchPos;
+use pinger_core::{Band, TrenchPos};
 use pinger_fauna::{Brain, BrainState};
 use pinger_trench::shared_test_sector;
 
@@ -177,6 +177,10 @@ fn p3_06_hearing(s: &mut Scenario) {
     noise.0.ping_tick.level_db = 150.0;
     // 190 dB: the level of the Pulse the scenario pinged with until Q258.
     noise.0.ping_sweep.level_db = 190.0;
+    // The one hum left running in the scenario: faint, high, and lost behind
+    // the thermocline. It was the heater until Q333.
+    noise.0.scrubber.level_db = 90.0;
+    noise.0.scrubber.band = Band::High;
     let mut fauna = w.resource_mut::<Tuned<pinger_fauna::FaunaTuning>>();
     fauna.0.listener.brain.investigate_interest = 0.2;
     fauna.0.listener.brain.hunt_interest = 0.6;
@@ -207,11 +211,10 @@ fn run(seed: u64, cross: bool) -> Outcome {
     if hunted.is_none() {
         return out;
     }
-    // The pilot hears it coming: flood; thrusters and scrubber off.
+    // The pilot hears it coming: flood; thrusters off.
     s.step(secs(st.react_s));
     s.act(PilotAction::Flood);
     s.pilot(PilotCommand {
-        scrubber: false,
         thrusters: false,
         ..PilotCommand::default()
     });
@@ -528,7 +531,7 @@ fn one_hit_per_strike_and_two_end_the_dive() {
     s.step(2 * HZ);
     let v = s.sub();
     assert_eq!(v.state.throttle, 0.0);
-    assert!(!v.switches.scrubber && !v.switches.heater && !v.switches.thrusters);
+    assert!(!v.switches.scrubber && !v.switches.thrusters);
     assert_eq!(*s.app.world().resource::<DiveEnded>(), end, "it ends once");
 }
 
@@ -730,7 +733,7 @@ fn a_sub_that_stays_loud_is_warned_before_each_strike() {
     // The shortest warning the draws allow (Q317: jitter, impatience).
     let shortest = b.post_strike_warning_s * (1.0 - b.warning_jitter);
     assert!(shortest >= 15.0, "shipped warning: {shortest} s");
-    // Nothing changes aboard: scrubber, heater and thrusters keep running.
+    // Nothing changes aboard: scrubber and thrusters keep running.
     s.run_until(|s| !s.contacts().is_empty(), 180 * HZ)
         .expect("a sub that stays in its water is bitten");
     let first = s.contacts()[0].tick;

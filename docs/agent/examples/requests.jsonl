@@ -4,7 +4,7 @@
 {"type":"observe"}
 {"type":"act","pilot":{"throttle":0.5,"yaw":-0.25,"trim":"negative"}}
 {"type":"act","pilot":{"throttle":0.5,"actions":[{"type":"ping","kind":"sweep","aim_deg":30.0}]}}
-{"type":"act","pilot":{"scrubber":false,"heater":false,"thrusters":false,"actions":[{"type":"blow"}]}}
+{"type":"act","pilot":{"scrubber":false,"thrusters":false,"actions":[{"type":"blow"}]}}
 {"type":"act","ui":[{"type":"select","id":"start_dive"}]}
 {"type":"act","ui":[{"type":"set_setting","key":"wave.sound_speed_mps","value":90.0},{"type":"back"},{"type":"advance"}]}
 {"type":"step","ticks":60}

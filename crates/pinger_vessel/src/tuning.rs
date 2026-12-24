@@ -52,7 +52,6 @@ pub struct MotionTuning {
     /// Yaw rate at full yaw input, degrees per second. Independent of speed.
     pub max_yaw_rate_deg_s: f32,
     /// Time constant of the yaw thrusters spinning up or down, s (0 = instant).
-    /// Divided by the cold factor: a cold sub turns in more slowly.
     pub yaw_response_s: f32,
 
     // --- ballast and buoyancy ------------------------------------------
@@ -72,7 +71,7 @@ pub struct MotionTuning {
     pub neutral_fill_per_m: f32,
     /// Fill offset of positive / negative trim from neutral.
     pub trim_offset: f32,
-    /// Ballast pump rate, fill per second (multiplied by the cold factor).
+    /// Ballast pump rate, fill per second.
     pub pump_rate: f32,
     /// Depth hold (Q293): with the trim lever at neutral, the pumps' target
     /// is this much fill against each m/s of vertical speed (at most
@@ -85,14 +84,6 @@ pub struct MotionTuning {
     pub blow_delta: f32,
     /// Fill taken on at once by a flood (vents open: loud).
     pub flood_delta: f32,
-
-    // --- cold ----------------------------------------------------------
-    /// At or above this hull temperature, °C, pumps and yaw respond fully.
-    pub warm_temp_c: f32,
-    /// At or below this hull temperature, °C, they are at `cold_min_factor`.
-    pub cold_temp_c: f32,
-    /// Response factor when fully cold, `(0, 1]`.
-    pub cold_min_factor: f32,
 
     // --- hull and collisions -------------------------------------------
     /// Hull ellipsoid length along the heading, m.
@@ -160,10 +151,6 @@ impl Default for MotionTuning {
             blow_delta: 0.15,
             flood_delta: 0.15,
 
-            warm_temp_c: 10.0,
-            cold_temp_c: 2.0,
-            cold_min_factor: 0.25,
-
             hull_length_m: 6.0,
             hull_beam_m: 3.0,
             hull_height_m: 3.0,
@@ -191,21 +178,6 @@ impl MotionTuning {
     /// clamped to `[0, 1]`.
     pub fn neutral_fill(&self, z: f32) -> f32 {
         (self.neutral_fill_surface - self.neutral_fill_per_m * z).clamp(0.0, 1.0)
-    }
-
-    /// Pump and yaw response factor at hull temperature `temp_c` (°C): `1` at
-    /// or above [`warm_temp_c`](Self::warm_temp_c), falling linearly to
-    /// [`cold_min_factor`](Self::cold_min_factor) at
-    /// [`cold_temp_c`](Self::cold_temp_c). A non-finite temperature counts as
-    /// fully cold. The hull temperature is owned by the resources model
-    /// (P2-06); pass the result as [`MotionInput::cold_factor`](crate::MotionInput::cold_factor).
-    pub fn cold_factor(&self, temp_c: f32) -> f32 {
-        if !temp_c.is_finite() {
-            return self.cold_min_factor;
-        }
-        let t =
-            ((temp_c - self.cold_temp_c) / (self.warm_temp_c - self.cold_temp_c)).clamp(0.0, 1.0);
-        self.cold_min_factor + (1.0 - self.cold_min_factor) * t
     }
 
     /// Maximum yaw rate, radians per second.
@@ -311,22 +283,9 @@ impl MotionTuning {
                 return Err(format!("{name} {v} outside [0, 1]"));
             }
         }
-        for (name, v) in [
-            ("crawl_fraction", self.crawl_fraction),
-            ("cold_min_factor", self.cold_min_factor),
-        ] {
-            if !(v > 0.0 && v <= 1.0) {
-                return Err(format!("{name} {v} outside (0, 1]"));
-            }
-        }
-        if !(self.warm_temp_c > self.cold_temp_c
-            && self.warm_temp_c.is_finite()
-            && self.cold_temp_c.is_finite())
-        {
-            return Err(format!(
-                "warm_temp_c {} must be above cold_temp_c {}",
-                self.warm_temp_c, self.cold_temp_c
-            ));
+        let crawl = self.crawl_fraction;
+        if !(crawl > 0.0 && crawl <= 1.0) {
+            return Err(format!("crawl_fraction {crawl} outside (0, 1]"));
         }
         if self.hull_rings < 2 || self.hull_segments < 3 {
             return Err(format!(
@@ -419,10 +378,6 @@ mod tests {
                 ..Default::default()
             },
             MotionTuning {
-                warm_temp_c: 1.0,
-                ..Default::default()
-            },
-            MotionTuning {
                 restitution: 1.5,
                 ..Default::default()
             },
@@ -430,18 +385,6 @@ mod tests {
         for t in bad {
             assert!(t.validate().is_err(), "{t:?}");
         }
-    }
-
-    #[test]
-    fn cold_factor_ramps_between_the_temperatures() {
-        let t = MotionTuning::default();
-        assert_eq!(t.cold_factor(20.0), 1.0);
-        assert_eq!(t.cold_factor(t.warm_temp_c), 1.0);
-        assert_eq!(t.cold_factor(t.cold_temp_c), t.cold_min_factor);
-        assert_eq!(t.cold_factor(-5.0), t.cold_min_factor);
-        assert_eq!(t.cold_factor(f32::NAN), t.cold_min_factor);
-        let mid = t.cold_factor(0.5 * (t.warm_temp_c + t.cold_temp_c));
-        assert_abs_diff_eq!(mid, 0.5 * (1.0 + t.cold_min_factor), epsilon = 1e-6);
     }
 
     #[test]

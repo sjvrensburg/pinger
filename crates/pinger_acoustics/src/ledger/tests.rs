@@ -442,7 +442,7 @@ fn masking_table() {
     let listener = default_listener(TrenchPos::new(0.0, 0.0, Z));
     let required = listener.required_db(Band::High);
     let e = emission(
-        EmissionKind::HeaterTick,
+        EmissionKind::Cavitation,
         required,
         Band::High,
         TrenchPos::new(0.0, 0.0, Z),
@@ -599,7 +599,6 @@ fn hear_all_matches_hear_bit_for_bit() {
     sweep.directivity = Some(Cone::new(1.0, FRAC_PI_4));
     let emissions = [
         emission(EmissionKind::Scrubber, 95.0, Band::Low, sub),
-        emission(EmissionKind::HeaterTick, 90.0, Band::High, sub),
         emission(EmissionKind::Thrusters, 125.0, Band::Low, sub),
         emission(EmissionKind::Cavitation, 145.0, Band::High, sub),
         emission(EmissionKind::Impact, 129.0, Band::Low, elsewhere),
@@ -921,12 +920,11 @@ fn perf_ledger() {
         per_march * 1e6
     );
 
-    // 50 emissions x 64 listeners: the sub's 5 continuous sources + 45 impulses
+    // 50 emissions x 64 listeners: the sub's 4 continuous sources + 45 impulses
     // spread over the sector, listeners on a grid in all four chambers.
     let sub = sector.spawn;
     let mut emissions = vec![
         emission(EmissionKind::Scrubber, 95.0, Band::Low, sub),
-        emission(EmissionKind::HeaterTick, 90.0, Band::High, sub),
         emission(EmissionKind::Thrusters, 125.0, Band::Low, sub),
         emission(EmissionKind::Cavitation, 145.0, Band::High, sub),
         emission(EmissionKind::Pump, 120.0, Band::Low, sub),

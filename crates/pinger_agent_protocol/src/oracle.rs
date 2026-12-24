@@ -26,8 +26,6 @@ use serde::{Deserialize, Serialize};
 pub struct OracleSwitches {
     /// CO2 scrubber.
     pub scrubber: bool,
-    /// Cabin heater.
-    pub heater: bool,
     /// Thrusters.
     pub thrusters: bool,
 }
@@ -44,8 +42,6 @@ pub struct OracleResources {
     pub o2_pct: f64,
     /// Cabin CO2, percent of the air.
     pub co2_pct: f64,
-    /// Cabin and hull temperature, °C.
-    pub temp_c: f64,
     /// Hull integrity, percent.
     pub hull_pct: f64,
     /// Average electrical draw over the last tick, W.

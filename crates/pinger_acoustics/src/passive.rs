@@ -29,7 +29,7 @@
 //! ```
 //!
 //! With the default noise model (`pinger_vessel::noise`) an idle sub with
-//! scrubber, heater and thrusters on is about 101.5 dB: the full 30 m. Half
+//! scrubber and thrusters on is about 101.2 dB: the full 30 m. Half
 //! throttle (≈ 112.5 dB) gives about 20 m, full throttle (≈ 125 dB) about
 //! 9 m; cavitation or a running pump less, and an own ping deafens it for the
 //! ping's duration (a few ticks). Silence (no emission at all) is the full

@@ -7,11 +7,6 @@
         level_db: 95.0,
         band: Low,
     ),
-    // Heater ticking.
-    heater: (
-        level_db: 90.0,
-        band: High,
-    ),
     // Thrusters at zero throttle (switched on).
     thrusters: (
         level_db: 100.0,

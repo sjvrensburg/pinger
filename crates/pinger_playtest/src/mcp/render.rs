@@ -366,19 +366,17 @@ fn hud_block(out: &mut String, obs: &Observation, hud: &HudFrame) {
     );
     let _ = writeln!(
         out,
-        "POWER battery {}%, {} W | O2 {}% | CO2 {:.1}% | cabin {:.1} C | HULL {}%",
+        "POWER battery {}%, {} W | O2 {}% | CO2 {:.1}% | HULL {}%",
         hud.battery_pct.round(),
         hud.power_w,
         hud.o2_pct.round(),
         hud.co2_pct,
-        hud.cabin_temp_c,
         hud.hull_pct.round()
     );
     let _ = writeln!(
         out,
-        "SYSTEMS scrubber {}, heater {}, thrusters {} | silent running {}{}",
+        "SYSTEMS scrubber {}, thrusters {} | silent running {}{}",
         lamp(hud.systems.scrubber),
-        lamp(hud.systems.heater),
         lamp(hud.systems.thrusters),
         if hud.silent_running { "on" } else { "off" },
         if hud.cavitating { " | CAVITATING" } else { "" }
@@ -523,7 +521,6 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         WarningKind::Oxygen => "OXYGEN",
         WarningKind::Co2 => "CO2",
         WarningKind::Hull => "HULL",
-        WarningKind::Temperature => "COLD",
         WarningKind::OverDepth => return "! OVER DEPTH".into(),
         WarningKind::SonarFault => "SONAR",
         WarningKind::ThrusterFault => "THRUSTERS",
@@ -534,7 +531,6 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         (WarningKind::Battery, Severity::Failure) => "FLAT",
         (WarningKind::Oxygen, Severity::Failure) => "OUT",
         (WarningKind::Hull, Severity::Failure) => "BREACHED",
-        (WarningKind::Temperature, Severity::Warning) => "WARNING",
         (_, Severity::Warning) => "LOW",
         (_, Severity::Critical) => "CRITICAL",
         (_, Severity::Failure) => "FAILED",

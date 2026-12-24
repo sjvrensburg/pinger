@@ -54,7 +54,6 @@
 //! | [`Flood`] | `V` | `PilotAction::Flood` |
 //! | [`SilentRunning`] | `Q` | toggles the `silent_running` lever |
 //! | [`ToggleScrubber`] | `Z` | toggles the `scrubber` lever |
-//! | [`ToggleHeater`] | `X` | toggles the `heater` lever |
 //! | [`ToggleThrusters`] | `C` | toggles the `thrusters` lever |
 //! | [`Manipulator`] | `E` | `PilotAction::Manipulator` |
 //! | [`CallAir`] | `O` | `PilotAction::CallAir` (the bottle of air, Q326) |
@@ -93,12 +92,12 @@ use crate::hud::MapView;
 use crate::perception::ConsoleFocus;
 use crate::perception::console::focus_after;
 use crate::perception::screen::edits_settings;
-use crate::perception::{BriefingMap, BriefingMapTuning, MenuCursor, screen_model};
+use crate::perception::{BriefingMap, BriefingMapTuning, HudState, MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
 use crate::settings::bindings::{BIND_PREFIX, key_name};
 use crate::settings::{BEARING_RING_KEY, KeyBindings, Settings};
 use crate::state::AppState;
-use crate::touch::TouchControls;
+use crate::touch::{TouchControls, steer};
 use crate::tuning::Tuned;
 
 /// Whether this app has a human at a keyboard: the windowed runtime with
@@ -222,11 +221,6 @@ pub struct SilentRunning;
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct ToggleScrubber;
-
-/// Dive: heater on/off.
-#[derive(InputAction)]
-#[action_output(bool)]
-pub struct ToggleHeater;
 
 /// Dive: thrusters on/off.
 #[derive(InputAction)]
@@ -430,7 +424,6 @@ impl Plugin for HumanInputPlugin {
             lever(p, |l| l.silent_running = !l.silent_running);
         });
         on_press::<ToggleScrubber>(app, |p| lever(p, |l| l.scrubber = !l.scrubber));
-        on_press::<ToggleHeater>(app, |p| lever(p, |l| l.heater = !l.heater));
         on_press::<ToggleThrusters>(app, |p| lever(p, |l| l.thrusters = !l.thrusters));
         app.add_observer(
             |_: On<Start<ToggleBearingRing>>,
@@ -601,6 +594,7 @@ fn dive_axes(
     throttle: Query<&Action<Throttle>>,
     yaw: Query<&Action<Yaw>>,
     controls: Res<TouchControls>,
+    hud: Option<Res<HudState>>,
     mut pending: ResMut<PendingCommands>,
 ) {
     let (Ok(throttle), Ok(yaw)) = (throttle.single(), yaw.single()) else {
@@ -608,7 +602,7 @@ fn dive_axes(
     };
     // A finger on the stick has the levers (Q332), else the keys.
     let (t, y) = match controls.stick {
-        Some((_, v)) => (v.y, v.x),
+        Some((_, way)) => steer(way, hud.map_or(0.0, |h| f32::from(h.heading_deg))),
         None => (**throttle, **yaw),
     };
     let (t, y) = (t.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0));
@@ -956,7 +950,6 @@ fn dive_context(commands: &mut Commands, b: &KeyBindings, active: bool) {
     button::<DiveControls, Flood>(c, ctx, k("flood"), None);
     button::<DiveControls, SilentRunning>(c, ctx, k("silent_running"), None);
     button::<DiveControls, ToggleScrubber>(c, ctx, k("scrubber"), None);
-    button::<DiveControls, ToggleHeater>(c, ctx, k("heater"), None);
     button::<DiveControls, ToggleThrusters>(c, ctx, k("thrusters"), None);
     button::<DiveControls, Manipulator>(c, ctx, k("manipulator"), None);
     button::<DiveControls, CallAir>(c, ctx, k("call_air"), None);

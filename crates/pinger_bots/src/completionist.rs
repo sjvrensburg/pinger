@@ -31,8 +31,8 @@
 //! [`CompletionistConfig::cruise_mps`], below cavitation, and slows to
 //! [`CompletionistConfig::quiet_mps`] while a creature is investigating or
 //! hunting within [`CompletionistConfig::threat_radius_m`] or any Listener is
-//! within [`CompletionistConfig::listener_radius_m`]; the heater runs only
-//! while the cabin is cold (hysteresis), the scrubber always.
+//! within [`CompletionistConfig::listener_radius_m`]; the scrubber always
+//! runs.
 //!
 //! When it makes no headway for [`CompletionistConfig::stuck_s`] it backs off
 //! and plans the path again, at most [`CompletionistConfig::replans`] times
@@ -138,8 +138,6 @@ pub struct CompletionistConfig {
     pub arm_db: f32,
     /// CO2 scrubber, dB (Low).
     pub scrubber_db: f32,
-    /// Heater, dB (High).
-    pub heater_db: f32,
     /// The hull's depth rating: below it the hull creaks, metres.
     pub depth_rating_m: f32,
     /// A creak, at its loudest in the band, dB (Low).
@@ -218,7 +216,6 @@ impl Default for CompletionistConfig {
             pump_db: 120.0,
             arm_db: 105.0,
             scrubber_db: 95.0,
-            heater_db: 90.0,
             depth_rating_m: 3150.0,
             creak_db: 112.0,
             buoy_clear_m: 12.0,
@@ -688,8 +685,6 @@ pub struct Quiet {
     pub arm: bool,
     /// The scrubber may run.
     pub scrubber: bool,
-    /// The heater may run.
-    pub heater: bool,
     /// The hull may go below its rating (creaks would not be heard).
     pub deep: bool,
 }
@@ -854,14 +849,13 @@ impl Completionist {
             pumps: unheard(c.pump_db, 0),
             arm: unheard(c.arm_db, 1),
             scrubber: unheard(c.scrubber_db, 0),
-            heater: unheard(c.heater_db, 2),
             deep: unheard(c.creak_db, 0),
         }
     }
 
     /// Thrusters off, the trim lever to neutral (stopping a depth change is
-    /// always allowed), scrubber and heater as quiet allows (the scrubber
-    /// anyway when the air gets bad).
+    /// always allowed), scrubber as quiet allows (and anyway
+    /// when the air gets bad).
     fn dark(&self, q: &Quiet, v: &OracleVessel) -> PilotCommand {
         // Sinking or rising on a stale neutral (it drifts with depth):
         // calibrate it here, when the pumps would not be heard.
@@ -873,7 +867,6 @@ impl Completionist {
             yaw: 0.0,
             trim: TrimSetting::Neutral,
             scrubber: q.scrubber || v.resources.co2_pct > self.cfg.co2_scrubber_pct,
-            heater: q.heater,
             thrusters: false,
             silent_running: false,
             actions: if drifting && q.pumps {
@@ -1185,7 +1178,6 @@ impl Completionist {
             let cmd = PilotCommand {
                 thrusters: true,
                 scrubber: q.scrubber || v.resources.co2_pct > self.cfg.co2_scrubber_pct,
-                heater: q.heater,
                 ..cmd
             };
             return self.step(cmd, self.cfg.step_ticks);
@@ -1389,7 +1381,6 @@ impl Completionist {
             PilotCommand {
                 thrusters: true,
                 scrubber: q.scrubber || v.resources.co2_pct > self.cfg.co2_scrubber_pct,
-                heater: q.heater,
                 ..cmd
             },
             self.cfg.step_ticks,
@@ -1442,7 +1433,6 @@ impl Completionist {
         let speed = (v.vx_mps.powi(2) + v.vy_mps.powi(2) + v.vz_mps.powi(2)).sqrt();
         let off = PilotCommand {
             scrubber: false,
-            heater: false,
             thrusters: false,
             ..PilotCommand::default()
         };

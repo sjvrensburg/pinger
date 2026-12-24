@@ -118,7 +118,6 @@ fn alarm_text(kind: ResourceKind, sev: pinger_vessel::Severity) -> String {
         ResourceKind::Oxygen => "O2",
         ResourceKind::Co2 => "CO2",
         ResourceKind::Hull => "HULL",
-        ResourceKind::Temperature => "TEMP",
     };
     let level = match sev {
         pinger_vessel::Severity::Warning => "LOW",
@@ -140,7 +139,6 @@ fn alarm_id(kind: ResourceKind, sev: pinger_vessel::Severity) -> String {
         WarningKind::Oxygen => "oxygen",
         WarningKind::Co2 => "co2",
         WarningKind::Hull => "hull",
-        WarningKind::Temperature => "temperature",
         WarningKind::OverDepth => "over_depth",
         WarningKind::SonarFault => "sonar",
         WarningKind::ThrusterFault => "thrusters",

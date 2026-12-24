@@ -14,7 +14,7 @@ pub enum Agent {
     Reckless,
     /// `waypoint_pilot` (P2-16): the route, ignoring the hydrophone.
     WaypointPilot,
-    /// `quiet` (Q241): the route at the crawl, silent running, heater off,
+    /// `quiet` (Q241): the route at the crawl, silent running,
     /// the scrubber only for air; it ignores the hydrophone too. The map
     /// scores' quiet pilot.
     Quiet,

@@ -8,7 +8,7 @@
 //! does after the tutorial, and ignores the rest (prey clicks, beacons):
 //!
 //! * **`listener.presence`** (the wash of its body): **go dark**. Thrusters,
-//!   scrubber and heater off, levers at rest, no pings, until the presence
+//!   scrubber off, levers at rest, no pings, until the presence
 //!   has not been heard for [`StealthyConfig::all_clear_s`]. That is long
 //!   on purpose: a Listener that has stopped to look around is silent, and
 //!   a hull that has been silent for a few seconds is rock to it (Q244). It
@@ -387,7 +387,6 @@ impl Reactions {
             yaw: 0.0,
             trim: TrimSetting::Neutral,
             scrubber: false,
-            heater: false,
             thrusters: false,
             silent_running: true,
             actions: Vec::new(),
@@ -600,7 +599,7 @@ mod tests {
         fly(&mut b, 0.0, 5.0, &[]);
         let dark = fly(&mut b, 5.0, 10.0, &[PRESENCE]);
         for c in &dark {
-            assert!(!c.thrusters && !c.scrubber && !c.heater && c.throttle == 0.0);
+            assert!(!c.thrusters && !c.scrubber && c.throttle == 0.0);
             assert!(!pings(c));
         }
         // Still dark just after it fades, flying again after the all-clear.
@@ -657,7 +656,7 @@ mod tests {
         assert_eq!((b.stats().flees, b.stats().darks), (1, 1));
     }
 
-    /// Q299: Moss says "thrusters, scrubber, heater off; drift until the
+    /// Q299: Moss says "thrusters, scrubber off; drift until the
     /// scraping stops", and the pilot does.
     #[test]
     fn a_latcher_on_the_hull_means_dark_and_still_until_the_scraping_stops() {
@@ -665,7 +664,7 @@ mod tests {
         fly(&mut b, 0.0, 5.0, &[]);
         let dark = fly(&mut b, 5.0, 14.0, &[SCRAPE]);
         for c in &dark {
-            assert!(!c.thrusters && !c.scrubber && !c.heater && c.throttle == 0.0);
+            assert!(!c.thrusters && !c.scrubber && c.throttle == 0.0);
             assert!(c.silent_running && !pings(c));
         }
         // It lets go: a moment to be sure, then on. No long all-clear as

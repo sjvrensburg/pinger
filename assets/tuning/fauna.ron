@@ -14,8 +14,9 @@
         perception: (
             // Origin estimate: true origin + Gaussian noise per axis with
             // sigma = sigma_k_m / 10^(snr_db / 20) (amplitude ratio), clamped.
-            // SNR 6 dB -> 60 m, 10 -> 38 m, 20 -> 12 m, 30 -> 3.8 m, >= 35.6 -> 2 m.
-            sigma_k_m: 120.0,
+            // SNR 6 dB -> 42 m, 10 -> 27 m, 20 -> 8.4 m, 30 -> 2.7 m, >= 32.5 -> 2 m.
+            // 120 until Q333 took the heater away, half of what it knew of an idling sub's place.
+            sigma_k_m: 84.0,
             sigma_min_m: 2.0,
             sigma_max_m: 60.0,
             // Depth sigma = sigma x this.
@@ -25,7 +26,7 @@
             continuous_integration_s: 1.0,
             // Only hull vibration within ~60 m (P3-05).
             max_range_m: Some(60.0),
-            kinds: Some([Scrubber, HeaterTick, Thrusters, Cavitation, Pump]),
+            kinds: Some([Scrubber, Thrusters, Cavitation, Pump]),
         ),
         brain: (
             // A sound counts (interest, silence timer) only at or above this SNR.
@@ -80,9 +81,8 @@
         ),
     ),
     listener: (
-        // Low-frequency ears (Q54): a quiet high band (62 dB ambient) hides the
-        // 90 dB heater beyond ~11 m and keeps it from reaching through the
-        // thermocline; idle thrusters (Low) carry ~45 m, a flood (Mid) far.
+        // Low-frequency ears (Q54): the high band is noisy to it (62 dB
+        // ambient); idle thrusters (Low) carry ~45 m, a flood (Mid) far.
         hearing: Some((
             threshold_db: 60.0,
             snr_min_db: 6.0,

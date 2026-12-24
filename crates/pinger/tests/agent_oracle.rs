@@ -99,7 +99,7 @@ const ORACLE_ONLY: [&str; 44] = [
 /// unrelated) values: `id` (heard cues), `kind` (refused pings), `trim`,
 /// `cavitating`, the resource gauges, the switch lamps, `sonar` (refused
 /// pings), and the fathometer's thermoclines, column and sounding times.
-const SHARED: [&str; 18] = [
+const SHARED: [&str; 16] = [
     "id",
     "kind",
     "trim",
@@ -107,11 +107,9 @@ const SHARED: [&str; 18] = [
     "battery_pct",
     "o2_pct",
     "co2_pct",
-    "temp_c",
     "hull_pct",
     "power_w",
     "scrubber",
-    "heater",
     "thrusters",
     "sonar",
     "thermoclines_m",

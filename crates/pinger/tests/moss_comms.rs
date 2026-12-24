@@ -394,7 +394,6 @@ fn silent_running_on_an_old_fix_gets_no_navigation_nag() {
         .set_pilot(PilotCommand {
             thrusters: false,
             scrubber: false,
-            heater: false,
             ..Default::default()
         });
     step_fixed(&mut app, 80 * HZ);
@@ -577,7 +576,6 @@ fn scrubber_commands_recover_from_silent_running_but_oxygen_keeps_falling() {
         .set_pilot(PilotCommand {
             thrusters: false,
             scrubber: false,
-            heater: false,
             ..Default::default()
         });
     step_fixed(&mut app, 60 * HZ);
@@ -593,7 +591,6 @@ fn scrubber_commands_recover_from_silent_running_but_oxygen_keeps_falling() {
         .set_pilot(PilotCommand {
             thrusters: false,
             scrubber: true,
-            heater: false,
             ..Default::default()
         });
     step_fixed(&mut app, 120 * HZ);

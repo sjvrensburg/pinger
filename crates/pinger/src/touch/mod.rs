@@ -17,7 +17,7 @@ pub mod layout;
 
 use bevy::prelude::*;
 
-pub use layout::{Button, Form, TouchLayout};
+pub use layout::{Button, Form, TouchLayout, steer};
 
 /// The touch controls' state: what is on show and what is held.
 #[derive(Resource, Debug, Clone, PartialEq, Default)]
@@ -26,8 +26,8 @@ pub struct TouchControls {
     pub on: bool,
     /// A phone's second page of buttons is up.
     pub more: bool,
-    /// The finger on the stick, and the levers it asks for: `x` the yaw, `y`
-    /// the throttle.
+    /// The finger on the stick, and where it wants to go on the scope
+    /// ([`TouchLayout::stick_value`]); [`steer`] makes levers of it.
     pub stick: Option<(u64, Vec2)>,
     /// The fingers on buttons.
     pub held: Vec<(u64, Button)>,

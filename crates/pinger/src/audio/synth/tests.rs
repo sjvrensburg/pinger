@@ -66,7 +66,6 @@ fn every_signature_maps_to_a_sound() {
     use pinger_core::{EmissionKind, PingKind};
     let mapped = [
         (EmissionKind::Scrubber, Sound::ScrubberHum),
-        (EmissionKind::HeaterTick, Sound::HeaterTick),
         (EmissionKind::Thrusters, Sound::ThrusterHum),
         (EmissionKind::Cavitation, Sound::Cavitation),
         (EmissionKind::Pump, Sound::PumpLoop),
@@ -234,7 +233,6 @@ fn sheet_bands_agree_with_the_simulation_bands() {
     // `creatures.ron` / `clatter.ron`.
     let kinds = [
         (EmissionKind::Scrubber, n.scrubber.band),
-        (EmissionKind::HeaterTick, n.heater.band),
         (EmissionKind::Thrusters, n.thrusters.band),
         (EmissionKind::Cavitation, n.cavitation_band),
         (EmissionKind::Pump, n.pump.band),

@@ -110,7 +110,6 @@ fn pilot(app: &mut App, cmd: PilotCommand) {
 fn dark() -> PilotCommand {
     PilotCommand {
         scrubber: false,
-        heater: false,
         thrusters: false,
         ..Default::default()
     }
@@ -233,7 +232,7 @@ fn the_scrubber_is_a_self_cue_until_switched_off() {
     let r = heard(&app);
     let own_cues: Vec<&HeardCue> = r.active.iter().filter(|c| c.is_self).collect();
     let sigs: Vec<&str> = own_cues.iter().map(|c| c.signature_id.as_str()).collect();
-    assert_eq!(sigs, ["scrubber", "heater", "thrusters"], "{r:?}");
+    assert_eq!(sigs, ["scrubber", "thrusters"], "{r:?}");
     let scrubber = own_cues[0].clone();
     assert_eq!(scrubber.bearing_deg, None);
     assert!(scrubber.duration_ticks >= 10);

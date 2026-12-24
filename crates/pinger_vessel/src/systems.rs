@@ -18,7 +18,6 @@ pub enum TrimState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemSwitches {
     pub scrubber: bool,
-    pub heater: bool,
     pub thrusters: bool,
 }
 
@@ -26,7 +25,6 @@ impl Default for SystemSwitches {
     fn default() -> Self {
         Self {
             scrubber: true,
-            heater: true,
             thrusters: true,
         }
     }
@@ -35,7 +33,7 @@ impl Default for SystemSwitches {
 impl SystemSwitches {
     /// Everything that hums is off ("running dark").
     pub fn running_dark(&self) -> bool {
-        !self.scrubber && !self.heater && !self.thrusters
+        !self.scrubber && !self.thrusters
     }
 }
 
@@ -48,7 +46,6 @@ mod tests {
         assert!(!SystemSwitches::default().running_dark());
         let dark = SystemSwitches {
             scrubber: false,
-            heater: false,
             thrusters: false,
         };
         assert!(dark.running_dark());

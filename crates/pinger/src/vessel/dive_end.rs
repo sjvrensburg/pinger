@@ -13,8 +13,7 @@
 //! | CO2 | `co2_alarms.failure` (5 %) | [`DiveEndCause::Co2Blackout`] |
 //! | battery | `battery_alarms.failure` (0 %) | [`DiveEndCause::BatteryDead`] |
 //!
-//! A `failure: None` threshold turns that death off. The cabin temperature
-//! cannot fail. Several failures on one tick: the first alarm in the
+//! A `failure: None` threshold turns that death off. Several failures on one tick: the first alarm in the
 //! resources model's order (battery, O2, CO2, hull) names the cause.
 //! Decisions: open questions Q52, Q108, Q109.
 //!
@@ -107,7 +106,6 @@ pub fn ends_dive(event: &ResourceEvent, listener: bool) -> Option<DiveEndCause> 
         ResourceKind::Oxygen => Some(DiveEndCause::O2Exhausted),
         ResourceKind::Co2 => Some(DiveEndCause::Co2Blackout),
         ResourceKind::Battery => Some(DiveEndCause::BatteryDead),
-        ResourceKind::Temperature => None,
     }
 }
 
@@ -143,7 +141,6 @@ pub fn dead_command(vessel: &Vessel) -> PilotCommand {
         },
         silent_running: false,
         scrubber: false,
-        heater: false,
         thrusters: false,
         actions: Vec::new(),
     }
@@ -210,7 +207,6 @@ mod tests {
                         (ResourceKind::Oxygen, _) => Some(DiveEndCause::O2Exhausted),
                         (ResourceKind::Co2, _) => Some(DiveEndCause::Co2Blackout),
                         (ResourceKind::Battery, _) => Some(DiveEndCause::BatteryDead),
-                        (ResourceKind::Temperature, _) => None,
                     };
                     assert_eq!(ends_dive(&e, listener), want, "{e:?} {listener}");
                 }
@@ -260,7 +256,7 @@ mod tests {
         );
         v.state.trim = TrimState::Negative;
         let c = dead_command(&v);
-        assert!(!c.scrubber && !c.heater && !c.thrusters);
+        assert!(!c.scrubber && !c.thrusters);
         assert_eq!((c.throttle, c.yaw), (0.0, 0.0));
         assert!(c.actions.is_empty());
         assert_eq!(c.trim, TrimSetting::Negative);

@@ -501,7 +501,6 @@ Depth
 Systems (on/off)
   Q             silent running (crawl speed only, quieter thrusters)
   Z             CO2 scrubber
-  X             heater
   C             thrusters
 
 Work

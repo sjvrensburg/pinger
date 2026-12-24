@@ -39,7 +39,6 @@ fn own_sources(dark: bool, throttle: f32) -> Vec<(EmissionKind, f32, Band)> {
     let thrusters = 100.0 + 25.0 * throttle;
     let mut v = vec![
         (EmissionKind::Scrubber, 95.0, Band::Low),
-        (EmissionKind::HeaterTick, 90.0, Band::High),
         (EmissionKind::Thrusters, thrusters, Band::Low),
     ];
     if throttle > 0.8 {
@@ -165,10 +164,10 @@ fn self_noise_raises_the_floor_per_band() {
     let mut rig = Rig::new();
     rig.step_own(&own_sources(false, 0.0), &[]);
     let idle = rig.state.noise_db().expect("noise");
-    // 62 ⊕ (100 − 50) ⊕ (95 − 50) = 62.3 dB in Low; 50 ⊕ (90 − 40) = 53 in High.
+    // 62 ⊕ (100 − 50) ⊕ (95 − 50) = 62.3 dB in Low; nothing in High.
     assert!((idle.low - 62.35).abs() < 0.01, "{idle:?}");
     assert_eq!(idle.mid, 56.0);
-    assert!((idle.high - 53.01).abs() < 0.01, "{idle:?}");
+    assert_eq!(idle.high, 50.0);
     let mut rig = Rig::new();
     rig.step_own(&own_sources(false, 1.0), &[]);
     let full = rig.state.noise_db().expect("noise");
@@ -405,7 +404,7 @@ fn own_systems_are_self_cues_that_end_when_switched_off() {
     }
     let own_cues: Vec<HeardCue> = rig.state.active().filter(|c| c.is_self).copied().collect();
     let sigs: Vec<&str> = own_cues.iter().map(|c| c.signature_id).collect();
-    assert_eq!(sigs, ["scrubber", "heater", "thrusters"]);
+    assert_eq!(sigs, ["scrubber", "thrusters"]);
     let scrubber = own_cues[0];
     assert_eq!(scrubber.onset_tick, 1);
     assert_eq!(scrubber.duration_ticks, 10);
@@ -541,7 +540,6 @@ fn the_same_inputs_give_the_same_cues() {
 fn signatures_are_stable_and_distinct() {
     let mut kinds = vec![
         EmissionKind::Scrubber,
-        EmissionKind::HeaterTick,
         EmissionKind::Thrusters,
         EmissionKind::Cavitation,
         EmissionKind::Pump,
@@ -554,7 +552,7 @@ fn signatures_are_stable_and_distinct() {
     kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
     let mut sigs: Vec<&str> = kinds.iter().map(|&k| signature_id(k)).collect();
     assert_eq!(sigs[0], "scrubber");
-    assert_eq!(sigs[11], "ping.sweep");
+    assert_eq!(sigs[10], "ping.sweep");
     sigs.sort_unstable();
     sigs.dedup();
     assert_eq!(sigs.len(), kinds.len());

@@ -13,7 +13,6 @@
 //! | Kind | When | Level (dB) | Band | Duration |
 //! |---|---|---|---|---|
 //! | `Scrubber` | scrubber switched on | 95 | Low (hum) | tick |
-//! | `HeaterTick` | heater switched on | 90 | High (clicks) | tick |
 //! | `Thrusters` | thrusters switched on | 100 + 25·\|throttle\|, −10 silent running | Low (motor/blade hum) | tick |
 //! | `Cavitation` | thrusters on and cavitating | thrusters + 20 | High (crackle) | tick |
 //! | `Pump` | pumps moving water (`pump_flow ≠ 0`) | 120 | Low (thrum) | tick |
@@ -56,7 +55,7 @@
 //! Bands follow [`Band`]'s rough meaning; the pings follow their
 //! wavelengths (Tick 6 cells High, Sweep 8 Mid).
 //!
-//! "Running dark" (scrubber, heater and thrusters off), with the pumps idle
+//! "Running dark" (scrubber and thrusters off), with the pumps idle
 //! and no events, emits **nothing**.
 //!
 //! # Order
@@ -102,8 +101,6 @@ pub struct ImpulseSpec {
 pub struct NoiseTuning {
     /// CO2 scrubber hum.
     pub scrubber: ContinuousSpec,
-    /// Heater ticking.
-    pub heater: ContinuousSpec,
     /// Thrusters at zero throttle (switched on).
     pub thrusters: ContinuousSpec,
     /// Thruster level added per unit of `|throttle|`, dB.
@@ -158,7 +155,6 @@ impl Default for NoiseTuning {
         };
         Self {
             scrubber: cont(95.0, Band::Low),
-            heater: cont(90.0, Band::High),
             thrusters: cont(100.0, Band::Low),
             thrusters_db_per_throttle: 25.0,
             // Q234 (user, 2026-12-16): silent running is quieter, not only slower.
@@ -249,7 +245,6 @@ impl NoiseTuning {
     pub fn validate(&self) -> Result<(), String> {
         let continuous = [
             ("scrubber", self.scrubber),
-            ("heater", self.heater),
             ("thrusters", self.thrusters),
             ("pump", self.pump),
             ("manipulator", self.manipulator),
@@ -422,10 +417,6 @@ pub fn emissions(
             let s = tuning.scrubber;
             out.push(continuous(EmissionKind::Scrubber, s.level_db, s.band));
         }
-        if switches.heater {
-            let s = tuning.heater;
-            out.push(continuous(EmissionKind::HeaterTick, s.level_db, s.band));
-        }
         if switches.thrusters {
             let level = tuning.thruster_level_db_in(state.throttle, input.silent_running);
             out.push(continuous(
@@ -532,12 +523,10 @@ mod tests {
     const DT: f32 = 1.0 / 60.0;
     const DARK: SystemSwitches = SystemSwitches {
         scrubber: false,
-        heater: false,
         thrusters: false,
     };
     const ALL_ON: SystemSwitches = SystemSwitches {
         scrubber: true,
-        heater: true,
         thrusters: true,
     };
 
@@ -614,11 +603,7 @@ mod tests {
             },
             Case {
                 switches: ALL_ON,
-                expect: vec![
-                    (K::Scrubber, 95.0, Low),
-                    (K::HeaterTick, 90.0, High),
-                    (K::Thrusters, 100.0, Low),
-                ],
+                expect: vec![(K::Scrubber, 95.0, Low), (K::Thrusters, 100.0, Low)],
                 ..case("idle, all systems on")
             },
             Case {
@@ -961,7 +946,6 @@ mod tests {
             kinds,
             vec![
                 K::Scrubber,
-                K::HeaterTick,
                 K::Thrusters,
                 K::Cavitation,
                 K::Pump,

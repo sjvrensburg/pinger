@@ -51,7 +51,6 @@ fn dive_obs() -> Observation {
             power_w: 1280,
             o2_pct: 100.0,
             co2_pct: 0.5,
-            cabin_temp_c: 14.0,
             hull_pct: 100.0,
             systems: HudSystems::default(),
             warnings: vec![HudWarning {
@@ -197,8 +196,8 @@ fn dive_snapshot() {
 [s1] tick 3720 (62.0 s) | screen dive
 RESULT ran 120 ticks (2.0 s), stopped early: heard low breathing throb #12 brg 095 below
 DEPTH 3040.4 m (rated 3150 m) | HEADING 045 | SPEED 0.9 m/s | THROTTLE 50% | TRIM neutral, pumps idle
-POWER battery 99%, 1280 W | O2 100% | CO2 0.5% | cabin 14.0 C | HULL 100%
-SYSTEMS scrubber on, heater on, thrusters on | silent running off
+POWER battery 99%, 1280 W | O2 100% | CO2 0.5% | HULL 100%
+SYSTEMS scrubber on, thrusters on | silent running off
 SONAR charge 3/5, ready: tick sweep | decoys 3
 RECORD 1/3 | RECORDER IN REACH
 WARNINGS ! CO2 HIGH

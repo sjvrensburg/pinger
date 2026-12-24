@@ -61,7 +61,6 @@ actions! {
     "flood", "FLOOD BALLAST", [KeyV];
     "silent_running", "SILENT RUNNING", [KeyQ];
     "scrubber", "CO2 SCRUBBER", [KeyZ];
-    "heater", "HEATER", [KeyX];
     "thrusters", "THRUSTERS", [KeyC];
     "manipulator", "MANIPULATOR ARM", [KeyE];
     "call_air", "CALL FOR AIR", [KeyO];

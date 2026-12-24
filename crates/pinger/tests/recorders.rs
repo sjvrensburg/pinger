@@ -284,7 +284,6 @@ fn input_cancels_the_arm() {
     s.act(PilotCommand {
         trim: TrimSetting::Positive,
         scrubber: true,
-        heater: true,
         ..Default::default()
     });
     s.step(WORK_TICKS);
@@ -1060,7 +1059,6 @@ impl OraclePilot {
                 yaw,
                 trim,
                 scrubber: true,
-                heater: true,
                 thrusters: true,
                 ..Default::default()
             });
@@ -1093,7 +1091,6 @@ impl OraclePilot {
             }
             s.act(PilotCommand {
                 scrubber: true,
-                heater: true,
                 thrusters: true,
                 ..Default::default()
             });
@@ -1113,7 +1110,6 @@ impl OraclePilot {
             let aboard = c.recorders_aboard;
             s.act(PilotCommand {
                 scrubber: true,
-                heater: true,
                 thrusters: true,
                 actions: vec![PilotAction::Manipulator],
                 ..Default::default()
@@ -1121,7 +1117,6 @@ impl OraclePilot {
             s.step(1);
             s.act(PilotCommand {
                 scrubber: true,
-                heater: true,
                 thrusters: true,
                 ..Default::default()
             });
@@ -1146,7 +1141,6 @@ impl OraclePilot {
             }
             s.act(PilotCommand {
                 scrubber: true,
-                heater: true,
                 thrusters: true,
                 ..Default::default()
             });

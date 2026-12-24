@@ -77,9 +77,6 @@ pub struct Levers {
     /// CO2 scrubber on or off.
     #[serde(default)]
     pub scrubber: Option<bool>,
-    /// Heater on or off.
-    #[serde(default)]
-    pub heater: Option<bool>,
     /// Thrusters on or off.
     #[serde(default)]
     pub thrusters: Option<bool>,
@@ -136,9 +133,6 @@ impl Levers {
         }
         if let Some(v) = self.scrubber {
             cmd.scrubber = v;
-        }
-        if let Some(v) = self.heater {
-            cmd.heater = v;
         }
         if let Some(v) = self.thrusters {
             cmd.thrusters = v;
@@ -658,7 +652,7 @@ mod tests {
     fn hold_merges_levers_into_the_macro() {
         let args: HoldArgs = parse(r#"{"cmd":{"throttle":0.4},"seconds":3}"#).expect("parse");
         let held = PilotCommand {
-            heater: false,
+            scrubber: false,
             ..Default::default()
         };
         let Request::Macro {
@@ -669,7 +663,7 @@ mod tests {
         };
         assert_eq!(seconds, 3.0);
         assert_eq!(pilot.throttle, 0.4);
-        assert!(!pilot.heater);
+        assert!(!pilot.scrubber);
     }
 
     #[test]

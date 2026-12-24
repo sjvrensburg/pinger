@@ -109,10 +109,9 @@ fn pilot(app: &mut App, cmd: PilotCommand) {
         .set_pilot(cmd);
 }
 
-fn command(scrubber: bool, heater: bool, thrusters: bool) -> PilotCommand {
+fn command(scrubber: bool, thrusters: bool) -> PilotCommand {
     PilotCommand {
         scrubber,
-        heater,
         thrusters,
         ..Default::default()
     }
@@ -159,20 +158,17 @@ fn peak(buf: &[f32]) -> f32 {
 #[test]
 fn foley_starts_and_stops_with_each_system() {
     let mut app = launch();
-    // The default command runs the scrubber, heater and (idle) thrusters.
-    pilot(&mut app, command(true, true, true));
+    // The default command runs the scrubber and (idle) thrusters.
+    pilot(&mut app, command(true, true));
     let out = run_audio(&mut app, 0.3);
     assert_eq!(
         loops(&mut app),
-        vec![Sound::ScrubberHum, Sound::HeaterTick, Sound::ThrusterHum]
+        vec![Sound::ScrubberHum, Sound::ThrusterHum]
     );
     assert!(peak(&out[out.len() / 2..]) > 1e-3, "the hull is silent");
 
     // Each switch stops its own sound, and only that.
-    pilot(&mut app, command(false, true, true));
-    step_fixed(&mut app, 2);
-    assert_eq!(loops(&mut app), vec![Sound::HeaterTick, Sound::ThrusterHum]);
-    pilot(&mut app, command(false, false, true));
+    pilot(&mut app, command(false, true));
     step_fixed(&mut app, 2);
     assert_eq!(loops(&mut app), vec![Sound::ThrusterHum]);
 
@@ -191,14 +187,14 @@ fn foley_starts_and_stops_with_each_system() {
         &mut app,
         PilotCommand {
             throttle: 1.0,
-            ..command(false, false, true)
+            ..command(false, true)
         },
     );
     step_fixed(&mut app, 120);
     assert!(speed(&mut app) > idle + 0.2, "{idle} → {}", speed(&mut app));
 
     // Dark: nothing plays, and the hull falls silent.
-    pilot(&mut app, command(false, false, false));
+    pilot(&mut app, command(false, false));
     step_fixed(&mut app, 2);
     assert_eq!(loops(&mut app), Vec::<Sound>::new());
     let out = run_audio(&mut app, 0.5);
@@ -209,7 +205,7 @@ fn foley_starts_and_stops_with_each_system() {
         &mut app,
         PilotCommand {
             trim: TrimSetting::Negative,
-            ..command(false, false, false)
+            ..command(false, false)
         },
     );
     let started = run_until(
@@ -248,11 +244,11 @@ fn foley_starts_and_stops_with_each_system() {
             &mut app,
             PilotCommand {
                 actions: vec![action],
-                ..command(false, false, false)
+                ..command(false, false)
             },
         );
         step_fixed(&mut app, 1);
-        pilot(&mut app, command(false, false, false));
+        pilot(&mut app, command(false, false));
         step_fixed(&mut app, 3);
         assert_eq!(starts_of(&app, sound), 1, "{action:?}");
     }
@@ -266,9 +262,9 @@ fn every_self_cue_is_voiced_once_and_world_cues_never() {
         .map(|k| (sim_tick(&app) + 30 * k, 40.0, EmissionKind::Impact))
         .collect();
     let script: Vec<(u64, PilotCommand)> = vec![
-        (0, command(true, true, true)),
-        (20, command(false, true, true)),
-        (25, command(true, true, true)),
+        (0, command(true, true)),
+        (20, command(false, true)),
+        (25, command(true, true)),
         (
             40,
             PilotCommand {
@@ -276,32 +272,32 @@ fn every_self_cue_is_voiced_once_and_world_cues_never() {
                     kind: PingKind::Sweep,
                     aim_deg: None,
                 }],
-                ..command(true, true, true)
+                ..command(true, true)
             },
         ),
-        (41, command(true, true, true)),
+        (41, command(true, true)),
         (
             60,
             PilotCommand {
                 actions: vec![PilotAction::Blow],
                 trim: TrimSetting::Positive,
                 throttle: 0.6,
-                ..command(true, false, true)
+                ..command(true, true)
             },
         ),
-        (61, command(true, false, true)),
-        (200, command(false, false, false)),
+        (61, command(true, true)),
+        (200, command(false, false)),
         (
             300,
             PilotCommand {
                 // The arm (P6-02) only works with a recorder in reach, so
                 // flood instead: another one-shot self cue.
                 actions: vec![PilotAction::Flood],
-                ..command(false, false, false)
+                ..command(false, false)
             },
         ),
-        (301, command(false, false, false)),
-        (500, command(false, false, false)),
+        (301, command(false, false)),
+        (500, command(false, false)),
     ];
     // Every cue the hydrophone heard: id → (signature, self).
     let mut cues: BTreeMap<u64, (&'static str, bool)> = BTreeMap::new();
@@ -329,7 +325,7 @@ fn every_self_cue_is_voiced_once_and_world_cues_never() {
     let own_cues = cues.values().filter(|c| c.1).count();
     let world = cues.values().filter(|c| !c.1).count();
     assert!(
-        own_cues >= 8,
+        own_cues >= 7,
         "too few self cues to mean anything: {cues:?}"
     );
     assert!(world >= 5, "no world cues heard: {cues:?}");
@@ -378,7 +374,7 @@ fn rate_hull(app: &mut App, over: f32) {
 /// Creaks heard in `seconds` at `over` past the rating: (count, mean speed).
 fn creaks(over: f32, seconds: f32) -> (usize, f64) {
     let mut app = launch();
-    pilot(&mut app, command(false, false, false));
+    pilot(&mut app, command(false, false));
     rate_hull(&mut app, over);
     let from = app.world().resource::<Started>().0.len();
     step_fixed(&mut app, (seconds * FIXED_TICK_HZ as f32) as u64);
@@ -423,7 +419,7 @@ fn headless_runs_have_no_foley() {
 #[test]
 fn a_heard_encounter_brings_in_breath_and_silence_lets_it_settle() {
     let mut app = launch();
-    pilot(&mut app, command(false, false, false));
+    pilot(&mut app, command(false, false));
     let start = sim_tick(&app);
     // An audible body passing to starboard; no creature position is handed
     // to the presentation. The emission traverses the real hearing pipeline.
@@ -479,7 +475,7 @@ fn a_recorder_coming_into_reach_sounds_the_tone_once() {
             .pos;
         [p.x, p.y, p.z]
     };
-    pilot(&mut app, command(false, false, false));
+    pilot(&mut app, command(false, false));
     step_fixed(&mut app, 30);
     assert_eq!(starts_of(&app, Sound::ReachTone), 0, "nothing in reach yet");
 

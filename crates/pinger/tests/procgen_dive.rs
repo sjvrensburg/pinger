@@ -295,7 +295,6 @@ fn creatures_spawn_at_the_placements_and_the_listener_patrols_the_generated_grap
         .resource_mut::<PendingCommands>()
         .set_pilot(PilotCommand {
             scrubber: false,
-            heater: false,
             thrusters: false,
             ..Default::default()
         });

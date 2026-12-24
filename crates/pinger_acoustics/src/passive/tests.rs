@@ -37,11 +37,10 @@ fn sound(kind: EmissionKind, level: f32, t: f64, duration_s: f32) -> Emission {
 }
 
 /// The default noise model's continuous sources at effective throttle
-/// `throttle` (scrubber 95, heater 90, thrusters 100 + 25·|throttle|).
+/// `throttle` (scrubber 95, thrusters 100 + 25·|throttle|).
 fn running(throttle: f32, t: f64) -> Vec<Emission> {
     vec![
         sound(EmissionKind::Scrubber, 95.0, t, DT),
-        sound(EmissionKind::HeaterTick, 90.0, t, DT),
         sound(EmissionKind::Thrusters, 100.0 + 25.0 * throttle, t, DT),
     ]
 }
@@ -93,7 +92,7 @@ fn ring(r: f32, refl: f32) -> impl Fn(IVec2) -> Option<f32> {
 #[test]
 fn range_falls_linearly_in_db_from_quiet_to_deaf() {
     let t = tuning();
-    let idle = sum_db(&[95.0, 90.0, 100.0]);
+    let idle = sum_db(&[95.0, 100.0]);
     assert!((101.0..102.0).contains(&idle), "idle {idle}");
     assert_eq!(t.range_m(idle), 30.0, "sitting still gives the full range");
     let half = sum_db(&[95.0, 90.0, 112.5]);
@@ -120,7 +119,7 @@ fn own_noise_sums_continuous_sources_and_holds_impulses_for_their_duration() {
     let mut n = OwnNoise::default();
     assert_eq!(n.level_db(0.0, &[]), f32::NEG_INFINITY);
     let idle = n.level_db(0.0, &quiet(0.0));
-    assert_abs_diff_eq!(idle, sum_db(&[95.0, 90.0, 100.0]), epsilon = 1e-4);
+    assert_abs_diff_eq!(idle, sum_db(&[95.0, 100.0]), epsilon = 1e-4);
     // A Tick ping (150 dB, 0.05 s) at the start of tick 10 deafens ticks 10..=12.
     let t10 = 9.0 * f64::from(DT);
     let ping = sound(EmissionKind::Ping(PingKind::Tick), 150.0, t10, 0.05);

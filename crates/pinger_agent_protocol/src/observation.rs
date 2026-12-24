@@ -123,8 +123,6 @@ pub enum WarningKind {
     Co2,
     /// Hull integrity.
     Hull,
-    /// Cabin temperature.
-    Temperature,
     /// Deeper than the hull's rating.
     OverDepth,
     /// The sonar is knocked out: pings are refused.
@@ -176,8 +174,6 @@ pub enum SwitchLamp {
 pub struct HudSystems {
     /// CO2 scrubber.
     pub scrubber: SwitchLamp,
-    /// Cabin heater.
-    pub heater: SwitchLamp,
     /// Thrusters.
     pub thrusters: SwitchLamp,
 }
@@ -245,8 +241,6 @@ pub struct HudFrame {
     pub o2_pct: f32,
     /// Cabin CO2, percent of the air, to 0.1 %.
     pub co2_pct: f32,
-    /// Cabin temperature, °C, to 0.1 °C.
-    pub cabin_temp_c: f32,
     /// Hull integrity, whole percent.
     pub hull_pct: f32,
     /// System switch lamps.
@@ -848,7 +842,7 @@ pub struct HeardCue {
     /// Unique within the dive, increasing with onset. An ongoing cue keeps
     /// its id while it lasts.
     pub id: u64,
-    /// What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,
+    /// What it sounds like: `scrubber`, `thrusters`, `cavitation`,
     /// `pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,
     /// `ping.tick`, `ping.sweep`, `manipulator.whine` (the arm
     /// at work), the creatures' `latcher.scrape` and `listener.presence`, and
@@ -917,7 +911,7 @@ pub enum DiveEndCause {
     /// pilot blacked out (P6-01).
     Co2Blackout,
     /// The battery went flat (`battery_alarms.failure`, 0 %): no thrusters,
-    /// scrubber or heater, no way up (P6-01).
+    /// scrubber, no way up (P6-01).
     BatteryDead,
     /// The hull breached from a Listener's hit: its contact took hull within
     /// `flow.ron` `listener_blame_s` before the breach (P6-01, open question

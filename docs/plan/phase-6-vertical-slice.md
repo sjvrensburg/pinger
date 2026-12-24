@@ -62,8 +62,8 @@ screen to the debrief using only the fair channel. The automated playtest report
    **Next: the lead's fourth dive** on this build, to try the buoy's mark, the turn-back call and the
    Listener's outline by hand, and to settle Q305 and Q308. Still waiting for the lead's ear: every take since
    Q290, the in-reach tone and the oxygen breath; for the lead's eye: the vignette's strength.
-3. **Give B/V (blow / flood ballast) and cabin temperature a role**: the lead found neither mattered in the first dive.
-   Present the options one decision at a time.
+3. ~~Give B/V (blow / flood ballast) and cabin temperature a role~~ **settled** (Q333, 2026-12-24): ballast stays as it
+   is, for clever players; the heater and the cabin temperature are gone.
 4. ~~**P6-11:** the first automated LLM playtest round~~ done 2026-12-21: `docs/playtests/vs-01-agents.md`. Q307
    (its first finding) and Q313 (a dock that has begun saves the pilot) are fixed; the amber lines are explained
    in the briefing and by Moss (Q314).

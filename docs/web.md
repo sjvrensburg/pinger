@@ -52,8 +52,9 @@ Measured on 2026-12-23 on the development machine (Ryzen AI Max+ 395), in the fi
 | Chrome, processor at 1/2 speed | WebGL 2 | 60 | none |
 | Chrome, processor at 1/4 speed | WebGL 2 | 20 (the game a little slowed) | none |
 | Firefox (Linux) | WebGL 2 | 58 | none |
+| Safari on the lead's iPad (1366×867, density 2), over `https`, 2026-12-24 | WebGPU | 60 | sound plays |
 
-**Not tested yet:** an iPad over `https`, Safari on a Mac, Windows, and a whole dive to the end in a browser.
+**Not tested yet:** Safari on a Mac, Windows, and a whole dive to the end in a browser.
 
 ## Phones and tablets (Q332)
 The [touch controls](controls.md#touch-q332) come by themselves on a device whose pointer is a finger. Start also

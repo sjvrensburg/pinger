@@ -430,12 +430,6 @@ pub(crate) fn update_crt(
             Some(r) if on_console => (r.size(), Some(r)),
             _ => (target, None),
         };
-        let cond_strength = match (hud.as_deref(), squeeze_tuning.as_deref()) {
-            (Some(h), Some(st)) if h.depth_m > 0.0 || h.battery_pct > 0.0 => {
-                st.condensation_for_temp(h.cabin_temp_c)
-            }
-            _ => 0.0,
-        };
         let build = |t: &CrtTuning| {
             let p = CrtParams::build(
                 t,
@@ -448,7 +442,6 @@ pub(crate) fn update_crt(
             CrtParams {
                 overlay_alpha: overlay.as_ref().map_or(0.0, |o| o.alpha),
                 scope_fraction: if on_console { 1.0 } else { p.scope_fraction },
-                condensation_strength: cond_strength,
                 ..p
             }
         };

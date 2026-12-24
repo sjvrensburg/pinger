@@ -77,7 +77,6 @@ pub fn look(
             hud.decoys.map(|n| format!("{n} LEFT")),
         ),
         Button::Scrub => plain(lamp(hud.systems.scrubber)),
-        Button::Heat => plain(lamp(hud.systems.heater)),
         Button::Thrust => plain(lamp(hud.systems.thrusters)),
         // The way to the air on a phone.
         Button::More if controls.more => plain(Look::On),
@@ -196,8 +195,8 @@ pub fn draw_controls(
             },
             TouchNode::Ring => (pal.screen_face.color(), dim),
             TouchNode::Knob => {
-                let lever = controls.stick.map_or(Vec2::ZERO, |(_, v)| v);
-                let r = knob(&layout, lever);
+                let way = controls.stick.map_or(Vec2::ZERO, |(_, v)| v);
+                let r = knob(&layout, way);
                 if place.left != px(r.min.x) || place.top != px(r.min.y) {
                     (place.left, place.top) = (px(r.min.x), px(r.min.y));
                 }
@@ -238,7 +237,7 @@ pub fn draw_controls(
     }
 }
 
-/// The knob for the levers `v` (`x` yaw, `y` throttle).
+/// The knob for a stick pushed to `v` (`x` right, `y` up).
 fn knob(layout: &TouchLayout, v: Vec2) -> Rect {
     let r = 0.5 * layout.stick.width();
     let to = Vec2::new(v.x, -v.y).clamp_length_max(1.0) * 0.6 * r;
@@ -384,7 +383,7 @@ mod tests {
         }
         assert!(
             knob(&l, Vec2::Y).center().y < l.stick.center().y,
-            "ahead is up"
+            "up is up"
         );
     }
 }

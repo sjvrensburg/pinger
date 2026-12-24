@@ -7,16 +7,16 @@
 //! buoy. Two pilots fly it:
 //!
 //! * the **fast** pilot takes the shortest path at `fast.throttle`, with the
-//!   scrubber and heater on;
+//!   scrubber on;
 //! * the **quiet** pilot runs silent (crawl throttle, the silent-running
-//!   thruster level, scrubber and heater off) and takes, leg by leg, the
+//!   thruster level, scrubber off) and takes, leg by leg, the
 //!   path on which the Listener hears it for the shortest time.
 //!
 //! The Listener is somewhere on its patrol walk, every stretch of it equally
 //! likely (it is a patrol: no reaction to what it hears is modelled). For a
 //! point of a route, the **hearing chance** is the share of patrol points
 //! from which the Listener's ear hears at least one of the pilot's sounds
-//! there (thrusters, scrubber, heater, and the hull's creak below the depth
+//! there (thrusters, scrubber, and the hull's creak below the depth
 //! rating), by [`Ledger::hear`]: spreading, absorption, thermoclines and
 //! rock. A route's **exposure** is the sum over its points of the time spent
 //! there times the hearing chance: the seconds the Listener is expected to
@@ -96,8 +96,6 @@ pub struct PilotProfile {
     pub silent_running: bool,
     /// Scrubber on.
     pub scrubber: bool,
-    /// Heater on.
-    pub heater: bool,
 }
 
 /// A locator beacon's sound.
@@ -158,13 +156,11 @@ impl Default for ScoreConfig {
                 throttle: 0.75,
                 silent_running: false,
                 scrubber: true,
-                heater: true,
             },
             quiet: PilotProfile {
                 throttle: motion.crawl_fraction,
                 silent_running: true,
                 scrubber: false,
-                heater: false,
             },
             hydrophone: HearingSpec {
                 threshold_db: 55.0,
@@ -392,13 +388,6 @@ impl Model<'_> {
                 EmissionKind::Scrubber,
                 n.scrubber.level_db,
                 n.scrubber.band,
-            ));
-        }
-        if pilot.heater {
-            out.push(sound(
-                EmissionKind::HeaterTick,
-                n.heater.level_db,
-                n.heater.band,
             ));
         }
         let rating = self.cfg.depth_rating_m;

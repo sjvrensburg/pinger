@@ -56,7 +56,7 @@
 //!   holds within a metre for minutes; over longer the unstable balance
 //!   still creeps and a `retrim` corrects it. `hold_gain` 0 switches the
 //!   brake off (the lever then only calibrates, as before Q293).
-//! * **Pumps** move `b` toward the target at `pump_rate · cold_factor` fill/s.
+//! * **Pumps** move `b` toward the target at `pump_rate` fill/s.
 //!   They are noisy while moving: [`VesselState::pump_flow`] is their signed
 //!   rate (fill/s, positive = taking water on) averaged over the last step.
 //! * **Blow / flood** change `b` by `∓blow_delta` / `+flood_delta` at once (a
@@ -67,12 +67,6 @@
 //!   reason they switch the depth hold off
 //!   ([`depth_hold`](VesselState::depth_hold)) until the next calibration
 //!   (a lever change or a `retrim`).
-//!
-//! # Cold
-//! The hull temperature belongs to the resources model (P2-06). `step` takes
-//! a response factor instead, [`MotionInput::cold_factor`] (from
-//! [`MotionTuning::cold_factor`]), which scales the pump rate and the yaw
-//! spin-up rate. Blow and flood stay instant.
 //!
 //! # Collisions
 //! The hull is an ellipsoid (`hull_length_m` along the heading, `hull_beam_m`
@@ -218,10 +212,6 @@ pub struct MotionInput {
     pub silent_running: bool,
     /// Thrusters (main and yaw) powered.
     pub thrusters: bool,
-    /// Pump and yaw response factor, `(0, 1]`, from
-    /// [`MotionTuning::cold_factor`] of the hull temperature (P2-06).
-    /// `1` = warm. Clamped to `[0, 1]`; NaN counts as 1.
-    pub cold_factor: f32,
 }
 
 impl Default for MotionInput {
@@ -235,7 +225,6 @@ impl Default for MotionInput {
             flood: false,
             silent_running: false,
             thrusters: true,
-            cold_factor: 1.0,
         }
     }
 }
@@ -289,11 +278,6 @@ pub fn step(
     } else {
         0.0
     };
-    let cold = if input.cold_factor.is_nan() {
-        1.0
-    } else {
-        input.cold_factor.clamp(0.0, 1.0)
-    };
     state.throttle = throttle;
     state.cavitating = throttle.abs() > tuning.cavitation_threshold;
 
@@ -324,7 +308,7 @@ pub fn step(
     // --- substeps ---------------------------------------------------------
     let hull = hull_samples(tuning);
     let yaw_target = yaw_demand * tuning.max_yaw_rate();
-    let pump_max = tuning.pump_rate * cold;
+    let pump_max = tuning.pump_rate;
     // The depth hold (Q293) calibrates to the depth it is braking through.
     if state.braking(tuning) {
         state.neutral_trim = tuning.neutral_fill(state.pos.z);
@@ -357,9 +341,9 @@ pub fn step(
         remaining -= h;
         events.substeps += 1;
 
-        // Yaw thrusters spin up toward the demand (slower when cold).
+        // Yaw thrusters spin up toward the demand.
         let k = if tuning.yaw_response_s > 0.0 {
-            (h * cold / tuning.yaw_response_s).min(1.0)
+            (h / tuning.yaw_response_s).min(1.0)
         } else {
             1.0
         };
@@ -924,29 +908,6 @@ mod tests {
     }
 
     #[test]
-    fn cold_slows_the_pumps() {
-        let t = tuning();
-        let time_to_trim = |cold_factor: f32| {
-            let mut s = sub_at(0.0, 0.0, Z0, 0.0);
-            let input = MotionInput {
-                trim: TrimState::Positive,
-                cold_factor,
-                ..Default::default()
-            };
-            let target = s.ballast - t.trim_offset;
-            let mut n = 0;
-            while s.ballast > target + 1e-6 {
-                step(&mut s, &input, &OpenWater, &t, DT);
-                n += 1;
-            }
-            n as f32 * DT
-        };
-        let warm = time_to_trim(1.0);
-        let cold = time_to_trim(t.cold_factor(t.cold_temp_c));
-        assert_relative_eq!(cold / warm, 1.0 / t.cold_min_factor, max_relative = 0.02);
-    }
-
-    #[test]
     fn blow_and_flood_change_ballast_at_once_and_emit_events() {
         let t = tuning();
         let mut s = sub_at(0.0, 0.0, Z0, 0.0);
@@ -1157,7 +1118,6 @@ mod tests {
             flood: i == 100,
             blow: i == 700,
             silent_running: i % 1000 > 800,
-            cold_factor: 0.6,
             ..Default::default()
         };
         let simulate = || {
@@ -1260,14 +1220,8 @@ mod tests {
     }
 
     fn any_input() -> impl Strategy<Value = MotionInput> {
-        (
-            any_lever(),
-            any_lever(),
-            any_trim(),
-            any::<[bool; 5]>(),
-            prop_oneof![0.0f32..1.2, Just(f32::NAN)],
-        )
-            .prop_map(|(throttle, yaw, trim, b, cold_factor)| MotionInput {
+        (any_lever(), any_lever(), any_trim(), any::<[bool; 5]>()).prop_map(
+            |(throttle, yaw, trim, b)| MotionInput {
                 throttle,
                 yaw,
                 trim,
@@ -1276,8 +1230,8 @@ mod tests {
                 flood: b[2],
                 silent_running: b[3],
                 thrusters: b[4],
-                cold_factor,
-            })
+            },
+        )
     }
 
     /// A small cave: rock with a carved box, so samples see walls, rock

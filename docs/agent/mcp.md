@@ -96,8 +96,8 @@ After `hold {"cmd":{"yaw":0.2},"seconds":2}` early in a dive:
 [s1] tick 127 (2.1 s) | screen dive
 RESULT ran 120 ticks (2.0 s), full time
 DEPTH 3040.0 m (rated 3150 m) | HEADING 011 | SPEED 0.2 m/s | THROTTLE 10% | TRIM neutral, pumps idle
-POWER battery 100%, 700 W | O2 100% | CO2 0.5% | cabin 14.0 C | HULL 100%
-SYSTEMS scrubber on, heater on, thrusters on | silent running on
+POWER battery 100%, 700 W | O2 100% | CO2 0.5% | HULL 100%
+SYSTEMS scrubber on, thrusters on | silent running on
 SONAR charge 5/5, ready: tick sweep pulse | decoys 3
 RECORD 0/3
 WARNINGS none
@@ -105,7 +105,7 @@ GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 0
 FATHOMETER rock above 3020.5 m, below 3059.5 m | vertical steady | strip 2990-3090 m, crush 3150 m
 HEARD
   nothing but your own sounds
-  own: heater 50 dB, scrubber 55 dB, thrusters 63 dB
+  own: scrubber 55 dB, thrusters 63 dB
 SCOPE north up, rim 220 m | dark
 PASSIVE beam 073, reach 28 m | no dots
 ```

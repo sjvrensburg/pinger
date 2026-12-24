@@ -12,18 +12,14 @@
 //!    counts. It blends continuously into the death fade, never jumps.
 //! 2. **Dimming with battery:** below `battery_dim_start_pct` the picture
 //!    brightness drops smoothly to `battery_dim_min` of normal at 0 %.
-//! 3. **Condensation in the cold:** below a cabin temperature (default the
-//!    temperature warning, 8 °C) a fogged/frosted edge creeps in from the
-//!    screen border (a soft noisy mask in the CRT composite shader), ramping
-//!    to max at the critical 4 °C.
-//! 4. **Breathing:** the pilot's own breath on the hull bus, three recorded
+//! 3. **Breathing:** the pilot's own breath on the hull bus, three recorded
 //!    loops (calm, heavy, laboured) crossfaded as the air gets worse: as CO2
 //!    rises from `breath_calm_co2_pct` to failure, or as the oxygen runs out
 //!    (Q289: nothing above `breath_o2_start_pct`, `breath_o2_warning` at the
 //!    oxygen warning, `breath_o2_critical` at critical, everything at
 //!    failure), whichever is worse. The levels and crossfade points are the
 //!    foley's `breath` (`assets/audio/foley.ron`). Creatures do not hear it.
-//! 5. **Creaks with hull damage:** the hull creak foley also fires, at a lower
+//! 4. **Creaks with hull damage:** the hull creak foley also fires, at a lower
 //!    rate, when hull integrity is below `creak_damage_start_pct`, more often
 //!    as it falls. Audio only; no water emission.
 //!
@@ -63,21 +59,6 @@ pub struct SqueezeTuning {
     /// Q297: the size of the cockpit vignette at its first trace, as a
     /// multiple of the view; it shrinks to the view itself at failure.
     pub cockpit_vignette_open: f32,
-    // ---- condensation in the cold ----
-    /// Cabin temperature, °C, at which condensation starts to form at the
-    /// screen edge (default: the temperature warning).
-    pub condensation_cold_temp_c: f32,
-    /// Temperature, °C, at which condensation is at its strongest (default:
-    /// the temperature critical).
-    pub condensation_crit_temp_c: f32,
-    /// Strength of the condensation fog at the coldest (0 = none, 1 = full).
-    pub condensation_strength: f32,
-    /// Scale of the noise pattern in the fog (cells of noise, larger = larger
-    /// frost clumps).
-    pub condensation_noise_scale: f32,
-    /// How far in from the border the fog reaches at full strength, as a share
-    /// of the screen (0 = just the edge, 0.5 = halfway in).
-    pub condensation_reach: f32,
     // ---- breathing ----
     /// CO2 percent at which breathing is calmest (at and below baseline).
     pub breath_calm_co2_pct: f32,
@@ -109,11 +90,6 @@ impl Default for SqueezeTuning {
             cockpit_vignette_open: 1.8,
             battery_dim_start_pct: 40.0,
             battery_dim_min: 0.6,
-            condensation_cold_temp_c: 8.0,
-            condensation_crit_temp_c: 4.0,
-            condensation_strength: 0.5,
-            condensation_noise_scale: 30.0,
-            condensation_reach: 0.25,
             breath_calm_co2_pct: 0.5,
             breath_o2_start_pct: 50.0,
             breath_o2_warning: 0.3,
@@ -133,11 +109,6 @@ impl SqueezeTuning {
             ("o2_start_pct", self.o2_start_pct),
             ("battery_dim_start_pct", self.battery_dim_start_pct),
             ("battery_dim_min", self.battery_dim_min),
-            ("condensation_cold_temp_c", self.condensation_cold_temp_c),
-            ("condensation_crit_temp_c", self.condensation_crit_temp_c),
-            ("condensation_strength", self.condensation_strength),
-            ("condensation_noise_scale", self.condensation_noise_scale),
-            ("condensation_reach", self.condensation_reach),
             ("breath_calm_co2_pct", self.breath_calm_co2_pct),
             ("breath_o2_start_pct", self.breath_o2_start_pct),
             ("breath_o2_warning", self.breath_o2_warning),
@@ -155,24 +126,6 @@ impl SqueezeTuning {
         }
         if !(0.0..=1.0).contains(&self.battery_dim_min) {
             return Err("battery_dim_min must be in [0, 1]".into());
-        }
-        if self.condensation_crit_temp_c >= self.condensation_cold_temp_c {
-            return Err("condensation_crit_temp_c must be below condensation_cold_temp_c".into());
-        }
-        if self.condensation_cold_temp_c <= self.condensation_crit_temp_c + 0.5 {
-            return Err(
-                "condensation_cold_temp_c must be at least 0.5 above condensation_crit_temp_c"
-                    .into(),
-            );
-        }
-        if !(0.0..=1.0).contains(&self.condensation_strength) {
-            return Err("condensation_strength must be in [0, 1]".into());
-        }
-        if !(0.0..=1.0).contains(&self.condensation_reach) {
-            return Err("condensation_reach must be in [0, 1]".into());
-        }
-        if self.condensation_noise_scale <= 0.0 {
-            return Err("condensation_noise_scale must be > 0".into());
         }
         if !(0.0..=100.0).contains(&self.creak_damage_start_pct) {
             return Err("creak_damage_start_pct must be in [0, 100]".into());
@@ -284,16 +237,6 @@ impl SqueezeTuning {
         self.battery_dim_min + (1.0 - self.battery_dim_min) * x
     }
 
-    /// Condensation strength factor `[0, 1]` for `cabin_temp_c`.
-    pub fn condensation_for_temp(&self, cabin_temp_c: f32) -> f32 {
-        if cabin_temp_c >= self.condensation_cold_temp_c {
-            return 0.0;
-        }
-        ((self.condensation_cold_temp_c - cabin_temp_c)
-            / (self.condensation_cold_temp_c - self.condensation_crit_temp_c))
-            .clamp(0.0, 1.0)
-    }
-
     /// Breathing CO2 factor `[0, 1]` (which breath loops play, and how
     /// loud): 0 at calm, 1 at CO2 failure.
     pub fn breathing_co2(&self, co2_pct: f32, co2_failure_pct: f32) -> f32 {
@@ -363,8 +306,6 @@ pub struct Squeeze {
     pub vignette_add: f32,
     /// Multiplier for the phosphor gains (brightness).
     pub dim_scale: f32,
-    /// Condensation fog strength `[0, 1]`.
-    pub condensation: f32,
     /// Breathing factor `[0, 1]` from CO2 and oxygen: 0 calm, 1 laboured.
     pub breathing: f32,
     /// Damage creak rate, Hz, from hull damage alone (the noise model's depth
@@ -396,13 +337,11 @@ impl Squeeze {
                 flow.death_look.fade_vignette,
             ));
         let dim_scale = squeeze.dim_for_battery(gauges.battery_pct);
-        let condensation = squeeze.condensation_for_temp(gauges.cabin_temp_c);
         let breathing = squeeze.breathing(gauges, resources);
         let damage_creak_rate_hz = squeeze.damage_creak_rate(gauges.hull_pct);
         Self {
             vignette_add,
             dim_scale,
-            condensation,
             breathing,
             damage_creak_rate_hz,
         }
@@ -431,7 +370,7 @@ impl Squeeze {
 /// and gauges. This avoids GPU uniform layout issues when sharing state
 /// between the main and render worlds.
 ///
-/// * `crt/mod.rs` `update_crt` computes vignette, dimming and condensation.
+/// * `crt/mod.rs` `update_crt` computes vignette and dimming.
 /// * `audio/foley.rs` `run_foley` computes breathing and damage creak rates.
 #[cfg(test)]
 mod tests {
@@ -513,26 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn condensation_is_zero_warm_and_ramps_to_max_when_cold() {
-        let t = tuning();
-        assert_eq!(
-            t.condensation_for_temp(t.condensation_cold_temp_c + 1.0),
-            0.0
-        );
-        assert_eq!(t.condensation_for_temp(t.condensation_cold_temp_c), 0.0);
-
-        let mid_temp = (t.condensation_cold_temp_c + t.condensation_crit_temp_c) * 0.5;
-        let mid = t.condensation_for_temp(mid_temp);
-        assert!((mid - 0.5).abs() < 1e-5, "mid {mid}");
-
-        assert_eq!(t.condensation_for_temp(t.condensation_crit_temp_c), 1.0);
-        assert_eq!(
-            t.condensation_for_temp(t.condensation_crit_temp_c - 1.0),
-            1.0
-        );
-    }
-
-    #[test]
     fn breathing_factor_ramps_with_co2() {
         let t = tuning();
         let failure = 5.0;
@@ -580,7 +499,6 @@ mod tests {
                 co2_pct,
                 o2_pct,
                 battery_pct: 100.0,
-                cabin_temp_c: 14.0,
                 hull_pct: 100.0,
                 ..Default::default()
             };
@@ -628,7 +546,6 @@ mod tests {
             co2_pct: 0.5,
             o2_pct: 100.0,
             battery_pct: 100.0,
-            cabin_temp_c: 14.0,
             hull_pct: 100.0,
             ..Default::default()
         };
@@ -638,7 +555,6 @@ mod tests {
         let s = Squeeze::from_gauges(&gauges, &t, &resources, &crt, &flow);
         assert_eq!(s.vignette_add, 0.0, "no CO2, no vignette");
         assert_eq!(s.dim_scale, 1.0, "full battery, no dim");
-        assert_eq!(s.condensation, 0.0, "warm, no condensation");
         assert_eq!(s.breathing, 0.0, "baseline CO2, full air, calm breathing");
         assert_eq!(s.damage_creak_rate_hz, 0.0, "full hull, no damage creaks");
     }
@@ -649,7 +565,6 @@ mod tests {
         let s = Squeeze {
             vignette_add: 0.5,
             dim_scale: 0.7,
-            condensation: 0.3,
             breathing: 0.0,
             damage_creak_rate_hz: 0.0,
         };
@@ -665,7 +580,7 @@ mod tests {
         let ok = SqueezeTuning::default();
         assert_eq!(ok.validate(), Ok(()));
 
-        let cases: [(fn(&mut SqueezeTuning), &str); 8] = [
+        let cases: [(fn(&mut SqueezeTuning), &str); 6] = [
             (|t| t.o2_start_pct = 120.0, "o2 start > 100"),
             (|t| t.breath_o2_warning = 1.5, "warning stress > 1"),
             (
@@ -674,11 +589,6 @@ mod tests {
             ),
             (|t| t.battery_dim_start_pct = 0.0, "dim start 0"),
             (|t| t.battery_dim_min = 1.5, "dim min > 1"),
-            (
-                |t| t.condensation_crit_temp_c = t.condensation_cold_temp_c,
-                "crit == cold",
-            ),
-            (|t| t.condensation_reach = 2.0, "reach > 1"),
             (
                 |t| {
                     t.creak_damage_fast_hz = 0.1;

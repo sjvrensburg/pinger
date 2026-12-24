@@ -18,7 +18,7 @@
 //! | Trim lever and pump lamp | `trim`, `pumps` | state |
 //! | Battery, O2, hull | `battery_pct`, `o2_pct`, `hull_pct` | 1 % |
 //! | Ammeter | `power_w` | 10 W |
-//! | CO2 and cabin thermometer | `co2_pct`, `cabin_temp_c` | 0.1 % / 0.1 °C |
+//! | CO2 gauge | `co2_pct` | 0.1 % |
 //! | System switch lamps | `systems` | off / on / no power |
 //! | Alarm panel | `warnings` | kind + severity |
 //! | Impact lamp | `impact` | side + scrape/damaging, for `impact_window_s` |
@@ -124,8 +124,6 @@ impl SwitchLamp {
 pub struct HudSystems {
     /// CO2 scrubber.
     pub scrubber: SwitchLamp,
-    /// Cabin heater.
-    pub heater: SwitchLamp,
     /// Thrusters.
     pub thrusters: SwitchLamp,
 }
@@ -145,8 +143,6 @@ pub enum WarningKind {
     Co2,
     /// Hull integrity.
     Hull,
-    /// Cabin temperature.
-    Temperature,
     /// Deeper than the hull's rating: the hull is being crushed.
     OverDepth,
     /// The sonar is knocked out: pings are refused.
@@ -164,7 +160,6 @@ impl From<ResourceKind> for WarningKind {
             ResourceKind::Oxygen => Self::Oxygen,
             ResourceKind::Co2 => Self::Co2,
             ResourceKind::Hull => Self::Hull,
-            ResourceKind::Temperature => Self::Temperature,
         }
     }
 }
@@ -238,8 +233,6 @@ pub struct HudState {
     pub o2_pct: f32,
     /// Cabin CO2, percent of the air, to 0.1 %.
     pub co2_pct: f32,
-    /// Cabin temperature, °C, to 0.1 °C.
-    pub cabin_temp_c: f32,
     /// Hull integrity, whole percent.
     pub hull_pct: f32,
     /// System switch lamps.
@@ -333,7 +326,6 @@ impl HudState {
         let powered = vessel.resources.powered_switches(vessel.switches);
         let SystemSwitches {
             scrubber,
-            heater,
             thrusters,
         } = vessel.switches;
         let mut warnings: Vec<HudWarning> = r
@@ -396,11 +388,9 @@ impl HudState {
             power_w: quantise(r.power_w.max(0.0), 10.0) as u32,
             o2_pct: quantise(r.o2_pct, 1.0),
             co2_pct: quantise(r.co2_pct, 0.1),
-            cabin_temp_c: quantise(r.temp_c, 0.1),
             hull_pct: quantise(r.hull_pct, 1.0),
             systems: HudSystems {
                 scrubber: SwitchLamp::of(scrubber, powered.scrubber),
-                heater: SwitchLamp::of(heater, powered.heater),
                 thrusters: SwitchLamp::of(thrusters, powered.thrusters),
             },
             warnings,
@@ -527,7 +517,6 @@ mod tests {
         v.state.throttle = 0.333;
         v.state.pump_flow = 0.05;
         v.resources.co2_pct = 0.549;
-        v.resources.temp_c = 13.96;
         let hud = read(
             &v,
             &PilotCommand::default(),
@@ -541,7 +530,6 @@ mod tests {
         assert_eq!(hud.throttle_pct, 33);
         assert_eq!(hud.pumps, PumpActivity::Filling);
         assert!((hud.co2_pct - 0.5).abs() < 1e-6);
-        assert!((hud.cabin_temp_c - 14.0).abs() < 1e-6);
         assert_eq!(hud.battery_pct, 100.0);
         assert_eq!(hud.hull_pct, 100.0);
         assert_eq!(hud.depth_rating_m, 3150.0);
@@ -598,7 +586,6 @@ mod tests {
     #[test]
     fn switches_show_power_and_levers() {
         let mut v = vessel();
-        v.switches.heater = false;
         v.resources.battery_wh = 0.0;
         let cmd = PilotCommand {
             silent_running: true,
@@ -606,7 +593,6 @@ mod tests {
             ..Default::default()
         };
         let hud = read(&v, &cmd, &ImpactObservation::default(), 1);
-        assert_eq!(hud.systems.heater, SwitchLamp::Off);
         assert_eq!(hud.systems.scrubber, SwitchLamp::NoPower);
         assert_eq!(hud.systems.thrusters, SwitchLamp::NoPower);
         assert!(hud.silent_running);
@@ -729,11 +715,9 @@ mod tests {
             "power_w",
             "o2_pct",
             "co2_pct",
-            "cabin_temp_c",
             "hull_pct",
             "systems",
             "systems.scrubber",
-            "systems.heater",
             "systems.thrusters",
             "warnings",
             "warnings[].kind",

@@ -1,6 +1,6 @@
 //! The Latcher (P3-05): a slow hull parasite that lives in silt beds, hears
 //! only the sub's continuous **hull vibration** (thrusters, pumps, scrubber,
-//! heater, cavitation) within about 60 m, homes on it, and holds on.
+//! cavitation) within about 60 m, homes on it, and holds on.
 //!
 //! Its brain is the shared FSM (`pinger_fauna::CreatureBrain`) with the
 //! `latcher` section of `fauna.ron`: no patrol (it rests at its silt bed),
@@ -21,7 +21,7 @@
 //!   every other creature can hear it (the Listener hears everything).
 //! * **Detach** ([`detach_check`]) is `Touch::Dislodged`, on any of:
 //!   * (a) the sub **dark and still** for `release_still_s` (8 s): no
-//!     scrubber, heater or thrusters running (the powered switches) and no
+//!     scrubber or thrusters running (the powered switches) and no
 //!     pump moving water, and speed below `still_speed_mps`. The brain also
 //!     lets go on its own after `release_after_s` (8 s) without hearing hull
 //!     vibration (`fauna.ron`), which a dark sub that is still drifting also
@@ -131,7 +131,7 @@ pub struct SubFeel {
     pub hull: Hull,
     /// The sub's velocity, m/s.
     pub vel: Vec3,
-    /// No scrubber, heater or thrusters running and no pump moving water.
+    /// No scrubber or thrusters running and no pump moving water.
     pub dark: bool,
     /// A hull impact this tick: (hull lost, percent; speed along the rock, m/s).
     pub impact: Option<(f32, f32)>,

@@ -79,8 +79,6 @@ pub enum Band {
 pub enum EmissionKind {
     /// CO2 scrubber hum (continuous).
     Scrubber,
-    /// Heater ticking and clicking (continuous).
-    HeaterTick,
     /// Main propulsion and yaw thrusters (continuous, scales with throttle).
     Thrusters,
     /// Propeller cavitation crackle on top of the thrusters (continuous).
@@ -158,7 +156,6 @@ impl EmissionKind {
         matches!(
             self,
             Self::Scrubber
-                | Self::HeaterTick
                 | Self::Thrusters
                 | Self::Cavitation
                 | Self::Pump
@@ -220,8 +217,8 @@ impl EmissionKind {
     /// A stable small integer per kind (for checksums).
     fn code(self) -> u8 {
         match self {
+            // 1 was the heater (dropped by Q333); the ids after it keep theirs.
             Self::Scrubber => 0,
-            Self::HeaterTick => 1,
             Self::Thrusters => 2,
             Self::Cavitation => 3,
             Self::Pump => 4,
@@ -367,7 +364,6 @@ mod tests {
     fn every_kind_and_band_round_trips() {
         let mut kinds = vec![
             EmissionKind::Scrubber,
-            EmissionKind::HeaterTick,
             EmissionKind::Thrusters,
             EmissionKind::Cavitation,
             EmissionKind::Pump,

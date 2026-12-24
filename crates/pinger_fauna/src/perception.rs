@@ -110,7 +110,6 @@ pub(crate) fn kind_code(kind: EmissionKind) -> u8 {
     use pinger_core::PingKind;
     match kind {
         EmissionKind::Scrubber => 0,
-        EmissionKind::HeaterTick => 1,
         EmissionKind::Thrusters => 2,
         EmissionKind::Cavitation => 3,
         EmissionKind::Pump => 4,

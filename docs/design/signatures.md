@@ -68,7 +68,6 @@ Levels and curves: `assets/audio/foley.ron` (Q120).
 | Self cue | File | Band (centroid) | Cadence and rhythm | Driven by |
 |---|---|---|---|---|
 | `scrubber` | `scrubber_hum` | `Low`, 50–400 Hz: 60 Hz mains hum and harmonics, fan rumble | Steady loop | Running |
-| `heater` | `heater_tick` | `High`, 2.6–8 kHz: dry element and relay ticks, a faint sizzle | About 3 ticks a second, unevenly spaced | Running |
 | `thrusters` | `thruster_hum` | `Low`, 50–400 Hz: a 90 Hz motor with harmonics, beating at the 15 Hz blade rate | Steady loop | Powered; pitch ×0.8 → ×1.3 and level +10 dB with \|throttle\| |
 | `cavitation` | `cavitation` | `High`, 2.6–9 kHz: crackle of collapsing bubbles over a fizz | Dense random crackle, ~150 pops a second | Cavitating |
 | `pump` | `pump_loop` | `Low`, 120–500 Hz: a 180 Hz whine under a piston chug | Chug 4 times a second | Pumps moving water |
@@ -78,7 +77,7 @@ Levels and curves: `assets/audio/foley.ron` (Q120).
 | `hull_creak` | `hull_creak` | `Low`, 120–500 Hz: a stick-slip groan rung at 240 and 410 Hz | One 1.3 s groan per creak. Creaks come every 8 s just past the rating, down to every 1.5 s at 25 % over | Depth past the rating: rate (noise model), pitch ×0.85 → ×1.5 and level +11 dB (foley) |
 | `impact` | `impact_thud` | `Low`, 40–400 Hz: a 70 → 45 Hz body, a thump, a faint 520 Hz ring | One 0.7 s thud per impact | Each impact |
 | (none yet) | `leak_hiss` | `High`, 3–10 kHz: a narrow, hard jet with a flutter | Steady loop | **Hook only**: no leak model yet (Q120) |
-| (none: hull feel) | `condensation_drip` | `Mid`, 0.8–2.5 kHz: one small resonant plink of a drop on steel | One 0.3 s drop at irregular gaps (each ×0.4–1.6 the mean), each with its own pitch (±12 %) and level (±4 dB). None at a cabin of 12 °C and warmer; a drop every ~25 s just below 12 °C, down to every ~3 s at 4 °C and colder; a leak adds more | The cabin thermometer and a leak, as the HUD shows them (P5-11, Q140). Never a cue: creatures and the hydrophone cannot hear it |
+| (none: hull feel) | `condensation_drip` | `Mid`, 0.8–2.5 kHz: one small resonant plink of a drop on steel | One 0.3 s drop at irregular gaps (each ×0.4–1.6 the mean), each with its own pitch (±12 %) and level (±4 dB). A drop every ~6 s at a trickle, down to every ~1 s at a burst seam | **Hook only**, like the leak hiss (P5-11, Q140; until Q333 a cold cabin dripped too). Never a cue: creatures and the hydrophone cannot hear it |
 | (none: the cargo lamp) | `reach_tone` | `Mid`, 0.85–1.4 kHz: two soft notes a fifth apart, 880 Hz then 1320 Hz | One 0.45 s rising pair, once when a recorder comes within the arm's reach, and not again within 6 s (`foley.ron`) | The cargo lamp `in_reach` coming on, as the HUD shows it (Q290). An instrument's own tone, never a cue: creatures and the hydrophone cannot hear it. **Synth placeholder** until the lead approves it by ear |
 
 ## Recorder lines (phase 9)
@@ -135,7 +134,6 @@ reverb tail beyond what is written, no ambience bed.
 | `ping_sweep` | hull | 1 s (trim to ~0.6 s) | no | 1 | "A single sonar chirp sweeping quickly downward in pitch from high to mid, a clean electronic 'peeew' about half a second long, heard from inside a small metal submarine, dry." |
 | `clatter_launch` | hull | 1 s (trim to ~0.4 s) | no | 1 | "A muffled heavy thunk of a small canister being launched from a tube on a submarine hull, low and dull, short, felt through steel, no explosion." |
 | `scrubber_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | 1 | "Steady low electrical hum of a CO2 scrubber fan inside a cramped submarine, 60 Hz mains hum with a soft fan rumble, constant, no changes, close and dry." |
-| `heater_tick` | hull | 10 s | yes: crossfade 50 ms between ticks | 1 | "Small electric heater element ticking and clicking as it warms up in a tiny metal cabin, sparse dry ticks about three per second, unevenly spaced, faint sizzle, quiet, close." |
 | `thruster_hum` | hull | 10 s | yes: cut to whole seconds, crossfade | 1 | "Constant electric motor hum of a small submarine thruster heard from inside the hull, low 90 Hz drone with harmonics, a steady propeller beat, water rush, no revving, no changes." |
 | `cavitation` | hull | 10 s | yes: crossfade 100 ms | 1 | "Dense crackling and fizzing of propeller cavitation, bubbles collapsing against a submarine propeller, bright random crackle like frying, steady, heard through the hull." |
 | `pump_loop` | hull | 8 s | yes: cut to whole seconds (4 strokes each), crossfade | 1 | "A ballast water pump running inside a small submarine, an electric motor whine with a rhythmic piston chug four times per second, mechanical and steady, close." |
@@ -180,7 +178,6 @@ the `audio::synth` tests). Departures are marked; the simulation bands (gameplay
 | `clatter_click` | seed 4 (redo) | from the start, 30 ms fade | 0.12 s | 1.1 kHz (3.5–9) **lower** | a short 1 kHz sonar blip rather than a metallic click; still sparse and irregular (the sim spaces them) |
 | `condensation_drip` | seed 4 (new) | the cleanest of the take's 7 drops (at 4.518 s, 43 dB over the noise), 0.12 s fade | 0.3 s | 1.4 kHz (0.8–2.5) | the foley varies each drop's pitch and level |
 | `scrubber_hum` | seed 1 | 0.500–8.507 s, 100 ms equal-gain | 8.007 s | 133 Hz (50–400) | |
-| `heater_tick` | seed 1 | 0.450–8.445 s (cut in a quiet gap), 50 ms equal-power | 7.995 s | 2.3 kHz (2.6–8) **lower** | the take ticks once a second, regularly, not ~3 a second unevenly |
 | `thruster_hum` | seed 1 | 0.500–8.510 s, 100 ms equal-gain | 8.010 s | 319 Hz (50–400) | |
 | `cavitation` | seed 1 | 0.500–8.500 s, 100 ms equal-power | 8.000 s | 12.2 kHz (2.6–9) **higher** | |
 | `pump_loop` | seed 1 | 1.750–7.752 s (cut in a rest), 50 ms equal-gain | 6.002 s | 1.8 kHz (120–500) **higher** | the take runs 1.5 s and rests 0.5 s, so the loop is three 2 s cycles; chug ~9 a second, not 4 |

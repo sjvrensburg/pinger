@@ -154,8 +154,6 @@ pub struct PilotCommand {
     pub trim: TrimSetting,
     /// CO2 scrubber running.
     pub scrubber: bool,
-    /// Heater running.
-    pub heater: bool,
     /// Thrusters enabled (off = drift silently).
     pub thrusters: bool,
     /// Silent running: the throttle is capped at a crawl, so the propeller
@@ -173,7 +171,6 @@ impl Default for PilotCommand {
             yaw: 0.0,
             trim: TrimSetting::Neutral,
             scrubber: true,
-            heater: true,
             thrusters: true,
             silent_running: false,
             actions: Vec::new(),
@@ -335,7 +332,7 @@ mod tests {
         let cmd: PilotCommand =
             serde_json::from_str(r#"{"throttle":0.5,"future_field":1}"#).expect("parse");
         assert_eq!(cmd.throttle, 0.5);
-        assert!(cmd.scrubber && cmd.heater && cmd.thrusters);
+        assert!(cmd.scrubber && cmd.thrusters);
         assert!(!cmd.silent_running);
         assert_eq!(cmd.trim, TrimSetting::Neutral);
     }

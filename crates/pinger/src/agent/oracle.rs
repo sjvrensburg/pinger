@@ -148,7 +148,6 @@ fn point(p: TrenchPos) -> OraclePoint {
 fn switches(s: SystemSwitches) -> OracleSwitches {
     OracleSwitches {
         scrubber: s.scrubber,
-        heater: s.heater,
         thrusters: s.thrusters,
     }
 }
@@ -182,7 +181,6 @@ pub fn oracle_vessel(v: &Vessel, tuning: Option<&ResourceTuning>) -> OracleVesse
             battery_pct: tuning.map_or(0.0, |t| r.battery_pct(t)),
             o2_pct: r.o2_pct,
             co2_pct: r.co2_pct,
-            temp_c: r.temp_c,
             hull_pct: r.hull_pct,
             power_w: r.power_w,
         },

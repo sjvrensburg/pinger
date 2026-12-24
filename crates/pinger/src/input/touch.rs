@@ -1,8 +1,8 @@
 //! Fingers (and in menus the mouse) → [`PendingCommands`] (Q332): the
 //! commands of the keys, from the controls [`TouchLayout`] puts on the glass.
 //!
-//! * In a dive ([`fly`]): the stick sets the throttle and yaw levers for as
-//!   long as its finger is down (`dive_axes` reads it), each button acts once
+//! * In a dive ([`fly`]): the stick points where to go on the scope for as
+//!   long as its finger is down (`dive_axes` makes levers of it), each button acts once
 //!   when a finger lands on it, and a tap on an instrument is the click of
 //!   `click_console`. Several fingers work at once. While the controls are
 //!   shown the mouse counts as one more finger, so they can be tried on a
@@ -255,7 +255,6 @@ fn press(world: &mut World, button: Button) {
         Button::Flood => push(p, PilotAction::Flood),
         Button::Blow => push(p, PilotAction::Blow),
         Button::Scrub => lever(p, |l| l.scrubber = !l.scrubber),
-        Button::Heat => lever(p, |l| l.heater = !l.heater),
         Button::Thrust => lever(p, |l| l.thrusters = !l.thrusters),
         Button::Menu => p.push_ui(UiCommand::Select {
             id: PAUSE_ID.into(),

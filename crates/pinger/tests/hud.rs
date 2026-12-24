@@ -204,7 +204,6 @@ fn trim_flood_and_yaw_move_the_gauges_live_and_deterministically() {
                 yaw: 1.0,
                 throttle: 1.0,
                 silent_running: true,
-                heater: false,
                 ..Default::default()
             },
         );
@@ -234,7 +233,6 @@ fn trim_flood_and_yaw_move_the_gauges_live_and_deterministically() {
             "{}",
             h.throttle_pct
         );
-        assert_eq!(h.systems.heater, SwitchLamp::Off);
         assert_eq!(h.systems.thrusters, SwitchLamp::On);
         trace
     };

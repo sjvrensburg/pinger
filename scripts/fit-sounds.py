@@ -66,7 +66,6 @@ SOUNDS = {
     "chatterer_click": ("redo:chatterer_click-alive-s1.wav", dict(keep_s=0.28, fade_s=0.03)),
     # --- loops ---------------------------------------------------------
     "scrubber_hum": ("seed1:scrubber_hum.wav", dict(loop=True, length_s=8.0, start_s=(0.5,), nudge_s=0.02, xfade_s=0.1)),
-    "heater_tick": ("seed1:heater_tick.wav", dict(loop=True, length_s=8.0, start_s=(0.45,), nudge_s=0.005, xfade_s=0.05)),
     "thruster_hum": ("seed1:thruster_hum.wav", dict(loop=True, length_s=8.0, start_s=(0.5,), nudge_s=0.02, xfade_s=0.1)),
     "cavitation": ("seed1:cavitation.wav", dict(loop=True, length_s=8.0, start_s=(0.5,), nudge_s=0.005, xfade_s=0.1)),
     # Runs 1.5 s, rests 0.5 s: three 2 s cycles, cut in a rest.

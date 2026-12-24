@@ -160,11 +160,11 @@ fn every_button_gives_the_command_of_its_key() {
         ] {
             assert_eq!(press(&mut app, size, button), [action], "{button:?}");
         }
-        for button in [Button::Scrub, Button::Heat, Button::Thrust] {
+        for button in [Button::Scrub, Button::Thrust] {
             assert!(press(&mut app, size, button).is_empty());
         }
         let l = levers(&app);
-        assert!(!l.scrubber && !l.heater && !l.thrusters);
+        assert!(!l.scrubber && !l.thrusters);
         let at = place(&app, size, Button::Ring);
         tap(&mut app, at);
         assert!(matches!(
@@ -216,11 +216,19 @@ fn the_stick_steers_while_another_finger_pings() {
         stick.center() + Vec2::X * 3.0 * r,
     );
     assert_eq!((levers(&app).throttle, levers(&app).yaw), (0.0, 1.0));
+    // Once the bow is round, it drives there.
+    app.insert_resource(HudState {
+        heading_deg: 90,
+        ..default()
+    });
+    app.update();
+    assert_eq!((levers(&app).throttle, levers(&app).yaw), (1.0, 0.0));
     assert!(take(&mut app).0.is_empty());
     // Let go: the levers spring back.
     finger(&mut app, 7, TouchPhase::Ended, stick.center() + Vec2::X * r);
     assert_eq!((levers(&app).throttle, levers(&app).yaw), (0.0, 0.0));
     // A finger the system takes away lets go too.
+    app.insert_resource(HudState::default());
     finger(&mut app, 8, TouchPhase::Started, ahead);
     assert_eq!(levers(&app).throttle, 1.0);
     finger(&mut app, 8, TouchPhase::Canceled, ahead);

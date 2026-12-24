@@ -8,11 +8,10 @@
 //!   [`DensityField`](pinger_core::DensityField). Entry point: [`step`].
 //! * [`tuning`] *(P2-05)*: [`MotionTuning`], every constant of the motion
 //!   model (serde, `#[serde(default)]`, [`MotionTuning::validate`]).
-//! * [`resources`] *(P2-06)*: battery, O2, CO2, cabin temperature (heater),
+//! * [`resources`] *(P2-06)*: battery, O2, CO2,
 //!   hull integrity and the depth rating, with edge-triggered threshold
-//!   alarms and a data-only [`ResourceReadout`] for the HUD and agents. It
-//!   owns the hull temperature and feeds [`MotionInput::cold_factor`]
-//!   through [`MotionTuning::cold_factor`]. Entry point: [`resources::step`];
+//!   alarms and a data-only [`ResourceReadout`] for the HUD and agents.
+//!   Entry point: [`resources::step`];
 //!   constants in [`ResourceTuning`].
 //! * [`systems`]: the switches and trim lever the pilot controls.
 //! * [`noise`] *(P2-07)*: the noise signature, the [`Emission`](pinger_core::Emission)s

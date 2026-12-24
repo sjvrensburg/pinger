@@ -44,7 +44,7 @@
         // its point on the hull. Heard by the pilot as `latcher.scrape`.
         scrape_level_db: 115.0,
         scrape_band: Mid,
-        // Detach (a): the sub dark (no scrubber, heater, thrusters or pump)
+        // Detach (a): the sub dark (no scrubber, thrusters or pump)
         // and slower than still_speed_mps for release_still_s.
         release_still_s: 8.0,
         still_speed_mps: 0.1,

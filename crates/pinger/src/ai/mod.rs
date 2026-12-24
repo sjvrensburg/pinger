@@ -839,10 +839,7 @@ pub fn think(
         latcher::SubFeel {
             hull: hull_of(s, &motion),
             vel,
-            dark: !powered.scrubber
-                && !powered.heater
-                && !powered.thrusters
-                && s.state.pump_flow.abs() < 1e-6,
+            dark: !powered.scrubber && !powered.thrusters && s.state.pump_flow.abs() < 1e-6,
             impact: hits
                 .iter()
                 .max_by(|a, b| a.speed.total_cmp(&b.speed))

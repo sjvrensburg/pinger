@@ -101,19 +101,6 @@ fn crt_params_match_the_wgsl_struct() {
         ("tick_step_deg", offset_of!(CrtParams, tick_step_deg)),
         ("tick_major_deg", offset_of!(CrtParams, tick_major_deg)),
         ("tick_length", offset_of!(CrtParams, tick_length)),
-        (
-            "condensation_strength",
-            offset_of!(CrtParams, condensation_strength),
-        ),
-        (
-            "condensation_noise_scale",
-            offset_of!(CrtParams, condensation_noise_scale),
-        ),
-        (
-            "condensation_reach",
-            offset_of!(CrtParams, condensation_reach),
-        ),
-        ("_pad_crt", offset_of!(CrtParams, _pad_crt)),
     ];
     assert_eq!(members.len(), rust.len(), "member count");
     for (m, (name, offset)) in members.iter().zip(rust) {

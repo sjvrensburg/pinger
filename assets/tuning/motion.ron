@@ -22,8 +22,7 @@
     cavitation_threshold: 0.8,
     // Yaw rate at full yaw input, degrees per second. Independent of speed.
     max_yaw_rate_deg_s: 30.0,
-    // Time constant of the yaw thrusters spinning up or down, s (0 = instant). Divided by the cold
-    // factor: a cold sub turns in more slowly.
+    // Time constant of the yaw thrusters spinning up or down, s (0 = instant).
     yaw_response_s: 0.25,
     // Net weight per unit of fill above neutral, N. The vertical force is `buoyancy_n_per_fill ·
     // (fill − neutral_fill(z))`, positive = down.
@@ -41,7 +40,7 @@
     neutral_fill_per_m: 0.0001,
     // Fill offset of positive / negative trim from neutral.
     trim_offset: 0.1,
-    // Ballast pump rate, fill per second (multiplied by the cold factor).
+    // Ballast pump rate, fill per second.
     pump_rate: 0.08,
     // Depth hold (Q293): with the trim lever at neutral the trim computer
     // brakes vertical motion, the pumps' target this much fill against each
@@ -55,12 +54,6 @@
     blow_delta: 0.15,
     // Fill taken on at once by a flood (vents open: loud).
     flood_delta: 0.15,
-    // At or above this hull temperature, °C, pumps and yaw respond fully.
-    warm_temp_c: 10.0,
-    // At or below this hull temperature, °C, they are at `cold_min_factor`.
-    cold_temp_c: 2.0,
-    // Response factor when fully cold, `(0, 1]`.
-    cold_min_factor: 0.25,
     // Hull ellipsoid length along the heading, m.
     hull_length_m: 6.0,
     // Hull ellipsoid beam (width), m.

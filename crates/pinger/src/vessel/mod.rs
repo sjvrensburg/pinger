@@ -24,7 +24,7 @@
 //! 1. Levers and actions of [`CurrentCommands`] (and nothing else) become a
 //!    [`MotionInput`]: the switches gated by
 //!    [`ResourceState::powered_switches`] (a flat battery stops the
-//!    thrusters), the cold factor from the cabin temperature,
+//!    thrusters),
 //!    `PilotAction::{Retrim, Blow, Flood}` as one-shots.
 //! 2. [`pinger_vessel::step`] against the [`CurrentSector`] volume.
 //! 3. The sonar capacitor (P2-17, [`pinger_vessel::sonar::step`]):
@@ -97,7 +97,7 @@ use crate::wave::{WaveFocus, WaveSystems};
 pub struct Vessel {
     /// Position, velocity, heading, ballast (P2-05).
     pub state: VesselState,
-    /// Battery, air, temperature, hull (P2-06).
+    /// Battery, air, hull (P2-06).
     pub resources: ResourceState,
     /// The noise model's creak timer (P2-07).
     pub noise: NoiseState,
@@ -178,7 +178,6 @@ impl Vessel {
         self.sonar.hash_into(h);
         self.faults.hash_into(h);
         h.write_bool(self.switches.scrubber)
-            .write_bool(self.switches.heater)
             .write_bool(self.switches.thrusters);
         let e = &self.last_events;
         h.write_f32s(&[e.blow.unwrap_or(-1.0), e.flood.unwrap_or(-1.0), e.pumped])
@@ -317,7 +316,6 @@ pub fn ping_kind(kind: pinger_agent_protocol::PingKind) -> PingKind {
 pub fn commanded_switches(cmd: &PilotCommand) -> SystemSwitches {
     SystemSwitches {
         scrubber: cmd.scrubber,
-        heater: cmd.heater,
         thrusters: cmd.thrusters,
     }
 }
@@ -389,7 +387,6 @@ pub fn tick_vessel(
         flood: has(PilotAction::Flood),
         silent_running: cmd.silent_running,
         thrusters: powered.thrusters && !thrusters_out,
-        cold_factor: vessel.resources.cold_factor(motion),
     };
     let events = pinger_vessel::step(&mut vessel.state, &input, field, motion, dt);
     vessel.last_events = events;

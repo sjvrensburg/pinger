@@ -1,6 +1,6 @@
 // Closing-in effects (pinger::squeeze::SqueezeTuning, Q288): claustrophobia
 // as things get worse. Presentation only; never hashed. Hot-reloads under
-// `cargo dev`. The CO2 and oxygen alarm levels and the temperature thresholds come from
+// `cargo dev`. The CO2 and oxygen alarm levels come from
 // resources.ron; the death fade target is flow.ron's fade_vignette.
 (
     // ---- vignette closing with the air (CO2 up, or oxygen down) ----
@@ -22,17 +22,6 @@
     battery_dim_start_pct: 40.0,
     // Brightness factor at 0 % battery (0.6 = 60 % of normal).
     battery_dim_min: 0.6,
-    // ---- condensation in the cold ----
-    // Cabin temperature, °C, where condensation first appears (the temp warning).
-    condensation_cold_temp_c: 8.0,
-    // Temperature, °C, where condensation is at its strongest (the critical temp).
-    condensation_crit_temp_c: 4.0,
-    // Strength of the fog at the coldest (0 = none, 1 = full).
-    condensation_strength: 0.5,
-    // Scale of the noise in the frost (cells: larger = bigger clumps).
-    condensation_noise_scale: 30.0,
-    // How far in from the border the fog reaches at full strength (share of screen).
-    condensation_reach: 0.25,
     // ---- breathing ----
     // CO2 percent where breathing is calmest (at and below the baseline).
     // From here to CO2 failure the breath goes calm -> heavy -> laboured; the

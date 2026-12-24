@@ -59,7 +59,7 @@ pub struct Scenario {
     pub app: App,
 }
 
-/// The sub idling: scrubber, heater and thrusters on, throttle 0.
+/// The sub idling: scrubber and thrusters on, throttle 0.
 pub fn idle() -> PilotCommand {
     PilotCommand::default()
 }
@@ -68,7 +68,6 @@ pub fn idle() -> PilotCommand {
 pub fn dark() -> PilotCommand {
     PilotCommand {
         scrubber: false,
-        heater: false,
         thrusters: false,
         ..PilotCommand::default()
     }

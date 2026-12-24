@@ -27,7 +27,7 @@
 //! out exactly. The isolation (50 dB in Low, 40 above, by default; Q244) is how much quieter the
 //! sub's own machinery is at its hydrophone than at 1 m. So running loud
 //! raises the noise floor and masks quiet contacts; running dark (scrubber,
-//! heater, thrusters off) leaves only the ambient. With the defaults a sound
+//! thrusters off) leaves only the ambient. With the defaults a sound
 //! must exceed 68 / 62 / 60 dB (Low / Mid / High) running dark, ≈ 68.3 dB in
 //! Low idling with everything on, ≈ 71 dB at half throttle and ≈ 81 dB at
 //! full throttle (whose cavitation also lifts High to ≈ 111 dB).
@@ -44,7 +44,7 @@
 //! ear marks them delivered at once); they become **self cues**, heard at
 //! once, never masked, the way a pilot hears their own scrubber:
 //!
-//! * each **running continuous source** (scrubber, heater, thrusters,
+//! * each **running continuous source** (scrubber, thrusters,
 //!   cavitation, pumps) is **one ongoing cue** while it runs (onset = the
 //!   first tick, duration growing), ending on the first tick it is not
 //!   emitted;
@@ -65,12 +65,11 @@
 //!   | Kind | `signature_id` | Kind | `signature_id` |
 //!   |---|---|---|---|
 //!   | `Scrubber` | `scrubber` | `Manipulator` | `manipulator` |
-//!   | `HeaterTick` | `heater` | `HullCreak` | `hull_creak` |
 //!   | `Thrusters` | `thrusters` | `Impact` | `impact` |
 //!   | `Cavitation` | `cavitation` | `Ping(Tick)` | `ping.tick` |
 //!   | `Pump` | `pump` | `Ping(Sweep)` | `ping.sweep` |
 //!   | `VentHiss` | `vent_hiss` | `LatcherScrape` | `latcher.scrape` |
-//!   | `Flood` | `flood` | | |
+//!   | `Flood` | `flood` | `HullCreak` | `hull_creak` |
 //!   | `ClatterClick` | `clatter.click` | `ListenerPresence` | `listener.presence` |
 //!   | `ClatterLaunch` | `clatter.launch` | `ManipulatorWhine` | `manipulator.whine` |
 //!   | `RecorderBeacon` | `recorder.beacon` | `BuoyBeacon` | `buoy.beacon` |
@@ -334,7 +333,6 @@ impl Elevation {
 pub fn signature_id(kind: EmissionKind) -> &'static str {
     match kind {
         EmissionKind::Scrubber => "scrubber",
-        EmissionKind::HeaterTick => "heater",
         EmissionKind::Thrusters => "thrusters",
         EmissionKind::Cavitation => "cavitation",
         EmissionKind::Pump => "pump",
@@ -360,9 +358,8 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
 }
 
 /// Every kind of sound, in [`signature_id`]'s table order.
-pub const SIGNATURE_KINDS: [EmissionKind; 23] = [
+pub const SIGNATURE_KINDS: [EmissionKind; 22] = [
     EmissionKind::Scrubber,
-    EmissionKind::HeaterTick,
     EmissionKind::Thrusters,
     EmissionKind::Cavitation,
     EmissionKind::Pump,

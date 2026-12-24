@@ -57,7 +57,7 @@ pub enum HudPanel {
     /// Bottom left: trim lever and pumps, then the recorders aboard and the
     /// arm / buoy prompt (P6-02).
     Trim,
-    /// Top right of the tube: battery, load, O2, CO2, temperature, hull.
+    /// Top right of the tube: battery, load, O2, CO2, hull.
     Life,
     /// Bottom right of the tube: system switches, the sonar gauge (P2-17)
     /// and the clatter charges left (P3-07).
@@ -78,11 +78,11 @@ impl HudPanel {
     pub fn rows(self) -> usize {
         match self {
             HudPanel::Nav => 6,
-            // Dive over, nine warning kinds (six resources + three faults) and the impact lamp.
-            HudPanel::Alerts => 11,
+            // Dive over, eight warning kinds (five resources + three faults) and the impact lamp.
+            HudPanel::Alerts => 10,
             HudPanel::Trim => 4,
-            HudPanel::Life => 6,
-            HudPanel::Systems => 5,
+            HudPanel::Life => 5,
+            HudPanel::Systems => 4,
         }
     }
 }
@@ -246,11 +246,6 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
                 tone(WarningKind::Co2),
             ),
             HudLine::new(
-                "TEMP",
-                format!("{:.1}°C", hud.cabin_temp_c),
-                tone(WarningKind::Temperature),
-            ),
-            HudLine::new(
                 "HULL",
                 format!("{:.0}%", hud.hull_pct),
                 tone(WarningKind::Hull),
@@ -258,7 +253,6 @@ pub fn panel_lines(panel: HudPanel, hud: &HudState) -> Vec<HudLine> {
         ],
         HudPanel::Systems => vec![
             switch_line("SCRUB", hud.systems.scrubber),
-            switch_line("HEAT", hud.systems.heater),
             switch_line("THRUST", hud.systems.thrusters),
             hud.sonar.map_or_else(HudLine::blank, sonar_line),
             hud.decoys.map_or_else(HudLine::blank, decoy_line),
@@ -415,7 +409,6 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         WarningKind::Oxygen => "OXYGEN",
         WarningKind::Co2 => "CO2",
         WarningKind::Hull => "HULL",
-        WarningKind::Temperature => "COLD",
         WarningKind::OverDepth => return "! OVER DEPTH".into(),
         WarningKind::SonarFault => return "! SONAR FAULT".into(),
         WarningKind::ThrusterFault => return "! THRUSTER FAULT".into(),
@@ -431,7 +424,6 @@ fn alarm_text(kind: WarningKind, severity: Severity) -> String {
         (WarningKind::Battery, Severity::Failure) => "FLAT",
         (WarningKind::Oxygen, Severity::Failure) => "OUT",
         (WarningKind::Hull, Severity::Failure) => "BREACHED",
-        (WarningKind::Temperature, Severity::Warning) => "WARNING",
         _ => level,
     };
     format!("! {what} {level}")
@@ -600,7 +592,6 @@ mod tests {
             WarningKind::Oxygen,
             WarningKind::Co2,
             WarningKind::Hull,
-            WarningKind::Temperature,
             WarningKind::OverDepth,
         ]
         .into_iter()
@@ -623,11 +614,9 @@ mod tests {
             power_w: 3480,
             o2_pct: 100.0,
             co2_pct: 12.5,
-            cabin_temp_c: -1.5,
             hull_pct: 100.0,
             systems: HudSystems {
                 scrubber: SwitchLamp::NoPower,
-                heater: SwitchLamp::NoPower,
                 thrusters: SwitchLamp::NoPower,
             },
             warnings,
@@ -691,8 +680,8 @@ mod tests {
         let alerts = panel_lines(HudPanel::Alerts, &hud);
         assert_eq!(alerts[0].value, "DIVE OVER: HULL");
         assert_eq!(alerts[3].value, "! CO2 CRITICAL");
-        assert_eq!(alerts[6].value, "! OVER DEPTH");
-        assert_eq!(alerts[7].value, "IMPACT STBD");
+        assert_eq!(alerts[5].value, "! OVER DEPTH");
+        assert_eq!(alerts[6].value, "IMPACT STBD");
         assert!(
             alerts
                 .iter()
@@ -701,12 +690,12 @@ mod tests {
         );
         let sys = panel_lines(HudPanel::Systems, &hud);
         assert_eq!(sys[0].value, "NO POWER");
-        assert_eq!(sys[3].value, "||... T S");
+        assert_eq!(sys[2].value, "||... T S");
         assert_eq!(
-            (sys[4].label.trim(), sys[4].value.as_str()),
+            (sys[3].label.trim(), sys[3].value.as_str()),
             ("DECOYS", "3")
         );
-        assert_eq!(sys[4].tone, Tone::Normal);
+        assert_eq!(sys[3].tone, Tone::Normal);
 
         // A CO2 warning is amber, on both the gauge and the alarm panel.
         hud.warnings = vec![HudWarning {
@@ -727,10 +716,10 @@ mod tests {
         assert!(alerts[1..].iter().all(|l| l.value.is_empty()));
         // No capacitor yet: its row stays dark. An empty rack is dim.
         let sys = panel_lines(HudPanel::Systems, &hud);
-        assert_eq!(sys[3], HudLine::blank());
-        assert_eq!((sys[4].value.as_str(), sys[4].tone), ("0", Tone::Dim));
+        assert_eq!(sys[2], HudLine::blank());
+        assert_eq!((sys[3].value.as_str(), sys[3].tone), ("0", Tone::Dim));
         hud.decoys = None;
-        assert_eq!(panel_lines(HudPanel::Systems, &hud)[4], HudLine::blank());
+        assert_eq!(panel_lines(HudPanel::Systems, &hud)[3], HudLine::blank());
     }
 
     #[test]

@@ -659,7 +659,7 @@ fn levers_text(s: &Session) -> String {
     let l = s.levers();
     let on = |b: bool| if b { "on" } else { "off" };
     format!(
-        "throttle {:.2}, yaw {:.2}, trim {}, scrubber {}, heater {}, thrusters {}, silent running {}",
+        "throttle {:.2}, yaw {:.2}, trim {}, scrubber {}, thrusters {}, silent running {}",
         l.throttle,
         l.yaw,
         serde_json::to_value(l.trim)
@@ -667,7 +667,6 @@ fn levers_text(s: &Session) -> String {
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default(),
         on(l.scrubber),
-        on(l.heater),
         on(l.thrusters),
         on(l.silent_running)
     )

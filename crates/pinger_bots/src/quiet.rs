@@ -7,7 +7,7 @@
 //! scores can be checked against play. An inner [`WaypointPilot`] that
 //!
 //! * runs **silent** the whole dive (the thrusters capped at the crawl and
-//!   quieter for it), with the **heater off**;
+//!   quieter for it);
 //! * keeps the **scrubber off** and runs it only between two cabin CO2
 //!   marks ([`QuietConfig::scrub_above_pct`], [`QuietConfig::scrub_below_pct`]):
 //!   air before silence;
@@ -121,7 +121,6 @@ impl Policy for Quiet {
         let mut pilot = self.pilot.command(plan, &g);
         self.scrubbing = self.scrub(g.co2, self.scrubbing);
         pilot.silent_running = true;
-        pilot.heater = false;
         pilot.scrubber = self.scrubbing;
         let mut out = self.pilot.drain_notes();
         out.push(Request::Macro {
@@ -195,11 +194,11 @@ mod tests {
     }
 
     #[test]
-    fn it_runs_silent_with_the_heater_off() {
+    fn it_runs_silent_with_the_scrubber_off() {
         let mut b = bot();
         let out = b.act(&obs(0.0, 0.5));
         let cmd = command(&out);
-        assert!(cmd.silent_running && !cmd.heater && !cmd.scrubber);
+        assert!(cmd.silent_running && !cmd.scrubber);
         assert!(cmd.thrusters);
     }
 

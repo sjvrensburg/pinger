@@ -1,5 +1,5 @@
-//! Vessel resources: battery, oxygen, CO2, cabin temperature, hull integrity
-//! and the depth rating (GDD section 5, "Resources"; review B4).
+//! Vessel resources: battery, oxygen, CO2, hull integrity and the depth rating
+//! (GDD section 5, "Resources"; review B4).
 //!
 //! [`step`] advances a [`ResourceState`] by `dt` seconds under a
 //! [`ResourceInput`] (what ran this tick) with the constants of a
@@ -13,24 +13,23 @@
 //!   or watt-hours (one-shot).
 //! * Oxygen: percent of the O2 supply left, `0..=100`.
 //! * CO2: percent of the cabin air, `0..=100` (normal ≈ 0.5).
-//! * Temperature: cabin and hull temperature, °C (one lumped value).
 //! * Hull integrity: percent, `0..=100`.
 //! * Depth `z`: metres, positive down.
 //!
 //! # Per-tick order (P2-08 bridge)
 //! 1. Gate the switches by power: [`ResourceState::powered_switches`] (a flat
-//!    battery switches everything off). Pass `thrusters` and
-//!    [`ResourceState::cold_factor`] into [`MotionInput`](crate::MotionInput).
+//!    battery switches everything off). Pass `thrusters` into
+//!    [`MotionInput`](crate::MotionInput).
 //! 2. Run [`motion::step`](crate::motion::step).
 //! 3. Run [`step`] with [`ResourceInput::from_motion`] (plus pings and the
 //!    manipulator), and forward the returned events.
 //!
 //! # Battery
 //! Every system draws from one battery:
-//! * hotel load (instruments, display, lights) `hotel_w`, always;
+//! * hotel load (instruments, display, lights, cabin heating) `hotel_w`, always;
 //! * thrusters `thruster_idle_w + thruster_max_w · throttle²` while switched
 //!   on (`throttle` is the *effective* throttle, [`VesselState::throttle`]);
-//! * scrubber `scrubber_w` and heater `heater_w` while switched on;
+//! * scrubber `scrubber_w` while switched on;
 //! * manipulator `manipulator_w` while working;
 //! * pumps `pump_wh_per_fill` per unit of ballast fill moved
 //!   ([`StepEvents::pumped`]);
@@ -46,7 +45,7 @@
 //! When the request of a step exceeds the charge, the battery drains to
 //! exactly 0 and every continuous system runs for the powered fraction of
 //! the step only. A **flat** battery (`battery_wh <= 0`) powers nothing:
-//! the scrubber stops (CO2 rises), the heater stops (the cabin cools), and
+//! the scrubber stops (CO2 rises), and
 //! [`ResourceState::powered_switches`] turns the thrusters off. The battery
 //! failure alarm ([`ResourceEvent::BATTERY_FLAT`]) fires once.
 //!
@@ -57,17 +56,6 @@
 //! below `co2_baseline_pct`. After a dark spell the scrubber recovers slowly:
 //! one minute off needs two minutes on. Oxygen still limits every dive
 //! to twenty minutes (P6-13).
-//!
-//! # Temperature
-//! The cabin loses heat toward the water temperature with time constant
-//! `heat_loss_tau_s` (explicit Euler, `dT = (T_water − T) · dt/τ`). With
-//! the heater on, a thermostat adds up to `heater_c_per_s` (times its
-//! powered fraction) while the cabin is below `heater_setpoint_c`, never
-//! overshooting it: the heater holds the setpoint. The water temperature is
-//! [`ResourceInput::water_temp_c`] when given (thermoclines), else
-//! `water_temp_c`. [`ResourceState::cold_factor`] maps the temperature to
-//! the motion model's pump/yaw response through
-//! [`MotionTuning::cold_factor`].
 //!
 //! # Hull
 //! * **Impacts** ([`StepEvents::impact`]) at normal speed `v` take
@@ -89,7 +77,7 @@
 //!
 //! # Alarms
 //! Each [`ResourceKind`] has [`Thresholds`]: warning, critical and an
-//! optional failure level. For battery, O2, hull and temperature low values
+//! optional failure level. For battery, O2 and hull low values
 //! are bad; for CO2 high values are ([`ResourceKind::rises_when_bad`]).
 //!
 //! Alarms are **edge-triggered** and latched per level: a level fires one
@@ -105,7 +93,7 @@
 //!
 //! # Defaults (B4 first pass)
 //! The test `scripted_twenty_minute_dive_is_comfortable` pins these.
-//! * Battery 1500 Wh. Hotel 150 W, scrubber 100 W, heater 400 W, thrusters
+//! * Battery 1500 Wh. Hotel 150 W, scrubber 100 W, thrusters
 //!   30 W idle + 2400 W · throttle², manipulator 300 W, pumps 2 Wh per fill
 //!   (≈ 576 W at the full pump rate), blow 15 Wh, flood 1 Wh, pings 0 here
 //!   (the P2-17 capacitor: 6 Wh per full charge, so Tick 0.9 / Sweep 2.4 Wh;
@@ -118,10 +106,6 @@
 //!   (2 %) after ≈ 2 min, critical (3.5 %) after ≈ 4 min, failure (5 %) after
 //!   **≈ 5.6 min**. The scrubber removes 1.2 %/min, giving 0.4 %/min net
 //!   recovery while powered: two minutes of noisy recovery per minute dark.
-//! * Temperature: water 2 °C, heater setpoint 14 °C, τ = 300 s. Heater off:
-//!   10 °C (controls start to stiffen) after ≈ 2 min, warning (8 °C) after
-//!   ≈ 3.5 min, critical (4 °C) after ≈ 9 min. Heater on: back from 2 °C to
-//!   14 °C in ≈ 2.5 min.
 //! * Depth rating **3150 m** (open question Q17): the bottom 50 m of the
 //!   P2-04 test sector, including the wreck, is over-depth. 50 m over costs
 //!   ≈ 4.8 % hull per minute.
@@ -131,7 +115,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::motion::{StepEvents, VesselState};
 use crate::systems::SystemSwitches;
-use crate::tuning::MotionTuning;
 
 /// Seconds per hour (Wh ↔ W·s).
 const S_PER_H: f64 = 3600.0;
@@ -152,18 +135,15 @@ pub enum ResourceKind {
     Co2,
     /// Hull integrity, percent.
     Hull,
-    /// Cabin temperature, °C.
-    Temperature,
 }
 
 impl ResourceKind {
     /// Every kind, in gauge order.
-    pub const ALL: [ResourceKind; 5] = [
+    pub const ALL: [ResourceKind; 4] = [
         ResourceKind::Battery,
         ResourceKind::Oxygen,
         ResourceKind::Co2,
         ResourceKind::Hull,
-        ResourceKind::Temperature,
     ];
 
     /// Whether high readings are the bad direction (only CO2).
@@ -325,7 +305,7 @@ pub struct ResourceTuning {
     // --- battery ---------------------------------------------------------
     /// Battery capacity, Wh (a full battery at dive start).
     pub battery_capacity_wh: f32,
-    /// Always-on load (instruments, display, lights), W.
+    /// Always-on load (instruments, display, lights, cabin heating), W.
     pub hotel_w: f32,
     /// Thrusters switched on at zero throttle, W.
     pub thruster_idle_w: f32,
@@ -333,9 +313,6 @@ pub struct ResourceTuning {
     pub thruster_max_w: f32,
     /// CO2 scrubber, W.
     pub scrubber_w: f32,
-    /// Heater, W (drawn whenever it is switched on; the thermostat only
-    /// limits the heat).
-    pub heater_w: f32,
     /// Manipulator arm while working, W.
     pub manipulator_w: f32,
     /// Ballast pumps, Wh per unit of fill moved.
@@ -358,17 +335,6 @@ pub struct ResourceTuning {
     pub co2_production_pct_per_min: f32,
     /// Most CO2 the scrubber removes, percent per minute.
     pub scrubber_removal_pct_per_min: f32,
-
-    // --- temperature -----------------------------------------------------
-    /// Water temperature when the input does not give one, °C.
-    pub water_temp_c: f32,
-    /// Cabin start temperature and heater thermostat setpoint, °C.
-    pub heater_setpoint_c: f32,
-    /// Heat-loss time constant toward the water temperature, s.
-    pub heat_loss_tau_s: f32,
-    /// Heater warming rate, °C per second (must beat the loss at the
-    /// setpoint to hold it).
-    pub heater_c_per_s: f32,
 
     // --- hull ------------------------------------------------------------
     /// Impacts at or below this normal speed do no damage, m/s. A scrape at
@@ -401,19 +367,16 @@ pub struct ResourceTuning {
     pub co2_alarms: Thresholds,
     /// Hull alarms, percent.
     pub hull_alarms: Thresholds,
-    /// Temperature alarms, °C.
-    pub temperature_alarms: Thresholds,
 }
 
 impl Default for ResourceTuning {
     fn default() -> Self {
         Self {
             battery_capacity_wh: 1500.0,
-            hotel_w: 150.0,
+            hotel_w: 550.0,
             thruster_idle_w: 30.0,
             thruster_max_w: 2400.0,
             scrubber_w: 100.0,
-            heater_w: 400.0,
             manipulator_w: 300.0,
             // 0.08 fill/s at the full pump rate: ≈ 576 W.
             pump_wh_per_fill: 2.0,
@@ -429,10 +392,6 @@ impl Default for ResourceTuning {
             co2_production_pct_per_min: 0.8,
             scrubber_removal_pct_per_min: 1.2,
 
-            water_temp_c: 2.0,
-            heater_setpoint_c: 14.0,
-            heat_loss_tau_s: 300.0,
-            heater_c_per_s: 0.1,
             // Just above the crawl, so a silent-running scrape stays free (Q286).
             impact_threshold_mps: 0.9,
             // 1.6 · (3² − 0.9²) ≈ 13.1 % at the 3.0 m/s top speed.
@@ -468,12 +427,6 @@ impl Default for ResourceTuning {
                 failure: Some(0.0),
                 hysteresis: 5.0,
             },
-            temperature_alarms: Thresholds {
-                warning: 8.0,
-                critical: 4.0,
-                failure: None,
-                hysteresis: 1.0,
-            },
         }
     }
 }
@@ -486,7 +439,6 @@ impl ResourceTuning {
             ResourceKind::Oxygen => &self.oxygen_alarms,
             ResourceKind::Co2 => &self.co2_alarms,
             ResourceKind::Hull => &self.hull_alarms,
-            ResourceKind::Temperature => &self.temperature_alarms,
         }
     }
 
@@ -549,9 +501,6 @@ impl ResourceTuning {
         if switches.scrubber {
             w += self.scrubber_w;
         }
-        if switches.heater {
-            w += self.heater_w;
-        }
         if manipulator {
             w += self.manipulator_w;
         }
@@ -562,7 +511,6 @@ impl ResourceTuning {
     pub fn validate(&self) -> Result<(), String> {
         let positive = [
             ("battery_capacity_wh", self.battery_capacity_wh),
-            ("heat_loss_tau_s", self.heat_loss_tau_s),
             ("depth_rating_m", self.depth_rating_m),
         ];
         for (name, v) in positive {
@@ -575,7 +523,6 @@ impl ResourceTuning {
             ("thruster_idle_w", self.thruster_idle_w),
             ("thruster_max_w", self.thruster_max_w),
             ("scrubber_w", self.scrubber_w),
-            ("heater_w", self.heater_w),
             ("manipulator_w", self.manipulator_w),
             ("pump_wh_per_fill", self.pump_wh_per_fill),
             ("blow_wh", self.blow_wh),
@@ -591,7 +538,6 @@ impl ResourceTuning {
                 "scrubber_removal_pct_per_min",
                 self.scrubber_removal_pct_per_min,
             ),
-            ("heater_c_per_s", self.heater_c_per_s),
             ("impact_threshold_mps", self.impact_threshold_mps),
             (
                 "impact_damage_pct_per_mps2",
@@ -613,14 +559,6 @@ impl ResourceTuning {
                 "co2_baseline_pct {} outside [0, 100]",
                 self.co2_baseline_pct
             ));
-        }
-        for (name, v) in [
-            ("water_temp_c", self.water_temp_c),
-            ("heater_setpoint_c", self.heater_setpoint_c),
-        ] {
-            if !v.is_finite() {
-                return Err(format!("{name} {v} must be finite"));
-            }
         }
         for kind in ResourceKind::ALL {
             self.thresholds(kind)
@@ -696,9 +634,6 @@ pub struct ResourceInput {
     pub impact_speed: Option<f32>,
     /// Hull depth, m (positive down). Non-finite counts as no depth stress.
     pub depth_m: f32,
-    /// Water temperature outside, °C; `None` (or non-finite) uses
-    /// [`ResourceTuning::water_temp_c`].
-    pub water_temp_c: Option<f32>,
 }
 
 impl Default for ResourceInput {
@@ -713,7 +648,6 @@ impl Default for ResourceInput {
             manipulator: false,
             impact_speed: None,
             depth_m: 0.0,
-            water_temp_c: None,
         }
     }
 }
@@ -721,8 +655,7 @@ impl Default for ResourceInput {
 impl ResourceInput {
     /// The motion-derived part of the input: throttle, pumping, blow, flood,
     /// impact and depth from the state and events of the motion step just
-    /// taken. Pings, the manipulator and the water temperature stay at their
-    /// defaults.
+    /// taken. Pings and the manipulator stay at their defaults.
     pub fn from_motion(state: &VesselState, events: &StepEvents, switches: SystemSwitches) -> Self {
         Self {
             switches,
@@ -754,14 +687,12 @@ pub struct ResourceState {
     pub o2_pct: f64,
     /// Cabin CO2, percent.
     pub co2_pct: f64,
-    /// Cabin and hull temperature, °C.
-    pub temp_c: f64,
     /// Hull integrity, percent.
     pub hull_pct: f64,
     /// Average electrical draw over the last step, W (the ammeter).
     pub power_w: f64,
     /// Alarm latches, indexed in [`ResourceKind::ALL`] order.
-    pub latches: [AlarmLatch; 5],
+    pub latches: [AlarmLatch; 4],
 }
 
 impl Default for ResourceState {
@@ -771,17 +702,15 @@ impl Default for ResourceState {
 }
 
 impl ResourceState {
-    /// Dive start: full battery and O2, baseline CO2, cabin at the heater
-    /// setpoint, intact hull, no alarms.
+    /// Dive start: full battery and O2, baseline CO2, intact hull, no alarms.
     pub fn new(tuning: &ResourceTuning) -> Self {
         Self {
             battery_wh: f64::from(tuning.battery_capacity_wh),
             o2_pct: 100.0,
             co2_pct: f64::from(tuning.co2_baseline_pct),
-            temp_c: f64::from(tuning.heater_setpoint_c),
             hull_pct: 100.0,
             power_w: 0.0,
-            latches: [AlarmLatch::default(); 5],
+            latches: [AlarmLatch::default(); 4],
         }
     }
 
@@ -827,17 +756,11 @@ impl ResourceState {
         if self.battery_flat() {
             SystemSwitches {
                 scrubber: false,
-                heater: false,
                 thrusters: false,
             }
         } else {
             switches
         }
-    }
-
-    /// Pump and yaw response factor for [`MotionInput::cold_factor`](crate::MotionInput::cold_factor).
-    pub fn cold_factor(&self, motion: &MotionTuning) -> f32 {
-        motion.cold_factor(self.temp_c as f32)
     }
 
     /// The reading of `kind` in its gauge unit (battery in percent).
@@ -847,7 +770,6 @@ impl ResourceState {
             ResourceKind::Oxygen => self.o2_pct,
             ResourceKind::Co2 => self.co2_pct,
             ResourceKind::Hull => self.hull_pct,
-            ResourceKind::Temperature => self.temp_c,
         }
     }
 
@@ -878,7 +800,6 @@ impl ResourceState {
             power_w: self.power_w as f32,
             o2_pct: self.o2_pct as f32,
             co2_pct: self.co2_pct as f32,
-            temp_c: self.temp_c as f32,
             hull_pct: self.hull_pct as f32,
             depth_rating_m: tuning.depth_rating_m,
             over_depth: tuning.over_depth(depth_m) > 0.0,
@@ -892,7 +813,6 @@ impl ResourceState {
             self.battery_wh,
             self.o2_pct,
             self.co2_pct,
-            self.temp_c,
             self.hull_pct,
             self.power_w,
         ] {
@@ -921,8 +841,6 @@ pub struct ResourceReadout {
     pub o2_pct: f32,
     /// Cabin CO2, percent.
     pub co2_pct: f32,
-    /// Cabin temperature, °C.
-    pub temp_c: f32,
     /// Hull integrity, percent.
     pub hull_pct: f32,
     /// Depth rating, m (the fathometer's crush-depth line).
@@ -998,19 +916,6 @@ pub fn step(
     }
     state.co2_pct = co2.clamp(0.0, 100.0);
 
-    // --- temperature -----------------------------------------------------
-    let water = f(input
-        .water_temp_c
-        .filter(|t| t.is_finite())
-        .unwrap_or(tuning.water_temp_c));
-    let setpoint = f(tuning.heater_setpoint_c);
-    let k = (dt / f(tuning.heat_loss_tau_s)).min(1.0);
-    let mut temp = state.temp_c + (water - state.temp_c) * k;
-    if switches.heater && temp < setpoint {
-        temp = (temp + f(tuning.heater_c_per_s) * powered * dt).min(setpoint);
-    }
-    state.temp_c = temp;
-
     // --- hull ------------------------------------------------------------
     let mut hull = state.hull_pct;
     if let Some(v) = input.impact_speed {
@@ -1059,6 +964,7 @@ mod tests {
     use super::*;
     use crate::motion::{self, MotionInput};
     use crate::systems::TrimState;
+    use crate::tuning::MotionTuning;
     use approx::assert_abs_diff_eq;
     use glam::Vec3;
     use pinger_core::units::FIXED_TICK_HZ;
@@ -1076,7 +982,6 @@ mod tests {
     fn off() -> SystemSwitches {
         SystemSwitches {
             scrubber: false,
-            heater: false,
             thrusters: false,
         }
     }
@@ -1182,7 +1087,7 @@ mod tests {
                 ..t()
             },
             ResourceTuning {
-                heater_w: -1.0,
+                scrubber_w: -1.0,
                 ..t()
             },
             ResourceTuning {
@@ -1251,7 +1156,7 @@ mod tests {
         assert_abs_diff_eq!(draw(3.0), full, epsilon = 0.02);
         assert_abs_diff_eq!(draw(f32::NAN), 0.0, epsilon = 0.02);
         // Idle = hotel + thruster idle.
-        assert_abs_diff_eq!(idle, (150.0 + 30.0) / 60.0, epsilon = 0.01);
+        assert_abs_diff_eq!(idle, (550.0 + 30.0) / 60.0, epsilon = 0.01);
     }
 
     #[test]
@@ -1260,7 +1165,7 @@ mod tests {
             switches: off(),
             ..Default::default()
         });
-        assert_abs_diff_eq!(hotel, 150.0 / 60.0, epsilon = 0.01);
+        assert_abs_diff_eq!(hotel, 550.0 / 60.0, epsilon = 0.01);
         let with = |switches, manipulator| {
             wh_per_min(&ResourceInput {
                 switches,
@@ -1275,16 +1180,8 @@ mod tests {
             },
             false,
         );
-        let heater = with(
-            SystemSwitches {
-                heater: true,
-                ..off()
-            },
-            false,
-        );
         let arm = with(off(), true);
         assert_abs_diff_eq!(scrubber, 100.0 / 60.0, epsilon = 0.01);
-        assert_abs_diff_eq!(heater, 400.0 / 60.0, epsilon = 0.01);
         assert_abs_diff_eq!(arm, 300.0 / 60.0, epsilon = 0.01);
     }
 
@@ -1394,12 +1291,10 @@ mod tests {
         assert_eq!(flats, 1, "{ev:?}");
         assert_eq!(s.power_w, 0.0);
         assert_eq!(s.powered_switches(SystemSwitches::default()), off());
-        // Unpowered: CO2 rises with the scrubber switched on, the cabin cools
-        // with the heater switched on.
-        let (co2, temp) = (s.co2_pct, s.temp_c);
+        // Unpowered: CO2 rises with the scrubber switched on.
+        let co2 = s.co2_pct;
         let ev = run(&mut s, &input, &tuning, 60.0);
         assert!(s.co2_pct > co2 + 0.7, "{} -> {}", co2, s.co2_pct);
-        assert!(s.temp_c < temp - 1.0, "{} -> {}", temp, s.temp_c);
         assert!(!ev.contains(&ResourceEvent::BATTERY_FLAT));
         // A recharge powers things again but does not re-arm the failure.
         s.battery_wh = 1.0;
@@ -1489,11 +1384,10 @@ mod tests {
         // warn first, Q284).
         s.co2_pct = f64::from(tuning.co2_baseline_pct);
         s.o2_pct = 100.0;
-        // Thermocline drop: scrubber and thrusters off, heater on.
+        // Thermocline drop: scrubber and thrusters off.
         let dark = ResourceInput {
             switches: SystemSwitches {
                 scrubber: false,
-                heater: true,
                 thrusters: false,
             },
             depth_m: 3050.0,
@@ -1518,76 +1412,6 @@ mod tests {
         assert!((5.0..=7.0).contains(&fail), "failure at {fail} min");
         assert_abs_diff_eq!(fail, 5.625, epsilon = 0.01);
         assert!(counts.values().all(|c| *c == 1), "{counts:?}");
-    }
-
-    // --- temperature ---------------------------------------------------------
-
-    #[test]
-    fn heater_holds_the_setpoint_and_the_cabin_cools_without_it() {
-        let tuning = t();
-        let motion = MotionTuning::default();
-        let mut s = ResourceState::new(&tuning);
-        assert_eq!(s.cold_factor(&motion), 1.0);
-        run(&mut s, &ResourceInput::default(), &tuning, 600.0);
-        assert_eq!(s.temp_c, f64::from(tuning.heater_setpoint_c));
-
-        let cold = ResourceInput {
-            switches: SystemSwitches {
-                heater: false,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // T = 2 + 12·exp(−t/300): 10 °C after ≈ 122 s.
-        run(&mut s, &cold, &tuning, 122.0);
-        assert_abs_diff_eq!(s.temp_c, 10.0, epsilon = 0.05);
-        assert_abs_diff_eq!(s.cold_factor(&motion), 1.0, epsilon = 0.01);
-        let ev: Vec<_> = run(&mut s, &cold, &tuning, 3000.0)
-            .into_iter()
-            .filter(|e| e.kind == ResourceKind::Temperature)
-            .collect();
-        assert_abs_diff_eq!(s.temp_c, 2.0, epsilon = 0.01);
-        assert_abs_diff_eq!(
-            s.cold_factor(&motion),
-            motion.cold_min_factor,
-            epsilon = 0.01
-        );
-        assert_eq!(
-            ev,
-            vec![
-                ResourceEvent {
-                    kind: ResourceKind::Temperature,
-                    severity: Severity::Warning
-                },
-                ResourceEvent {
-                    kind: ResourceKind::Temperature,
-                    severity: Severity::Critical
-                },
-            ]
-        );
-        // A colder thermocline layer pulls it lower.
-        let deep = ResourceInput {
-            water_temp_c: Some(1.0),
-            ..cold
-        };
-        run(&mut s, &deep, &tuning, 3000.0);
-        assert_abs_diff_eq!(s.temp_c, 1.0, epsilon = 0.01);
-        // Heater on: back to the setpoint within ≈ 2.5 min, warm response.
-        run(&mut s, &ResourceInput::default(), &tuning, 200.0);
-        assert_eq!(s.temp_c, f64::from(tuning.heater_setpoint_c));
-        assert_eq!(s.cold_factor(&motion), 1.0);
-        assert_eq!(s.latch(ResourceKind::Temperature), AlarmLatch::default());
-    }
-
-    #[test]
-    fn heater_cools_an_overheated_cabin_to_the_setpoint() {
-        let tuning = t();
-        let mut s = ResourceState {
-            temp_c: 25.0,
-            ..ResourceState::new(&tuning)
-        };
-        run(&mut s, &ResourceInput::default(), &tuning, 600.0);
-        assert_eq!(s.temp_c, f64::from(tuning.heater_setpoint_c));
     }
 
     // --- hull ----------------------------------------------------------------
@@ -1858,8 +1682,8 @@ mod tests {
     // --- the B4 budget ---------------------------------------------------------
 
     /// Review B4: a scripted 20-minute dive with a realistic mix of throttle,
-    /// trim changes (pumps), blow/flood, pings and the manipulator, scrubber
-    /// and heater on, coupled to the motion model. It must end
+    /// trim changes (pumps), blow/flood, pings and the manipulator, the
+    /// scrubber on, coupled to the motion model. It must end
     /// "comfortable": no alarm at all, every resource well above critical.
     ///
     /// Since P2-17 the pings are paid by the sonar capacitor recharging from
@@ -1910,7 +1734,6 @@ mod tests {
                 blow: on_second && sec == 700,
                 flood: on_second && sec == 400,
                 thrusters: r.powered_switches(switches).thrusters,
-                cold_factor: r.cold_factor(&motion),
                 ..Default::default()
             };
             let ev = motion::step(&mut v, &input, &OpenWater, &motion, DT);
@@ -1976,7 +1799,6 @@ mod tests {
         );
         assert_abs_diff_eq!(out.o2_pct, 40.0, epsilon = 0.01);
         assert_abs_diff_eq!(out.co2_pct, 0.5, epsilon = 0.01);
-        assert_eq!(out.temp_c, tuning.heater_setpoint_c);
         assert_eq!(out.hull_pct, 100.0);
         // It stayed above the depth rating (no hull stress) but did move.
         assert!(depth.1 < tuning.depth_rating_m, "{depth:?}");
@@ -1988,29 +1810,26 @@ mod tests {
 
     fn any_input() -> impl Strategy<Value = ResourceInput> {
         (
-            (any::<bool>(), any::<bool>(), any::<bool>()),
+            (any::<bool>(), any::<bool>()),
             prop_oneof![-2.0f32..2.0, Just(f32::NAN)],
             prop_oneof![-0.2f32..0.2, Just(f32::NAN)],
             (any::<bool>(), any::<bool>(), any::<bool>()),
             (0u32..3, 0u32..3),
             prop::option::of(prop_oneof![0.0f32..6.0, Just(f32::NAN)]),
             prop_oneof![2900.0f32..3600.0, Just(f32::NAN)],
-            prop::option::of(prop_oneof![-2.0f32..20.0, Just(f32::NAN)]),
         )
             .prop_map(
                 |(
-                    (scrubber, heater, thrusters),
+                    (scrubber, thrusters),
                     throttle,
                     pumped_fill,
                     (blow, flood, manipulator),
                     (tick, sweep),
                     impact_speed,
                     depth_m,
-                    water_temp_c,
                 )| ResourceInput {
                     switches: SystemSwitches {
                         scrubber,
-                        heater,
                         thrusters,
                     },
                     throttle,
@@ -2021,7 +1840,6 @@ mod tests {
                     manipulator,
                     impact_speed,
                     depth_m,
-                    water_temp_c,
                 },
             )
     }
@@ -2058,7 +1876,7 @@ mod tests {
         assert!(!ea.is_empty(), "the script should trip some alarms");
         // The checksum sees every field.
         let mut c = a;
-        c.latches[4].critical = !c.latches[4].critical;
+        c.latches[3].critical = !c.latches[3].critical;
         assert_ne!(checksum(&a), checksum(&c));
     }
 
@@ -2110,7 +1928,6 @@ mod tests {
 
         let input = ResourceInput {
             pings: PingCounts { tick: 1, sweep: 2 },
-            water_temp_c: Some(1.5),
             ..Default::default()
         };
         let back: ResourceInput =
@@ -2141,7 +1958,7 @@ mod tests {
                         *failures.entry(e.kind).or_insert(0) += 1;
                     }
                 }
-                for v in [s.battery_wh, s.o2_pct, s.co2_pct, s.temp_c, s.hull_pct, s.power_w] {
+                for v in [s.battery_wh, s.o2_pct, s.co2_pct, s.hull_pct, s.power_w] {
                     prop_assert!(v.is_finite(), "{s:?}");
                 }
                 prop_assert!((0.0..=f64::from(capacity)).contains(&s.battery_wh));
@@ -2149,11 +1966,6 @@ mod tests {
                 prop_assert!((0.0..=100.0).contains(&s.co2_pct));
                 prop_assert!((0.0..=100.0).contains(&s.hull_pct));
                 prop_assert!(s.power_w >= 0.0);
-                // Temperature stays between the coldest water and the warmest
-                // of setpoint and start.
-                prop_assert!((-2.0..=20.0).contains(&s.temp_c), "{}", s.temp_c);
-                let c = s.cold_factor(&MotionTuning::default());
-                prop_assert!(c > 0.0 && c <= 1.0);
             }
             prop_assert!(failures.values().all(|n| *n == 1), "{failures:?}");
         }

@@ -63,9 +63,8 @@ impl SpeciesTuning {
 }
 
 /// The hull-vibration sources (continuous, from the sub's machinery).
-pub const HULL_VIBRATION: [EmissionKind; 5] = [
+pub const HULL_VIBRATION: [EmissionKind; 4] = [
     EmissionKind::Scrubber,
-    EmissionKind::HeaterTick,
     EmissionKind::Thrusters,
     EmissionKind::Cavitation,
     EmissionKind::Pump,
@@ -158,6 +157,9 @@ impl Default for FaunaTuning {
                 perception: PerceptionTuning {
                     max_range_m: Some(60.0),
                     kinds: Some(HULL_VIBRATION.to_vec()),
+                    // 120 until Q333 took the heater away, half of what it
+                    // knew of an idling sub's place.
+                    sigma_k_m: 84.0,
                     ..PerceptionTuning::default()
                 },
                 brain: BrainTuning {

@@ -90,8 +90,6 @@ pub enum Button {
     Blow,
     /// The CO2 scrubber (`Z`).
     Scrub,
-    /// The heater (`X`).
-    Heat,
     /// The thrusters (`C`).
     Thrust,
     /// The accessibility bearing ring (`H`).
@@ -121,7 +119,6 @@ impl Button {
             Button::Flood => "FLOOD",
             Button::Blow => "BLOW",
             Button::Scrub => "SCRUB",
-            Button::Heat => "HEAT",
             Button::Thrust => "THRUST",
             Button::Ring => "RING",
             Button::More => "MORE",
@@ -163,21 +160,21 @@ const PAGES: [[Button; 8]; 2] = [
     ],
     [
         Button::Decoy,
+        Button::Quiet,
         Button::Blow,
-        Button::Air,
         Button::Flood,
-        Button::Scrub,
-        Button::Heat,
+        Button::Air,
         Button::Thrust,
+        Button::Scrub,
         Button::Ring,
     ],
 ];
 
 /// A tablet's controls: columns of two (top, bottom) or one tall one.
 const TABLET: [(Button, Option<Button>); 9] = [
-    (Button::Menu, Some(Button::Ring)),
-    (Button::Scrub, Some(Button::Heat)),
-    (Button::Thrust, Some(Button::Decoy)),
+    (Button::Menu, None),
+    (Button::Scrub, Some(Button::Thrust)),
+    (Button::Decoy, Some(Button::Ring)),
     (Button::Blow, Some(Button::Flood)),
     (Button::Air, Some(Button::Arm)),
     (Button::Range, Some(Button::Quiet)),
@@ -362,34 +359,58 @@ impl TouchLayout {
         self.stick.contains(px)
     }
 
-    /// The levers for a finger at `px` that holds the stick: `x` the yaw
-    /// (positive to starboard), `y` the throttle (positive ahead), each
-    /// `[-1, 1]`. The finger may leave the stick; it then stays at the rim.
+    /// Where a finger at `px` that holds the stick wants to go: the way on
+    /// the scope (`x` east, `y` north), as long as the share of full speed,
+    /// `0..=1`. The finger may leave the stick; it then stays at the rim.
     pub fn stick_value(&self, px: Vec2) -> Vec2 {
-        let reach = STICK_REACH * 0.5 * self.stick.width().max(1.0);
-        let d = ((px - self.stick.center()) / reach).clamp_length_max(1.0);
-        Vec2::new(lever(d.x, YAW_DEAD), lever(-d.y, THROTTLE_DEAD))
+        let d = (px - self.stick.center()) / (0.5 * self.stick.width().max(1.0));
+        let push = ((d.length() - STICK_DEAD) / (STICK_REACH - STICK_DEAD)).clamp(0.0, 1.0);
+        Vec2::new(d.x, -d.y).normalize_or_zero() * push
     }
 }
 
-/// The share of the stick's radius at which a lever is at its end.
-pub const STICK_REACH: f32 = 0.72;
-/// The part of the stick's travel to either side that does not turn, so that
-/// a push straight ahead goes straight.
-const YAW_DEAD: f32 = 0.22;
-/// The part of the travel ahead and astern that does not drive, so that the
-/// sub can turn on the spot.
-const THROTTLE_DEAD: f32 = 0.18;
+/// The share of the stick's radius at which the sub is asked for full speed.
+const STICK_REACH: f32 = 0.9;
+/// The middle of the stick, where a resting finger asks for nothing.
+const STICK_DEAD: f32 = 0.15;
 /// Levers move in steps of this: a finger never lies quite still, and every
 /// change is a line in a recording.
 const LEVER_STEP: f32 = 0.05;
+/// Nearer than this the bow is on course, degrees.
+const ON_COURSE_DEG: f32 = 2.0;
+/// Further off than this the yaw lever is at its end, degrees.
+const HARD_OVER_DEG: f32 = 35.0;
+/// The sub drives at the speed asked for while its bow is within the first of
+/// these of the way to go, and only turns beyond the second, degrees.
+const DRIVE_DEG: (f32, f32) = (25.0, 70.0);
 
-/// The lever for `d` of the travel with a dead zone of `dead` in the middle.
-/// The end is reached a little before the rim: on a circle a push that is not
-/// quite straight never gets to 1.
-fn lever(d: f32, dead: f32) -> f32 {
-    let past = ((d.abs() - dead) / (0.92 - dead)).clamp(0.0, 1.0);
-    (past / LEVER_STEP).round() * LEVER_STEP * d.signum()
+/// The throttle and yaw levers that take a sub heading `heading_deg` where
+/// the stick points ([`TouchLayout::stick_value`]).
+///
+/// The scope is north up, so a stick for ahead and astern works backwards
+/// whenever the sub heads south (the lead, 2026-12-24): this one points where
+/// to go on the scope, and the sub turns its bow there and drives. A small
+/// push turns gently and hardly drives, which aims a sweep.
+pub fn steer(way: Vec2, heading_deg: f32) -> (f32, f32) {
+    let push = way.length().min(1.0);
+    if push <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let bearing = way.x.atan2(way.y).to_degrees();
+    let off = (bearing - heading_deg + 180.0).rem_euclid(360.0) - 180.0;
+    let step = |v: f32| (v / LEVER_STEP).round() * LEVER_STEP;
+    let yaw = if off.abs() <= ON_COURSE_DEG {
+        0.0
+    } else {
+        // At least one step: a course a few degrees off is still corrected.
+        let hard = (off.abs() / HARD_OVER_DEG).min(1.0) * (0.4 + 0.6 * push);
+        step(hard).max(LEVER_STEP) * off.signum()
+    };
+    // Drag grows with the square of the speed: so does the throttle, for a
+    // speed that follows the finger.
+    let (all, none) = DRIVE_DEG;
+    let ahead = ((none - off.abs()) / (none - all)).clamp(0.0, 1.0);
+    (step(push * push * ahead), yaw)
 }
 
 #[cfg(test)]
@@ -486,7 +507,7 @@ pub(crate) mod tests {
             let shown = |b: Button| pages.iter().any(|p| p.rect_of(b).is_some());
             for b in [
                 Ping, Sweep, Rise, Hold, Sink, Range, Quiet, Arm, Air, Decoy, Flood, Blow, Scrub,
-                Heat, Thrust, Ring, Menu,
+                Thrust, Ring, Menu,
             ] {
                 assert!(shown(b), "{w} x {h}: {b:?}");
             }
@@ -532,7 +553,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_stick_goes_straight_turns_on_the_spot_and_reaches_its_ends() {
+    fn the_stick_points_on_the_scope_and_reaches_full_speed() {
         for (w, h, _) in SCREENS {
             let l = TouchLayout::new(Vec2::new(w, h), false);
             let c = l.stick.center();
@@ -540,18 +561,84 @@ pub(crate) mod tests {
             let at = |x: f32, y: f32| l.stick_value(c + Vec2::new(x, y) * r);
             assert_eq!(at(0.0, 0.0), Vec2::ZERO);
             assert_eq!(at(0.05, -0.05), Vec2::ZERO, "a finger at rest");
-            assert_eq!(at(0.0, -1.0), Vec2::new(0.0, 1.0), "up is ahead");
-            assert_eq!(at(0.0, 1.0), Vec2::new(0.0, -1.0));
-            assert_eq!(at(1.0, 0.0), Vec2::new(1.0, 0.0), "right is starboard");
-            assert_eq!(at(-3.0, 0.0), Vec2::new(-1.0, 0.0), "off the stick");
-            // Not quite straight still goes straight, at full throttle.
-            assert_eq!(at(0.14, -0.9), Vec2::new(0.0, 1.0));
-            // Ahead and to starboard at once.
-            let both = at(0.6, -0.6);
-            assert!(both.x > 0.5 && both.y > 0.5, "{both}");
-            // Half way is part throttle.
-            let half = at(0.0, -0.4).y;
-            assert!((0.3..0.7).contains(&half), "{half}");
+            assert!(at(0.0, -1.0).distance(Vec2::Y) < 1e-3, "up is north");
+            assert!(at(1.0, 0.0).distance(Vec2::X) < 1e-3, "right is east");
+            assert!(at(-3.0, 0.0).distance(-Vec2::X) < 1e-3, "off the stick");
+            let half = at(0.0, 0.525);
+            assert!(half.distance(Vec2::new(0.0, -0.5)) < 1e-2, "{half}");
+        }
+    }
+
+    #[test]
+    fn the_levers_turn_the_short_way_and_drive_once_on_course() {
+        let north = Vec2::Y;
+        assert_eq!(steer(Vec2::ZERO, 200.0), (0.0, 0.0));
+        assert_eq!(steer(north, 0.0), (1.0, 0.0));
+        assert_eq!(steer(north, 359.0), (1.0, 0.0));
+        // Heading south-west, north is to starboard; south-east, to port.
+        assert_eq!(steer(north, 225.0), (0.0, 1.0));
+        assert_eq!(steer(north, 135.0), (0.0, -1.0));
+        assert_eq!(steer(Vec2::X, 0.0), (0.0, 1.0));
+        // Nearly there: driving, and still correcting.
+        let (throttle, yaw) = steer(north, 10.0);
+        assert!(throttle == 1.0 && (-0.4..0.0).contains(&yaw), "{yaw}");
+        // Half way is about half speed: a quarter of the thrust.
+        assert_eq!(steer(0.5 * north, 0.0).0, 0.25);
+        // A touch turns slowly, on the spot.
+        let (throttle, yaw) = steer(0.1 * north, 270.0);
+        assert!(throttle == 0.0 && (0.3..0.6).contains(&yaw), "{yaw}");
+    }
+
+    /// The sub itself, from every heading: it comes round to the course and
+    /// stays on it, without swinging past.
+    #[test]
+    fn a_sub_steered_by_the_stick_settles_on_its_course() {
+        use bevy::math::Vec3;
+        use pinger_core::DensityField;
+        use pinger_core::TrenchPos;
+        use pinger_vessel::{MotionInput, MotionTuning, VesselState, step};
+        struct OpenWater;
+        impl DensityField for OpenWater {
+            fn density(&self, _: TrenchPos) -> f32 {
+                0.0
+            }
+            fn gradient(&self, _: TrenchPos) -> Vec3 {
+                Vec3::ZERO
+            }
+        }
+        let tuning = MotionTuning::default();
+        let from = TrenchPos::new(0.0, 0.0, 3000.0);
+        for start in (0..360).step_by(30) {
+            for push in [0.4, 1.0] {
+                let way = push * Vec2::from_angle(20_f32.to_radians());
+                let course = 70.0;
+                let mut s = VesselState::new(from, (start as f32).to_radians(), &tuning);
+                let off = |s: &VesselState| {
+                    (s.heading.to_degrees() - course + 180.0).rem_euclid(360.0) - 180.0
+                };
+                let side = off(&s).signum();
+                for tick in 0..20 * 60 {
+                    // The compass shows whole degrees.
+                    let (throttle, yaw) = steer(way, s.heading.to_degrees().round());
+                    let input = MotionInput {
+                        throttle,
+                        yaw,
+                        ..MotionInput::default()
+                    };
+                    step(&mut s, &input, &OpenWater, &tuning, 1.0 / 60.0);
+                    let o = off(&s);
+                    assert!(o * side > -4.0 || o.abs() > 90.0, "{start}: past by {o}");
+                    if tick > 14 * 60 {
+                        assert!(o.abs() <= 3.5, "{start} at {push}: {o} off");
+                    }
+                }
+                let (e, n) = (s.pos.x - from.x, s.pos.y - from.y);
+                let went = e.atan2(n).to_degrees();
+                assert!(
+                    (went - course).abs() < 12.0,
+                    "{start} at {push}: went {went}"
+                );
+            }
         }
     }
 }

@@ -102,7 +102,6 @@ fn enter(app: &mut App) {
 fn dark() -> PilotCommand {
     PilotCommand {
         scrubber: false,
-        heater: false,
         thrusters: false,
         ..Default::default()
     }

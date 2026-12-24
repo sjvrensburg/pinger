@@ -174,12 +174,12 @@ fn keys_map_to_pilot_commands() {
 
     // Toggles flip held levers.
     let before = levers(&app);
-    assert!(!before.silent_running && before.scrubber && before.heater && before.thrusters);
-    for key in [KeyCode::KeyQ, KeyCode::KeyZ, KeyCode::KeyX, KeyCode::KeyC] {
+    assert!(!before.silent_running && before.scrubber && before.thrusters);
+    for key in [KeyCode::KeyQ, KeyCode::KeyZ, KeyCode::KeyC] {
         assert!(tap(&mut app, key).is_empty(), "{key:?} is a lever");
     }
     let after = levers(&app);
-    assert!(after.silent_running && !after.scrubber && !after.heater && !after.thrusters);
+    assert!(after.silent_running && !after.scrubber && !after.thrusters);
     tap(&mut app, KeyCode::KeyQ);
     assert!(!levers(&app).silent_running);
 

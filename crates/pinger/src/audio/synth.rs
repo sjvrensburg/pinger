@@ -65,8 +65,6 @@ pub enum Sound {
     PingSweep,
     /// CO₂ scrubber hum (loop): mains-like hum plus fan rumble.
     ScrubberHum,
-    /// Cabin heater (loop): sparse dry ticks of the element and its relay.
-    HeaterTick,
     /// Thrusters (loop): motor hum with a blade beat; pitch follows throttle.
     ThrusterHum,
     /// Cavitation (loop): a high crackle of collapsing bubbles.
@@ -136,12 +134,11 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 27] = [
+    pub const ALL: [Sound; 26] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
         Sound::ScrubberHum,
-        Sound::HeaterTick,
         Sound::ThrusterHum,
         Sound::Cavitation,
         Sound::PumpLoop,
@@ -184,7 +181,6 @@ impl Sound {
             Sound::PingTick => "ping_tick",
             Sound::PingSweep => "ping_sweep",
             Sound::ScrubberHum => "scrubber_hum",
-            Sound::HeaterTick => "heater_tick",
             Sound::ThrusterHum => "thruster_hum",
             Sound::Cavitation => "cavitation",
             Sound::PumpLoop => "pump_loop",
@@ -232,7 +228,6 @@ impl Sound {
         matches!(
             self,
             Sound::ScrubberHum
-                | Sound::HeaterTick
                 | Sound::ThrusterHum
                 | Sound::Cavitation
                 | Sound::PumpLoop
@@ -255,7 +250,6 @@ impl Sound {
             Sound::PingTick => (2600.0, 4500.0),
             Sound::PingSweep => (1000.0, 2400.0),
             Sound::ScrubberHum => (50.0, 400.0),
-            Sound::HeaterTick => (2600.0, 8000.0),
             Sound::ThrusterHum => (50.0, 400.0),
             Sound::Cavitation => (2600.0, 9000.0),
             Sound::PumpLoop => (120.0, 500.0),
@@ -290,7 +284,6 @@ impl Sound {
             "ping.tick" => Sound::PingTick,
             "ping.sweep" => Sound::PingSweep,
             "scrubber" => Sound::ScrubberHum,
-            "heater" => Sound::HeaterTick,
             "thrusters" => Sound::ThrusterHum,
             "cavitation" => Sound::Cavitation,
             "pump" => Sound::PumpLoop,
@@ -321,7 +314,6 @@ impl Sound {
             Sound::PingTick => ping_tick(sr),
             Sound::PingSweep => ping_sweep(sr),
             Sound::ScrubberHum => scrubber_hum(sr, &mut rng),
-            Sound::HeaterTick => heater_tick(sr, &mut rng),
             Sound::ThrusterHum => thruster_hum(sr, &mut rng),
             Sound::Cavitation => cavitation(sr, &mut rng),
             Sound::PumpLoop => pump_loop(sr, &mut rng),
@@ -407,29 +399,6 @@ fn scrubber_hum(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
         })
         .collect();
     make_loop(&mut body, frames(sr, 0.05));
-    body
-}
-
-fn heater_tick(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
-    // Dry ticks of a hot element and its relay, unevenly spaced (but fixed,
-    // so the 2 s loop is seamless by construction), over a faint sizzle.
-    let dur = 2.0;
-    let n = frames(sr, dur);
-    let ticks = [0.11_f32, 0.47, 0.69, 1.12, 1.58, 1.83];
-    let mut ring = Biquad::bandpass(4300.0, 3.0, sr).then(Biquad::bandpass(4300.0, 3.0, sr));
-    let mut sizzle = Biquad::bandpass(6500.0, 0.8, sr).then(Biquad::bandpass(6500.0, 0.8, sr));
-    let at: Vec<usize> = ticks.iter().map(|&s| frames(sr, s)).collect();
-    let mut body: Vec<f32> = (0..n)
-        .map(|i| {
-            let k = if at.contains(&i) {
-                0.6 + 0.4 * unit(rng)
-            } else {
-                0.0
-            };
-            8.0 * ring.process(k) + 0.08 * sizzle.process(noise(rng))
-        })
-        .collect();
-    make_loop(&mut body, frames(sr, 0.02));
     body
 }
 

@@ -851,7 +851,6 @@ fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<Guida
         yaw,
         trim,
         scrubber: true,
-        heater: true,
         thrusters: true,
         ..Default::default()
     };

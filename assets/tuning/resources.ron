@@ -1,21 +1,20 @@
 // Vessel resources (pinger_vessel::ResourceTuning, P2-06). Hot-reloads under `cargo dev`.
-// Battery in Wh and W, air in percent, temperatures in °C, depth in metres (positive down).
+// Battery in Wh and W, air in percent, depth in metres (positive down).
 // Ping costs are 0: the sonar capacitor (sonar.ron, P2-17) pays for pings by
 // recharging from the battery.
 // Defaults: open questions Q17 (depth rating 3150 m) and review B4.
 (
     // Battery capacity, Wh (a full battery at dive start).
     battery_capacity_wh: 1500.0,
-    // Always-on load (instruments, display, lights), W.
-    hotel_w: 150.0,
+    // Always-on load (instruments, display, lights, cabin heating), W. 150 until Q333
+    // took the 400 W heater's switch away: the battery lasts as long as before.
+    hotel_w: 550.0,
     // Thrusters switched on at zero throttle, W.
     thruster_idle_w: 30.0,
     // Extra thruster draw at full throttle, W (`· throttle²`).
     thruster_max_w: 2400.0,
     // CO2 scrubber, W.
     scrubber_w: 100.0,
-    // Heater, W (drawn whenever it is switched on; the thermostat only limits the heat).
-    heater_w: 400.0,
     // Manipulator arm while working, W.
     manipulator_w: 300.0,
     // Ballast pumps, Wh per unit of fill moved.
@@ -37,14 +36,6 @@
     // Most CO2 the scrubber removes, percent per minute (P6-13). Net recovery
     // is 0.4 %/min: every minute dark needs two minutes of noisy scrubbing.
     scrubber_removal_pct_per_min: 1.2,
-    // Water temperature when the input does not give one, °C.
-    water_temp_c: 2.0,
-    // Cabin start temperature and heater thermostat setpoint, °C.
-    heater_setpoint_c: 14.0,
-    // Heat-loss time constant toward the water temperature, s.
-    heat_loss_tau_s: 300.0,
-    // Heater warming rate, °C per second (must beat the loss at the setpoint to hold it).
-    heater_c_per_s: 0.1,
     // Impacts at or below this normal speed do no damage, m/s (Q286). Just above the crawl
     // (≈ 0.86 m/s), so a silent-running scrape stays free.
     impact_threshold_mps: 0.9,
@@ -91,12 +82,5 @@
         critical: 30.0,
         failure: Some(0.0),
         hysteresis: 5.0,
-    ),
-    // Temperature alarms, °C.
-    temperature_alarms: (
-        warning: 8.0,
-        critical: 4.0,
-        failure: None,
-        hysteresis: 1.0,
     ),
 )

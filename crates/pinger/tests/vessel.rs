@@ -128,13 +128,9 @@ fn dive_flag_enters_through_the_command_log() {
         .filter(|&t| log.get(t).is_some_and(|c| c.ui.contains(&select)))
         .count();
     assert_eq!(selects, 1);
-    // Default switches: scrubber, heater and thrusters hum every tick; no alarm at the start.
+    // Default switches: scrubber and thrusters hum every tick; no alarm at the start.
     let heard = &app.world().resource::<Heard>().0;
-    for kind in [
-        EmissionKind::Scrubber,
-        EmissionKind::HeaterTick,
-        EmissionKind::Thrusters,
-    ] {
+    for kind in [EmissionKind::Scrubber, EmissionKind::Thrusters] {
         assert!(heard.iter().any(|(_, e)| e.kind == kind), "{kind:?}");
     }
     assert_eq!(app.world().resource::<Alarms>().0, 0);
@@ -445,7 +441,6 @@ fn scripted_dive(app: &mut App) {
             PilotCommand {
                 silent_running: true,
                 throttle: 1.0,
-                heater: false,
                 actions: vec![
                     PilotAction::Retrim,
                     PilotAction::Ping {

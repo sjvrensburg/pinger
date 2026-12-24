@@ -11,7 +11,6 @@
 // directory: <name>.wav (open question Q119, docs/design/signatures.md).
 (
     scrubber_db: -20.0,
-    heater_db: -24.0,
     // By |throttle|, 0 (idle, powered) to 1 (full ahead or astern).
     thrusters: (level_db: -20.0, full_db: -10.0, speed: 0.8, full_speed: 1.3),
     cavitation_db: -14.0,
@@ -61,21 +60,11 @@
         start_snr_db: 6.0,
         full_snr_db: 24.0,
     ),
-    // Condensation drips (P5-11, open question Q140): hull feel, not a cue.
-    // Driven by the cabin thermometer and a leak only; presentation-side
-    // randomness seeded from the run seed, never the simulation's.
+    // Drips from a leak (P5-11, open question Q140): hull feel, not a cue. A
+    // hook like the leak hiss. Presentation-side randomness seeded from the
+    // run seed, never the simulation's.
     drip: (
-        // Below this cabin temperature, °C, drops start to fall (the
-        // heater holds 14 °C; the cold-cabin warning is at 8 °C).
-        start_temp_c: 12.0,
-        // At and below this, °C, they fall fastest (the critical alarm).
-        full_temp_c: 4.0,
-        // Mean gap between drops just below start_temp_c, and at
-        // full_temp_c, seconds (evenly in ratio between).
-        slow_interval_s: 25.0,
-        fast_interval_s: 3.0,
-        // A leak adds its own drops: mean gap at a trickle and at a burst
-        // seam, seconds. A hook like the leak hiss.
+        // Mean gap between drops at a trickle and at a burst seam, seconds.
         leak_slow_interval_s: 6.0,
         leak_fast_interval_s: 1.0,
         // Each gap is the mean gap times 1 ± up to this.

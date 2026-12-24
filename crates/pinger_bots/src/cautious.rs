@@ -29,7 +29,7 @@
 //! except the [`KNOWN_HARMLESS`] beacons of the contract (P6-02, the
 //! recorders' and the buoy's): any other is an **unknown or threat**
 //! signature. On one it **runs dark** (thrusters,
-//! scrubber and heater off, throttle 0, trim neutral) and listens. The threat
+//! scrubber off, throttle 0, trim neutral) and listens. The threat
 //! is **closing in** ([`ThreatEars::closing`]) when the loudest threat cue
 //! * rose by at least [`CautiousConfig::rise_db`] within
 //!   [`CautiousConfig::rise_window_s`], or
@@ -576,7 +576,6 @@ impl Cautious {
             yaw: 0.0,
             trim: TrimSetting::Neutral,
             scrubber: false,
-            heater: false,
             thrusters: false,
             silent_running: true,
             actions: Vec::new(),
@@ -957,7 +956,6 @@ impl Cautious {
             // but no scrubber hum.
             cmd.silent_running = false;
             cmd.scrubber = false;
-            cmd.heater = false;
         }
         (cmd, 0.25)
     }

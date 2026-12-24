@@ -692,7 +692,7 @@
           "const": "co2_blackout"
         },
         {
-          "description": "The battery went flat (`battery_alarms.failure`, 0 %): no thrusters,\nscrubber or heater, no way up (P6-01).",
+          "description": "The battery went flat (`battery_alarms.failure`, 0 %): no thrusters,\nscrubber, no way up (P6-01).",
           "type": "string",
           "const": "battery_dead"
         },
@@ -1460,7 +1460,7 @@
           "minimum": 0
         },
         "signature_id": {
-          "description": "What it sounds like: `scrubber`, `heater`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
+          "description": "What it sounds like: `scrubber`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
           "type": "string",
           "default": ""
         },
@@ -1500,12 +1500,6 @@
       "properties": {
         "battery_pct": {
           "description": "Battery charge, whole percent.",
-          "type": "number",
-          "format": "float",
-          "default": 0.0
-        },
-        "cabin_temp_c": {
-          "description": "Cabin temperature, °C, to 0.1 °C.",
           "type": "number",
           "format": "float",
           "default": 0.0
@@ -1640,7 +1634,6 @@
           "description": "System switch lamps.",
           "$ref": "#/$defs/HudSystems",
           "default": {
-            "heater": "on",
             "scrubber": "on",
             "thrusters": "on"
           }
@@ -1694,11 +1687,6 @@
       "description": "The system switch panel.",
       "type": "object",
       "properties": {
-        "heater": {
-          "description": "Cabin heater.",
-          "$ref": "#/$defs/SwitchLamp",
-          "default": "on"
-        },
         "scrubber": {
           "description": "CO2 scrubber.",
           "$ref": "#/$defs/SwitchLamp",
@@ -3062,12 +3050,6 @@
           "type": "number",
           "format": "double",
           "default": 0.0
-        },
-        "temp_c": {
-          "description": "Cabin and hull temperature, °C.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0
         }
       }
     },
@@ -3153,11 +3135,6 @@
       "description": "Three on/off systems: as switched, or as running.",
       "type": "object",
       "properties": {
-        "heater": {
-          "description": "Cabin heater.",
-          "type": "boolean",
-          "default": false
-        },
         "scrubber": {
           "description": "CO2 scrubber.",
           "type": "boolean",
@@ -3206,7 +3183,6 @@
           "description": "The systems actually running (switched on and powered) (P3-11).",
           "$ref": "#/$defs/OracleSwitches",
           "default": {
-            "heater": false,
             "scrubber": false,
             "thrusters": false
           }
@@ -3226,15 +3202,13 @@
             "co2_pct": 0.0,
             "hull_pct": 0.0,
             "o2_pct": 0.0,
-            "power_w": 0.0,
-            "temp_c": 0.0
+            "power_w": 0.0
           }
         },
         "switches": {
           "description": "The system switches as last commanded (P3-11).",
           "$ref": "#/$defs/OracleSwitches",
           "default": {
-            "heater": false,
             "scrubber": false,
             "thrusters": false
           }
@@ -3497,11 +3471,6 @@
           "items": {
             "$ref": "#/$defs/PilotAction"
           }
-        },
-        "heater": {
-          "description": "Heater running.",
-          "type": "boolean",
-          "default": true
         },
         "scrubber": {
           "description": "CO2 scrubber running.",
@@ -4540,7 +4509,6 @@
           "description": "Pilot input.",
           "$ref": "#/$defs/PilotCommand",
           "default": {
-            "heater": true,
             "scrubber": true,
             "silent_running": false,
             "throttle": 0.0,
@@ -4927,11 +4895,6 @@
           "description": "Hull integrity.",
           "type": "string",
           "const": "hull"
-        },
-        {
-          "description": "Cabin temperature.",
-          "type": "string",
-          "const": "temperature"
         },
         {
           "description": "Deeper than the hull's rating.",

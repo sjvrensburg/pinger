@@ -374,7 +374,6 @@ pub fn warning_lamps(hud: &HudState) -> Vec<(&'static str, Tone)> {
         ("O2", lit(tone(WarningKind::Oxygen))),
         ("CO2", lit(tone(WarningKind::Co2))),
         ("HULL", lit(tone(WarningKind::Hull))),
-        ("COLD", lit(tone(WarningKind::Temperature))),
         ("DEPTH", lit(tone(WarningKind::OverDepth))),
         ("IMPACT", impact),
         ("SONAR", lit(tone(WarningKind::SonarFault))),
@@ -587,7 +586,7 @@ pub fn sonar(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
         }
     }
     let systems = panel_lines(HudPanel::Systems, hud);
-    if let Some(decoys) = systems.get(4) {
+    if let Some(decoys) = systems.get(3) {
         out.extend(hud_row(row(r, 8.0 - up, lh), decoys, f, c));
     }
     // Where the column has room (a focused sonar, a tall console), what
@@ -920,7 +919,6 @@ fn systems_left(
     };
     let lamps = [
         ("SCRUB", switch(hud.systems.scrubber)),
-        ("HEAT", switch(hud.systems.heater)),
         ("THRUST", switch(hud.systems.thrusters)),
         (
             "SILENT",
@@ -1000,7 +998,7 @@ pub fn all(layout: &ConsoleLayout, data: &ConsoleData, c: &Colours) -> Vec<Draw>
     out
 }
 
-/// The six gauges of the systems panel for `hud`, with alarm marks from
+/// The five gauges of the systems panel for `hud`, with alarm marks from
 /// `t` and the load's full scale `max_load_w`.
 pub fn gauges(hud: &HudState, t: &pinger_vessel::ResourceTuning) -> Vec<Gauge> {
     let life = panel_lines(HudPanel::Life, hud);
@@ -1017,14 +1015,9 @@ pub fn gauges(hud: &HudState, t: &pinger_vessel::ResourceTuning) -> Vec<Gauge> {
         .failure
         .unwrap_or(t.co2_alarms.critical * 1.5)
         .max(f32::EPSILON);
-    let temp_full = (t.heater_setpoint_c + 6.0).max(1.0);
-    let max_load = (t.hotel_w
-        + t.thruster_idle_w
-        + t.thruster_max_w
-        + t.scrubber_w
-        + t.heater_w
-        + t.manipulator_w)
-        .max(1.0);
+    let max_load =
+        (t.hotel_w + t.thruster_idle_w + t.thruster_max_w + t.scrubber_w + t.manipulator_w)
+            .max(1.0);
     vec![
         Gauge {
             label: "O2",
@@ -1039,13 +1032,6 @@ pub fn gauges(hud: &HudState, t: &pinger_vessel::ResourceTuning) -> Vec<Gauge> {
             fill: hud.co2_pct / co2_full,
             tone: tone(3),
             marks: marks(&t.co2_alarms, co2_full),
-        },
-        Gauge {
-            label: "TEMP",
-            value: value(4),
-            fill: hud.cabin_temp_c / temp_full,
-            tone: tone(4),
-            marks: marks(&t.temperature_alarms, temp_full),
         },
         Gauge {
             label: "BATT",
@@ -1063,9 +1049,9 @@ pub fn gauges(hud: &HudState, t: &pinger_vessel::ResourceTuning) -> Vec<Gauge> {
         },
         Gauge {
             label: "HULL",
-            value: value(5),
+            value: value(4),
             fill: hud.hull_pct / 100.0,
-            tone: tone(5),
+            tone: tone(4),
             marks: marks(&t.hull_alarms, 100.0),
         },
     ]
@@ -1099,7 +1085,6 @@ mod tests {
             battery_pct: 22.0,
             o2_pct: 80.0,
             co2_pct: 2.4,
-            cabin_temp_c: 12.0,
             hull_pct: 90.0,
             power_w: 900,
             warnings: vec![
@@ -1434,8 +1419,8 @@ mod tests {
         let hud = busy();
         let g = gauges(&hud, &ResourceTuning::default());
         let labels: Vec<_> = g.iter().map(|g| g.label).collect();
-        assert_eq!(labels, ["O2", "CO2", "TEMP", "BATT", "LOAD", "HULL"]);
-        let batt = &g[3];
+        assert_eq!(labels, ["O2", "CO2", "BATT", "LOAD", "HULL"]);
+        let batt = &g[2];
         assert!((batt.fill - 0.22).abs() < 1e-5);
         assert_eq!(batt.tone, Tone::Warning);
         assert_eq!(batt.value, "22%");
@@ -1599,7 +1584,7 @@ mod tests {
         let d = data(&hud);
         let tile = |i| texts(&slot_draws(l.slot(i), false, &d, &c));
         let systems = tile(Instrument::Systems);
-        for g in ["O2", "CO2", "TEMP", "BATT", "LOAD", "HULL"] {
+        for g in ["O2", "CO2", "BATT", "LOAD", "HULL"] {
             assert!(systems.iter().any(|s| s == g), "{g} in {systems:?}");
         }
         assert!(tile(Instrument::Sonar).iter().any(|s| s == "HDG"));

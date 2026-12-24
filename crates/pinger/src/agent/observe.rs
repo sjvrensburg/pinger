@@ -97,7 +97,6 @@ pub fn warning_kind(kind: ResourceKind) -> WarningKind {
         ResourceKind::Oxygen => WarningKind::Oxygen,
         ResourceKind::Co2 => WarningKind::Co2,
         ResourceKind::Hull => WarningKind::Hull,
-        ResourceKind::Temperature => WarningKind::Temperature,
     }
 }
 
@@ -159,11 +158,9 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
         power_w: h.power_w,
         o2_pct: h.o2_pct,
         co2_pct: h.co2_pct,
-        cabin_temp_c: h.cabin_temp_c,
         hull_pct: h.hull_pct,
         systems: HudSystems {
             scrubber: lamp(h.systems.scrubber),
-            heater: lamp(h.systems.heater),
             thrusters: lamp(h.systems.thrusters),
         },
         warnings: h
@@ -175,7 +172,6 @@ pub fn hud_frame(h: &HudState) -> HudFrame {
                     hud::WarningKind::Oxygen => WarningKind::Oxygen,
                     hud::WarningKind::Co2 => WarningKind::Co2,
                     hud::WarningKind::Hull => WarningKind::Hull,
-                    hud::WarningKind::Temperature => WarningKind::Temperature,
                     hud::WarningKind::OverDepth => WarningKind::OverDepth,
                     hud::WarningKind::SonarFault => WarningKind::SonarFault,
                     hud::WarningKind::ThrusterFault => WarningKind::ThrusterFault,

@@ -14,7 +14,6 @@
 //! | Self cue (`signature_id`) | Sound | Kind | Parameters |
 //! |---|---|---|---|
 //! | `scrubber` | [`Sound::ScrubberHum`] | loop while it runs | fixed level |
-//! | `heater` | [`Sound::HeaterTick`] | loop while it runs | fixed level |
 //! | `thrusters` | [`Sound::ThrusterHum`] | loop while powered | pitch and level rise with \|throttle\| |
 //! | `cavitation` | [`Sound::Cavitation`] | loop while cavitating | fixed level |
 //! | `pump` | [`Sound::PumpLoop`] | loop while the pumps move water | fixed level |
@@ -44,10 +43,8 @@
 //! keeps the same cue.
 //!
 //! **Condensation drips** (P5-11, open question Q140) are hull feel, not a
-//! cue: below a comfort temperature on the cabin thermometer
-//! ([`HullFeel::cabin_temp_c`]) drops start to fall, now and then just below
-//! it and every few seconds when the cabin is cold; a leak
-//! ([`HullFeel::leak`]) adds its own. Each gap is the mean gap at the current
+//! cue: a leak ([`HullFeel::leak`]) makes drops fall, faster the worse it is.
+//! Each gap is the mean gap at the current
 //! rate times a random factor, and each drop has its own pitch and level
 //! ([`DripClock`]). The randomness is presentation-only, seeded from the run
 //! seed ([`DRIP_SEED_LABEL`]) and advanced by sim ticks, so a dive drips the
@@ -135,22 +132,11 @@ impl Ramp {
     }
 }
 
-/// Condensation drips (P5-11, Q140): when they fall, how often, how loud.
-/// Driven by what the pilot perceives only: the cabin thermometer and a leak.
+/// Drips from a leak (P5-11, Q140): when they fall, how often, how loud.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DripTuning {
-    /// Cabin temperature, °C, from which drops start to fall (at and above
-    /// it the hull is warm and dry).
-    pub start_temp_c: f32,
-    /// At and below this cabin temperature, °C, they fall fastest.
-    pub full_temp_c: f32,
-    /// Mean gap between drops just below `start_temp_c`, seconds.
-    pub slow_interval_s: f32,
-    /// Mean gap at `full_temp_c` and colder, seconds.
-    pub fast_interval_s: f32,
-    /// A leak's own drops: mean gap at a trickle (severity 0), seconds.
-    /// Added to the cold drops as a rate.
+    /// Mean gap between drops at a trickle (severity 0), seconds.
     pub leak_slow_interval_s: f32,
     /// ... and at a burst seam (severity 1).
     pub leak_fast_interval_s: f32,
@@ -169,10 +155,6 @@ pub struct DripTuning {
 impl Default for DripTuning {
     fn default() -> Self {
         Self {
-            start_temp_c: 12.0,
-            full_temp_c: 4.0,
-            slow_interval_s: 25.0,
-            fast_interval_s: 3.0,
             leak_slow_interval_s: 6.0,
             leak_fast_interval_s: 1.0,
             jitter: 0.6,
@@ -184,38 +166,22 @@ impl Default for DripTuning {
 }
 
 impl DripTuning {
-    /// Mean drops per second for the hull as felt: none while the cabin is
-    /// at or above `start_temp_c` (or the thermometer is unknown) and no
-    /// leak; more the colder it is; a leak adds its own.
+    /// Mean drops per second for the hull as felt: none without a leak, more
+    /// the worse it is.
     pub fn rate_hz(&self, feel: &HullFeel) -> f32 {
-        let cold = match feel.cabin_temp_c {
-            Some(t) if t.is_finite() && t < self.start_temp_c => {
-                let x = ((self.start_temp_c - t) / (self.start_temp_c - self.full_temp_c))
-                    .clamp(0.0, 1.0);
-                1.0 / geometric(self.slow_interval_s, self.fast_interval_s, x)
-            }
-            _ => 0.0,
+        let Some(s) = feel.leak else {
+            return 0.0;
         };
-        let leak = match feel.leak {
-            Some(s) => {
-                let x = if s.is_finite() {
-                    s.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                1.0 / geometric(self.leak_slow_interval_s, self.leak_fast_interval_s, x)
-            }
-            None => 0.0,
+        let x = if s.is_finite() {
+            s.clamp(0.0, 1.0)
+        } else {
+            0.0
         };
-        cold + leak
+        1.0 / geometric(self.leak_slow_interval_s, self.leak_fast_interval_s, x)
     }
 
     fn validate(&self) -> Result<(), String> {
         for (name, v) in [
-            ("start_temp_c", self.start_temp_c),
-            ("full_temp_c", self.full_temp_c),
-            ("slow_interval_s", self.slow_interval_s),
-            ("fast_interval_s", self.fast_interval_s),
             ("leak_slow_interval_s", self.leak_slow_interval_s),
             ("leak_fast_interval_s", self.leak_fast_interval_s),
             ("jitter", self.jitter),
@@ -226,12 +192,6 @@ impl DripTuning {
             if !v.is_finite() {
                 return Err(format!("drip.{name}: {v} is not finite"));
             }
-        }
-        if self.full_temp_c >= self.start_temp_c {
-            return Err("drip: full_temp_c must be below start_temp_c".into());
-        }
-        if !(self.fast_interval_s > 0.0 && self.slow_interval_s >= self.fast_interval_s) {
-            return Err("drip: need 0 < fast_interval_s <= slow_interval_s".into());
         }
         if !(self.leak_fast_interval_s > 0.0
             && self.leak_slow_interval_s >= self.leak_fast_interval_s)
@@ -267,8 +227,6 @@ fn geometric(a: f32, b: f32, x: f32) -> f32 {
 pub struct FoleyTuning {
     /// CO₂ scrubber hum.
     pub scrubber_db: f32,
-    /// Heater ticks.
-    pub heater_db: f32,
     /// Thrusters, from idle (throttle 0) to full (|throttle| 1).
     pub thrusters: Ramp,
     /// Cavitation crackle.
@@ -314,7 +272,6 @@ impl Default for FoleyTuning {
     fn default() -> Self {
         Self {
             scrubber_db: -20.0,
-            heater_db: -24.0,
             thrusters: Ramp {
                 level_db: -20.0,
                 full_db: -10.0,
@@ -385,7 +342,6 @@ impl FoleyTuning {
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
             ("scrubber_db", self.scrubber_db),
-            ("heater_db", self.heater_db),
             ("cavitation_db", self.cavitation_db),
             ("pump_db", self.pump_db),
             ("vent_hiss_db", self.vent_hiss_db),
@@ -617,9 +573,6 @@ pub struct HullFeel {
     /// A leak's severity in `[0, 1]`, if the hull leaks. **Hook:** always
     /// `None` until a leak model exists (Q120).
     pub leak: Option<f32>,
-    /// The cabin thermometer, °C; `None` when there is no reading (no
-    /// gauges), which counts as warm.
-    pub cabin_temp_c: Option<f32>,
     /// Gains of the calm, heavy and laboured breath loops (Q288):
     /// [`BreathTuning::weights`] of the squeeze module's breathing factor.
     pub breath: [f32; 3],
@@ -642,7 +595,6 @@ impl HullFeel {
             throttle: (f32::from(hud.throttle_pct).abs() / 100.0).min(1.0),
             over_depth: over,
             leak: None,
-            cabin_temp_c: hud.cabin_temp_c.is_finite().then_some(hud.cabin_temp_c),
             hull_pct: if hud.hull_pct.is_finite() {
                 hud.hull_pct.clamp(0.0, 100.0)
             } else {
@@ -680,7 +632,6 @@ pub fn voice_params(
     let t = tuning;
     match sound {
         Sound::ScrubberHum => VoiceParams::fixed(t.scrubber_db),
-        Sound::HeaterTick => VoiceParams::fixed(t.heater_db),
         Sound::ThrusterHum => t.thrusters.at(feel.throttle),
         Sound::Cavitation => VoiceParams::fixed(t.cavitation_db),
         Sound::PumpLoop => VoiceParams::fixed(t.pump_db),
@@ -819,8 +770,8 @@ impl DripClock {
 
     /// Let `dt_s` seconds pass at `rate_hz` mean drops per second. Returns
     /// each drop that fell, with its level and speed. At rate 0 nothing
-    /// falls and the clock restarts, so drips begin a while after the cabin
-    /// turns cold, not at once.
+    /// falls and the clock restarts, so drips begin a while after the leak
+    /// starts, not at once.
     pub fn advance(&mut self, dt_s: f32, rate_hz: f32, tuning: &DripTuning) -> Vec<VoiceParams> {
         let mut drops = Vec::new();
         if !(rate_hz > 0.0 && rate_hz.is_finite()) {
@@ -1488,9 +1439,9 @@ mod tests {
         assert!(hi.level_db > lo.level_db && hi.speed > lo.speed);
     }
 
-    fn at_temp(temp_c: f32) -> HullFeel {
+    fn leaking(severity: f32) -> HullFeel {
         HullFeel {
-            cabin_temp_c: Some(temp_c),
+            leak: Some(severity),
             ..default()
         }
     }
@@ -1509,60 +1460,27 @@ mod tests {
     }
 
     #[test]
-    fn drips_follow_the_cabin_thermometer_and_the_leak() {
+    fn drips_follow_the_leak() {
         let t = DripTuning::default();
-        // Warm, or no reading, and no leak: dry.
-        for feel in [
-            HullFeel::default(),
-            at_temp(14.0),
-            at_temp(t.start_temp_c),
-            at_temp(f32::NAN),
-        ] {
-            assert_eq!(t.rate_hz(&feel), 0.0, "{feel:?}");
-        }
-        // The gauges' reading: the thermometer is what the HUD shows.
-        let feel = HullFeel::from_hud(&HudState {
-            cabin_temp_c: 6.5,
-            ..default()
-        });
-        assert_eq!(feel.cabin_temp_c, Some(6.5));
-        // Just below the comfort threshold: now and then; colder: faster,
-        // never slower, up to the fastest at full_temp_c.
-        let first = t.rate_hz(&at_temp(t.start_temp_c - 0.1));
-        assert!(first > 0.0 && first < 1.0 / (0.9 * t.slow_interval_s));
-        let mut last = first;
-        for k in 1..=120 {
-            let temp = t.start_temp_c - 0.1 * k as f32;
-            let r = t.rate_hz(&at_temp(temp));
-            assert!(r >= last, "rate fell at {temp} °C");
+        assert_eq!(t.rate_hz(&HullFeel::default()), 0.0, "no leak, dry");
+        let mut last = 0.0;
+        for k in 0..=20 {
+            let r = t.rate_hz(&leaking(k as f32 / 20.0));
+            assert!(r > last, "rate fell at {k}");
             last = r;
         }
-        assert!((t.rate_hz(&at_temp(t.full_temp_c)) - 1.0 / t.fast_interval_s).abs() < 1e-5);
-        assert_eq!(
-            t.rate_hz(&at_temp(t.full_temp_c)),
-            t.rate_hz(&at_temp(-3.0))
-        );
-        // A leak drips even in a warm cabin, more as it worsens, and adds to
-        // the cold drops.
-        let leak = |s: f32, temp: f32| {
-            t.rate_hz(&HullFeel {
-                leak: Some(s),
-                cabin_temp_c: Some(temp),
-                ..default()
-            })
-        };
-        assert!(leak(0.0, 14.0) > 0.0);
-        assert!(leak(1.0, 14.0) > leak(0.2, 14.0));
-        assert!(leak(0.5, 8.0) > t.rate_hz(&at_temp(8.0)));
+        assert!((t.rate_hz(&leaking(0.0)) - 1.0 / t.leak_slow_interval_s).abs() < 1e-5);
+        assert!((last - 1.0 / t.leak_fast_interval_s).abs() < 1e-5);
+        assert_eq!(t.rate_hz(&leaking(f32::NAN)), t.rate_hz(&leaking(0.0)));
     }
 
     #[test]
     fn the_drip_clock_drops_irregularly_at_its_rate() {
         let seed = Seed(7);
         let secs = 600;
-        // Warm and dry: not one drop.
-        assert!(drops_over(secs, &at_temp(14.0), seed).is_empty());
-        // Cold: about the rate's worth; colder: more; a leak: more again.
+        // No leak: not one drop.
+        assert!(drops_over(secs, &HullFeel::default(), seed).is_empty());
+        // A leak: about the rate's worth; a worse one: more.
         let t = DripTuning::default();
         let count = |feel: &HullFeel| {
             let n = drops_over(secs, feel, seed).len() as f32;
@@ -1573,17 +1491,12 @@ mod tests {
             );
             n
         };
-        let cool = count(&at_temp(10.0));
-        let cold = count(&at_temp(5.0));
-        let leaking = count(&HullFeel {
-            leak: Some(0.3),
-            cabin_temp_c: Some(5.0),
-            ..default()
-        });
-        assert!(cool >= 10.0 && cold > 2.0 * cool && leaking > cold);
+        let trickle = count(&leaking(0.0));
+        let burst = count(&leaking(1.0));
+        assert!(trickle >= 10.0 && burst > 2.0 * trickle);
         // Irregular gaps, and each drop its own pitch and level, inside the
         // tuning's spread.
-        let drops = drops_over(secs, &at_temp(5.0), seed);
+        let drops = drops_over(secs, &leaking(0.3), seed);
         let gaps: Vec<u64> = drops.windows(2).map(|w| w[1].0 - w[0].0).collect();
         let (min, max) = (gaps.iter().min(), gaps.iter().max());
         assert!(
@@ -1599,40 +1512,39 @@ mod tests {
         // Deterministic per run seed; another seed drips differently.
         assert_eq!(
             format!("{drops:?}"),
-            format!("{:?}", drops_over(secs, &at_temp(5.0), seed))
+            format!("{:?}", drops_over(secs, &leaking(0.3), seed))
         );
         assert_ne!(
             format!("{drops:?}"),
-            format!("{:?}", drops_over(secs, &at_temp(5.0), Seed(8)))
+            format!("{:?}", drops_over(secs, &leaking(0.3), Seed(8)))
         );
     }
 
     #[test]
     fn the_drip_clock_waits_for_time_and_never_pours() {
         let t = DripTuning::default();
-        let cold = at_temp(0.0);
+        let leak = leaking(0.3);
         let mut state = DripState::default();
         // No sim tick (not in a dive) or a sim standing still: nothing.
-        assert!(advance_drips(&mut state, None, Seed(1), &cold, &t).is_empty());
+        assert!(advance_drips(&mut state, None, Seed(1), &leak, &t).is_empty());
         for _ in 0..1000 {
-            assert!(advance_drips(&mut state, Some(5), Seed(1), &cold, &t).is_empty());
+            assert!(advance_drips(&mut state, Some(5), Seed(1), &leak, &t).is_empty());
         }
         // A long jump (a hitch, a fast-forward) drops at most a couple.
-        let n = advance_drips(&mut state, Some(5 + 60 * 600), Seed(1), &cold, &t).len();
+        let n = advance_drips(&mut state, Some(5 + 60 * 600), Seed(1), &leak, &t).len();
         assert!((1..=MAX_DRIPS_PER_STEP).contains(&n), "{n}");
-        // The first drop of a cold spell comes after a gap, not at once.
+        // The first drop of a leak comes after a gap, not at once.
         let mut clock = DripClock::new(Seed(1), &t);
-        assert!(clock.advance(1.0 / 60.0, t.rate_hz(&cold), &t).is_empty());
+        assert!(clock.advance(1.0 / 60.0, t.rate_hz(&leak), &t).is_empty());
     }
 
     #[test]
     fn bad_drip_tunings_are_rejected() {
         let ok = FoleyTuning::default();
         assert_eq!(ok.validate(), Ok(()));
-        let bad: [fn(&mut DripTuning); 5] = [
-            |d| d.full_temp_c = d.start_temp_c + 1.0,
-            |d| d.fast_interval_s = 0.0,
-            |d| d.slow_interval_s = d.fast_interval_s / 2.0,
+        let bad: [fn(&mut DripTuning); 4] = [
+            |d| d.leak_fast_interval_s = 0.0,
+            |d| d.leak_slow_interval_s = d.leak_fast_interval_s / 2.0,
             |d| d.jitter = 1.0,
             |d| d.speed_jitter = f32::NAN,
         ];

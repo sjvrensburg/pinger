@@ -603,7 +603,6 @@ pub(crate) mod tests {
             throttle: 0.0,
             thrusters: false,
             scrubber: false,
-            heater: false,
             ..PilotCommand::default()
         }
     }

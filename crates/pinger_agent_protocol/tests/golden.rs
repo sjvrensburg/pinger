@@ -338,21 +338,18 @@ fn arb_pilot() -> impl Strategy<Value = PilotCommand> {
             Just(TrimSetting::Neutral),
             Just(TrimSetting::Negative)
         ],
-        any::<[bool; 4]>(),
+        any::<[bool; 3]>(),
         prop::collection::vec(arb_action(), 0..3),
     )
         .prop_map(
-            |(throttle, yaw, trim, [scrubber, heater, thrusters, silent_running], actions)| {
-                PilotCommand {
-                    throttle,
-                    yaw,
-                    trim,
-                    scrubber,
-                    heater,
-                    thrusters,
-                    silent_running,
-                    actions,
-                }
+            |(throttle, yaw, trim, [scrubber, thrusters, silent_running], actions)| PilotCommand {
+                throttle,
+                yaw,
+                trim,
+                scrubber,
+                thrusters,
+                silent_running,
+                actions,
             },
         )
 }

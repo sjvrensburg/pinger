@@ -309,7 +309,6 @@ fn validate_rejects_nonsense() {
 fn kind_codes_are_unique() {
     let mut kinds = vec![
         EmissionKind::Scrubber,
-        EmissionKind::HeaterTick,
         EmissionKind::Thrusters,
         EmissionKind::Cavitation,
         EmissionKind::Pump,

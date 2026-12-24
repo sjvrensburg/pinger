@@ -63,3 +63,7 @@ sentences, 0.5 s in whispered and urgent lines**, measured from the end of the s
 `out/moss-q327/from/`, the files of the commit before) and records the others. `render-q327-clips.sh` cuts the clips
 of six lines out of the shipped ones (`cut-clip.py`), renders the other 34 and bakes them all. Before the first
 `bake` of a changed line, copy the shipped `<id>.wav` and `<id>.png` to `from/`: the script cannot get them back.
+
+Q333 (the heater is gone, 2026-12-24): `render-q333.py` keeps the first and last sentence of the shipped `latcher`
+take and records "Thrusters and scrubber." between them, to `out/moss-q333/`; `render-q333-clips.sh` renders its clip
+and bakes take and clip.

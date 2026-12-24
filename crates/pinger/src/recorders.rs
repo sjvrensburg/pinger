@@ -59,7 +59,7 @@
 //! * a lever moved: `|throttle|` or `|yaw|` above `lever_deadzone`;
 //! * any action other than `Manipulator` (a ping, trim, blow, flood, decoy,
 //!   retrim): "input" means flying the sub, and the switches (scrubber,
-//!   heater, thrusters, silent running) and the trim lever are not input;
+//!   thrusters, silent running) and the trim lever are not input;
 //! * the recorder out of reach (the sub drifted), or the dive over.
 //!
 //! The same rule applies on the tick it would start, so a `Manipulator`
@@ -1291,7 +1291,6 @@ mod tests {
         s.arm_step(&press(), Some(at), false, 1, &t);
         let cmd = PilotCommand {
             scrubber: false,
-            heater: false,
             silent_running: true,
             trim: pinger_agent_protocol::TrimSetting::Positive,
             throttle: 0.01,

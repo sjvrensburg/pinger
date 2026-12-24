@@ -40,7 +40,6 @@ with the tools. `act` sets levers and fires actions; time passes only with `step
 | **Systems (on/off)** | | |
 | silent running (crawl speed only, quieter thrusters) | Q | `act {"pilot":{"silent_running":true}}` / `false` |
 | CO2 scrubber | Z | `act {"pilot":{"scrubber":false}}` / `true` |
-| heater | X | `act {"pilot":{"heater":false}}` / `true` |
 | thrusters | C | `act {"pilot":{"thrusters":false}}` / `true` |
 | **Work** | | |
 | manipulator arm: recover a recorder within 6 m (hold still 3 s) | E | action `{"type":"manipulator"}` with throttle and yaw at 0, then let 3 s pass. A throttle or yaw lever off 0 (one you left set counts too), any other action, or drifting out of reach cancels it. |

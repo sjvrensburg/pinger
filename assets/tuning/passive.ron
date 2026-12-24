@@ -10,7 +10,7 @@
     // Seconds per full turn of the beam.
     period_s: 10.0,
     // Range when the sub is quiet: at or below quiet_db. An idle sub with
-    // scrubber, heater and thrusters on is about 101.5 dB.
+    // scrubber and thrusters on is about 101.2 dB.
     full_range_m: 30.0,
     quiet_db: 102.0,
     // Range when deafened: at or above deaf_db. Linear in dB between:
