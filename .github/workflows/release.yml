@@ -112,6 +112,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packaging
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
@@ -120,5 +123,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "PINGER ${GITHUB_REF_NAME#v}" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "PINGER ${GITHUB_REF_NAME#v}" \
+            --notes-file packaging/release-notes.md \
             pinger-windows-x86_64.zip PINGER-x86_64.AppImage pinger-web-demo.zip SHA256SUMS

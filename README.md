@@ -15,13 +15,13 @@ to look through: you fly by the sonar, by what you hear, and by what the ship ab
   LLM pilots playtest it.
 
 **Status:** playable from the first briefing to the ending on Linux ([`docs/linux.md`](docs/linux.md)) and
-Windows ([`docs/windows.md`](docs/windows.md)). The browser version holds the first dive, runs in Chrome and Firefox, has touch
-controls for tablets and phones and is not published yet
+Windows ([`docs/windows.md`](docs/windows.md)). The browser version holds the first dive, runs in Chrome,
+Firefox and Safari on an iPad, has touch controls for tablets and phones and is not published yet
 ([`docs/web.md`](docs/web.md)).
 
 ## Play
-Released versions for Windows and Linux are on the [releases page](https://github.com/sjvrensburg/pinger/releases)
-([how they are made](docs/release.md)).
+**Download it for Windows or Linux from the [releases page](https://github.com/sjvrensburg/pinger/releases)**
+([how the releases are made](docs/release.md)).
 
 To build it yourself you need Rust (`rustup` picks the pinned version), [git-lfs](https://git-lfs.com) and, on Linux, a few
 development packages:

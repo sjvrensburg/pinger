@@ -9,8 +9,10 @@ from two of them, and publishes them as a [release](https://github.com/sjvrensbu
    push `main`. Wait until the `check` workflow is green.
 2. Tag that commit and push the tag. It must name the same version, else the workflow stops.
    ```bash
-   git tag v0.1.0 && git push origin v0.1.0
+   git tag v1.0.0 && git push origin v1.0.0
    ```
+
+The text of the release is `packaging/release-notes.md`.
 
 | File | What | Tried on GitHub |
 |---|---|---|
