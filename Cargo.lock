@@ -5341,7 +5341,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pinger"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "audioadapter-buffers",
  "bevy",
@@ -5381,7 +5381,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_acoustics"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "approx 0.7.0",
  "bytemuck",
@@ -5399,7 +5399,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_agent_protocol"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "proptest",
  "schemars",
@@ -5410,7 +5410,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_bots"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "pinger_agent_protocol",
  "serde",
@@ -5420,7 +5420,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "approx 0.7.0",
  "bytemuck",
@@ -5432,7 +5432,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_fauna"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "approx 0.7.0",
  "glam 0.33.12",
@@ -5447,7 +5447,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_playtest"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "pinger_agent_protocol",
@@ -5465,7 +5465,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_procgen"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glam 0.33.12",
  "image",
@@ -5489,7 +5489,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_trench"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "approx 0.7.0",
  "glam 0.33.12",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "pinger_vessel"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "approx 0.7.0",
  "glam 0.33.12",

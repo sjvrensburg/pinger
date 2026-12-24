@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/pinger"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.97.1" # Bevy 0.20 MSRV
 publish = false
