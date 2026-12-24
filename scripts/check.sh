@@ -32,6 +32,9 @@ else
   cargo test --workspace
 fi
 
+step "licences of the libraries (Q341)"
+scripts/third-party.sh --check
+
 if command -v typos >/dev/null 2>&1; then
   step "typos"
   typos

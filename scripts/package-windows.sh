@@ -48,7 +48,8 @@ x86_64-w64-mingw32-strip "$stage/pinger.exe"
 # The game reads assets/ next to the executable. maps/ holds test fixtures only.
 cp -r assets "$stage/assets"
 rm -rf "$stage/assets/maps"
-cp LICENSE "$stage/LICENSE.txt"
+scripts/copy-licences.sh "$stage"
+cp packaging/windows/RUNTIME-LICENSES.txt "$stage/licences/WINDOWS-RUNTIME.txt"
 version=$(cargo metadata --no-deps --format-version 1 \
   | sed -n 's/.*"name":"pinger","version":"\([^"]*\)".*/\1/p' | head -n 1)
 commit=$(git rev-parse --short HEAD)
@@ -64,7 +65,7 @@ Requirements: Windows 10 or 11, 64-bit; a GPU with Vulkan or Direct3D 12
 Settings are saved in %APPDATA%\\pinger (see the in-game settings menu).
 Command-line options: pinger.exe --help
 
-Third-party asset licences: assets\\LICENSES.md. The game itself: LICENSE.txt.
+Free to play, copy, change, share and sell: see LICENSE.txt.
 TXT
 (cd "$out" && rm -f "$name.zip" && zip -qr "$name.zip" "$name")
 echo "package-windows: $out/$name.zip ($(du -h "$out/$name.zip" | cut -f1))"

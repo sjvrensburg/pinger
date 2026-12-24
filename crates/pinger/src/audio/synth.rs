@@ -1,7 +1,7 @@
 //! Placeholder sounds (P5-09, P5-02, P5-05), synthesised in memory at
 //! startup: no audio files, so nothing to license beyond this source file
 //! (`assets/LICENSES.md` lists each sound as self-made, generated here,
-//! project-owned / CC0).
+//! CC0).
 //!
 //! Each [`Sound`] is a short mono buffer built from a few plain DSP
 //! blocks (sines, chirps, seeded noise, one-pole and biquad filters,

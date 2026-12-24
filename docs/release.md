@@ -3,6 +3,8 @@
 `.github/workflows/release.yml` builds the three packages on GitHub with the scripts used locally, starts the game
 from two of them, and publishes them as a [release](https://github.com/sjvrensburg/pinger/releases).
 
+0. If the dependencies changed since the last release, run `scripts/third-party.sh`; it writes the licences of the
+   libraries that go into every package (`licences/THIRD-PARTY.txt`).
 1. Set `version` in `Cargo.toml` (`[workspace.package]`), run `cargo check` so that `Cargo.lock` follows, commit and
    push `main`. Wait until the `check` workflow is green.
 2. Tag that commit and push the tag. It must name the same version, else the workflow stops.

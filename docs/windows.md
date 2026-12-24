@@ -44,9 +44,10 @@ What the build needs and does not need:
 pinger-windows-x86_64/
   pinger.exe
   README.txt        how to run, requirements, where settings live
-  LICENSE.txt       the game's licence (proprietary)
+  LICENSE.txt       what is under which licence (code MIT or Apache-2.0, the rest CC0)
+  licences/         the licence texts, THIRD-PARTY.txt (the Rust libraries), WINDOWS-RUNTIME.txt (MinGW-w64)
   assets/
-    LICENSES.md     third-party asset licences (VT323 OFL, generated sounds, ...)
+    LICENSES.md     where each asset came from, and its licence
     audio/          *.wav + foley.ron
     fonts/          VT323-Regular.ttf + VT323-OFL.txt
     settings/       audio.ron (defaults)

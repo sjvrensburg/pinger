@@ -70,7 +70,7 @@ cp -r assets "$dir/usr/bin/assets"
 rm -rf "$dir/usr/bin/assets/maps" # test fixtures
 cp packaging/linux/AppRun packaging/linux/pinger.desktop packaging/icon/pinger.png "$dir/"
 ln -s pinger.png "$dir/.DirIcon"
-cp LICENSE "$dir/LICENSE.txt"
+scripts/copy-licences.sh "$dir"
 cp packaging/linux/RUNTIME-LICENSES.txt "$dir/"
 
 package="$out/PINGER-x86_64.AppImage"

@@ -66,6 +66,13 @@ cargo run -- --headless cpu --seed 1 --ticks 600   # no GPU, no window
 - Playing it as an agent: [`docs/agent/README.md`](docs/agent/README.md)
 
 ## Licence
-© 2026 the PINGER authors. All rights reserved: see [`LICENSE`](LICENSE). The source is open to read, but it is not
-open source: you may not reuse or redistribute it. Third-party assets and generated audio
-are listed in [`assets/LICENSES.md`](assets/LICENSES.md).
+PINGER is free: play it, copy it, change it, share it, sell it.
+
+- **The code** (with the shaders) is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
+- **Everything else**, that is the sounds, voices, pictures, story, words, maps and documents, is in the public domain
+  under [CC0 1.0](LICENSE-CC0). Most of the sounds and pictures were made with generative models;
+  [`assets/LICENSES.md`](assets/LICENSES.md) says how each was made.
+- **Parts by others** keep their own terms: the font VT323 (OFL), IRCAM's LISTEN data for headphones, and the
+  [software libraries](packaging/THIRD-PARTY.txt).
+
+Unless you say otherwise, what you contribute comes under the same licences.

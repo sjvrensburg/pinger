@@ -9,6 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97.1" # Bevy 0.20 MSRV
 publish = false
+license = "MIT OR Apache-2.0" # the code; everything else is CC0 (README.md, Q341)
 
 [workspace.dependencies]
 # --- internal crates ---

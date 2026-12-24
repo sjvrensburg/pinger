@@ -40,7 +40,7 @@ art, layout, characters or look. All art is original.
   into `assets/audio/comms/` (git-lfs). The game never calls a TTS service at run time: it must work offline,
   replays and headless runs must not depend on a network, and an API key must not ship with the game.
 - **Licensing first.** Before any generated line is committed, check the provider's terms: commercial use
-  of the output in a proprietary game, any rights to the voices used, and attribution. Record them in
+  of the output in the game, any rights to the voices used, and attribution. Record them in
   `assets/LICENSES.md` in the same commit (AGENTS.md licensing rule). If the terms don't allow it, a local
   permissively licensed TTS model is the fallback.
 - Every line has subtitles, which are also what agents get.

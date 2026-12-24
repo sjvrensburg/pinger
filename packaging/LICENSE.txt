@@ -1,0 +1,16 @@
+PINGER is free: play it, copy it, change it, share it, sell it.
+
+The code      MIT or Apache License 2.0, whichever you prefer
+              (licences/MIT.txt, licences/APACHE-2.0.txt).
+Everything    The sounds, voices, pictures, story, words, maps and documents are given to the public
+else          domain with CC0 1.0 (licences/CC0-1.0.txt). No credit is needed.
+
+A few parts were made by others and keep their own terms:
+
+  The font VT323: SIL Open Font License 1.1 (assets/fonts/VT323-OFL.txt).
+  The IRCAM LISTEN headphone data inside the program: Copyright (c) 2002 IRCAM, open for any use,
+  with IRCAM asking for an acknowledgment (assets/LICENSES.md).
+  The software libraries inside the program: licences/THIRD-PARTY.txt.
+
+Where each sound and picture came from: assets/LICENSES.md.
+The source: https://github.com/sjvrensburg/pinger

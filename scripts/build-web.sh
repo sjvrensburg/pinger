@@ -47,7 +47,7 @@ done
 # maps/ holds test fixtures only.
 cp -r assets "$out/assets"
 rm -rf "$out/assets/maps" "$out/assets/README.md"
-cp LICENSE "$out/LICENSE.txt"
+scripts/copy-licences.sh "$out"
 python3 - "$out" <<'PY'
 # files.json: what the page fetches before the game starts, with sizes for the progress bar. The
 # version in every address keeps a browser from mixing files of two releases.

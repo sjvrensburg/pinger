@@ -57,10 +57,11 @@ scripts/watch-bot.sh 16           # demo: waypoint_pilot flies the test sector, 
   default, implement the default, and move on. Do not edit the GDD.
 - **Binary assets:** audio, image, font and source-art files under `assets/` go through git-lfs automatically
   (`.gitattributes`). Keep `assets/maps/` test fixtures small (under 256 KB, not in LFS).
-- **Licensing:** the code is proprietary (`LICENSE`). Third-party assets must be **CC0, public domain, CC-BY or OFL
-  only**. Never add CC-BY-SA, CC-BY-NC, GPL-licensed or "free for use"-without-a-licence assets. Every third-party
+- **Licensing:** the code is MIT or Apache-2.0, everything else CC0 (Q341, `README.md`). Third-party assets must be
+  **CC0, public domain, CC-BY or OFL only**. Never add CC-BY-SA, CC-BY-NC, GPL-licensed or "free for use"-without-a-licence assets. Every third-party
   file gets a row in `assets/LICENSES.md` **in the same commit**. Rust dependencies must be permissively licensed
-  (MIT, Apache-2.0, BSD, Zlib, ISC, CC0, Unicode). Ask before adding anything copyleft.
+  (MIT, Apache-2.0, BSD, Zlib, ISC, CC0, Unicode). Ask before adding anything copyleft. After a change of
+  dependencies run `scripts/third-party.sh`: it lists their licences in `packaging/THIRD-PARTY.txt`, and the gate checks it.
 - **The sound speed is a playtest dial** (ADR 0004): never cache values derived from `WaveTiming`, and express
   ranges in metres/cells and loudness in dB.
 

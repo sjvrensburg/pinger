@@ -1,0 +1,19 @@
+THE SOFTWARE LIBRARIES IN PINGER
+
+The Windows, Linux and browser versions contain these libraries, all unmodified. Not every version
+holds every one. The source of each is at https://crates.io/crates/<name>/<version>.
+The Rust standard library is part of the program too: Copyright (c) The Rust Project Contributors,
+MIT or Apache License 2.0 (https://github.com/rust-lang/rust).
+
+Made by scripts/third-party.sh; do not edit.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.authors}} ({{#each crate.authors}}{{#unless @first}}, {{/unless}}{{{this}}}{{/each}}){{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+{{/each}}

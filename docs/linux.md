@@ -15,7 +15,7 @@ Needs `podman` (or `docker`), `mksquashfs` and, the first time, the network.
   2.35. The container has no network, sees the sources read-only and uses the host's Rust toolchain and crates.
 - **What the player's system provides:** a Vulkan driver, `libasound`, `libwayland-client`, `libxkbcommon` and,
   on X11, the X libraries. Desktop systems have them.
-- **What is inside:** the game with `assets/` beside it, the icon, `pinger.desktop`, the game's licence, and in front
+- **What is inside:** the game with `assets/` beside it, the icon, `pinger.desktop`, the licences, and in front
   the [AppImage runtime](https://github.com/AppImage/type2-runtime) (release 20251108, checked by its SHA-256),
   a small program that mounts the rest. The runtime is MIT, with libfuse (LGPL 2.1) and others
   linked in; `RUNTIME-LICENSES.txt` in the package holds their texts. The game itself links none of it.

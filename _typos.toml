@@ -12,4 +12,4 @@ Ines = "Ines"
 
 [files]
 # *.snap: insta snapshots (hex hashes, e.g. "...69ba86...").
-extend-exclude = ["target", "assets/**/*.png", "assets/**/*.ogg", "assets/**/*.wav", "*.snap"]
+extend-exclude = ["target", "assets/**/*.png", "assets/**/*.ogg", "assets/**/*.wav", "*.snap", "packaging/THIRD-PARTY.txt"]
