@@ -74,7 +74,8 @@ In a virtual machine (Windows 11 Enterprise, build 26100) without a graphics car
 | A recording of a dive, played on the other system | diverges, both ways (after 2 s and 53 s): the C maths libraries round differently, see Q200 |
 | `--headless gpu --replay … --export-frames` | the frames look the same as on Linux (root mean square difference 0.4 %) |
 | Started from the desktop | title, menus, console, sonar, keys and recording work; 4 to 6 frames a second at 800×450 in software |
-WINDOW_LINE
+| The window | fits a screen with 200 % display scaling (before Q338 it was cut off); `F11` fills the screen and back; the icon shows in the title bar and the taskbar |
+| Sound | Windows' level meter shows the hull's hum, clear peaks at each ping, and silence after quitting |
 
 **Not tested:** a real graphics card, Windows 10, and frame rates (`pinger.exe --perf-log perf.csv` and a dive, then
 `scripts/perf-summary.py perf.csv --state Dive`, [perf.md](perf.md)).

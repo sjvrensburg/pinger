@@ -25,4 +25,6 @@ Needs `podman` (or `docker`), `mksquashfs` and, the first time, the network.
 ## Tested
 2026-12-24: `--headless cpu --seed 1 --ticks 600` prints the same checksum on Ubuntu 22.04, Debian 12, Fedora 42,
 Arch and the development machine (Fedora 44).
-GRAPHICS_LINE
+In a window (X11, software Vulkan) the console draws on Ubuntu 22.04, Debian 12 and Arch.
+On the development machine it also draws on the AMD graphics card (`--headless gpu`).
+**Not tested:** a Wayland window from the AppImage, and Nvidia and Intel graphics cards.
