@@ -1,5 +1,5 @@
 # The packages of the game (Q340, docs/release.md): a Windows ZIP, a Linux AppImage and the browser demo.
-# A tag `v1.2.3` builds them, tries them and makes a GitHub release. Started by hand it does the same
+# A tag `v1.2.3` builds them, tries them, makes a GitHub release and puts it on itch.io. Started by hand it does the same
 # without the release; the packages are then attached to the run.
 name: release
 
@@ -126,3 +126,11 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "PINGER ${GITHUB_REF_NAME#v}" \
             --notes-file packaging/release-notes.md \
             pinger-windows-x86_64.zip PINGER-x86_64.AppImage pinger-web-demo.zip SHA256SUMS
+
+  itch:
+    needs: release
+    uses: ./.github/workflows/itch.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}

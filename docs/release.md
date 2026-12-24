@@ -24,5 +24,13 @@ The text of the release is `packaging/release-notes.md`.
 To build the packages without a release, start the workflow by hand (`gh workflow run release.yml`) and fetch them
 with `gh run download`. The machines there have no graphics card, so try each package on a real one before a release.
 
-**itch.io** is not connected yet: its page comes first. `butler`, itch.io's uploader, can run in the same workflow
-with an API key kept as a repository secret.
+## itch.io (Q344)
+The page is <https://stefan11767.itch.io/pinger>, public since 2026-12-24. After a release, `release.yml` calls `.github/workflows/itch.yml`, which
+downloads the files of that release, compares them with `SHA256SUMS` and pushes them with `butler`, itch.io's
+uploader, to the channels `windows`, `linux` and `html`. To put any release there by hand:
+```bash
+gh workflow run itch.yml -f tag=v1.0.0
+```
+A channel whose files did not change is skipped. The API key is the repository secret `BUTLER_API_KEY`. The text,
+the pictures and the settings of the page (the `html` file is ticked "This file will be played in the browser", frame
+of 1280×720, landscape on phones) are edited on itch.io and no upload changes them.

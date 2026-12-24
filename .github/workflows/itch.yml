@@ -1,0 +1,65 @@
+# Puts the files of a GitHub release on the itch.io page (Q344, docs/release.md).
+# release.yml calls it after a release; by hand it takes the tag of any release. The files come from the
+# release itself, so itch.io gets the bytes that were tried and published.
+name: itch.io
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      BUTLER_API_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to put on itch.io, such as v1.0.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: itch
+
+env:
+  PAGE: stefan11767/pinger
+  BUTLER_VERSION: 15.32.0
+  BUTLER_SHA256: 5db7b053fc9b578b86ffaf3520a12b952eb95c9225171cc5720dfbc9fe4574b3
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: The files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --dir release
+          (cd release && sha256sum -c SHA256SUMS)
+          # Plain folders: butler sends only what changed, which a file inside a ZIP would hide from it.
+          mkdir -p windows linux html
+          unzip -q release/pinger-windows-x86_64.zip -d windows
+          unzip -q release/pinger-web-demo.zip -d html
+          install -m 755 release/PINGER-x86_64.AppImage linux/
+          test -f html/index.html
+      - name: butler
+        run: |
+          curl -fsSL -o butler.zip \
+            "https://github.com/itchio/butler/releases/download/v${BUTLER_VERSION}/butler-linux-amd64.zip"
+          printf '%s  %s\n' "$BUTLER_SHA256" butler.zip | sha256sum -c -
+          unzip -jq butler.zip -d butler-bin && chmod +x butler-bin/butler
+      - name: Push the channels
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          for channel in windows linux html; do
+            butler-bin/butler push "$channel" "$PAGE:$channel" --userversion "${TAG#v}" --if-changed
+          done
+          butler-bin/butler status "$PAGE"
