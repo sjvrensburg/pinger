@@ -1,0 +1,124 @@
+# The packages of the game (Q340, docs/release.md): a Windows ZIP, a Linux AppImage and the browser demo.
+# A tag `v1.2.3` builds them, tries them and makes a GitHub release. Started by hand it does the same
+# without the release; the packages are then attached to the run.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag names the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [[ "$GITHUB_REF_NAME" == "v$version" ]] || {
+            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            packages: binutils-mingw-w64-x86-64 gcc-mingw-w64-x86-64 zip
+            run: scripts/package-windows.sh
+            file: dist/pinger-windows-x86_64.zip
+          - name: linux
+            packages: squashfs-tools
+            run: scripts/package-linux.sh
+            file: dist/PINGER-x86_64.AppImage
+          - name: web
+            packages: zip
+            run: >-
+              cargo install --locked wasm-bindgen-cli --version
+              "$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')" &&
+              scripts/build-web.sh && (cd dist/web && zip -qr ../pinger-web-demo.zip .)
+            file: dist/pinger-web-demo.zip
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      # As in check.yml: the cache keeps sounds and pictures out of the LFS download quota.
+      - run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-files
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-files') }}
+          restore-keys: lfs-
+      - run: git lfs pull && rm .lfs-files
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+          compression-level: 0
+
+  try-windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - run: |
+          Expand-Archive pinger-windows-x86_64.zip .
+          cmd /c "pinger-windows-x86_64\pinger.exe --headless cpu --seed 1 --ticks 600 2>&1" | Tee-Object log.txt
+          if (-not (Select-String -Quiet "checksum=" log.txt)) { throw "the game did not run" }
+
+  try-linux:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2 libwayland-client0
+          chmod +x PINGER-x86_64.AppImage
+          ./PINGER-x86_64.AppImage --appimage-extract-and-run --headless cpu --seed 1 --ticks 600 | tee log.txt
+          grep -q checksum= log.txt
+
+  release:
+    needs: [try-windows, try-linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: sha256sum pinger-windows-x86_64.zip PINGER-x86_64.AppImage pinger-web-demo.zip > SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "PINGER ${GITHUB_REF_NAME#v}" --generate-notes \
+            pinger-windows-x86_64.zip PINGER-x86_64.AppImage pinger-web-demo.zip SHA256SUMS

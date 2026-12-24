@@ -20,7 +20,10 @@ controls for tablets and phones and is not published yet
 ([`docs/web.md`](docs/web.md)).
 
 ## Play
-You need Rust (`rustup` picks the pinned version), [git-lfs](https://git-lfs.com) and, on Linux, a few
+Released versions for Windows and Linux are on the [releases page](https://github.com/sjvrensburg/pinger/releases)
+([how they are made](docs/release.md)).
+
+To build it yourself you need Rust (`rustup` picks the pinned version), [git-lfs](https://git-lfs.com) and, on Linux, a few
 development packages:
 
 ```bash
@@ -63,5 +66,6 @@ cargo run -- --headless cpu --seed 1 --ticks 600   # no GPU, no window
 - Playing it as an agent: [`docs/agent/README.md`](docs/agent/README.md)
 
 ## Licence
-© 2026 the PINGER authors. All rights reserved: see [`LICENSE`](LICENSE). Third-party assets and generated audio
+© 2026 the PINGER authors. All rights reserved: see [`LICENSE`](LICENSE). The source is open to read, but it is not
+open source: you may not reuse or redistribute it. Third-party assets and generated audio
 are listed in [`assets/LICENSES.md`](assets/LICENSES.md).

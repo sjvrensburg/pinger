@@ -45,7 +45,7 @@ Safari's engine also lets sound start only just after a tap. `boot.js` therefore
 
 ## itch.io
 The lead means to publish there (2026-12-24); nothing is uploaded yet. Upload `dist/web` as a ZIP with `index.html`
-at its top, and tick "This file will be played in the browser". itch.io allows
+at its top (a release has it as `pinger-web-demo.zip`, [release.md](release.md)), and tick "This file will be played in the browser". itch.io allows
 ([its page](https://itch.io/docs/creators/html5)) 1,000 files, 500 MB unpacked and 200 MB for one file; the game has
 191 files, 145 MB and at most 61 MB. It shows the game in a frame of another site, from a subfolder, over https:
 `node scripts/web-smoke.mjs embedded` plays it that way.
