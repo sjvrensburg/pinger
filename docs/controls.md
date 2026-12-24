@@ -21,13 +21,14 @@ select the highlighted one; agents select by id.
 | Back | `Esc` (or `Backspace`) | `UiCommand::Back` |
 | Select an item with the mouse or a finger (Q332) | click or tap its row | as `Enter` |
 | Step a number with the mouse or a finger | the row's left half: down; its right half: up | `UiCommand::SetSetting { key, value }` |
-| Wave/phosphor sandbox (developer scene, title only) | `F5` | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
+| Full screen on or off (Q338, any screen) | `F11` | `UiCommand::SetSetting { key: "video.fullscreen" }`, flipped |
+| Wave/phosphor sandbox (developer scene, title only, not in the menu) | `F5` | `UiCommand::Select { id: "sandbox" }` (also `--sandbox`) |
 
 `UiCommand::Advance` selects a screen's first item. The items:
 
 | Screen | Items (first = `Advance`) | `Back` |
 |---|---|---|
-| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `sandbox`, `exit_to_desktop` (closes the game) | nothing |
+| Title | `new_dive` (the briefing), `dive` (quick dive: straight into the dive, no briefing; also `--dive`), `settings`, `credits`, `exit_to_desktop` (closes the game) | nothing |
 | Briefing | `start_dive` (begin the descent), `back`; LEFT/RIGHT (held) turn the map of the sector (Q324) | the title |
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
@@ -67,11 +68,13 @@ data directory (Linux `~/.local/share/pinger/`, macOS
 `~/Library/Application Support/pinger/`, Windows `%APPDATA%\pinger\`);
 `--campaign-save FILE` uses another file. A dive in progress is never saved.
 SINGLE DIVE is one dive outside the campaign (the test sector by default).
+`--demo` (what the browser page starts, Q338) has only the first sector, which can be dived again after a loss.
 
 | Key | Values | Default | What |
 |---|---|---|---|
 | `access.bearing_ring` | on / off | off | the accessibility bearing ring (also `H` in a dive) |
 | `audio.master`, `audio.hull`, `audio.hydrophone` | −60 … +6 dB, steps of 3 | 0 dB | bus volumes (−60 = mute) |
+| `video.fullscreen` | on / off | off | the game fills the screen (also `F11`, anywhere; not in a browser, whose page has its own) |
 | `video.crt_effects` | 0 … 1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise, down from the shipped look |
 | `video.flicker` | 0 … 1 | 1 | the CRT's brightness flicker (at most 3 %), down to none |
 | `video.static` | 0 … 1 | 1 | the static of thermocline crossings and of the death sequence |

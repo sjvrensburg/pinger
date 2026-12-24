@@ -95,7 +95,7 @@ use crate::perception::screen::edits_settings;
 use crate::perception::{BriefingMap, BriefingMapTuning, HudState, MenuCursor, screen_model};
 use crate::runtime::RuntimeMode;
 use crate::settings::bindings::{BIND_PREFIX, key_name};
-use crate::settings::{BEARING_RING_KEY, KeyBindings, Settings};
+use crate::settings::{BEARING_RING_KEY, FULLSCREEN_KEY, KeyBindings, Settings};
 use crate::state::AppState;
 use crate::touch::{TouchControls, steer};
 use crate::tuning::Tuned;
@@ -432,6 +432,10 @@ impl Plugin for HumanInputPlugin {
                 toggle_setting(&mut pending, &settings, BEARING_RING_KEY);
             },
         );
+        // In every state, so not in one of the contexts. The browser keeps `F11` for itself.
+        if !cfg!(target_arch = "wasm32") {
+            app.add_systems(Update, toggle_fullscreen);
+        }
 
         #[cfg(feature = "dev")]
         app.add_systems(
@@ -439,6 +443,20 @@ impl Plugin for HumanInputPlugin {
             egui_blocks_keyboard.before(EnhancedInputSystems::Update),
         );
     }
+}
+
+/// `F11` (reserved: no action can be bound to it) flips the full-screen setting (Q338).
+fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Res<Settings>,
+    mut pending: ResMut<PendingCommands>,
+    mut was_down: Local<bool>,
+) {
+    let down = keys.pressed(KeyCode::F11);
+    if down && !std::mem::replace(&mut *was_down, down) {
+        toggle_setting(&mut pending, &settings, FULLSCREEN_KEY);
+    }
+    *was_down = down;
 }
 
 /// While an egui panel has keyboard focus (dev builds), keys do not fly the sub.

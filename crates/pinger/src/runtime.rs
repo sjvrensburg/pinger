@@ -28,6 +28,7 @@ use pinger_agent_protocol::PingRec;
 
 use crate::cli::LaunchOptions;
 use crate::determinism::{WorldChecksum, install_replay, recording};
+use crate::flow::FlowTuning;
 use crate::sim::SimTick;
 use crate::trench::{SectorChoice, SectorLoadMode};
 use crate::tuning::{Tunable, Tuned, TuningDir, pin_tunable_text};
@@ -123,7 +124,10 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     match mode {
         RuntimeMode::Windowed => {
             app.insert_resource(ClearColor(Color::BLACK))
-                .add_plugins(windowed_plugins(opts.screen_size));
+                .add_plugins(windowed_plugins(opts.screen_size))
+                .add_plugins(crate::window::GameWindowPlugin {
+                    fixed_size: opts.screen_size.is_some(),
+                });
         }
         RuntimeMode::HeadlessCpu => {
             app.add_plugins((MinimalPlugins, StatesPlugin));
@@ -175,6 +179,11 @@ pub fn build_app(opts: &LaunchOptions) -> App {
     {
         error!("--sector: {err}");
     }
+    if opts.demo
+        && let Err(err) = pin_demo(app.world_mut())
+    {
+        error!("--demo: {err}");
+    }
     if mode.renders() {
         app.add_plugins(PingerPresentationPlugin);
     }
@@ -225,6 +234,20 @@ pub fn sector_load_mode(opts: &LaunchOptions) -> SectorLoadMode {
     }
 }
 
+/// Pin `flow.ron` to the browser edition for this run (`--demo`, Q338): the
+/// campaign's first dive only, and it can be tried again.
+pub fn pin_demo(world: &mut World) -> Result<(), String> {
+    let mut flow = world
+        .get_resource::<Tuned<FlowTuning>>()
+        .map(|t| t.0)
+        .unwrap_or_default();
+    flow.demo_sectors = 1;
+    flow.loss_ends_campaign = false;
+    let text = ron::ser::to_string_pretty(&flow, ron::ser::PrettyConfig::default())
+        .map_err(|e| e.to_string())?;
+    pin_tunable_text(world, FlowTuning::NAME, &text)
+}
+
 /// Pin `dive.ron`'s `sector` to `sector` for this run (`--sector`): the
 /// tunable's text in force (recorded and hashed) says it, so a recording
 /// replays the same sector.
@@ -251,6 +274,7 @@ fn windowed_plugins(screen_size: Option<UVec2>) -> impl PluginGroup {
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: "PINGER".into(),
+                name: Some(crate::window::APP_ID.into()),
                 // In a browser (Q329): the page's canvas, at the page's size.
                 canvas: Some("#game".into()),
                 fit_canvas_to_parent: true,

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the game from inside the AppImage. The assets lie beside the executable.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/usr/bin/pinger" "$@"

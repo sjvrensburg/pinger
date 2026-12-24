@@ -35,7 +35,7 @@ if [[ -n "$pointers" ]]; then
   exit 1
 fi
 
-cargo build --release --target "$target" -p pinger --bin pinger
+PINGER_GIT_SHA=$(git rev-parse --short HEAD) cargo build --release --target "$target" -p pinger --bin pinger
 target_dir="${CARGO_TARGET_DIR:-target}"
 exe="$target_dir/$target/release/pinger.exe"
 
@@ -55,7 +55,7 @@ commit=$(git rev-parse --short HEAD)
 cat > "$stage/README.txt" <<TXT
 PINGER ${version} (${commit}), Windows x86_64 build
 
-Run pinger.exe. Keep the assets folder next to it: the game reads its shaders,
+Run pinger.exe (F11: full screen). Keep the assets folder next to it: the game reads its shaders,
 tunables, text, sounds and font from there. Headphones recommended.
 
 Requirements: Windows 10 or 11, 64-bit; a GPU with Vulkan or Direct3D 12

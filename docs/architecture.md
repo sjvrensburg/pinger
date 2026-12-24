@@ -54,6 +54,7 @@ recorders stay above (P4-12, Q160).
 |---|---|---|
 | `state` (`PingerCorePlugin`) | 0 | `AppState`, headless-safe rules |
 | `runtime`, `cli` | P0-08 | `RuntimeMode` (windowed / headless-cpu / headless-gpu), `build_app(&LaunchOptions)`, `HeadlessRunner`. Add window/render plugins only when `RuntimeMode::renders()` |
+| `window` | Q338 | the desktop window: a first size that fits the screen, full screen (setting `video.fullscreen`, `F11`), the icon. Presentation only |
 | `files`, `web` | Q329 | `files`: every synchronous file read and the player's saves, from disk or (in a browser) from what the page fetched and `localStorage`; use it instead of `std::fs`. `web` (`wasm32` only): what the page hands the game, and the sector worker. See [`web.md`](web.md) |
 | `sim` | P0-07 | `SimTick` and the 60 Hz fixed clock |
 | `determinism` | P0-10 | `WorldChecksum` every 60 ticks in `FixedLast`; **plugins owning gameplay state add a `DeterminismSystems::Contribute` system** (`StateHash::add`); `.pingrec` record/replay verify |

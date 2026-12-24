@@ -804,18 +804,18 @@ mod tests {
             settings: settings.clone(),
             ..default()
         };
-        let rows = setting_lines(&s, 2);
+        let rows = setting_lines(&s, 3);
         assert_eq!(rows.len(), settings.len());
         assert!(
-            rows[1].1 && rows[1].0.starts_with("> MASTER VOLUME"),
+            rows[2].1 && rows[2].0.starts_with("> MASTER VOLUME"),
             "{rows:?}"
         );
-        assert!(rows[1].0.ends_with("+0 DB"), "{rows:?}");
+        assert!(rows[2].0.ends_with("+0 DB"), "{rows:?}");
         assert!(rows[0].0.ends_with("OFF"));
-        assert!(rows[4].0.ends_with("100 %"), "{rows:?}");
+        assert!(rows[5].0.ends_with("100 %"), "{rows:?}");
         let mute = UiSetting {
             value: SettingValue::Number(-60.0),
-            ..settings[1].clone()
+            ..settings[2].clone()
         };
         assert_eq!(setting_value_text(&mute), "MUTE");
         let keys = KeyBindings::default().describe();

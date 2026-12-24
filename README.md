@@ -14,8 +14,8 @@ to look through: you fly by the sonar, by what you hear, and by what the ship ab
 - **Agents can play it.** The whole game runs without a screen and is driven by commands, so scripted and
   LLM pilots playtest it.
 
-**Status:** playable from the first briefing to the ending on Linux. The Windows build is made but not yet tested
-on a Windows machine ([`docs/windows.md`](docs/windows.md)). The browser version runs in Chrome and Firefox, has touch
+**Status:** playable from the first briefing to the ending on Linux ([`docs/linux.md`](docs/linux.md)) and
+Windows ([`docs/windows.md`](docs/windows.md)). The browser version holds the first dive, runs in Chrome and Firefox, has touch
 controls for tablets and phones and is not published yet
 ([`docs/web.md`](docs/web.md)).
 

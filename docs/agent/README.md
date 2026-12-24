@@ -378,7 +378,7 @@ Screen changes raise `screen_changed` events.
 
 | Screen | Items | Next |
 |---|---|---|
-| `title` | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive: no briefing, what older agents and the bots send), `settings`, `credits`, `sandbox`, `exit_to_desktop` (ends the game and with it the session) | `briefing`, `dive`, the menus, `sandbox` |
+| `title` | `continue_campaign` (only with a campaign in progress), `new_campaign`, `new_dive` (a single dive), `dive` (quick dive: no briefing, what older agents and the bots send), `settings`, `credits`, `exit_to_desktop` (ends the game and with it the session); with `--demo` (Q338) neither `new_dive` nor `dive`. The sandbox is not listed, but `select` `sandbox` opens it | `briefing`, `dive`, the menus, `sandbox` |
 | `briefing` | `start_dive`, `back` | `dive`, `title` |
 | `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |

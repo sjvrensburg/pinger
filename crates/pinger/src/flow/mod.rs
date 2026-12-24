@@ -120,6 +120,10 @@ pub struct FlowTuning {
     /// without this field are a recording from before it, and mean `false`.
     #[serde(default = "before_q326")]
     pub loss_ends_campaign: bool,
+    /// The browser edition (Q338, `--demo`): only this many of the campaign's
+    /// sectors can be dived, then its debrief points to the full game. 0: the
+    /// whole campaign.
+    pub demo_sectors: u32,
     /// The CRT side of the death sequence.
     pub death_look: DeathLook,
 }
@@ -138,6 +142,7 @@ impl Default for FlowTuning {
             recorders_contract: 3,
             campaign_sectors: 3,
             loss_ends_campaign: true,
+            demo_sectors: 0,
             death_look: DeathLook::default(),
         }
     }
@@ -170,6 +175,20 @@ impl Default for DeathLook {
 }
 
 impl FlowTuning {
+    /// This game holds only the campaign's first sectors (Q338).
+    pub fn demo(&self) -> bool {
+        self.demo_sectors > 0
+    }
+
+    /// The sectors that can be dived: the campaign's, or the demo's.
+    pub fn open_sectors(&self) -> u32 {
+        if self.demo() {
+            self.demo_sectors.min(self.campaign_sectors)
+        } else {
+            self.campaign_sectors
+        }
+    }
+
     /// Reject values the flow cannot run with.
     pub fn validate(&self) -> Result<(), String> {
         for (name, v) in [
@@ -481,7 +500,7 @@ fn title_rules(
     mut next: ResMut<NextState<AppState>>,
 ) {
     let cmds = ui(&cmds);
-    let continuable = campaign.continuable(flow.campaign_sectors);
+    let continuable = campaign.continuable(flow.open_sectors());
     if continuable && chose(cmds, CONTINUE_CAMPAIGN_ID, true) {
         campaign.active = true;
         next.set(AppState::Briefing);
@@ -579,8 +598,10 @@ fn dive_rules(
         next.set(AppState::Debrief);
     } else if chose(ui(&cmds), menu::QUIT_ID, false) {
         info!("tick {}: quit to the title", tick.0);
-        if flow.loss_ends_campaign && campaign.diving().is_some() {
+        if flow.loss_ends_campaign {
             campaign.give_up();
+        } else {
+            campaign.dive_again();
         }
         next.set(AppState::Title);
     } else if let Some(req) = extraction.as_deref() {
@@ -638,7 +659,7 @@ fn debrief_rules(
         next.set(AppState::Briefing);
         return;
     }
-    let goes_on = in_campaign && campaign.continuable(flow.campaign_sectors);
+    let goes_on = in_campaign && campaign.continuable(flow.open_sectors());
     if (goes_on || !in_campaign) && chose(cmds, NEW_DIVE_ID, goes_on) {
         next.set(AppState::Briefing);
     } else if chose(cmds, TITLE_ID, true) || went_back(cmds, TITLE_ID) {

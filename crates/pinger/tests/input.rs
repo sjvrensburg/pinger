@@ -353,11 +353,11 @@ fn esc_pauses_and_the_menu_keys_drive_the_menus() {
     tap(&mut app, KeyCode::ArrowDown);
     tap(&mut app, KeyCode::Enter);
     assert_eq!(top(&app), Some(Menu::Settings));
-    // Rows: 4 items, then the settings: bearing ring, master volume, ...
+    // Rows: 4 items, then the settings: bearing ring, full screen, master volume, ...
     tap_n(&mut app, KeyCode::ArrowDown, 4);
     tap(&mut app, KeyCode::Enter);
     assert!(app.world().resource::<Settings>().bearing_ring, "toggled");
-    tap(&mut app, KeyCode::ArrowDown);
+    tap_n(&mut app, KeyCode::ArrowDown, 2);
     tap(&mut app, KeyCode::ArrowLeft);
     tap(&mut app, KeyCode::ArrowLeft);
     assert_eq!(app.world().resource::<Settings>().audio.master_db, -6.0);
@@ -454,4 +454,28 @@ fn left_and_right_turn_the_briefings_map() {
     let left = hold(&mut app, KeyCode::KeyA);
     assert!(left < right || left > 3.0, "{left}, back from {right}");
     assert!(queued_ui(&app).is_empty());
+}
+
+/// Q338: `F11` asks for the other full-screen setting on any screen, through
+/// the command stream like every setting; no dive action can take the key.
+#[test]
+fn f11_flips_full_screen_on_every_screen() {
+    use pinger::settings::{FULLSCREEN_KEY, KeyBindings};
+    use pinger_agent_protocol::SettingValue;
+    let mut app = app();
+    for state in [AppState::Title, AppState::Briefing, AppState::Dive] {
+        go(&mut app, state);
+        app.update();
+        assert_eq!(
+            tap_ui(&mut app, KeyCode::F11),
+            [UiCommand::SetSetting {
+                key: FULLSCREEN_KEY.into(),
+                value: SettingValue::Bool(true),
+            }],
+            "{state:?}"
+        );
+    }
+    let f11 = SettingValue::Text("F11".into());
+    let mut keys = KeyBindings::default();
+    assert!(keys.apply("bind.ping_tick", &f11).is_err());
 }

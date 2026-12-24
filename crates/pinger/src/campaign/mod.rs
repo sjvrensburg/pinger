@@ -24,6 +24,9 @@
 //!   (Before Q326 a lost sub, an abandoned dive or a partial haul left the
 //!   contract standing: the next dive was the same sector and map, Q249.)
 //! * After `flow.ron` `campaign_sectors` sectors the campaign is complete.
+//! * **The browser edition** (Q338, `--demo`: `flow.ron` `demo_sectors` 1 and
+//!   no `loss_ends_campaign`) stops after the first sector, and until that one
+//!   is cleared it can be dived again, bottle and all.
 //! * Leaving for the title keeps the campaign; `continue_campaign` resumes it.
 //!
 //! # Determinism and saves
@@ -115,6 +118,14 @@ impl Campaign {
         }
     }
 
+    /// A sector that is dived again after a loss is dived as it was the first
+    /// time: with its bottle of air (Q338, the browser edition).
+    pub fn dive_again(&mut self) {
+        if let Some(run) = self.run.as_mut().filter(|_| self.active) {
+            run.bottle_used = false;
+        }
+    }
+
     /// Where it stands, for the screens and observations; `None` without a
     /// campaign.
     pub fn status(&self, sectors: u32) -> Option<CampaignStatus> {
@@ -163,8 +174,12 @@ impl Campaign {
         if report.success {
             run.sector = run.sector.saturating_add(1);
         }
-        if loss_ends && report.outcome != DiveOutcome::Extracted {
-            run.over = true;
+        if report.outcome != DiveOutcome::Extracted {
+            if loss_ends {
+                run.over = true;
+            } else {
+                self.dive_again();
+            }
         }
     }
 

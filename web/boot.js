@@ -4,6 +4,7 @@
 //
 //   ?build=webgpu|webgl2   use that build
 //   ?touch=1|0             start with the touch controls, or without (they also come with the first touch)
+//   ?full=1                the whole game, not only the first dive
 //   ?a=--sector&a=test     launch options, one `a` for each argument
 
 const version = new URL(import.meta.url).searchParams.get('v') ?? '';
@@ -149,7 +150,8 @@ async function main() {
   globalThis.pingerFiles = new Map();
   // On a phone or a tablet the pointer is a finger (Q332).
   const touch = query.has('touch') ? query.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches;
-  globalThis.pingerArgs = [...query.getAll('a'), ...(touch ? ['--touch'] : [])];
+  // The browser gets the first dive; the whole game is the download (Q338).
+  globalThis.pingerArgs = [...(query.has('full') ? [] : ['--demo']), ...query.getAll('a'), ...(touch ? ['--touch'] : [])];
   keepSoundOn(); // before the program loads: it takes hold of AudioContext then
   const program = versioned(`${build}/pinger.js`);
   const [module, game] = await Promise.all([

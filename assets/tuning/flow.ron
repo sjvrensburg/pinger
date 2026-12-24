@@ -20,6 +20,10 @@
     // Q326: a lost sub, or a dive given up, ends the campaign. The next is a new one,
     // with new maps. (false: the sector is dived again.)
     loss_ends_campaign: true,
+    // The browser edition (Q338): only this many of the sectors can be dived, then the
+    // debrief points to the full game. 0: the whole campaign. `--demo` sets 1, and
+    // loss_ends_campaign to false.
+    demo_sectors: 0,
     // How the CRT dies (flicker is never raised: photosensitivity, review B6).
     death_look: (
         // Hull breach, Listener: static rises to this noise intensity as the picture goes.

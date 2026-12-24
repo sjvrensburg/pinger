@@ -58,6 +58,8 @@ usage: pinger [options]
   --export-to-s S         last exported game second (default: the end of the replay)
   --sandbox               start in the wave/phosphor sandbox (phase 1; also F5 on the title)
   --dive                  start a dive (also Enter on the title)
+  --demo                  the browser edition: only the campaign's first dive, which can be
+                          tried again, and an end that points to the full game
   --sector test|generated[:N]  the dive's sector (dive.ron `sector`, pinned for the run):
                           the hand-built test sector (default), or sector N (default 0) of
                           the campaign derived from --seed, generated from procgen.ron
@@ -183,6 +185,8 @@ pub struct LaunchOptions {
     pub sandbox: bool,
     /// Start a dive (P2-08).
     pub dive: bool,
+    /// `--demo`: the browser edition, the campaign's first dive only (Q338).
+    pub demo: bool,
     /// `--sector`: the dive's sector, pinned into `dive.ron` for the run
     /// (`None`: `dive.ron` decides).
     pub sector: Option<SectorChoice>,
@@ -371,6 +375,7 @@ impl LaunchOptions {
                 }
                 "--sandbox" => opts.sandbox = true,
                 "--dive" => opts.dive = true,
+                "--demo" => opts.demo = true,
                 "--sector" => {
                     let v = value("--sector")?;
                     opts.sector = Some(parse_sector(&v).ok_or_else(|| {

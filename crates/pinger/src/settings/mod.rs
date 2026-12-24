@@ -17,6 +17,7 @@
 //! | [`MASTER_VOLUME_KEY`] (`audio.master`) | dB −60…+6 | 0 | the master bus (−60 mutes; [`crate::audio::settings`], Q89) |
 //! | [`HULL_VOLUME_KEY`] (`audio.hull`) | dB −60…+6 | 0 | the hull bus |
 //! | [`HYDROPHONE_VOLUME_KEY`] (`audio.hydrophone`) | dB −60…+6 | 0 | the hydrophone bus |
+//! | [`FULLSCREEN_KEY`] (`video.fullscreen`) | bool | off | the window fills the screen ([`crate::window`], Q338); a browser has its own |
 //! | [`CRT_EFFECTS_KEY`] (`video.crt_effects`) | number 0–1 | 1 | the CRT's curvature, scanlines, vignette, glow and noise floor, scaled down from the shipped look |
 //! | [`FLICKER_KEY`] (`video.flicker`) | number 0–1 | 1 | the CRT's brightness flicker, scaled down from the shipped 3 % (photosensitivity, review B6) |
 //! | [`STATIC_KEY`] (`video.static`) | number 0–1 | 1 | the CRT static bursts of a thermocline crossing ([`crate::crt::static_burst`], P5-04) and of the death sequence |
@@ -58,6 +59,8 @@ pub const MASTER_VOLUME_KEY: &str = "audio.master";
 pub const HULL_VOLUME_KEY: &str = "audio.hull";
 /// The key of the hydrophone bus volume, dB.
 pub const HYDROPHONE_VOLUME_KEY: &str = "audio.hydrophone";
+/// The key of the full-screen switch (Q338).
+pub const FULLSCREEN_KEY: &str = "video.fullscreen";
 /// The key of the CRT effects strength (P6-04).
 pub const CRT_EFFECTS_KEY: &str = "video.crt_effects";
 /// The key of the CRT flicker strength (P6-04, review B6).
@@ -76,6 +79,8 @@ pub struct Settings {
     pub audio: AudioSettings,
     /// The accessibility bearing ring ([`BEARING_RING_KEY`]); off by default.
     pub bearing_ring: bool,
+    /// The window fills the screen ([`FULLSCREEN_KEY`]); off by default.
+    pub fullscreen: bool,
     /// Strength of the CRT effects, `[0, 1]` ([`CRT_EFFECTS_KEY`]); 1 (the
     /// shipped look) by default.
     pub crt_effects: f32,
@@ -91,6 +96,7 @@ impl Default for Settings {
         Self {
             audio: AudioSettings::default(),
             bearing_ring: false,
+            fullscreen: false,
             crt_effects: 1.0,
             flicker: 1.0,
             crt_static: 1.0,
@@ -108,6 +114,7 @@ impl Settings {
         }
         let slot = match key {
             BEARING_RING_KEY => return set_bool(&mut self.bearing_ring, value),
+            FULLSCREEN_KEY => return set_bool(&mut self.fullscreen, value),
             CRT_EFFECTS_KEY => &mut self.crt_effects,
             FLICKER_KEY => &mut self.flicker,
             STATIC_KEY => &mut self.crt_static,
@@ -151,8 +158,12 @@ impl Settings {
                 step: VOLUME_STEP_DB,
             },
         };
-        vec![
-            toggle(BEARING_RING_KEY, "BEARING RING", self.bearing_ring),
+        let mut all = vec![toggle(BEARING_RING_KEY, "BEARING RING", self.bearing_ring)];
+        // The page around a browser game has its own switch.
+        if !cfg!(target_arch = "wasm32") {
+            all.push(toggle(FULLSCREEN_KEY, "FULL SCREEN", self.fullscreen));
+        }
+        all.extend([
             volume(MASTER_VOLUME_KEY, "MASTER VOLUME", self.audio.master_db),
             volume(HULL_VOLUME_KEY, "HULL VOLUME", self.audio.hull_db),
             volume(
@@ -163,13 +174,15 @@ impl Settings {
             unit(CRT_EFFECTS_KEY, "CRT EFFECTS", self.crt_effects),
             unit(FLICKER_KEY, "CRT FLICKER", self.flicker),
             unit(STATIC_KEY, "CRT STATIC", self.crt_static),
-        ]
+        ]);
+        all
     }
 
     /// The value of on/off setting `key`, if it is one.
     pub fn get_bool(&self, key: &str) -> Option<bool> {
         match key {
             BEARING_RING_KEY => Some(self.bearing_ring),
+            FULLSCREEN_KEY => Some(self.fullscreen),
             _ => None,
         }
     }
@@ -394,6 +407,7 @@ mod tests {
             keys,
             [
                 BEARING_RING_KEY,
+                FULLSCREEN_KEY,
                 MASTER_VOLUME_KEY,
                 HULL_VOLUME_KEY,
                 HYDROPHONE_VOLUME_KEY,

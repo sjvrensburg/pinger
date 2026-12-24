@@ -145,7 +145,6 @@ fn a_campaign_advances_a_sector_for_each_fulfilled_contract() {
             "dive",
             "settings",
             "credits",
-            "sandbox",
             "exit_to_desktop"
         ]
     );
@@ -484,6 +483,77 @@ fn the_bottle_is_one_for_the_whole_campaign() {
 }
 
 /// The ids of what Moss has said this dive.
+/// Q338, the browser edition (`--demo`): the first dive only. It can be tried
+/// again, in the same cave and with its bottle; cleared, it points to the full
+/// game and leaves nothing to continue.
+#[test]
+fn the_demo_is_the_first_dive_until_it_is_cleared() {
+    let mut app = app(LaunchOptions {
+        seed: SEED,
+        demo: true,
+        ..Default::default()
+    });
+    let title = to_title(&mut app);
+    assert_eq!(
+        ids(&title),
+        ["new_campaign", "settings", "credits", "exit_to_desktop"]
+    );
+    go(&mut app, select("new_campaign"), AppState::Briefing);
+    go(&mut app, select("start_dive"), AppState::Dive);
+    let first = sector(&app);
+    app.world_mut().resource_mut::<Campaign>().use_bottle();
+
+    // Given up: the same dive again, as it was.
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(select("abandon_dive"));
+    run_until(
+        &mut app,
+        |w| *w.resource::<State<AppState>>().get() == AppState::Debrief,
+        5,
+    )
+    .expect("debrief");
+    let debrief = obs(&app);
+    assert_eq!(ids(&debrief), ["new_dive", "title"]);
+    let s = status(&debrief);
+    assert!(!s.over && !s.bottle_used, "{s:?}");
+    go(&mut app, select("new_dive"), AppState::Briefing);
+    go(&mut app, select("start_dive"), AppState::Dive);
+    assert_eq!(sector(&app), first);
+
+    // Left for the title: it waits there.
+    app.world_mut().resource_mut::<Campaign>().use_bottle();
+    let title = go(&mut app, select("quit_to_title"), AppState::Title);
+    assert_eq!(ids(&title)[0], "continue_campaign");
+    assert!(!status(&title).bottle_used);
+    go(&mut app, select("continue_campaign"), AppState::Briefing);
+    go(&mut app, select("start_dive"), AppState::Dive);
+
+    // Cleared: the end of this edition, not the end of the story.
+    let debrief = extract(&mut app, 3);
+    let s = status(&debrief);
+    assert!(s.sector == 1 && !s.complete && !s.over, "{s:?}");
+    let text = body(&debrief);
+    assert!(
+        text.contains("THE FULL GAME HOLDS TWO MORE DIVES"),
+        "{text}"
+    );
+    assert!(!text.contains("NEXT: SECTOR"), "{text}");
+    assert_eq!(ids(&debrief), ["title"]);
+    // No way on by command either.
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .push_ui(select("new_dive"));
+    step_fixed(&mut app, 5);
+    assert_eq!(state(&app), AppState::Debrief);
+    let title = go(&mut app, select("title"), AppState::Title);
+    assert_eq!(ids(&title)[0], "new_campaign");
+    // Playing it once more starts over, in new waters.
+    go(&mut app, select("new_campaign"), AppState::Briefing);
+    go(&mut app, select("start_dive"), AppState::Dive);
+    assert_ne!(sector(&app), first);
+}
+
 fn moss_said(app: &App) -> Vec<String> {
     let lines = &app.world().resource::<GameText>().moss.lines;
     let said = &app.world().resource::<MossComms>().said;

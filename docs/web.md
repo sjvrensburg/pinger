@@ -26,7 +26,11 @@ otherwise a phone or tablet starts with them ([`controls.md`](controls.md#touch-
 
 Bevy's own asset server fetches shaders, the font and Moss's portrait.
 
-What differs from the desktop: no EXIT TO DESKTOP and no SANDBOX on the title, a longer sound buffer (0.04 s a
+**The browser gets the first dive** (Q338): the page starts the game with `--demo`. The title offers only the campaign,
+the first dive can be tried again until its contract is fulfilled, and its debrief then points to the download of
+the full game. `?full=1` in the address plays the whole game (for tests).
+
+What else differs from the desktop: no EXIT TO DESKTOP on the title, no full-screen setting, a longer sound buffer (0.04 s a
 block with WebGPU, 0.09 s with WebGL 2), and a frame catches up on at most 0.05 s of game time. Below 20 frames
 a second the game therefore slows down.
 

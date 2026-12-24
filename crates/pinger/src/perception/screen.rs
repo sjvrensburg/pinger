@@ -154,25 +154,30 @@ pub fn screen_model(world: &World) -> UiScreen {
         }
         AppState::Title => {
             screen.title = TITLE_TEXT.into();
-            if let Some(c) = campaign.filter(|c| !c.complete && !c.over) {
+            if let Some(c) = campaign.filter(|c| c.sector < flow.open_sectors() && !c.over) {
                 screen.items.push(UiItem::new(
                     CONTINUE_CAMPAIGN_ID,
                     fill_campaign("CONTINUE CAMPAIGN (SECTOR {number} OF {sectors})", &c),
                 ));
             }
+            if flow.demo() {
+                screen
+                    .items
+                    .push(UiItem::new(NEW_CAMPAIGN_ID, "THE FIRST DIVE"));
+            } else {
+                screen.items.extend([
+                    UiItem::new(NEW_CAMPAIGN_ID, "NEW CAMPAIGN"),
+                    UiItem::new(NEW_DIVE_ID, SINGLE_DIVE_LABEL),
+                    UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
+                ]);
+            }
             screen.items.extend([
-                UiItem::new(NEW_CAMPAIGN_ID, "NEW CAMPAIGN"),
-                UiItem::new(NEW_DIVE_ID, SINGLE_DIVE_LABEL),
-                UiItem::new(DIVE_SELECT_ID, QUICK_DIVE_LABEL),
                 UiItem::new(SETTINGS_ID, "SETTINGS"),
                 UiItem::new(CREDITS_ID, "CREDITS"),
             ]);
             // A web page has no desktop to exit to (Q329).
             if !cfg!(target_arch = "wasm32") {
-                screen.items.extend([
-                    UiItem::new("sandbox", "SANDBOX (DEVELOPER)"),
-                    UiItem::new(EXIT_ID, "EXIT TO DESKTOP"),
-                ]);
+                screen.items.push(UiItem::new(EXIT_ID, "EXIT TO DESKTOP"));
             }
         }
         AppState::Briefing => {
@@ -252,6 +257,7 @@ pub fn screen_model(world: &World) -> UiScreen {
             // first.
             if let Some(c) = in_campaign {
                 let cleared = report.is_some_and(|r| r.success);
+                let demo_over = flow.demo() && c.sector >= flow.open_sectors();
                 let line = if c.complete {
                     screen
                         .title
@@ -264,8 +270,15 @@ pub fn screen_model(world: &World) -> UiScreen {
                 } else {
                     &text.debrief.campaign_stands_line
                 };
-                screen.body.extend([String::new(), fill_campaign(line, &c)]);
-                screen.items = if c.complete {
+                screen.body.push(String::new());
+                if demo_over {
+                    screen.body.extend(text.debrief.demo_over_lines.clone());
+                } else {
+                    screen.body.push(fill_campaign(line, &c));
+                }
+                screen.items = if demo_over {
+                    vec![UiItem::new(TITLE_ID, "RETURN TO TITLE")]
+                } else if c.complete {
                     // The story's end (Q321): the Tern's last recorder.
                     vec![
                         UiItem::new(PLAY_RECORDER_ID, "PLAY THE TERN'S LAST RECORDER"),

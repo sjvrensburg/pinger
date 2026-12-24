@@ -24,8 +24,8 @@ use pinger_agent_protocol::{SettingRange, SettingValue, UiSetting};
 /// Setting keys of the bindings start with this (`bind.ping_tick`).
 pub const BIND_PREFIX: &str = "bind.";
 
-/// Keys no dive action may take: `Escape` opens the pause menu.
-pub const RESERVED_KEYS: [KeyCode; 1] = [KeyCode::Escape];
+/// Keys no dive action may take: `Escape` opens the pause menu, `F11` is full screen (Q338).
+pub const RESERVED_KEYS: [KeyCode; 2] = [KeyCode::Escape, KeyCode::F11];
 
 /// One rebindable dive action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,8 +146,8 @@ pub enum BindError {
     /// No keys given.
     #[error("{0} NEEDS A KEY")]
     Empty(&'static str),
-    /// A reserved key (Escape).
-    #[error("{} IS RESERVED FOR THE PAUSE MENU", key_label(.0))]
+    /// A reserved key ([`RESERVED_KEYS`]).
+    #[error("{} IS RESERVED", key_label(.0))]
     Reserved(String),
     /// The key is bound to another action already.
     #[error("{} IS ALREADY BOUND TO {other}", key_label(.key))]

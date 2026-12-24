@@ -154,3 +154,10 @@ starts 2 ms before its onset with a 1 ms fade-in; "onset trim" gives where that 
 |---|---|---|
 | `assets/audio/comms/dive_start.wav`, `latcher.wav`, `air_critical.wav`, `no_progress.wav`, `co2_warning.wav`, `co2_critical.wav` | Project-owned; local Qwen3-TTS-12Hz-1.7B-Base (Apache-2.0), the same synthetic Moss references described above | `scripts/moss/render-polish.py`; sentence-level voices and pauses, trimmed and normalised to -20 LUFS, mono 24 kHz PCM16; subtitles in `assets/text/moss_lines.ron` |
 | `assets/art/comms/clips/dive_start.png`, `latcher.png`, `air_critical.png`, `no_progress.png`, `co2_warning.png`, `co2_critical.png` | Project-owned; same fictional portrait, EchoMimicV3/Wan (Apache-2.0), wav2vec2 (MIT) | `scripts/moss/render-polish-clips.sh`; 256 px, 8 steps, seed 43, matching corrected audio; 10 fps greyscale 160 × 120 frame sheets |
+
+## Beside the game in a package (Q338)
+
+| Files | Source and ownership | Licence |
+|---|---|---|
+| `packaging/icon/pinger.png`, `pinger.ico` | original, drawn by `scripts/make-icon.py` | as the game |
+| the start of `PINGER-x86_64.AppImage` (not in this repository; `scripts/package-linux.sh` fetches it) | [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime) 20251108, unchanged, a separate program | MIT; holds musl (MIT), libfuse (LGPL 2.1), squashfuse and zstd (BSD), zlib. Texts: `packaging/linux/RUNTIME-LICENSES.txt`, shipped in the package |

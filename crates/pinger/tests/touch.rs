@@ -362,13 +362,13 @@ fn a_tap_on_a_setting_steps_it_the_way_of_its_half() {
         app.world().resource::<MenuOverlay>().top(),
         Some(Menu::Settings)
     );
-    // Four items, then the bearing ring and the master volume.
+    // Four items, then the bearing ring, full screen and the master volume.
     let (ring, volume) = (
         Rect::new(20.0, 20.0, 220.0, 60.0),
         Rect::new(20.0, 70.0, 220.0, 110.0),
     );
     app.world_mut().spawn((MenuRow(4), node(ring)));
-    app.world_mut().spawn((MenuRow(5), node(volume)));
+    app.world_mut().spawn((MenuRow(6), node(volume)));
     let settings = |app: &App| *app.world().resource::<Settings>();
     tap(&mut app, Vec2::new(30.0, 40.0));
     assert!(settings(&app).bearing_ring, "a toggle flips on either half");

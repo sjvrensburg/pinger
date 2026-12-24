@@ -1,0 +1,8 @@
+# The build machine of the Linux package (scripts/package-linux.sh, docs/linux.md).
+# Old on purpose: a program runs on systems with this C library (glibc 2.35, 2022) or a newer one.
+# The Rust toolchain and the crates come from the host.
+FROM docker.io/library/ubuntu:22.04
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    gcc g++ libc6-dev pkg-config libasound2-dev libwayland-dev libudev-dev libxkbcommon-dev \
+ && rm -rf /var/lib/apt/lists/*

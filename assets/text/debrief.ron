@@ -23,6 +23,12 @@
     campaign_complete_title: "CAMPAIGN COMPLETE",
     // (No subs lost to count: the first one ends the campaign, Q326.)
     campaign_complete_line: "ALL {sectors} SECTORS CLEARED. DIVES {dives}.",
+    // The browser edition ends here (Q338, `--demo`). The page around it holds the download.
+    demo_over_lines: [
+        "SECTOR CLEARED. THE TERN WENT DEEPER.",
+        "THE FULL GAME HOLDS TWO MORE DIVES AND HER LAST RECORDER.",
+        "DOWNLOAD IT FROM THIS PAGE, FOR WINDOWS OR LINUX.",
+    ],
     // The Tern's last recorder (Q321), from the debrief after the last sector: the
     // transcript of assets/audio/story/tern_last.wav (scripts/story/render-tern-last.py).
     ending_title: "THE TERN: LAST RECORDER",

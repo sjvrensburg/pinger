@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PINGER
+Comment=A sonar horror game
+Exec=pinger
+Icon=pinger
+StartupWMClass=pinger
+Terminal=false
+Categories=Game;

@@ -1,7 +1,7 @@
 # Windows build (P6-07)
 
 The game cross-builds on the Linux dev box with MinGW-w64 (`x86_64-pc-windows-gnu`). No MSVC or
-Windows machine is needed to build. Testing still needs one (see "Smoke test" below).
+Windows machine is needed to build.
 
 ## Build
 
@@ -30,6 +30,8 @@ What the build needs and does not need:
   `dxgi`, `mmdevapi`, `msvcrt`, `api-ms-win-core-*`, ...). The MinGW runtime (`libgcc`,
   `winpthread`) is linked statically. Check with
   `x86_64-w64-mingw32-objdump -p pinger.exe | grep "DLL Name"`.
+- **Icon:** `crates/pinger/build.rs` puts `packaging/icon/pinger.ico` into the executable with `windres`,
+  which comes with MinGW. `scripts/make-icon.py` draws it.
 - **Graphics:** wgpu picks Vulkan or Direct3D 12 at run time. There is no build-time choice.
 - **Audio:** cpal's WASAPI backend (`mmdevapi`). If no output device exists, the game falls back to a
   silent sink (P5-01).
@@ -62,25 +64,20 @@ shaders. `assets/maps/` holds test fixtures only and is not shipped.
 Player settings go to `%APPDATA%\pinger\settings.ron` (P6-04). Opt-in playtest recordings
 (`--record-dir`) go wherever that flag points.
 
-## Smoke test (pending: needs a Windows machine)
+## Tested on Windows 11 (2026-12-24)
+In a virtual machine (Windows 11 Enterprise, build 26100) without a graphics card, so Direct3D 12 draws in software
+("Microsoft Basic Render Driver"). That shows that everything works, not how fast it is.
 
-`wine` is not installed on the dev box, so the executable has been built but **not run**. To test it on
-a Windows 10/11 PC (or a VM with GPU passthrough):
+| Check | Result |
+|---|---|
+| `pinger.exe --headless cpu --seed 1 --ticks 600` | `checksum=0x1986fbe998f34d80`, the same as on Linux for that commit |
+| A recording of a dive, played on the other system | diverges, both ways (after 2 s and 53 s): the C maths libraries round differently, see Q200 |
+| `--headless gpu --replay … --export-frames` | the frames look the same as on Linux (root mean square difference 0.4 %) |
+| Started from the desktop | title, menus, console, sonar, keys and recording work; 4 to 6 frames a second at 800×450 in software |
+WINDOW_LINE
 
-1. Unzip and run `pinger.exe --headless cpu --seed 1 --ticks 600` in a terminal. It must print
-   `mode=headless-cpu seed=1 ticks=600 checksum=0x…`. Compare it with the Linux build's for the same
-   commit (`cargo run --release -- --headless cpu --seed 1 --ticks 600`). The two need not be equal:
-   `f32::sin`, `exp`, `powf` and friends call the platform's C maths library (glibc on Linux, the
-   MinGW/MSVCRT one on Windows), which may round differently. Then a `.pingrec` recorded on one OS
-   diverges on the other (open question Q200). Record both values either way.
-2. `pinger.exe --headless gpu --seed 1 --ticks 600` checks the GPU path without a window. The log line
-   `AdapterInfo { … backend: Vulkan | Dx12 }` names the API.
-3. Double-click `pinger.exe`: the title screen shows and the ping sounds play on the default output
-   device. Play one whole dive: title → briefing → dive → debrief → title.
-4. `pinger.exe --perf-log perf.csv` and a dive, then `scripts/perf-summary.py perf.csv --state Dive`
-   on any machine with Python. This gives frame time, GPU passes and memory on that hardware
-   ([perf.md](perf.md)). RSS and GPU memory columns are Linux-only and stay empty on Windows.
+**Not tested:** a real graphics card, Windows 10, and frame rates (`pinger.exe --perf-log perf.csv` and a dive, then
+`scripts/perf-summary.py perf.csv --state Dive`, [perf.md](perf.md)).
 
-Things to watch: the window opens at 1600×900 logical pixels, so Windows display scaling enlarges it.
-Check that the first frame comes up without a long shader-compile stall, that sound reaches
-headphones (WASAPI shared mode), and that alt-tab and minimise do not stop the audio.
+The program is not signed, so Windows warns about an unknown publisher at the first start
+("More info", then "Run anyway").

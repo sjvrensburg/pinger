@@ -150,7 +150,6 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
             "dive",
             "settings",
             "credits",
-            "sandbox",
             "exit_to_desktop"
         ]
     );
@@ -169,6 +168,7 @@ fn title_settings_controls_and_credits_are_navigable_and_take_no_ticks() {
         "audio.master",
         "audio.hull",
         "audio.hydrophone",
+        "video.fullscreen",
         "video.crt_effects",
         "video.flicker",
         "video.static",

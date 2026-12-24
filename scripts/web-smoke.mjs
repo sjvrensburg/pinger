@@ -115,7 +115,7 @@ async function play(run) {
     await until('the sound output', 30, said('audio: output device running'));
     await sleep(3000); // the first frames
     await js(`window.gaps = []; { let was = performance.now(); requestAnimationFrame(function f(t) { gaps.push(t - was); was = t; requestAnimationFrame(f); }); }`);
-    await (touch ? tap(109, 213) : key('Enter', 'Enter', 13)); // NEW CAMPAIGN
+    await (touch ? tap(303, 213) : key('Enter', 'Enter', 13)); // THE FIRST DIVE
     await until('the campaign', 5, said('campaign: begun'));
     await sleep(500);
     await (touch ? tap(293, 309) : key('Enter', 'Enter', 13)); // BEGIN DESCENT

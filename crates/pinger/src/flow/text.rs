@@ -147,6 +147,9 @@ pub struct DebriefText {
     pub campaign_complete_title: String,
     /// ... and its last line.
     pub campaign_complete_line: String,
+    /// The browser edition's end (Q338): the last lines of the debrief of the
+    /// last sector it holds.
+    pub demo_over_lines: Vec<String>,
     /// The *Tern*'s last recorder (Q321): its screen's headline ...
     pub ending_title: String,
     /// ... and its transcript, one string per line ("" a blank line).
@@ -485,6 +488,7 @@ mod tests {
             let filled = fill_campaign(line, &status);
             assert!(!filled.is_empty() && !filled.contains('{'), "{filled:?}");
         }
+        assert_eq!(debrief.demo_over_lines.len(), 3);
         // A complete campaign's sector number stays within the campaign.
         let done = CampaignStatus {
             sector: 3,
