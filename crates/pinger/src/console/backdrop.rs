@@ -1,6 +1,6 @@
-//! The console itself, drawn by the game (Q270): gunmetal panels with
-//! bevels and screws, recessed screens with their bezels, engraved title
-//! plates. One `Material2d` on a full-screen quad seen by its own camera
+//! The console itself, drawn by the game (Q270, Q334): matte painted panels
+//! under one overhead lamp, the upper row upright and the desk sloping away,
+//! screens in cast frames that glow onto the paint, engraved title plates. One `Material2d` on a full-screen quad seen by its own camera
 //! ([`BACKDROP_CAMERA_ORDER`], before the CRT), so everything is drawn
 //! from the [`ConsoleLayout`](super::ConsoleLayout)'s rects at the
 //! target's resolution, sharp at any size, with no image files.

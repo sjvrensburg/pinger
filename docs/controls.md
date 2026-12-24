@@ -216,13 +216,16 @@ Notes:
   arm. Tunables in `assets/tuning/crt.ron`.
 * **Something alive on the scope** (Q253, Q303): a ping outlines a creature
   in the sub's slice in **yellow** (the contact colour), never in the walls'
-  colour: the Listener as a swimming shape (a broad body, two head lobes, a
-  whipping tail), a Latcher as a small ring, a shoal as a cloud of specks.
+  colour: the Listener as a long eel, a Latcher as a small ring, a shoal as
+  a cloud of specks. The Listener goes on swimming while the ping rings on
+  its skin (about 2.5 s, Q334): the glints slide along it where it is square
+  to the ping, and it leaves a dim trail. The others stay drawn where the
+  ping met them. Without a ping nothing shows.
   A Listener just above or below the slice (to 40 m) is an outline of amber
-  dashes, like the rock above and below. The outline is where the creature
-  was when the ping passed; between pings nothing shows. Tunables in
-  `assets/tuning/listener_body.ron` (`silhouette`, `ghost_min_m`) and
-  `crt.ron` (`contact_gain`).
+  dashes, like the rock above and below. Tunables in
+  `assets/tuning/listener_body.ron` (`silhouette`, `glints`, `ghost_min_m`),
+  `phosphor.ron` (`body_echo_gain`, `body_trail`) and `crt.ron`
+  (`contact_gain`).
 * **The fathometer's readouts and look-ahead** (Q257): the depth strip on
   the right reads left to right as past, now, ahead. Left, the trace of
   the last minute (rock above and below, hatched). In the middle, the

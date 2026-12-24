@@ -1,6 +1,6 @@
 // The Listener's body effects (P3-06a, crates/pinger/src/ai/listener_body.rs):
 // how the one big creature shows in what the sub perceives. In the sub's slice a
-// ping outlines it (in the contact colour, Q303) and vanishes into it (Q253);
+// ping lights its skin as it swims (Q334, in the contact colour, Q303) and vanishes into it (Q253);
 // further above or below, to 40 m, it is an amber outline and a fathometer
 // blip. Hot-reloads under `cargo dev`.
 (
@@ -43,21 +43,41 @@
         // Seconds between rearrangements of the fish (the shimmer).
         shoal_shimmer_s: 0.5,
     ),
-    // What a ping draws of the body (Q303): a swimming creature lying along
-    // the footprint (a broad mantle with two head lobes and a long tail).
+    // What a ping draws of the body (Q303 and Q334): a swimming eel lying along the
+    // footprint. It never touches the hitbox.
     silhouette: (
         // false: the plain footprint ellipse, as before Q303.
         creature: true,
-        // Seconds for one wave to run down the tail.
-        swim_period_s: 2.4,
-        // How far the tail's tip swings to each side, in half widths (0..=1).
-        tail_swing: 0.45,
-        // Seconds for the mantle's flanks to open and close once, and how much
-        // narrower it is with them drawn in (0..=0.5).
-        beat_period_s: 5.0,
-        beat: 0.14,
-        // The pose is held this long, so a resting body does not rewrite the
-        // wave window every tick.
-        pose_step_s: 0.1,
+        // Half its thickness where it is thickest, metres.
+        girth_m: 2.1,
+        // How far the tip of the tail swings to each side, metres, and how far the
+        // head does as a share of that.
+        swing_m: 3.2,
+        head_swing: 0.18,
+        // Waves along the body at any moment, and how many run down it per second:
+        // at rest, and more for each m/s it swims (it hunts at 3.5).
+        waves: 1.4,
+        swim_idle_hz: 0.25,
+        swim_hz_per_mps: 0.09,
+        // How far nose and tail bend into a turn at most, metres.
+        bend_m: 4.0,
+        // The pose is held this long, so the wave window is not rewritten every tick.
+        pose_step_s: 0.05,
+    ),
+    // How its skin answers a ping (Q334): it stays lit for `ring_s` seconds after the
+    // front reached it, fading, while it swims. Skin square to the ping flashes.
+    glints: (
+        ring_s: 2.5,
+        // Shares of the strongest glint: what any skin on the ping's side shows, and
+        // what it adds softly by facing the ping. The rest is the glint, the narrower
+        // the higher its power.
+        rim: 0.16,
+        flank: 0.2,
+        glint_power: 8.0,
+        // Metres at which it stops answering a Tick, or a Sweep straight ahead; a
+        // Sweep shows half as much this many degrees off its axis.
+        tick_reach_m: 60.0,
+        sweep_reach_m: 130.0,
+        sweep_half_angle_deg: 40.0,
     ),
 )

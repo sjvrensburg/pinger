@@ -8,13 +8,13 @@
 //!
 //! | Where the body is, relative to the active slice | Effect |
 //! |---|---|
-//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its [`Silhouette`] is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark; the ping's front lights its outline (Q253), in the contact colour (Q303) |
+//! | within ±[`absence_band_m`](ListenerBodyTuning::absence_band_m) (5 m) | **acoustic absence**: its [`Silhouette`] is written into the wave window as [`MaterialId::Absorber`], so pings vanish into it and the walls behind it stay dark; for a few seconds after a ping's front reached it, its skin glints as it swims (Q334), in the contact colour (Q303) |
 //! | further, [`ghost_min_m`](ListenerBodyTuning::ghost_min_m)–[`ghost_max_m`](ListenerBodyTuning::ghost_max_m) (5–40 m) above or below | **ghost presence**: its projected silhouette is written into the ghost slice on its side, so a ping's front draws its outline in amber dashes (P2-10); and an own ping whose sounder beam catches it gets a fathometer echo blip (P2-11) |
 //! | anywhere else | nothing |
 //!
 //! Since Q303 the two bands meet (`ghost_min_m` = `absence_band_m`): a body
 //! 8 m above the sub, which used to draw nothing at all, is an amber outline.
-//! What is drawn is the [`Silhouette`], a swimming creature
+//! What is drawn is the [`Silhouette`], a swimming eel
 //! ([`silhouette`](self::silhouette)); the rules below (contact, the sounder's
 //! beam) still read the plain [`Footprint`] ellipse.
 //!
@@ -39,7 +39,7 @@
 //! |---|---|---|
 //! | [`ListenerBodySystems::Contact`] (after [`VesselSystems::Step`], before the impact, HUD and fathometer perception and [`AcousticsSystems::Record`]) | `listener_contact` | hull overlap → [`ListenerContact`], a [`HullImpact`] (the existing jolt, rumble and [`ImpactObservation`](crate::perception::ImpactObservation) path), the hull loss and an impact thud |
 //! | same | `listener_sounder_echoes` | this tick's own pings → [`Fathometer::add_echo`] for bodies in the beam |
-//! | [`ListenerBodySystems::Overlay`] (after [`TrenchSystems::Stream`], before [`WaveSystems::Emit`]) | `apply_overlay` | writes the footprints into this tick's [`StreamedMaterial`] ([`ListenerOverlay::apply`]) |
+//! | [`ListenerBodySystems::Overlay`] (after [`TrenchSystems::Stream`], before [`WaveSystems::Emit`]) | `swim_bodies`, `apply_overlay` | the bodies swim on ([`Swim::advance`]); writes their silhouettes into this tick's [`StreamedMaterial`] ([`ListenerOverlay::apply`]) |
 //! | `FixedLast`, [`DeterminismSystems::Contribute`] | `hash_listener_bodies` | every body, and the overlay's rasters |
 //!
 //! # Acoustic absence: the overlay ([`ListenerOverlay`])
@@ -77,11 +77,16 @@
 //! The absorber is a *body material* (`MaterialId::is_body`): the phosphor
 //! treats a body cell like a wall although the solver does not. The cell is
 //! dark, and the water cells around it light on a ping's first arrival with
-//! the material's reflection and hold (`pinger_acoustics::phosphor`). So a
-//! ping paints the Listener as a lit outline around a dark body, where it
-//! was when the front passed; between pings nothing shows.
+//! the material's reflection and hold (`pinger_acoustics::phosphor`).
 //!
-//! The small creatures are painted the same way, through
+//! That is a still picture, where the body was when the front passed, and it
+//! made the Listener look like something adrift. Since Q334 its own cells
+//! carry how strongly they answer the last ping at this moment
+//! ([`listener_cell`], [`echo`](self::echo)): lit where the skin faces the
+//! ping, moving with the body, and dead after `glints.ring_s`. Between pings
+//! nothing shows.
+//!
+//! The small creatures are painted as still outlines, through
 //! [`OverlayInput::marks`] ([`EchoTuning`]): a Latcher within `band_m` of the
 //! slice is a small disc of flesh ([`latcher_cells`]; not while it holds the
 //! hull), and a Chatterer shoal is a cloud of single
@@ -141,6 +146,8 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use pinger_acoustics::gpu::{is_solid, solid_density_min};
+use pinger_acoustics::phosphor::body_echo_density;
+use pinger_acoustics::timing::WaveTiming;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
 use pinger_core::{Cell, CellCoord, Emission, EmissionKind, MaterialId, StableHasher, TrenchPos};
 use pinger_trench::column;
@@ -162,18 +169,32 @@ use crate::trench::{CurrentSector, SliceStream, TrenchSystems};
 use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 use crate::wave::cpu::digest;
-use crate::wave::{StreamedMaterial, WaveSimSettings, WaveSystems, WaveWindow};
+use crate::wave::{
+    PendingEmissions, StreamedMaterial, WaveClock, WaveSimSettings, WaveSystems, WaveWindow,
+};
 use pinger_fauna::FaunaTuning;
 
+mod echo;
 mod silhouette;
 
-pub use silhouette::{Pose, Silhouette, SilhouetteTuning};
+pub use echo::{EchoGlintTuning, EchoPing, echo_pings, skin_echo};
+pub use silhouette::{Pose, Silhouette, SilhouetteTuning, Swim};
 
-/// The cell an absorbed footprint cell becomes: water-density absorber.
+/// Flesh that a ping outlines (a Latcher's): water-density absorber.
 pub const ABSORBER_CELL: Cell = Cell {
     material: MaterialId::Absorber as u8,
     density: 0,
 };
+
+/// A cell of the Listener's body that answers with `echo` (0 dark, to
+/// `BODY_ECHO_MAX`; Q334): the same absorber to the wave, but the scope shows
+/// the cell's own echo instead of outlining it.
+pub fn listener_cell(echo: u8) -> Cell {
+    Cell {
+        material: MaterialId::Absorber as u8,
+        density: body_echo_density(echo),
+    }
+}
 
 /// A projected footprint cell in a ghost slice: solid, so the ghost contour
 /// rule outlines it (its material is never read).
@@ -212,8 +233,10 @@ pub struct ListenerBodyTuning {
     pub contact_feel_speed_mps: f32,
     /// How the small creatures show on the scope (Q253).
     pub echoes: EchoTuning,
-    /// What a ping draws of the body (Q303): the swimming creature.
+    /// What a ping draws of the body (Q303, Q334): the swimming eel.
     pub silhouette: SilhouetteTuning,
+    /// How its skin answers a ping (Q334).
+    pub glints: EchoGlintTuning,
 }
 
 /// How the Latcher and the Chatterer shoals show on the scope (Q253): body
@@ -370,6 +393,7 @@ impl Default for ListenerBodyTuning {
             contact_feel_speed_mps: 4.0,
             echoes: EchoTuning::default(),
             silhouette: SilhouetteTuning::default(),
+            glints: EchoGlintTuning::default(),
         }
     }
 }
@@ -424,6 +448,7 @@ impl ListenerBodyTuning {
             ));
         }
         self.silhouette.validate()?;
+        self.glints.validate()?;
         self.echoes.validate()
     }
 
@@ -551,6 +576,8 @@ pub struct ListenerBody {
     pub height_m: f32,
     /// First fixed tick at which a contact can hit again (0: any time).
     pub contact_ready_tick: u64,
+    /// How it is swimming (Q334): only what is drawn of it reads this.
+    pub swim: Swim,
 }
 
 impl ListenerBody {
@@ -564,6 +591,7 @@ impl ListenerBody {
             width_m: tuning.width_m,
             height_m: tuning.height_m,
             contact_ready_tick: 0,
+            swim: Swim::new(id),
         }
     }
 
@@ -583,13 +611,14 @@ impl ListenerBody {
         }
     }
 
-    /// What a ping draws of the body at fixed tick `tick` (Q303): the
-    /// swimming creature, or the plain footprint when
-    /// [`SilhouetteTuning::creature`] is off.
-    pub fn silhouette(&self, tick: u64, tuning: &SilhouetteTuning) -> Silhouette {
+    /// What a ping draws of the body now (Q303): the swimming creature, or
+    /// the plain footprint when [`SilhouetteTuning::creature`] is off.
+    pub fn silhouette(&self, tuning: &SilhouetteTuning) -> Silhouette {
         Silhouette {
             footprint: self.footprint(),
-            pose: tuning.creature.then(|| Pose::at(self.id, tick, tuning)),
+            pose: tuning
+                .creature
+                .then(|| Pose::of(&self.swim, 0.5 * self.length_m, tuning)),
         }
     }
 
@@ -633,7 +662,11 @@ impl ListenerBody {
                 self.width_m,
                 self.height_m,
             ])
-            .write_u64(self.contact_ready_tick);
+            .write_u64(self.contact_ready_tick)
+            .write_f32s(&[self.swim.phase, self.swim.curvature]);
+        let (from, heading) = self.swim.from.unwrap_or_default();
+        h.write_bool(self.swim.from.is_some())
+            .write_f32s(&[from.x, from.y, heading]);
     }
 }
 
@@ -716,6 +749,8 @@ pub struct ListenerOverlay {
     key: Option<StreamKey>,
     /// Absorber cells in the active window (row-major, deduplicated).
     absence: Vec<CellCoord>,
+    /// How strongly each cell of `absence` answers a ping now (Q334).
+    echoes: Vec<u8>,
     /// The small creatures' body cells in the active window (row-major, one
     /// entry per cell, never a cell of `absence`; Q253).
     marks: Vec<(CellCoord, Cell)>,
@@ -741,8 +776,8 @@ pub struct OverlayInput<'a> {
     pub bodies: &'a [ListenerBody],
     /// The tunables in force.
     pub tuning: &'a ListenerBodyTuning,
-    /// The fixed tick: it sets the bodies' swimming pose (Q303).
-    pub tick: u64,
+    /// The recent pings that can still light a body (Q334; [`echo_pings`]).
+    pub pings: &'a [EchoPing],
     /// Body cells of the small creatures in the slice (a Latcher's flesh, a
     /// shoal's fish; Q253), in any order. Cells outside the window, on rock
     /// or under a Listener are dropped; the first entry for a cell wins.
@@ -792,6 +827,12 @@ impl ListenerOverlay {
         &self.absence
     }
 
+    /// How strongly each of [`Self::absence_cells`] answers a ping this tick
+    /// (0 to `BODY_ECHO_MAX`; Q334).
+    pub fn echoes(&self) -> &[u8] {
+        &self.echoes
+    }
+
     /// The footprint ghost cells written into `layer` this tick.
     pub fn ghost_cells(&self, layer: GhostLayer) -> &[CellCoord] {
         &self.ghost[layer_index(layer)]
@@ -826,7 +867,7 @@ impl ListenerOverlay {
             refill,
             bodies,
             tuning,
-            tick,
+            pings,
             marks: wanted,
         } = *input;
         let Some(active) = stream.active() else {
@@ -841,19 +882,44 @@ impl ListenerOverlay {
 
         // Acoustic absence in the active window.
         let window_rect = CellRect::window(stream.origin(), n);
-        let mut absence = Vec::new();
+        let key_of = |c: &CellCoord| (c.0.y, c.0.x);
+        let rock = |p: Vec2| {
+            let c = CellCoord::from_world(p);
+            window_rect.contains(c) && is_solid(active[c.toroidal_index(n)], solid_min)
+        };
+        let mut lit: Vec<(CellCoord, u8)> = Vec::new();
         for body in bodies {
             if body.presence(depth, tuning) == BodyPresence::Absence {
-                absence.extend(
-                    body.silhouette(tick, &tuning.silhouette)
-                        .cells(window_rect)
-                        .into_iter()
-                        .filter(|c| !is_solid(active[c.toroidal_index(n)], solid_min)),
+                let shape = body.silhouette(&tuning.silhouette);
+                let cells = shape.cells(window_rect);
+                // Only its skin answers a ping: cells with water beside them.
+                let skin = |c: &CellCoord| {
+                    [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| {
+                        let beside = CellCoord::new(c.0.x + dx, c.0.y + dy);
+                        cells
+                            .binary_search_by_key(&key_of(&beside), key_of)
+                            .is_err()
+                    })
+                };
+                lit.extend(
+                    cells
+                        .iter()
+                        .filter(|c| !is_solid(active[c.toroidal_index(n)], solid_min))
+                        .map(|c| {
+                            let echo = if !pings.is_empty() && skin(c) {
+                                skin_echo(&shape, c.center(), pings, &tuning.glints, rock)
+                            } else {
+                                0
+                            };
+                            (*c, echo)
+                        }),
                 );
             }
         }
-        normalise(&mut absence);
-        let key_of = |c: &CellCoord| (c.0.y, c.0.x);
+        // Bodies may overlap: the brighter cell wins.
+        lit.sort_unstable_by_key(|(c, echo)| (key_of(c), std::cmp::Reverse(*echo)));
+        lit.dedup_by_key(|(c, _)| *c);
+        let (absence, echoes): (Vec<CellCoord>, Vec<u8>) = lit.into_iter().unzip();
         let mut marks: Vec<(CellCoord, Cell)> = wanted
             .iter()
             .copied()
@@ -869,12 +935,12 @@ impl ListenerOverlay {
         let none = absence.is_empty() && marks.is_empty();
         if !(none && self.absence.is_empty() && self.marks.is_empty()) {
             self.stats.active_ticks += 1;
-            let changed = absence != self.absence || marks != self.marks;
+            let changed = absence != self.absence || echoes != self.echoes || marks != self.marks;
             if fresh || changed {
                 self.window = (!none).then(|| {
                     let mut w = Vec::clone(active);
-                    for c in &absence {
-                        w[c.toroidal_index(n)] = ABSORBER_CELL;
+                    for (c, echo) in absence.iter().zip(&echoes) {
+                        w[c.toroidal_index(n)] = listener_cell(*echo);
                     }
                     for (c, cell) in &marks {
                         w[c.toroidal_index(n)] = *cell;
@@ -900,6 +966,7 @@ impl ListenerOverlay {
                 material.window = w.clone();
             }
             self.absence = absence;
+            self.echoes = echoes;
             self.marks = marks;
         }
 
@@ -909,10 +976,8 @@ impl ListenerOverlay {
             let mut cells: [Vec<CellCoord>; 2] = Default::default();
             for body in bodies {
                 if let BodyPresence::Ghost(layer) = body.presence(depth, tuning) {
-                    cells[layer_index(layer)].extend(
-                        body.silhouette(tick, &tuning.silhouette)
-                            .ghost_cells(ghost_rect),
-                    );
+                    cells[layer_index(layer)]
+                        .extend(body.silhouette(&tuning.silhouette).ghost_cells(ghost_rect));
                 }
             }
             for layer in GhostLayer::BOTH {
@@ -970,6 +1035,10 @@ impl ListenerOverlay {
             None => h.write_bool(false),
         };
         h.write_u64(digest(&words(&self.absence)));
+        if self.echoes.iter().any(|e| *e > 0) {
+            let echoes: Vec<u32> = self.echoes.iter().map(|e| u32::from(*e)).collect();
+            h.write_u64(digest(&echoes));
+        }
         // Only when there are any, so dives without them keep their checksums.
         if !self.marks.is_empty() {
             let marks: Vec<u32> = self
@@ -1042,6 +1111,7 @@ impl Plugin for ListenerBodyPlugin {
                         .before(AcousticsSystems::Record),
                     ListenerBodySystems::Overlay
                         .after(TrenchSystems::Stream)
+                        .after(WaveSystems::Clock)
                         .before(WaveSystems::Emit),
                 ),
             )
@@ -1056,7 +1126,8 @@ impl Plugin for ListenerBodyPlugin {
                         .run_if(in_state(AppState::Dive))
                         .run_if(resource_exists::<Fathometer>)
                         .run_if(resource_exists::<CurrentSector>),
-                    apply_overlay
+                    (swim_bodies, apply_overlay)
+                        .chain()
                         .in_set(ListenerBodySystems::Overlay)
                         .run_if(resource_exists::<StreamedMaterial>)
                         .run_if(resource_exists::<SliceStream>),
@@ -1077,11 +1148,29 @@ fn sorted(bodies: &Query<&ListenerBody>) -> Vec<ListenerBody> {
     all
 }
 
+/// `FixedUpdate` ([`ListenerBodySystems::Overlay`], before the overlay): every
+/// body swims on, by how far it moved and turned (Q334).
+fn swim_bodies(
+    tick: Res<SimTick>,
+    tuning: Res<Tuned<ListenerBodyTuning>>,
+    mut bodies: Query<&mut ListenerBody>,
+) {
+    for mut b in &mut bodies {
+        let (pos, heading) = (Vec2::new(b.pos.x, b.pos.y), b.heading);
+        b.swim.advance(tick.0, pos, heading, &tuning.silhouette);
+    }
+}
+
 /// `FixedUpdate` ([`ListenerBodySystems::Overlay`]): write the footprints
 /// into this tick's [`StreamedMaterial`].
 fn apply_overlay(
     settings: Res<WaveSimSettings>,
     window: Res<WaveWindow>,
+    (clock, timing, emissions): (
+        Res<WaveClock>,
+        Res<Tuned<WaveTiming>>,
+        Res<PendingEmissions>,
+    ),
     stream: Res<SliceStream>,
     tuning: Res<Tuned<ListenerBodyTuning>>,
     fauna: Option<Res<Tuned<crate::ai::CreatureTuning>>>,
@@ -1103,6 +1192,11 @@ fn apply_overlay(
         &creatures,
         &prey,
     );
+    let pings = if bodies.is_empty() {
+        Vec::new()
+    } else {
+        echo_pings(&emissions.recent, clock.substep, &timing, &tuning.glints)
+    };
     overlay.apply(
         &OverlayInput {
             stream: &stream,
@@ -1110,7 +1204,7 @@ fn apply_overlay(
             refill: window.entered.iter().any(|r| r.size == whole),
             bodies: &bodies,
             tuning: &tuning,
-            tick: tick.0,
+            pings: &pings,
             marks: &marks,
         },
         &mut material,

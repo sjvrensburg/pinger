@@ -25,6 +25,11 @@
     // Only a visible first arrival locks; a dimmer one keeps waiting for a
     // reflection (walls lit only by reflections still light up).
     lock_min_peak: 0.02,
+    // A swimming body (the Listener, Q334) shows its echo as it moves, not a still
+    // outline: how bright its strongest glint is (walls near the sub: 0.5-3), and
+    // the afterglow it leaves where it was, as a share of what it showed (0..=1).
+    body_echo_gain: 1.8,
+    body_trail: 0.04,
     // Ghost contours (P2-10): the outlines of the slices 15 m above and below
     // the sub, drawn as dashed amber lines where a ping's front passes (only
     // between the front's arrival and the cell's lock, like the green glow).

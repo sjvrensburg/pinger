@@ -36,9 +36,11 @@ const SECTOR: u32 = 0;
 /// last recorder and the bot stalls there, alive; `trenchgen --seed 0
 /// --batch 24 --playability` completes seeds 7, 10, 15, 17 and 22 (5 of 15
 /// accepted). Re-pinned in Q315 (new caves), with this test's air: of the 15
-/// accepted seeds of 0..30 it completes 2, 3, 5, 13, 18, 24, 25, 27, 28 and 29;
-/// 2 and 18 are the quickest.
-const SNEAK_SEEDS: [u64; 2] = [2, 18];
+/// accepted seeds of 0..30 it completes 2, 3, 5, 13, 18, 24, 25, 27, 28 and 29.
+/// Re-pinned in Q334: without the heater (Q333) the bot is elsewhere at the
+/// same tick, and 18 stalls behind a Latcher; of 2..15 it completes 2, 3, 5,
+/// 11 and 13, and 5 and 2 are the quickest.
+const SNEAK_SEEDS: [u64; 2] = [2, 5];
 
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("agent-completionist");

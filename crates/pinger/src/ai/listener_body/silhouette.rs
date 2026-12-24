@@ -1,43 +1,49 @@
-//! What a ping draws of the Listener (Q303): a swimming creature, not the
+//! What a ping draws of the Listener (Q303, Q334): a swimming eel, not the
 //! ellipse of its hitbox.
 //!
 //! The [`Footprint`] ellipse stays what the body *is* for the rules: the hull
 //! contact, the sounder's beam and the oracle all read it. The [`Silhouette`]
 //! is only what is written into the wave window and the ghost slices, so it
-//! is what a ping outlines and what the sound vanishes into. It lies along
-//! the ellipse, mostly inside it:
+//! is what a ping shows and what the sound vanishes into. It lies along the
+//! ellipse:
 //!
 //! ```text
-//!            tail (whips)          mantle (beats)       lobes
-//!   ~~~~----====#########################################==>
-//!        ~~~~~-----=======##########################==>
-//!   -1                    -0.15        0.22        0.6    0.95   (along the axis, in half lengths)
+//!     tail                                                 neck  head
+//!              ____                    ____
+//!   ~-__   _-=######=-_            _-=#######=--____      __=#####>
+//!       -==##/     \###=-__    __-=###/     \#########==#######/
+//!                      -=######=-
+//!   s = 1                                                     s = 0
 //! ```
 //!
-//! * the **mantle**: an ellipse about 0.22 half lengths ahead of the centre,
-//!   its flanks swept back like wings (`x + sweep · y²`), which open and
-//!   close slowly ([`SilhouetteTuning::beat_period_s`], [`SilhouetteTuning::beat`]);
-//! * two **head lobes** reaching forward past the mantle, with a gap between
-//!   them;
-//! * the **tail**: from just behind the centre to the stern, tapering, its
-//!   centre line a wave that travels backwards and grows towards the tip
-//!   ([`SilhouetteTuning::swim_period_s`], [`SilhouetteTuning::tail_swing`]).
+//! * a **spine** from the nose (`s` 0) to the tip of the tail (`s` 1), a wave
+//!   that runs backwards along the whole body and grows towards the tail
+//!   ([`SilhouetteTuning::waves`], [`SilhouetteTuning::swing_m`]), bent along
+//!   the turn the body is making ([`Pose::bend`]);
+//! * a **girth** about the spine: a blunt head, a neck, and a long taper
+//!   ([`SilhouetteTuning::girth_m`]).
 //!
-//! The tail's tip and the lobes reach up to about 3 m past the ellipse and
-//! the mantle's flanks behind the head stay up to 2 m inside it: the hit is
-//! not exactly the drawing (a note for the project lead in Q303).
+//! It is much slimmer than the ellipse and its tail swings through most of
+//! the ellipse's width, so the hit is not exactly the drawing (the project
+//! lead's choice in Q303 and Q305: the hitbox stays).
+//!
+//! # Swimming
+//! The wave runs at `swim_idle_hz + swim_hz_per_mps * speed`: it treads water
+//! slowly at rest and works hard in a chase. [`Swim`] is that state, one per
+//! body, advanced every [`SilhouetteTuning::pose_step_s`] from how far the
+//! body moved and turned ([`Swim::advance`]).
 //!
 //! # Determinism
-//! The pose is a function of the fixed tick and the body's id alone
-//! ([`Pose::at`]: phases from `tick` in `f64`, held for
-//! [`SilhouetteTuning::pose_step_s`] so a body at rest does not rebuild the
-//! window every tick). The rasters it gives are hashed with the overlay.
+//! The swimming advances in `FixedUpdate` from the body's own movement, is
+//! hashed with the body, and starts at a phase given by the body's id. The
+//! rasters it gives are hashed with the overlay.
 
 use bevy::prelude::*;
 use pinger_core::CellCoord;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
 use pinger_trench::window::CellRect;
 use serde::{Deserialize, Serialize};
+use std::f32::consts::{PI, TAU};
 
 use super::Footprint;
 
@@ -48,16 +54,22 @@ pub struct SilhouetteTuning {
     /// Draw the swimming creature (`false`: the plain footprint ellipse, as
     /// before Q303).
     pub creature: bool,
-    /// Seconds for one wave to run down the tail (> 0).
-    pub swim_period_s: f32,
-    /// How far the tail's tip swings to each side, in half widths of the
-    /// footprint (`0..=1`; 0: a straight tail).
-    pub tail_swing: f32,
-    /// Seconds for the mantle's flanks to open and close once (> 0).
-    pub beat_period_s: f32,
-    /// How much narrower the mantle is with its flanks drawn in (`0..=0.5`
-    /// of its width; 0: it never moves).
-    pub beat: f32,
+    /// Half the body's thickness where it is thickest, metres (> 0).
+    pub girth_m: f32,
+    /// How far the tip of the tail swings to each side, metres (>= 0; 0: a
+    /// straight body).
+    pub swing_m: f32,
+    /// How far the head swings, as a share of the tail (`0..=1`).
+    pub head_swing: f32,
+    /// Waves along the body at any moment (> 0).
+    pub waves: f32,
+    /// Waves per second that run down the body at rest (>= 0).
+    pub swim_idle_hz: f32,
+    /// ... and how many more for each m/s it swims (>= 0).
+    pub swim_hz_per_mps: f32,
+    /// How far its ends bend towards the inside of a turn at most, metres
+    /// (>= 0; 0: it never bends).
+    pub bend_m: f32,
     /// The pose is held for this many seconds (>= 0; 0: a new pose every
     /// tick).
     pub pose_step_s: f32,
@@ -67,11 +79,14 @@ impl Default for SilhouetteTuning {
     fn default() -> Self {
         Self {
             creature: true,
-            swim_period_s: 2.4,
-            tail_swing: 0.45,
-            beat_period_s: 5.0,
-            beat: 0.14,
-            pose_step_s: 0.1,
+            girth_m: 2.1,
+            swing_m: 3.2,
+            head_swing: 0.18,
+            waves: 1.4,
+            swim_idle_hz: 0.25,
+            swim_hz_per_mps: 0.09,
+            bend_m: 4.0,
+            pose_step_s: 0.05,
         }
     }
 }
@@ -79,89 +94,148 @@ impl Default for SilhouetteTuning {
 impl SilhouetteTuning {
     /// Reject values the silhouette cannot be drawn with.
     pub fn validate(&self) -> Result<(), String> {
-        for (name, v) in [
-            ("silhouette.swim_period_s", self.swim_period_s),
-            ("silhouette.beat_period_s", self.beat_period_s),
+        for (name, v, lo, hi) in [
+            ("girth_m", self.girth_m, 0.5, 32.0),
+            ("swing_m", self.swing_m, 0.0, 32.0),
+            ("head_swing", self.head_swing, 0.0, 1.0),
+            ("waves", self.waves, 0.1, 8.0),
+            ("swim_idle_hz", self.swim_idle_hz, 0.0, 10.0),
+            ("swim_hz_per_mps", self.swim_hz_per_mps, 0.0, 10.0),
+            ("bend_m", self.bend_m, 0.0, 32.0),
+            ("pose_step_s", self.pose_step_s, 0.0, 10.0),
         ] {
-            if !(v.is_finite() && v > 0.0) {
-                return Err(format!("{name} {v} must be > 0"));
+            // NaN is in no range.
+            if !(lo..=hi).contains(&v) {
+                return Err(format!("silhouette.{name} {v} outside {lo}..={hi}"));
             }
-        }
-        if !(0.0..=1.0).contains(&self.tail_swing) {
-            return Err(format!(
-                "silhouette.tail_swing {} outside 0..=1",
-                self.tail_swing
-            ));
-        }
-        if !(0.0..=0.5).contains(&self.beat) {
-            return Err(format!("silhouette.beat {} outside 0..=0.5", self.beat));
-        }
-        if !(self.pose_step_s.is_finite() && self.pose_step_s >= 0.0) {
-            return Err(format!(
-                "silhouette.pose_step_s {} must be >= 0",
-                self.pose_step_s
-            ));
         }
         Ok(())
     }
-}
 
-/// Where the creature is in its swimming: two phases in turns (`0..1`) and
-/// how far they move the shape.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Pose {
-    /// Phase of the wave running down the tail, turns.
-    pub swim: f32,
-    /// Phase of the mantle's beat, turns.
-    pub beat: f32,
-    /// [`SilhouetteTuning::tail_swing`].
-    pub tail_swing: f32,
-    /// [`SilhouetteTuning::beat`].
-    pub beat_depth: f32,
-}
-
-impl Pose {
-    /// The pose of body `id` at fixed tick `tick`. Bodies start out of step
-    /// with one another (by id).
-    pub fn at(id: u32, tick: u64, tuning: &SilhouetteTuning) -> Self {
-        let hold = (f64::from(tuning.pose_step_s) * FIXED_TICK_HZ)
+    /// Fixed ticks one pose is held (at least 1).
+    pub fn hold_ticks(&self) -> u64 {
+        (f64::from(self.pose_step_s) * FIXED_TICK_HZ)
             .round()
-            .max(1.0) as u64;
-        let t = (tick / hold * hold) as f64 / FIXED_TICK_HZ;
-        // The golden ratio spreads the ids over the cycle.
-        let offset = f64::from(id) * 0.618_033_988_749_895;
-        let phase = |period_s: f32| (t / f64::from(period_s) + offset).fract() as f32;
-        Self {
-            swim: phase(tuning.swim_period_s),
-            beat: phase(tuning.beat_period_s),
-            tail_swing: tuning.tail_swing,
-            beat_depth: tuning.beat,
-        }
+            .max(1.0) as u64
     }
 }
 
-/// Where the mantle's ellipse is centred, in half lengths ahead of the
-/// footprint's centre.
-const MANTLE_CENTRE: f32 = 0.22;
-/// The mantle's half length, in half lengths of the footprint.
-const MANTLE_HALF_LENGTH: f32 = 0.50;
-/// The mantle's half width with its flanks spread, in half widths.
-const MANTLE_HALF_WIDTH: f32 = 0.97;
-/// How far back a flank's tip lies behind the mantle's axis point, in half
-/// lengths at one half width out (spread, then drawn in).
-const MANTLE_SWEEP: (f32, f32) = (0.16, 0.30);
-/// The head lobes: from here ...
-const LOBE_FROM: Vec2 = Vec2::new(0.60, 0.27);
-/// ... to here (half lengths along, half widths out), ...
-const LOBE_TO: Vec2 = Vec2::new(0.95, 0.31);
-/// ... this thick, in half widths.
-const LOBE_RADIUS: f32 = 0.15;
-/// Where the tail leaves the mantle, in half lengths (negative: astern).
-const TAIL_ROOT: f32 = -0.15;
-/// The tail's half width at its root and at its tip, in half widths.
-const TAIL_HALF_WIDTH: (f32, f32) = (0.54, 0.14);
-/// Waves along the tail at any moment.
-const TAIL_WAVES: f32 = 0.8;
+/// Slowest speed a turn is measured against, m/s: turning on the spot does
+/// not curl the body up.
+const BEND_MIN_SPEED_MPS: f32 = 1.5;
+/// Seconds the body takes to follow a turn.
+const BEND_LAG_S: f32 = 0.6;
+/// A body that moves further than this in one pose step was put there, it did
+/// not swim, metres.
+const TELEPORT_M: f32 = 3.0;
+
+/// A body's swimming: hashed gameplay state on its
+/// [`ListenerBody`](super::ListenerBody).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Swim {
+    /// Phase of the wave running down the body, turns (`0..1`).
+    pub phase: f32,
+    /// Curvature of the turn it is making, 1/m (positive: to the right).
+    pub curvature: f32,
+    /// Where it was, and its heading, when the pose last changed.
+    pub from: Option<(Vec2, f32)>,
+}
+
+impl Swim {
+    /// How body `id` starts: bodies are out of step with one another.
+    pub fn new(id: u32) -> Self {
+        Self {
+            // The golden ratio spreads the ids over the cycle.
+            phase: (f64::from(id) * 0.618_033_988_749_895).fract() as f32,
+            curvature: 0.0,
+            from: None,
+        }
+    }
+
+    /// Swim on: the body is at `pos` with compass `heading` (radians) at
+    /// `tick`. Changes nothing between pose steps.
+    pub fn advance(&mut self, tick: u64, pos: Vec2, heading: f32, tuning: &SilhouetteTuning) {
+        let hold = tuning.hold_ticks();
+        if !tick.is_multiple_of(hold) {
+            return;
+        }
+        let dt = (hold as f64 / FIXED_TICK_HZ) as f32;
+        let (moved, turned) = self.from.map_or((0.0, 0.0), |(p, h)| {
+            let moved = pos.distance(p);
+            if moved > TELEPORT_M {
+                (0.0, 0.0)
+            } else {
+                (moved, (heading - h + PI).rem_euclid(TAU) - PI)
+            }
+        });
+        self.from = Some((pos, heading));
+        let speed = moved / dt;
+        let hz = tuning.swim_idle_hz + tuning.swim_hz_per_mps * speed;
+        self.phase = (self.phase + hz * dt).fract();
+        let target = turned / dt / speed.max(BEND_MIN_SPEED_MPS);
+        self.curvature += (target - self.curvature) * (dt / BEND_LAG_S).min(1.0);
+    }
+}
+
+/// Where the creature is in its swimming, and its measures.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    /// [`Swim::phase`].
+    pub phase: f32,
+    /// How far the ends lie to the left of the middle, metres (negative: to
+    /// the right).
+    pub bend: f32,
+    /// The measures.
+    pub tuning: SilhouetteTuning,
+}
+
+impl Pose {
+    /// The pose of a body `2 * half_m` long that swims like `swim`.
+    pub fn of(swim: &Swim, half_m: f32, tuning: &SilhouetteTuning) -> Self {
+        let ends = -0.5 * swim.curvature * half_m * half_m;
+        Self {
+            phase: swim.phase,
+            bend: ends.clamp(-tuning.bend_m, tuning.bend_m),
+            tuning: *tuning,
+        }
+    }
+
+    /// Where the spine lies `s` of the way from the nose to the tail, metres
+    /// to the left of the axis.
+    fn spine(&self, s: f32) -> f32 {
+        let t = &self.tuning;
+        let grow = t.head_swing + (1.0 - t.head_swing) * s.powf(1.4);
+        let along = 1.0 - 2.0 * s;
+        self.bend * along * along + t.swing_m * grow * (TAU * (t.waves * s - self.phase)).sin()
+    }
+}
+
+/// The body's half thickness at `s`, as a share of the girth: `(s, share)`,
+/// eased between the points.
+const PROFILE: [(f32, f32); 6] = [
+    (0.0, 0.62),
+    (0.07, 1.0),
+    (0.17, 0.74),
+    (0.36, 0.95),
+    (0.70, 0.62),
+    (1.0, 0.16),
+];
+
+fn profile(s: f32) -> f32 {
+    let mut a = PROFILE[0];
+    for b in PROFILE {
+        if s <= b.0 {
+            let t = if b.0 > a.0 {
+                (s - a.0) / (b.0 - a.0)
+            } else {
+                0.0
+            };
+            return a.1 + (b.1 - a.1) * (t * t * (3.0 - 2.0 * t));
+        }
+        a = b;
+    }
+    a.1
+}
 
 /// What is drawn of a body: its footprint, or the creature swimming in it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -181,26 +255,56 @@ impl Silhouette {
         }
     }
 
+    /// Below 0 inside, 0 on the skin, above 0 outside. For the creature:
+    /// about the distance to its skin, metres.
+    fn field(&self, p: Vec2) -> f32 {
+        let fp = &self.footprint;
+        let Some(pose) = self.pose else {
+            return fp.norm_sq(p) - 1.0;
+        };
+        let d = p - fp.centre;
+        let (x, y) = (d.dot(fp.axis), fp.axis.perp_dot(d));
+        let half = fp.semi_major;
+        let girth = pose.tuning.girth_m;
+        // The spine's ends stay a thickness inside the footprint, so the
+        // round nose and the tip touch its ends.
+        let (nose, tail) = (half - girth * PROFILE[0].1, half - girth * PROFILE[5].1);
+        let length = nose + tail;
+        let s = ((nose - x) / length).clamp(0.0, 1.0);
+        // The nearest point of the spine is close to the one abeam: measure
+        // to the spine's tangent there.
+        const DS: f32 = 0.01;
+        let (s0, s1) = ((s - DS).max(0.0), (s + DS).min(1.0));
+        let slope = (pose.spine(s0) - pose.spine(s1)) / ((s1 - s0) * length);
+        let off = y - pose.spine(s);
+        let beyond = x - (nose - s * length);
+        let across = if beyond == 0.0 {
+            off.abs() / (1.0 + slope * slope).sqrt()
+        } else {
+            off.hypot(beyond)
+        };
+        across - girth * profile(s)
+    }
+
     /// Whether `p` (world metres) lies inside.
     pub fn contains(&self, p: Vec2) -> bool {
-        let Some(pose) = self.pose else {
-            return self.footprint.contains(p);
-        };
-        let fp = &self.footprint;
-        let d = p - fp.centre;
-        // Along the axis in half lengths (the head at +1), across it in
-        // half widths.
-        let x = d.dot(fp.axis) / fp.semi_major;
-        let y = fp.axis.perp_dot(d) / fp.semi_minor;
-        creature_contains(x, y, fp.semi_major / fp.semi_minor, &pose)
+        self.field(p) <= 0.0
+    }
+
+    /// Which way the skin nearest `p` faces: a unit vector out of the body.
+    pub fn normal(&self, p: Vec2) -> Vec2 {
+        const E: f32 = 0.25;
+        let slope = |d: Vec2| self.field(p + d) - self.field(p - d);
+        Vec2::new(slope(Vec2::new(E, 0.0)), slope(Vec2::new(0.0, E))).normalize_or(Vec2::Y)
     }
 
     /// Half the side of a square about the centre that holds the whole
     /// shape, metres.
     fn reach_m(&self) -> f32 {
-        // The tail's tip and the lobes pass the ellipse by less than a
-        // half width.
-        self.footprint.semi_major + self.footprint.semi_minor
+        let aside = self
+            .pose
+            .map_or(0.0, |p| p.tuning.swing_m + p.bend.abs() + p.tuning.girth_m);
+        self.footprint.semi_major.hypot(aside)
     }
 
     /// Cells of side `scale` metres whose centre lies inside, row-major,
@@ -241,41 +345,6 @@ impl Silhouette {
     }
 }
 
-/// The creature in the footprint's own frame: `x` along the axis in half
-/// lengths (head at +1), `y` across in half widths, `aspect` the half length
-/// over the half width (so distances can be taken in half widths).
-fn creature_contains(x: f32, y: f32, aspect: f32, pose: &Pose) -> bool {
-    use std::f32::consts::TAU;
-    // The mantle: its flanks draw in and sweep back once per beat.
-    let drawn_in = 0.5 - 0.5 * (TAU * pose.beat).cos();
-    let half_width = MANTLE_HALF_WIDTH * (1.0 - pose.beat_depth * drawn_in);
-    let sweep = MANTLE_SWEEP.0 + (MANTLE_SWEEP.1 - MANTLE_SWEEP.0) * drawn_in;
-    let mx = (x + sweep * y * y - MANTLE_CENTRE) / MANTLE_HALF_LENGTH;
-    let my = y / half_width;
-    if mx * mx + my * my <= 1.0 {
-        return true;
-    }
-    // The head lobes: two capsules, mirrored. Distances in half widths.
-    let p = Vec2::new(x * aspect, y.abs());
-    let (a, b) = (
-        Vec2::new(LOBE_FROM.x * aspect, LOBE_FROM.y),
-        Vec2::new(LOBE_TO.x * aspect, LOBE_TO.y),
-    );
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
-    if (p - (a + ab * t)).length_squared() <= LOBE_RADIUS * LOBE_RADIUS {
-        return true;
-    }
-    // The tail: `s` runs from 0 at its root to 1 at its tip.
-    let s = (TAIL_ROOT - x) / (1.0 + TAIL_ROOT);
-    if !(0.0..=1.0).contains(&s) {
-        return false;
-    }
-    let half = TAIL_HALF_WIDTH.1 + (TAIL_HALF_WIDTH.0 - TAIL_HALF_WIDTH.1) * (1.0 - s).powf(1.5);
-    let centre = pose.tail_swing * s.powf(1.3) * (TAU * (TAIL_WAVES * s - pose.swim)).sin();
-    (y - centre).abs() <= half
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,24 +362,29 @@ mod tests {
         CellRect::window(CellCoord::new(60, 160), 80)
     }
 
-    fn at(tick: u64) -> Silhouette {
+    /// The creature in phase `phase` (turns), turning with `curvature`.
+    fn posed(phase: f32, curvature: f32) -> Silhouette {
+        let swim = Swim {
+            phase,
+            curvature,
+            from: None,
+        };
         Silhouette {
             footprint: footprint(),
-            pose: Some(Pose::at(1, tick, &SilhouetteTuning::default())),
+            pose: Some(Pose::of(&swim, 15.0, &SilhouetteTuning::default())),
         }
     }
 
     /// Print the shape (run with `--nocapture` to look at it).
     fn picture(s: &Silhouette) -> String {
         let cells = s.cells(clip());
-        let fp = s.footprint;
         let mut out = String::new();
         for y in (190..212).rev() {
             for x in 82..120 {
                 let c = CellCoord::new(x, y);
                 out.push(if cells.contains(&c) {
                     '#'
-                } else if fp.contains(c.center()) {
+                } else if s.footprint.contains(c.center()) {
                     '.'
                 } else {
                     ' '
@@ -321,20 +395,32 @@ mod tests {
         out
     }
 
+    /// Middle and thickness (cells) of the body in column `x`.
+    fn column(cells: &[CellCoord], x: i32) -> (f32, usize) {
+        let ys: Vec<f32> = cells
+            .iter()
+            .filter(|c| c.0.x == x)
+            .map(|c| c.center().y - 200.5)
+            .collect();
+        assert!(!ys.is_empty(), "the body reaches column {x}");
+        (ys.iter().sum::<f32>() / ys.len() as f32, ys.len())
+    }
+
     #[test]
     fn the_tuning_is_valid_and_rejects_nonsense() {
         let t = SilhouetteTuning::default();
         assert_eq!(t.validate(), Ok(()));
         for bad in [
+            SilhouetteTuning { waves: 0.0, ..t },
+            SilhouetteTuning { swing_m: -1.0, ..t },
             SilhouetteTuning {
-                swim_period_s: 0.0,
+                head_swing: 1.5,
                 ..t
             },
             SilhouetteTuning {
-                tail_swing: 1.5,
+                girth_m: f32::NAN,
                 ..t
             },
-            SilhouetteTuning { beat: 0.6, ..t },
             SilhouetteTuning {
                 pose_step_s: -1.0,
                 ..t
@@ -350,129 +436,140 @@ mod tests {
         assert_eq!(s.cells(clip()), footprint().cells(clip()));
         let ghost = CellRect::window(CellCoord::new(30, 80), 40);
         assert_eq!(s.ghost_cells(ghost), footprint().ghost_cells(ghost));
+        let out = s.normal(Vec2::new(100.5, 206.5));
+        assert!(out.distance(Vec2::Y) < 1e-3, "{out}");
     }
 
-    /// The creature fills the footprint from stern to bow, sits on its
-    /// centre, and is no ellipse: it has a waist behind the mantle and a
-    /// gap between the head lobes.
+    /// An eel: as long as the footprint, slender, one piece, thickest at the
+    /// front and thin at the tail, in every phase of its swimming.
     #[test]
-    fn the_creature_lies_along_the_footprint_and_is_no_ellipse() {
-        for tick in [0, 37, 144, 500, 5000] {
-            let s = at(tick);
+    fn the_creature_is_long_and_slender() {
+        for k in 0..8 {
+            let s = posed(k as f32 / 8.0, 0.0);
             let cells = s.cells(clip());
-            eprintln!("tick {tick}\n{}", picture(&s));
-            let fp = footprint();
-            let ellipse = fp.cells(clip()).len() as f32;
-            let n = cells.len() as f32;
-            assert!(
-                (0.45..0.85).contains(&(n / ellipse)),
-                "tick {tick}: {n} of {ellipse} cells"
-            );
+            eprintln!("phase {k}/8\n{}", picture(&s));
+            let ellipse = footprint().cells(clip()).len() as f32;
+            let share = cells.len() as f32 / ellipse;
+            assert!((0.25..0.5).contains(&share), "phase {k}: {share}");
             let (lo, hi) = cells.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
                 (lo.min(c.0.x), hi.max(c.0.x))
             });
-            assert!(lo <= 87 && hi >= 114, "tick {tick}: x {lo}..{hi}");
-            let centroid = cells.iter().map(|c| c.center()).sum::<Vec2>() / n;
-            assert!(
-                centroid.distance(fp.centre) < 2.0,
-                "tick {tick}: centroid {centroid}"
-            );
+            assert!(lo <= 87 && hi >= 113, "phase {k}: x {lo}..{hi}");
             // Nothing far from the hitbox.
             for c in &cells {
                 assert!(
-                    fp.grown(3.5).contains(c.center()),
-                    "tick {tick}: {c:?} is far outside the footprint"
+                    footprint().grown(3.5).contains(c.center()),
+                    "phase {k}: {c:?} is far outside the footprint"
                 );
             }
-            // The mantle is far wider than the tail.
-            let width = |x: i32| cells.iter().filter(|c| c.0.x == x).count();
-            let mantle = (98..=106).map(width).max().unwrap_or(0);
-            assert!(mantle >= 10, "tick {tick}: mantle {mantle}");
+            // Every column from tail to head is filled: no gaps.
+            for x in 88..=113 {
+                column(&cells, x);
+            }
+            let (head, tail) = (column(&cells, 112).1, column(&cells, 88).1);
             assert!(
-                (1..=4).contains(&width(89)),
-                "tick {tick}: tail {}",
-                width(89)
+                head >= 3 && tail <= 4,
+                "phase {k}: head {head}, tail {tail}"
             );
-            // The gap between the lobes, on the axis just behind their tips.
-            assert!(!s.contains(Vec2::new(113.5, 200.5)), "tick {tick}");
-            assert!(s.contains(Vec2::new(113.5, 202.3)), "tick {tick}");
-            assert!(s.contains(Vec2::new(113.5, 198.7)), "tick {tick}");
         }
     }
 
-    /// It swims: the tail's tip crosses the axis, the mantle beats, and the
-    /// pose is held between steps.
+    /// It swims: a wave runs from the head to the tail and grows on its way.
     #[test]
-    fn the_tail_whips_and_the_mantle_beats() {
-        let tip = |tick: u64| -> f32 {
-            let cells = at(tick).cells(clip());
-            let tail: Vec<f32> = cells
+    fn a_wave_runs_down_the_body_and_grows() {
+        let at = |phase: f32, x: i32| column(&posed(phase, 0.0).cells(clip()), x).0;
+        let phases: Vec<f32> = (0..32).map(|k| k as f32 / 32.0).collect();
+        let swing = |x: i32| {
+            phases
                 .iter()
-                .filter(|c| c.0.x == 87)
-                .map(|c| c.center().y - 200.5)
-                .collect();
-            assert!(!tail.is_empty(), "tick {tick}: the tail reaches x 87");
-            tail.iter().sum::<f32>() / tail.len() as f32
+                .map(|p| at(*p, x))
+                .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
         };
-        // One swim period is 144 ticks.
-        let tips: Vec<f32> = (0..144).step_by(12).map(tip).collect();
-        let (lo, hi) = tips
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
-        assert!(
-            lo < -1.0 && hi > 1.0,
-            "tail tip from {lo} to {hi}: {tips:?}"
-        );
-        // One beat is 300 ticks: spread at its start, drawn in halfway.
-        let span = |tick: u64| {
-            at(tick)
-                .cells(clip())
+        let ((tl, th), (hl, hh)) = (swing(89), swing(111));
+        assert!(tl < -2.0 && th > 2.0, "tail from {tl} to {th}");
+        assert!(hh - hl < 0.5 * (th - tl), "head from {hl} to {hh}");
+        // The crest passes the middle first, then a place nearer the tail.
+        let crest = |x: i32| {
+            phases
                 .iter()
-                .filter(|c| c.0.x == 104)
-                .count()
+                .copied()
+                .max_by(|a, b| at(*a, x).total_cmp(&at(*b, x)))
+                .expect("phases")
         };
-        let offset = |id: u32| (f64::from(id) * 0.618_033_988_749_895).fract();
-        // Body 1 starts 0.618 of a beat in: spread again 0.382 beats later.
-        let spread = ((1.0 - offset(1)) * 300.0).round() as u64;
-        assert!(
-            span(spread) > span(spread + 150),
-            "{} -> {}",
-            span(spread),
-            span(spread + 150)
-        );
-        // Held for 6 ticks (0.1 s), and the same for the same tick.
-        assert_eq!(at(60).cells(clip()), at(65).cells(clip()));
-        assert_ne!(at(60).cells(clip()), at(72).cells(clip()));
-        assert_eq!(at(1234), at(1234));
-        // Two bodies are out of step.
-        let other = Pose::at(2, 60, &SilhouetteTuning::default());
-        assert_ne!(Some(other), at(60).pose);
+        let lag = (crest(95) - crest(100)).rem_euclid(1.0);
+        assert!((0.1..0.45).contains(&lag), "crest 5 m on after {lag} turns");
+    }
+
+    /// It works harder the faster it swims, bends into a turn, holds its pose
+    /// between steps, and two bodies are out of step.
+    #[test]
+    fn it_swims_with_its_speed_and_bends_into_a_turn() {
+        let t = SilhouetteTuning::default();
+        let hold = t.hold_ticks();
+        assert_eq!(hold, 3);
+        // Turns of the wave in 2 s at `speed` m/s.
+        let turns = |speed: f32, yaw: f32| {
+            let mut s = Swim::new(1);
+            let (mut sum, mut pos, mut heading) = (0.0, Vec2::ZERO, 0.0f32);
+            s.advance(0, pos, heading, &t);
+            for tick in 1..=120u64 {
+                heading += yaw / 60.0;
+                pos += Vec2::new(heading.sin(), heading.cos()) * speed / 60.0;
+                let before = s;
+                s.advance(tick, pos, heading, &t);
+                assert_eq!(before == s, !tick.is_multiple_of(hold), "tick {tick}");
+                sum += (s.phase - before.phase).rem_euclid(1.0);
+            }
+            (sum, s)
+        };
+        let ((rest, _), (hunt, straight)) = (turns(0.0, 0.0), turns(3.5, 0.0));
+        assert!((rest - 0.5).abs() < 0.02, "{rest} waves at rest");
+        assert!((hunt - 1.13).abs() < 0.03, "{hunt} waves at 3.5 m/s");
+        assert!(straight.curvature.abs() < 1e-4);
+        // Turning right: nose and tail lie to the right of the middle.
+        let (_, right) = turns(3.0, 0.1);
+        let pose = Pose::of(&right, 15.0, &t);
+        assert!((-4.0..-2.0).contains(&pose.bend), "{}", pose.bend);
+        let spine = |p: &Pose, s: f32| Pose { phase: 0.0, ..*p }.spine(s);
+        assert!(spine(&pose, 0.0) < spine(&pose, 0.5) - 2.0);
+        // Put somewhere else: no burst of speed.
+        let mut s = Swim::new(1);
+        s.advance(0, Vec2::ZERO, 0.0, &t);
+        let before = s.phase;
+        s.advance(hold, Vec2::new(500.0, 0.0), 2.0, &t);
+        assert!((s.phase - before).rem_euclid(1.0) < 0.02);
+        assert_eq!(s.curvature, 0.0);
+        assert_ne!(Swim::new(1).phase, Swim::new(2).phase);
+    }
+
+    /// The skin faces away from the spine, and leans with the wave.
+    #[test]
+    fn the_skin_faces_outwards() {
+        let s = posed(0.3, 0.0);
+        let cells = s.cells(clip());
+        let mut leaning = 0;
+        for x in 90..=110 {
+            let (mid, _) = column(&cells, x);
+            let at = |dy: f32| Vec2::new(x as f32 + 0.5, 200.5 + mid + dy);
+            let (up, down) = (s.normal(at(3.0)), s.normal(at(-3.0)));
+            assert!(up.y > 0.3 && down.y < -0.3, "column {x}: {up} {down}");
+            leaning += u32::from(up.x.abs() > 0.3);
+        }
+        assert!(leaning >= 5, "{leaning} columns lean");
+        assert!(s.normal(Vec2::new(117.0, 200.5)).x > 0.8, "the nose");
     }
 
     /// Turned with the body: the same cells, rotated a quarter turn.
     #[test]
     fn it_turns_with_the_heading() {
-        let pose = Some(Pose::at(1, 0, &SilhouetteTuning::default()));
-        let east = Silhouette {
-            footprint: Footprint {
-                centre: Vec2::ZERO,
-                axis: Vec2::X,
-                semi_major: 15.0,
-                semi_minor: 6.0,
-            },
-            pose,
-        };
-        let north = Silhouette {
-            footprint: Footprint {
-                axis: Vec2::Y,
-                ..east.footprint
-            },
-            pose,
-        };
+        let mut east = posed(0.6, 0.01);
+        east.footprint.centre = Vec2::ZERO;
+        let mut north = east;
+        north.footprint.axis = Vec2::Y;
         for p in [
             Vec2::new(10.0, 1.9),
             Vec2::new(-12.0, 0.4),
-            Vec2::new(3.0, -5.0),
+            Vec2::new(3.0, -2.0),
             Vec2::new(14.0, 0.0),
         ] {
             // A quarter turn counter-clockwise takes (x, y) to (-y, x).

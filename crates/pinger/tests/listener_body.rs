@@ -3,7 +3,8 @@
 //! `PendingCommands`, with the body moved by script (its brain comes later).
 //!
 //! * Acoustic absence: a body in the slice ahead of the sub swallows a Sweep
-//!   and leaves the wall behind it dark while the walls beside it light;
+//!   (its skin glows, Q334: `creature_echoes.rs`) and leaves the wall behind
+//!   it dark while the walls beside it light;
 //!   moving it away restores the wall's echo.
 //! * Ghost presence: a body 30 m below draws its projected outline in amber
 //!   and gives a fathometer blip ~27 m down (its top face); 60 m below,
@@ -171,8 +172,8 @@ fn sweep_glow(b: Option<(f32, f32)>) -> ((u32, CellCoord, Vec<f32>), App) {
     // checked cell by cell.
     {
         let mut t = app.world_mut().resource_mut::<Tuned<ListenerBodyTuning>>();
-        t.0.silhouette.tail_swing = 0.0;
-        t.0.silhouette.beat = 0.0;
+        t.0.silhouette.swing_m = 0.0;
+        t.0.silhouette.swim_idle_hz = 0.0;
     }
     dive_to(&mut app, chamber_a());
     if let Some((ahead, dz)) = b {
@@ -185,7 +186,7 @@ fn sweep_glow(b: Option<(f32, f32)>) -> ((u32, CellCoord, Vec<f32>), App) {
 }
 
 /// Regions of chamber A (centre (110, 256), north wall at y ≈ 301):
-/// the wall behind the mantle of a body 24 m north (the broad part of the
+/// the wall behind the body 24 m north (the thick part of the
 /// creature, Q303: its thin tail to the west shadows little), and the walls
 /// 25-40° to each side.
 struct Regions {
@@ -204,7 +205,7 @@ fn regions(glow: &(u32, CellCoord, Vec<f32>)) -> Regions {
     let c = chamber_a();
     let (cx, cy) = (c.x as i32, c.y as i32);
     Regions {
-        // Wall cells straight behind the mantle (it lies from 4 m west to
+        // Wall cells straight behind it (its thick part lies from 4 m west to
         // 11 m east of the body's centre, the body heading east).
         behind: region(glow, cx - 1..cx + 9, cy + 38..cy + 47),
         west: region(glow, cx - 32..cx - 20, cy + 28..cy + 44),
@@ -213,7 +214,7 @@ fn regions(glow: &(u32, CellCoord, Vec<f32>)) -> Regions {
 }
 
 /// A Sweep into a body in the slice: the wall behind it stays dark, the
-/// body never glows, the walls beside it light as without it.
+/// body's own skin glows, the walls beside it light as without it.
 #[test]
 fn a_body_in_the_slice_swallows_the_sweep() {
     let (open, _) = sweep_glow(None);
@@ -224,7 +225,7 @@ fn a_body_in_the_slice_swallows_the_sweep() {
         .resource::<ListenerOverlay>()
         .absence_cells()
         .to_vec();
-    assert!(body.len() > 100, "{} body cells", body.len());
+    assert!(body.len() > 60, "{} body cells", body.len());
     let (o_inside, h_inside) = (glow_over(&open, &body), glow_over(&hidden, &body));
     eprintln!(
         "behind {:.2} -> {:.2}, inside {:.2} -> {:.2}, west {:.2} -> {:.2}, east {:.2} -> {:.2}",
@@ -232,8 +233,8 @@ fn a_body_in_the_slice_swallows_the_sweep() {
     );
     assert!(o.behind > 5.0, "the wall behind lights without the body");
     assert!(h.behind < 0.2 * o.behind, "the wall behind stays dark");
-    assert_eq!(h_inside, 0.0, "the absorber never glows");
     assert!(o_inside > 0.5, "the open water there shows the front");
+    assert!(h_inside > o_inside, "and its skin answers the ping (Q334)");
     for (a, b) in [(o.west, h.west), (o.east, h.east)] {
         assert!(a > 2.0 && b > 0.5 * a, "the walls beside it still light");
     }
@@ -331,8 +332,8 @@ fn the_overlay_survives_scrolls_and_resamples_in_the_backend() {
     );
 }
 
-/// Count amber texels within `r` metres of the outline of `b`'s footprint
-/// and elsewhere (CPU backend, this tick).
+/// Count amber texels within `r` metres of `b`'s footprint (the creature's
+/// outline lies inside it) and elsewhere (CPU backend, this tick).
 fn amber_near(app: &App, b: &ListenerBody, r: f32) -> (usize, usize) {
     let g = app
         .world()
@@ -349,8 +350,7 @@ fn amber_near(app: &App, b: &ListenerBody, r: f32) -> (usize, usize) {
         let s = IVec2::new(i as i32 % n, i as i32 / n);
         let w = origin.0 + (s - origin.0).rem_euclid(IVec2::splat(n));
         let p = CellCoord(w).center();
-        let on_outline = fp.grown(r).contains(p) && !fp.grown(-r).contains(p);
-        if on_outline {
+        if fp.grown(r).contains(p) {
             near += 1;
         } else {
             far += 1;
@@ -890,7 +890,7 @@ fn perf_listener_overlay() {
                 refill: i == 0,
                 bodies: &[b],
                 tuning: &tuning,
-                tick: i as u64,
+                pings: &[],
                 marks: &[],
             },
             &mut m,

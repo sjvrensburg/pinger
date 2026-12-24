@@ -336,8 +336,8 @@ fn phosphor_structs_match_rust_twins() {
             ("amber_step", offset_of!(PhosphorParams, amber_step)),
             ("dash_above", offset_of!(PhosphorParams, dash_above)),
             ("dash_below", offset_of!(PhosphorParams, dash_below)),
-            ("_pad0", offset_of!(PhosphorParams, _pad)),
-            ("_pad1", offset_of!(PhosphorParams, _pad) + 4),
+            ("body_echo", offset_of!(PhosphorParams, body_echo)),
+            ("body_trail", offset_of!(PhosphorParams, body_trail)),
         ],
     );
     assert_struct(

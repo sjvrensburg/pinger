@@ -359,7 +359,9 @@ fn the_body_and_its_void_follow_the_creature() {
                 (x + p.x / n, y + p.y / n)
             });
             let off = (sx - b.pos.x).hypot(sy - b.pos.y);
-            assert!(off < 2.0, "the void is centred on the body: {off} m");
+            // The eel swings and bends (Q334), so its middle is not the
+            // middle of its mass; it stays well inside its own length.
+            assert!(off < 4.0, "the void is centred on the body: {off} m");
             voids += 1;
         }
         patches = overlay.stats().patches;

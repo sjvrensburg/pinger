@@ -5,7 +5,7 @@
 //! The scheme (the user's mockup, 2026-12-18): the screens are cyan-teal
 //! traces on deep navy glass; contacts and highlights are yellow-amber,
 //! cautions amber, danger red, "OK" lamps green; the console is dark
-//! gunmetal with pale engraved labels. Ghost contours stay amber (GDD 14),
+//! painted metal with pale engraved labels. Ghost contours stay amber (GDD 14),
 //! red only for real danger.
 //!
 //! Every renderer reads `Res<Tuned<Palette>>` (shaders get the colours
@@ -87,7 +87,7 @@ pub struct Palette {
     pub ok: Hex,
     /// A lamp that is off.
     pub lamp_off: Hex,
-    /// The console's panels (dark gunmetal).
+    /// The console's panels (matte grey-green paint).
     pub console: Hex,
     /// Lit edges of the panels' bevels and screw heads.
     pub console_edge: Hex,
@@ -108,16 +108,16 @@ pub struct Palette {
 impl Default for Palette {
     fn default() -> Self {
         Self {
-            screen: Hex::rgb(0x4a, 0xd8, 0xdc),
-            screen_dim: Hex::rgb(0x2a, 0x7c, 0x86),
+            screen: Hex::rgb(0x5c, 0xe4, 0xe8),
+            screen_dim: Hex::rgb(0x40, 0x9c, 0xa8),
             screen_face: Hex::rgb(0x07, 0x16, 0x20),
             contact: Hex::rgb(0xec, 0xd3, 0x5c),
             caution: Hex::rgb(0xff, 0xa2, 0x1f),
             danger: Hex::rgb(0xff, 0x48, 0x3a),
             ok: Hex::rgb(0x6c, 0xf0, 0x8a),
             lamp_off: Hex::rgb(0x1d, 0x26, 0x28),
-            console: Hex::rgb(0x3a, 0x45, 0x47),
-            console_edge: Hex::rgb(0x6a, 0x77, 0x74),
+            console: Hex::rgb(0x3e, 0x46, 0x44),
+            console_edge: Hex::rgb(0x78, 0x82, 0x7c),
             console_shadow: Hex::rgb(0x07, 0x0c, 0x0e),
             label: Hex::rgb(0xb8, 0xc1, 0xbc),
             plate: Hex::rgb(0x18, 0x1f, 0x21),

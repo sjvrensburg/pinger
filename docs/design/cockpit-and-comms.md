@@ -134,13 +134,15 @@ You write the row. Facts to cite:
 The user's decisions of 2026-12-18 (mockup `out/ui-mockup-2026-12-18/mockup.png`) and how they were built:
 
 1. **Colours are the mockup's**: cyan-teal screens on deep navy glass, contacts and highlights yellow, cautions
-   amber, danger red, OK lamps green, gunmetal panels with pale engraved labels. All in `assets/tuning/palette.ron`
+   amber, danger red, OK lamps green, painted metal panels with pale engraved labels. All in `assets/tuning/palette.ron`
    (hot-reloaded, validated for contrast, not hashed: Q271, Q276).
 2. **Click an instrument to focus it**: it takes 80 % of the width; the other four stay live as tiles in a column
    with a CONSOLE tile. The view is the command `PilotAction::Focus`, recorded and replayed (Q272); keys `3`
    (cycle, also pad East), `4`-`8`, `0`, `Esc` back (Q273).
 3. **Drawn by the game**: a backdrop shader draws the panels, bevels, screws, bezels, glass and title plates from
    the layout's rects at the target's resolution; no image files, sharp at any size (`console::backdrop`).
+   Since Q334 the panels are matte paint under one overhead lamp, the upper row upright and the desk below
+   sloping away, with cast screen frames whose glow falls on the paint. Nothing is distorted.
 4. **Comms is a slow-scan portrait of Moss** (`assets/art/comms/moss.png`): built line by line every 6 s,
    torn by a weak link, frozen and rolling with static when the link is down (Q275).
 

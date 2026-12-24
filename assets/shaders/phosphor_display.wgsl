@@ -89,8 +89,8 @@ struct PhosphorParams {
     amber_step: f32,                // offset 340
     dash_above: vec2<u32>,          // offset 344, (on, period) world cells
     dash_below: vec2<u32>,          // offset 352
-    _pad0: u32,                     // offset 360
-    _pad1: u32,                     // offset 364
+    body_echo: f32,                 // offset 360, shown per step of a live body cell (Q334)
+    body_trail: f32,                // offset 364
 }                                   // size 368
 
 // keep in sync with pinger_acoustics::phosphor::PhosphorTexel
@@ -192,8 +192,13 @@ fn is_solid(cell: u32) -> bool {
     return ((cell >> 8u) & 0xffu) >= params.solid_density_min;
 }
 
+// A creature's body cell that draws itself (Q334): density byte 1 + echo.
+fn is_live_body(cell: u32) -> bool {
+    return ((cell >> 8u) & 0xffu) != 0u;
+}
+
 // keep in sync with pinger_acoustics::phosphor::edge_slot
-// Strongest opaque (solid or body) reflector among [W, E, S, N]; ties go to the first. NO_EDGE if none.
+// Strongest opaque (solid or still body) reflector among [W, E, S, N]; ties go to the first. NO_EDGE if none.
 fn edge_slot(nb: vec4<u32>) -> u32 {
     var faces = array<u32, 4>(material[nb.x], material[nb.y], material[nb.z], material[nb.w]);
     var edge = NO_EDGE;
@@ -201,7 +206,7 @@ fn edge_slot(nb: vec4<u32>) -> u32 {
     for (var j = 0u; j < 4u; j = j + 1u) {
         let c = faces[j];
         let s = palette_slot(c);
-        if is_solid(c) || params.slots[s].body != 0u {
+        if is_solid(c) || (params.slots[s].body != 0u && !is_live_body(c)) {
             let r = params.slots[s].reflection;
             if r > best_r {
                 edge = s;
@@ -217,7 +222,7 @@ fn edge_slot(nb: vec4<u32>) -> u32 {
 fn beside_body(nb: vec4<u32>) -> u32 {
     var faces = array<u32, 4>(material[nb.x], material[nb.y], material[nb.z], material[nb.w]);
     for (var j = 0u; j < 4u; j = j + 1u) {
-        if params.slots[palette_slot(faces[j])].body != 0u {
+        if params.slots[palette_slot(faces[j])].body != 0u && !is_live_body(faces[j]) {
             return 1u;
         }
     }
@@ -324,6 +329,25 @@ fn phosphor_cell(cell: u32, nb: vec4<u32>, world: vec2<i32>, env: f32, prev: Pho
         let body_id = arming_ping(world);
         if body_id != 0u {
             body_ping = body_id;
+        }
+        if is_live_body(cell) {
+            // A swimming body: its echo of the moment over its afterglow.
+            var trail_peak = prev.peak;
+            var trail_age = max(prev.age + params.dt, 0.0);
+            if prev.body == 0u || !(trail_peak > 0.0) || trail_age >= params.slots[0].lifetime {
+                trail_peak = 0.0;
+                trail_age = 0.0;
+            }
+            let lit = f32(((cell >> 8u) & 0xffu) - 1u) * params.body_echo;
+            var shown = glow(trail_peak, trail_age, 0u);
+            let trail = lit * params.body_trail;
+            if trail > shown {
+                trail_peak = trail;
+                trail_age = 0.0;
+                shown = trail;
+            }
+            let green = max(lit, shown);
+            return PhosphorTexel(green, 0.0, trail_peak, trail_age, 0.0, body_ping, 0.0, 1u, select(0u, 1u, green > 0.0));
         }
         return PhosphorTexel(0.0, 0.0, 0.0, 0.0, 0.0, body_ping, 0.0, 1u, 0u);
     }

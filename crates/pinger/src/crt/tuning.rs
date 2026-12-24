@@ -94,7 +94,7 @@ impl Default for CrtTuning {
             glow_radius_cells: 1.5,
             noise_intensity: 0.06,
             flicker_intensity: 0.03,
-            graticule_intensity: 0.06,
+            graticule_intensity: 0.1,
             ring_spacing_m: 50.0,
             close_view_cells: 160.0,
             close_ring_spacing_m: 20.0,

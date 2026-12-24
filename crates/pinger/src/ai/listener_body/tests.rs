@@ -51,7 +51,7 @@ fn apply(
             refill,
             bodies,
             tuning: &tuning(),
-            tick: 0,
+            pings: &[],
             marks: &[],
         },
         m,
@@ -59,7 +59,7 @@ fn apply(
 }
 
 /// The window an overlay over `s` must produce: the stream's cells, with
-/// every water cell whose centre is inside a body's silhouette (at tick 0)
+/// every water cell whose centre is inside a body's silhouette
 /// in the band absorbed.
 fn expected(s: &SliceStream, bodies: &[ListenerBody]) -> Vec<Cell> {
     let mut w = Vec::clone(s.active().expect("active"));
@@ -70,10 +70,10 @@ fn expected(s: &SliceStream, bodies: &[ListenerBody]) -> Vec<Cell> {
             let i = c.toroidal_index(N);
             let inside = bodies.iter().any(|b| {
                 b.presence(s.depth(), &tuning()) == BodyPresence::Absence
-                    && b.silhouette(0, &tuning().silhouette).contains(c.center())
+                    && b.silhouette(&tuning().silhouette).contains(c.center())
             });
             if inside && !is_solid(w[i], solid_density_min()) {
-                w[i] = ABSORBER_CELL;
+                w[i] = listener_cell(0);
             }
         }
     }
@@ -183,7 +183,7 @@ fn overlay_writes_water_only_and_restores_what_it_leaves() {
     );
     let written = o.absence_cells().len();
     let inside = b
-        .silhouette(0, &tuning().silhouette)
+        .silhouette(&tuning().silhouette)
         .cells(CellRect::window(s.origin(), N))
         .len();
     assert!(written > 50, "{written} absorber cells");
@@ -194,7 +194,7 @@ fn overlay_writes_water_only_and_restores_what_it_leaves() {
         "the creature and the rock under it: {written} of {ellipse}"
     );
     for c in o.absence_cells() {
-        assert_eq!(m.cell(*c, N), ABSORBER_CELL);
+        assert_eq!(m.cell(*c, N), listener_cell(0));
     }
 
     // The same tick again: the snapshot is reused, nothing to patch.
@@ -286,7 +286,7 @@ fn ghost_overlay_writes_the_projected_footprint() {
     assert!(o.absence_cells().is_empty());
     assert!(o.ghost_cells(GhostLayer::Above).is_empty());
     let cells = o.ghost_cells(GhostLayer::Below).to_vec();
-    assert!(cells.len() > 30, "{} ghost cells", cells.len());
+    assert!(cells.len() > 15, "{} ghost cells", cells.len());
     let g = m.ghosts.as_ref().expect("ghosts");
     let src = s.ghosts().expect("ghosts");
     for c in &cells {

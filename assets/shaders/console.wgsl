@@ -1,5 +1,5 @@
-// The cockpit console (Q270): gunmetal panels with bevels and screws,
-// recessed screens with bezels, engraved title plates. A `Material2d`
+// The cockpit console (Q270, Q334): matte painted panels under one overhead
+// lamp, screens in cast frames that glow onto the paint, engraved title plates. A `Material2d`
 // fragment shader on a full-screen quad drawn by its own camera before the
 // CRT (`crates/pinger/src/console/backdrop.rs`); the instruments draw over
 // it.
@@ -76,16 +76,20 @@ fn cover(d: f32) -> f32 {
     return 1.0 - smoothstep(-0.5, 0.5, d);
 }
 
-// Brushed metal: fine horizontal streaks and a slow mottle.
-fn brushed(p: vec2<f32>, s: f32) -> f32 {
-    let streak = vnoise(vec2<f32>(p.x / (40.0 * s), p.y / (0.9 * s)));
-    let mottle = vnoise(p / (180.0 * s));
-    // Fine machining sits under uneven oxidised paint; it is anchored to
-    // the physical panel, never crawling with the simulation clock.
+// Matte, slightly orange-peeled paint over metal. Anchored to the panel,
+// never crawling with the simulation clock.
+fn paint(p: vec2<f32>, s: f32) -> f32 {
+    let mottle = vnoise(p / (110.0 * s));
+    let peel = vnoise(p / (2.2 * s));
     let grain = hash2(vec2<i32>(floor(p / s)));
-    let scratches = smoothstep(0.78, 0.96,
-        vnoise(vec2<f32>(p.x / (65.0 * s), p.y / (0.45 * s))));
-    return 0.65 + 0.32 * streak + 0.20 * mottle + 0.05 * grain + 0.14 * scratches;
+    return 0.88 + 0.16 * mottle + 0.07 * peel + 0.05 * grain;
+}
+
+// The cabin's one lamp hangs over the console: a pool of light at the top
+// middle that dies away towards the sides and the bottom corners.
+fn lamp_at(p: vec2<f32>) -> f32 {
+    let q = (p / params.resolution - vec2<f32>(0.5, 0.0)) * vec2<f32>(1.35, 0.95);
+    return 0.30 + 0.95 * exp(-2.1 * dot(q, q));
 }
 
 // A screw head of radius `rad` at `c`: domed, with a slot at angle `a`.
@@ -102,8 +106,8 @@ fn screw(p: vec2<f32>, c: vec2<f32>, rad: f32, a: f32, col: vec3<f32>) -> vec3<f
     let lamp = normalize(vec3<f32>(-0.45, -0.65, 0.8));
     let diffuse = max(dot(n, lamp), 0.0);
     let glint = pow(max(reflect(-lamp, n).z, 0.0), 20.0);
-    let head = params.console.rgb * 0.35
-        + params.edge.rgb * (0.9 * diffuse + 0.65 * glint);
+    let head = (params.console.rgb * 0.30
+        + params.edge.rgb * (0.55 * diffuse + 0.55 * glint)) * lamp_at(c);
     let dir = vec2<f32>(cos(a), sin(a));
     let across = abs(dot(p - c, vec2<f32>(-dir.y, dir.x)));
     let slot = (1.0 - smoothstep(0.08 * rad, 0.08 * rad + 1.0, across)) * step(d, 0.8 * rad);
@@ -116,59 +120,47 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let p = in.uv * params.resolution;
     let s = max(params.scale, 0.5);
 
-    // The cabin behind the console: near black, faintly brushed.
-    var col = params.shadow.rgb * brushed(p, s);
+    let light = lamp_at(p);
+    // The cabin behind the console: near black.
+    var col = params.shadow.rgb * paint(p, s) * (0.5 + 0.7 * light);
 
-    // Panels: a soft drop shadow, the plate, its bevel and four screws.
+    // Panels: a drop shadow, the painted plate, its rounded edge and four
+    // screws. The upper row stands upright under the lamp; the lower row is a
+    // desk that slopes towards the pilot, in the shade of the row above it.
     for (var i = 0u; i < min(params.panel_count, 8u); i = i + 1u) {
         let r = params.panels[i];
         let k = params.panel_sizes[i];
         let d = sd_rect(p, r, k.x);
-        // Drop shadow below and right.
-        let ds = sd_rect(p - vec2<f32>(2.0, 3.0) * s, r, k.x);
-        col = mix(col, params.shadow.rgb * 0.4, (1.0 - smoothstep(0.0, 6.0 * s, ds)) * 0.6 * step(0.0, d));
+        let ds = sd_rect(p - vec2<f32>(0.0, 4.0) * s, r, k.x);
+        col = mix(col, params.shadow.rgb * 0.15, (1.0 - smoothstep(0.0, 9.0 * s, ds)) * 0.85 * step(0.0, d));
         if d < 1.0 {
-            let h = clamp((p.y - r.y) / max(r.w - r.y, 1.0), 0.0, 1.0);
-            // Lit from above: brighter at the top, falling off down the panel.
-            var plate = params.console.rgb * brushed(p, s) * (1.75 - 0.95 * h);
-            // Bevel: lit along the top and left edges, shaded along the
-            // bottom and right.
+            let desk = smoothstep(0.10, 0.20, r.y / params.resolution.y);
             let to_left = p.x - r.x;
             let to_right = r.z - p.x;
             let to_top = p.y - r.y;
             let to_bottom = r.w - p.y;
             let edge = min(min(to_left, to_right), min(to_top, to_bottom));
-            var normal = vec3<f32>(0.0, 0.0, 1.0);
-            let bevel_width = max(2.4 * k.y, 4.0 * s);
-            if edge < bevel_width {
-                let slope = 1.8 * (1.0 - edge / bevel_width);
-                if to_top <= edge + 0.01 { normal.y = -slope; }
-                if to_bottom <= edge + 0.01 { normal.y = slope; }
-                if to_left <= edge + 0.01 { normal.x = -slope; }
-                if to_right <= edge + 0.01 { normal.x = slope; }
-                normal = normalize(normal);
-            }
-            let lamp = normalize(vec3<f32>(-0.35, -0.55, 0.8));
-            plate *= 0.32 + 0.9 * max(dot(normal, lamp), 0.0);
-            let specular = pow(max(reflect(-lamp, normal).z, 0.0), 26.0);
-            plate += params.edge.rgb * (0.45 * specular);
-            // An engraved groove inside the edge: a dark cut with a lit
-            // lower lip.
-            let g = edge - 2.2 * k.y;
-            plate = mix(plate, params.shadow.rgb, 0.45 * (1.0 - smoothstep(0.0, 0.9 * s, abs(g))));
-            plate = mix(plate, params.edge.rgb, 0.22 * (1.0 - smoothstep(0.0, 0.9 * s, abs(g - 1.2 * s))));
-            // Rounded panel relief: a broad overhead reflection
-            // and a contact shadow near the lower edge give the metal thickness.
-            let local = (p - r.xy) / max(r.zw - r.xy, vec2<f32>(1.0));
-            let sheen = exp(-18.0 * pow(local.y + 0.16 * local.x - 0.18, 2.0));
-            plate += params.edge.rgb * (0.24 * sheen);
-            let seam = 1.0 - smoothstep(k.y, 5.0 * k.y, edge);
-            let patina = vnoise(p / (22.0 * s));
-            plate *= 1.0 - 0.45 * seam * patina;
-            // Sparse exposed metal along handled edges, never over a readout.
-            let wear = smoothstep(0.64, 0.88, vnoise(p / (3.0 * s)));
-            let edge_wear = (1.0 - smoothstep(0.0, 2.5 * s, abs(edge - k.y))) * wear;
-            plate = mix(plate, params.edge.rgb * 1.1, 0.50 * edge_wear);
+            let h = clamp(to_top / max(r.w - r.y, 1.0), 0.0, 1.0);
+            // An upright plate darkens downwards; the desk catches the lamp
+            // just below its top, then turns away from it.
+            let upright = 1.12 - 0.42 * h;
+            let overhang = 1.0 - 0.78 * exp(-to_top / (14.0 * s));
+            let sloped = (1.22 - 0.62 * h) * overhang;
+            var plate = params.console.rgb * paint(p, s) * (0.80 * light * mix(upright, sloped, desk));
+            // The rounded edge: lit along the top, a hint at the sides
+            // (stronger on the side turned to the lamp), dark underneath.
+            let w = max(1.6 * k.y, 3.0 * s);
+            let from_lamp = (p.x / params.resolution.x - 0.5) * 2.0;
+            let top_lip = 1.0 - smoothstep(0.0, w, to_top);
+            let left_lip = (1.0 - smoothstep(0.0, w, to_left)) * clamp(0.35 + 0.5 * from_lamp, 0.05, 1.0);
+            let right_lip = (1.0 - smoothstep(0.0, w, to_right)) * clamp(0.35 - 0.5 * from_lamp, 0.05, 1.0);
+            let under = 1.0 - smoothstep(0.0, 1.6 * w, to_bottom);
+            plate += params.edge.rgb * (0.42 * light * max(top_lip, max(left_lip, right_lip)));
+            plate *= 1.0 - 0.65 * under;
+            // Paint worn to bare metal along the handled edges.
+            let wear = smoothstep(0.66, 0.90, vnoise(p / (3.0 * s)));
+            let edge_wear = (1.0 - smoothstep(0.0, 2.0 * s, abs(edge - k.y))) * wear;
+            plate = mix(plate, params.edge.rgb * (0.9 * light), 0.40 * edge_wear);
             // Screws in the corners.
             let inset = 2.4 * k.z + k.y;
             let corners = array<vec2<f32>, 4>(
@@ -185,21 +177,48 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         }
     }
 
-    // Screens: a recess with a dark bezel (shadowed at the top, a lit lip at
-    // the bottom), then the navy glass, a little brighter in the middle.
+    // Screens: a cast frame standing proud of the panel, its inner walls
+    // going down to the navy glass, whose light spills onto the paint.
     for (var i = 0u; i < min(params.screen_count, 24u); i = i + 1u) {
         let r = params.screens[i];
         let b = params.screen_bezels[i / 4u][i % 4u];
         let corner = max(0.6 * b, 1.0);
         let d = sd_rect(p, r, corner);
-        // Contact shadow belongs to the existing recess, without moving it.
-        let contact = (1.0 - smoothstep(b, b + 6.0 * s, d)) * step(b, d);
-        col *= 1.0 - 0.40 * contact;
+        // The frame's own shadow on the panel, below it.
+        let ds = sd_rect(p - vec2<f32>(0.0, 0.9 * b), r, corner);
+        col *= 1.0 - 0.70 * (1.0 - smoothstep(b, b + 6.0 * s, ds)) * step(b, d);
+        // The glow of the screen on the metal around it.
+        if d > b {
+            col += params.face.rgb * (1.1 * exp(-(d - b) / (12.0 * s)));
+        }
         if d < b + 1.0 {
-            let h = clamp((p.y - (r.y - b)) / max(r.w - r.y + 2.0 * b, 1.0), 0.0, 1.0);
-            let rim = mix(params.shadow.rgb * 0.35, params.console.rgb * 1.2, h * h);
-            let lip = (1.0 - smoothstep(0.0, 1.2 * s, abs(d - b + 0.8 * s))) * step(0.6, h);
-            var bezel = mix(rim, params.edge.rgb * 1.25, lip * 0.95);
+            // Four faces, mitred at the corners. The pilot sits in front of
+            // the middle of the console and so sees into each recess: the
+            // wall on the far side faces them and catches light.
+            let c0 = 0.5 * (r.xy + r.zw);
+            let h0 = 0.5 * (r.zw - r.xy);
+            let o = p - c0;
+            let ex = abs(o.x) - h0.x;
+            let ey = abs(o.y) - h0.y;
+            let across = (0.5 * params.resolution.x - c0.x) / params.resolution.x;
+            var outer = 0.0;
+            var inner = 0.0;
+            if ey > ex {
+                outer = select(0.10, 1.15, o.y < 0.0);
+                inner = select(1.30, 0.0, o.y < 0.0);
+            } else {
+                let side = sign(o.x);
+                outer = 0.42 + 0.5 * side * across;
+                inner = 0.42 - 1.6 * side * across;
+            }
+            // From the glass (0) to the frame's outer edge (1).
+            let t = clamp(d / max(b, 1.0), 0.0, 1.0);
+            let crown = exp(-26.0 * pow(t - 0.72, 2.0));
+            let shape = mix(clamp(inner, 0.02, 1.3), outer, smoothstep(0.35, 0.75, t));
+            var bezel = params.console.rgb * (0.10 + 1.15 * shape) * light;
+            bezel += params.edge.rgb * (0.85 * crown * shape * light);
+            // The glass lights the walls next to it.
+            bezel += params.face.rgb * (0.9 * (1.0 - smoothstep(0.0, 0.6, t)));
             col = mix(col, bezel, cover(d - b));
             let c = 0.5 * (r.xy + r.zw);
             let half = max(0.5 * (r.zw - r.xy), vec2<f32>(1.0));
@@ -231,9 +250,10 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
         let d = sd_rect(p, r, k);
         if d < 2.0 * s {
             let h = clamp((p.y - r.y) / max(r.w - r.y, 1.0), 0.0, 1.0);
-            let ring = mix(params.shadow.rgb, params.edge.rgb * 0.9, smoothstep(0.3, 1.0, h));
+            // A thin raised rim round a dark plate.
+            let ring = params.edge.rgb * (light * mix(0.75, 0.30, h));
             col = mix(col, ring, cover(d - 1.2 * s));
-            col = mix(col, params.plate.rgb * (1.1 - 0.2 * h), cover(d));
+            col = mix(col, params.plate.rgb * (light * (1.05 - 0.25 * h)), cover(d));
         }
     }
     return vec4<f32>(col, 1.0);

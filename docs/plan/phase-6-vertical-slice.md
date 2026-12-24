@@ -54,13 +54,13 @@ screen to the debrief using only the fair channel. The automated playtest report
    lead's eye. Open with the lead, each with its default in `docs/design/open-questions.md`: whether the hit
    should follow the drawn shape (Q305), whether the CO2 and battery lines should turn the legs too (Q306, yes: 2026-12-21), the
    Listener warning that was skipped as "from above" at 1.5 m (Q307, fixed 2026-12-21), and whether the Listener's outline is
-   plain enough (Q308).
+   plain enough (Q308, answered by Q334: it is an eel that keeps swimming in its echo).
    **After the merge (2026-12-20):** the recordings made before it no longer replay to their checksums and were
    removed (the lead's own dives are kept); `assets/` was checked against what the game loads and holds no
    unused file; a second demo was cut on the merged build (`out/demo-2026-12-20-v2/`, one bot dive that hooks
    the buoy with four seconds of air, and a short clip of the Listener's outline). Nobody has listened to it.
    **Next: the lead's fourth dive** on this build, to try the buoy's mark, the turn-back call and the
-   Listener's outline by hand, and to settle Q305 and Q308. Still waiting for the lead's ear: every take since
+   Listener's outline by hand, and to settle Q305. Still waiting for the lead's ear: every take since
    Q290, the in-reach tone and the oxygen breath; for the lead's eye: the vignette's strength.
 3. ~~Give B/V (blow / flood ballast) and cabin temperature a role~~ **settled** (Q333, 2026-12-24): ballast stays as it
    is, for clever players; the heater and the cabin temperature are gone.

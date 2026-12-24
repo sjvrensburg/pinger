@@ -475,11 +475,14 @@ fn absorber_slab_returns(lambda: f32, thick: i32) -> (f32, f32) {
     ((rms(t_edge) / inc) as f32, (rms(t_rock) / inc) as f32)
 }
 
-/// The absorber (P3-06a) sends back little from its edge and almost nothing
-/// from the wall behind it, over the whole ping band. Measured (absorption
-/// 0.2 at Courant 0.8, 12 cells): edge 0.16 / 0.18 / 0.23 / 0.32 and behind
-/// 0.021 / 0.004 / 0.005 / 0.008 at wavelengths 6 / 8 / 12 / 20; without
-/// the slab the wall returns 0.82-0.92.
+/// The absorber (P3-06a) sends back less than half of a ping from its edge
+/// and almost nothing from the wall behind it, over the whole ping band, and
+/// a body as slim as the Listener (Q334: 4 cells) is enough. Measured
+/// (absorption 0.5 at Courant 0.8): edge 0.33 / 0.36 / 0.42 / 0.50, behind
+/// 12 cells 0.029 / 0.003 / 0.001 / 0.001 and behind 4 cells 0.031 / 0.016 /
+/// 0.025 / 0.039 at wavelengths 6 / 8 / 12 / 20; without the slab the wall
+/// returns 0.82-0.92. (At the 0.2 of the broad body it had before, the wall
+/// behind an eel kept 40 % of its glow.)
 #[test]
 fn absorber_swallows_pings_and_hides_the_wall_behind() {
     assert!(!is_solid(
@@ -492,17 +495,21 @@ fn absorber_swallows_pings_and_hides_the_wall_behind() {
     for lambda in [6.0, 8.0, 12.0, 20.0] {
         let (edge, behind) = absorber_slab_returns(lambda, 12);
         let (_, open) = absorber_slab_returns(lambda, 0);
-        println!("absorber λ {lambda}: edge {edge:.3}, behind {behind:.4} (open {open:.3})");
+        let (_, slim) = absorber_slab_returns(lambda, 4);
+        println!(
+            "absorber λ {lambda}: edge {edge:.3}, behind {behind:.4}, behind 4 cells {slim:.3} (open {open:.3})"
+        );
         assert!(
             open > 0.8,
             "λ {lambda}: the wall returns {open} without the slab"
         );
-        assert!(edge < 0.35, "λ {lambda}: edge returns {edge}");
+        assert!(edge < 0.6, "λ {lambda}: edge returns {edge}");
         assert!(
             behind < 0.03,
             "λ {lambda}: the wall behind returns {behind}"
         );
-        assert!(behind < open / 30.0, "λ {lambda}: {behind} vs {open}");
+        assert!(behind < open / 20.0, "λ {lambda}: {behind} vs {open}");
+        assert!(slim < 0.06, "λ {lambda}: a slim body lets {slim} through");
     }
 }
 

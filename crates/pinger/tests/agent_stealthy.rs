@@ -1,10 +1,10 @@
 //! Open question Q243: the `stealthy` bot plays the contract the way the
 //! game means it to be played: at speed, dark while it hears the Listener,
 //! and leaving on the Listener's warning call. With the shipped tunables
-//! and creatures, on generated sector 1, it hears the Listener in time
+//! and creatures, on the generated sector of seed 3, it hears the Listener in time
 //! (Q244), goes dark, is not struck, and extracts with every recorder.
-//! (Before Q244 the Listener struck it once here and it left on the
-//! warning; the bot's unit tests cover that reaction.)
+//! (Seed 1 until Q333; without the heater the bot meets the Listener there
+//! at another moment and stalls. Its unit tests cover the reactions.)
 //!
 //! Gated (`#[ignore]`, `agent_` prefix): `PINGER_AGENT_TESTS=1 scripts/check.sh`
 //! runs it in release. By hand:
@@ -27,7 +27,7 @@ fn agent_stealthy_goes_dark_in_time_and_extracts() {
     let vars = variants_with(&[], &[], &file_reader(&tuning)).expect("variants");
     let spec = RunSpec {
         agent: Agent::Stealthy,
-        seed: 1,
+        seed: 3,
         variant: vars[0].clone(),
         sector: SectorKind::Generated,
     };

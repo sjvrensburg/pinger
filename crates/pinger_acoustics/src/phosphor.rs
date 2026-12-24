@@ -88,9 +88,21 @@
 //! the texel from the last frame. Floats are `f32`, `ping` and `locked` `u32`,
 //! distances `i32`:
 //! ```text
-//! opaque(c) = solid(c) || slots[slot(c)].body != 0     (a wall, or a creature's body, Q253)
+//! still(c)  = !solid(c) && slots[slot(c)].body != 0 && c.density == 0   (a creature's body, Q253)
+//! live(c)   = !solid(c) && slots[slot(c)].body != 0 && c.density > 0    (a swimming body, Q334)
+//! opaque(c) = solid(c) || still(c)
 //! solid cell:  out = DARK (every field 0)
-//! body cell (not solid, slots[slot(i)].body != 0):
+//! live cell:
+//!   ping = as for a still cell
+//!   peak = prev.peak; age = max(prev.age + dt, 0.0)
+//!   if prev.body == 0 || !(peak > 0.0) || age >= slots[0].lifetime { peak = 0.0; age = 0.0 }
+//!   lit = (c.density - 1) as f32 * body_echo
+//!   shown = peak * ((slots[0].lifetime - age) * slots[0].inv_lifetime)
+//!   trail = lit * body_trail
+//!   if trail > shown { peak = trail; age = 0.0; shown = trail }
+//!   green = max(lit, shown)
+//!   out = (green, 0, peak, age, 0, ping, 0, 1, green > 0.0 ? 1 : 0)
+//! still cell:
 //!   ping = prev.ping
 //!   (arm as in step 2 below: ping = the newest ping that reaches the cell)
 //!   out = (0, 0, 0, 0, 0, ping, 0, 1, 0)                 (dark, and locked for that ping)
@@ -100,7 +112,7 @@
 //!       if opaque(j) { s = slot(j); if slots[s].reflection > best_r { edge = s; best_r = slots[s].reflection } }
 //!   if edge != NONE { gain = edge_gain * slots[edge].reflection; d = edge }
 //!   else            { gain = water_gain;                         d = slot(i) }
-//!   beside_body = any j in [W, E, S, N] with slots[slot(j)].body != 0      (Q303)
+//!   beside_body = any j in [W, E, S, N] with still(j)                      (Q303)
 //!   ret = env * gain
 //!   if !(ret >= MIN_RETURN) { ret = 0.0 }
 //!   amber = max(prev.amber - amber_step, 0.0)
@@ -199,6 +211,16 @@
 //!   after the creature has moved on from where the ping caught it. Beside
 //!   both rock and a body the cell is flagged: the creature shows against
 //!   the wall it lies along.
+//! * **A live body draws itself** (Q334). An outline struck once is a still
+//!   picture of something that swims. So a body whose cells carry a density
+//!   byte above 0 (never solid: below `solid_density_min`) is not outlined by
+//!   its neighbours: byte `1 + e` says how strongly that cell of the body
+//!   answers the last ping *now* (`e` 0: dark, 126: full), and the cell shows
+//!   `e * body_echo` in the contact colour. Whoever writes the material
+//!   window decides the echo each frame and lets it die away; the phosphor
+//!   only shows it, and adds the afterglow of a real tube: a cell the body
+//!   has moved on from (or stopped answering) fades from `body_trail` of what
+//!   it showed, over the water's glow lifetime.
 //! * **Amber** (ghost contours, P2-10) shares the green glow's arming: a
 //!   contour cell lights only on a rising strike of a ping's first arrival
 //!   (the same `ret > arm_peak` test, before the cell locks) whose envelope
@@ -256,6 +278,16 @@ pub const PHOSPHOR_PINGS: usize = 8;
 /// the subnormal range, so CPU and GPU (which may flush subnormals) agree.
 pub const MIN_RETURN: f32 = 1.0e-20;
 
+/// Strongest echo a live body cell can carry (Q334): density bytes `1..=127`
+/// hold the echoes `0..=126`, all below the solid threshold.
+pub const BODY_ECHO_MAX: u8 = 126;
+
+/// The density byte of a live body cell that answers with echo `e`
+/// (`0..=BODY_ECHO_MAX`, clamped).
+pub fn body_echo_density(e: u8) -> u8 {
+    1 + e.min(BODY_ECHO_MAX)
+}
+
 /// Tunables of the phosphor model (`assets/tuning/phosphor.ron`).
 ///
 /// Brightness is in envelope units times a gain: the CRT composite (P1-07)
@@ -283,6 +315,12 @@ pub struct PhosphorTuning {
     /// it, the cell keeps waiting for a brighter return (a wall lit only by a
     /// reflection).
     pub lock_min_peak: f32,
+    /// What a swimming body's strongest echo shows (Q334; a wall near the sub
+    /// is around 0.5-3).
+    pub body_echo_gain: f32,
+    /// The afterglow such a body leaves where it was, as a share of what it
+    /// showed there (`0..=1`; 0: none).
+    pub body_trail: f32,
     /// The ghost contours (amber channel, P2-10).
     pub ghost: GhostTuning,
     /// Experiment: show a wall's glow only once its echo could have reached the
@@ -303,6 +341,8 @@ impl Default for PhosphorTuning {
             lock_fraction: 0.5,
             lock_after_m: 6.0,
             lock_min_peak: 0.02,
+            body_echo_gain: 1.8,
+            body_trail: 0.04,
             ghost: GhostTuning::default(),
             echo_delayed_reveal: false,
         }
@@ -321,6 +361,7 @@ impl PhosphorTuning {
             ("arm_lead_m", self.arm_lead_m),
             ("lock_after_m", self.lock_after_m),
             ("lock_min_peak", self.lock_min_peak),
+            ("body_echo_gain", self.body_echo_gain),
         ] {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} {v} must be finite and >= 0"));
@@ -331,6 +372,9 @@ impl PhosphorTuning {
                 "lock_fraction {} must be in [0, 1]",
                 self.lock_fraction
             ));
+        }
+        if !(0.0..=1.0).contains(&self.body_trail) {
+            return Err(format!("body_trail {} must be in [0, 1]", self.body_trail));
         }
         self.ghost.validate()
     }
@@ -486,8 +530,8 @@ pub struct PhosphorFrame<'a> {
 ///     amber_step: f32,                // offset 340
 ///     dash_above: vec2<u32>,          // offset 344, (on, period) cells
 ///     dash_below: vec2<u32>,          // offset 352
-///     _pad0: u32,                     // offset 360
-///     _pad1: u32,                     // offset 364
+///     body_echo: f32,                 // offset 360, shown per step of a live body cell
+///     body_trail: f32,                // offset 364
 /// }                                   // size 368
 /// ```
 #[repr(C)]
@@ -539,8 +583,11 @@ pub struct PhosphorParams {
     pub dash_above: UVec2,
     /// `(on, period)` of the lower slice's dashes, world cells.
     pub dash_below: UVec2,
-    /// Padding to a 16-byte multiple.
-    pub _pad: [u32; 2],
+    /// What one step of a live body cell's echo shows:
+    /// `body_echo_gain / BODY_ECHO_MAX` (Q334).
+    pub body_echo: f32,
+    /// See [`PhosphorTuning::body_trail`].
+    pub body_trail: f32,
 }
 
 impl PhosphorParams {
@@ -600,7 +647,8 @@ impl PhosphorParams {
             amber_step: tuning.ghost.amber_step(frame.dt),
             dash_above: tuning.ghost.dash_above.gpu(),
             dash_below: tuning.ghost.dash_below.gpu(),
-            _pad: [0; 2],
+            body_echo: tuning.body_echo_gain / f32::from(BODY_ECHO_MAX),
+            body_trail: tuning.body_trail,
         }
     }
 
@@ -701,7 +749,9 @@ pub fn edge_slot(params: &PhosphorParams, neighbours: [Cell; 4]) -> Option<usize
     let mut best_r = -1.0f32;
     for c in neighbours {
         let s = palette_slot(c.material);
-        if u32::from(c.density) >= params.solid_density_min || params.slots[s].body != 0 {
+        if u32::from(c.density) >= params.solid_density_min
+            || (params.slots[s].body != 0 && c.density == 0)
+        {
             let r = params.slots[s].reflection;
             if r > best_r {
                 edge = Some(s);
@@ -712,12 +762,13 @@ pub fn edge_slot(params: &PhosphorParams, neighbours: [Cell; 4]) -> Option<usize
     edge
 }
 
-/// Whether one of the 4-neighbours is a creature's body cell (Q303).
+/// Whether one of the 4-neighbours is a creature's body cell (Q303) that
+/// does not draw itself (Q334).
 #[inline]
 pub fn beside_body(params: &PhosphorParams, neighbours: [Cell; 4]) -> bool {
     neighbours
         .iter()
-        .any(|c| params.slots[palette_slot(c.material)].body != 0)
+        .any(|c| params.slots[palette_slot(c.material)].body != 0 && c.density == 0)
 }
 
 /// Seconds for an echo from world cell `at` to reach the listener.
@@ -775,10 +826,39 @@ pub fn phosphor_cell(
         {
             ping = id;
         }
-        return PhosphorTexel {
+        let still = PhosphorTexel {
             ping,
             locked: 1,
             ..PhosphorTexel::DARK
+        };
+        if cell.density == 0 {
+            return still;
+        }
+        // A swimming body (Q334): it shows its echo of the moment over the
+        // afterglow of where it was.
+        let water = &params.slots[0];
+        let mut peak = prev.peak;
+        let mut age = (prev.age + params.dt).max(0.0);
+        // `!(peak > 0.0) || ...` in the WGSL (NaN included).
+        if prev.body == 0 || peak.is_nan() || peak <= 0.0 || age >= water.lifetime {
+            peak = 0.0;
+            age = 0.0;
+        }
+        let lit = f32::from(cell.density - 1) * params.body_echo;
+        let mut shown = glow(peak, age, water);
+        let trail = lit * params.body_trail;
+        if trail > shown {
+            peak = trail;
+            age = 0.0;
+            shown = trail;
+        }
+        let green = lit.max(shown);
+        return PhosphorTexel {
+            green,
+            peak,
+            age,
+            body: u32::from(green > 0.0),
+            ..still
         };
     }
     let edge = edge_slot(params, neighbours);

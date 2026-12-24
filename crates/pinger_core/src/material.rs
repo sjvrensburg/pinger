@@ -152,7 +152,7 @@ impl Default for MaterialPalette {
                 p(0.25, 0.15, 0.0, 0.6),  // Silt
                 p(0.98, 0.005, 0.0, 1.8), // Metal
                 p(0.6, 0.15, 0.8, 0.8),   // Vent
-                p(0.8, 0.2, 0.0, 1.0),    // Absorber: a creature's flesh
+                p(0.8, 0.5, 0.0, 1.0),    // Absorber: a creature's flesh
                 p(0.6, 0.02, 0.0, 0.6),   // Shoal: one fish
             ],
         }

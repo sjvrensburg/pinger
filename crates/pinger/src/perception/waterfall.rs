@@ -107,10 +107,10 @@ impl Default for WaterfallTuning {
             min_intensity: 0.15,
             width: 0.26,
             height: 0.46,
-            brightness: 1.6,
+            brightness: 2.1,
             oldest_share: 0.35,
             noise: 0.03,
-            grid_brightness: 0.05,
+            grid_brightness: 0.065,
         }
     }
 }

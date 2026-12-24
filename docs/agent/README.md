@@ -575,13 +575,15 @@ whatever recorders still wait, and Moss says so once (`moss.line` `turn_back`: "
 MORE. GO NOW. I'LL CALL THE LEGS."). The buoy takes up a sub with nothing aboard (Q302), so turning back empty-handed
 ends the dive alive. It is also true while the CO2 or battery alarm is critical (Q306): the legs lead to the buoy then
 too, and go back to the recorders once that alarm clears (CO2: a while with the scrubber on).
-A creature's outline on the scope (Q303): where a ping's front passes a creature's body in the sub's slice (the
-Listener, a Latcher, the fish of a shoal), the scope draws its outline in its own colour (yellow), not the walls'.
-`scope.contact` is that plane: the same layout as `green`, left out while no such outline glows; `green` still
-holds those pixels, so a pixel is a creature's where `contact` is at least `green`. The Listener is drawn as a
-swimming shape (a broad body, two head lobes, a whipping tail) lying in its 30 m by 12 m footprint; from just out of
-the slice to 40 m above or below it shows as amber dashes (`amber`) instead, with no depth in between at which it
-draws nothing. Nothing shows between pings.
+A creature on the scope (Q303, Q334): where a ping's front passes a creature's body in the sub's slice (the
+Listener, a Latcher, the fish of a shoal), the scope draws it in its own colour (yellow), not the walls'.
+`scope.contact` is that plane: the same layout as `green`, left out while no creature glows; `green` still
+holds those pixels, so a pixel is a creature's where `contact` is at least `green`. A Latcher and a shoal are an
+outline that stays where the ping met it. The Listener is a long eel swimming inside its 30 m by 12 m footprint: its
+skin answers a ping where it is square to it and the ping can reach it, so the glints slide along the body as it
+swims, move with it, and fade over about 2.5 s, leaving a dim trail. From just out of the slice to 40 m above or
+below it shows as amber dashes (`amber`) instead, with no depth in between at which it draws nothing. Nothing shows
+without a ping.
 Otherwise amber is the dashed outline of the rock 15 m above (long dashes) and below (dots) the sub. The briefing says
 so, and Moss once a dive when a ping lights some near the sub (`moss.line` `amber_lines`, Q314; in a campaign only in
 the first sector of the first and every other campaign, Q327).

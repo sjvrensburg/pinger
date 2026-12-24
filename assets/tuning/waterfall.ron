@@ -16,10 +16,10 @@
     width: 0.26,
     height: 0.46,
     // A full-strength trace, phosphor persistence units (shown as 1 - exp(-gain x)).
-    brightness: 1.6,
+    brightness: 2.1,
     // How much of its brightness the oldest row keeps.
     oldest_share: 0.35,
     // The receiver's background hiss, and the grid and frame, persistence units.
     noise: 0.03,
-    grid_brightness: 0.05,
+    grid_brightness: 0.065,
 )

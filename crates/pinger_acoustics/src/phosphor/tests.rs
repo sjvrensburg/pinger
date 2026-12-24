@@ -146,7 +146,8 @@ fn phosphor_layouts_match_wgsl() {
     assert_eq!(offset_of!(PhosphorParams, amber_step), 340);
     assert_eq!(offset_of!(PhosphorParams, dash_above), 344);
     assert_eq!(offset_of!(PhosphorParams, dash_below), 352);
-    assert_eq!(offset_of!(PhosphorParams, _pad), 360);
+    assert_eq!(offset_of!(PhosphorParams, body_echo), 360);
+    assert_eq!(offset_of!(PhosphorParams, body_trail), 364);
 
     assert_eq!(size_of::<PhosphorTexel>(), 36);
     assert_eq!(offset_of!(PhosphorTexel, green), 0);
@@ -686,6 +687,57 @@ fn a_ping_outlines_a_body_and_its_wake_stays_dark() {
     assert_eq!(texel(&g, 4, 4).peak, env * (3.0 * flesh));
     assert_eq!(texel(&g, 6, 4).peak, env * (3.0 * flesh));
     assert_eq!(texel(&g, 5, 4).green, 0.0);
+}
+
+/// A live body (Q334) shows the echo its density byte carries, whatever the
+/// envelope does; the water beside it is plain water; and where it was or has
+/// stopped answering, a dim afterglow fades out.
+#[test]
+fn a_live_body_shows_its_own_echo_and_leaves_an_afterglow() {
+    let live = |e: u8| Cell {
+        material: MaterialId::Absorber as u8,
+        density: body_echo_density(e),
+    };
+    let mut g = PhosphorGrid::new(16, CellCoord::new(0, 0));
+    let t = tuning();
+    let p = params_for(&g, &t, &WaveTiming::default(), 0.1, Vec2::ZERO);
+    let at = |x: i32, y: i32| CellCoord::new(x, y).toroidal_index(16);
+    let mut mat = vec![Cell::WATER; 256];
+    mat[at(4, 4)] = live(BODY_ECHO_MAX);
+    mat[at(5, 4)] = live(0);
+    mat[at(10, 10)] = live(63);
+    frame(&mut g, &mat, 0.5, &p);
+    let full = f32::from(BODY_ECHO_MAX) * p.body_echo;
+    assert!((full - t.body_echo_gain).abs() < 1e-5);
+    let lit = texel(&g, 4, 4);
+    assert_eq!((lit.contact(), lit.locked, lit.ping), (full, 1, 1));
+    assert_eq!(texel(&g, 5, 4).contact(), 0.0, "skin that does not answer");
+    assert_eq!(texel(&g, 10, 10).contact(), 63.0 * p.body_echo);
+    // No still outline: the water beside it lights as open water does.
+    for (x, y) in [(3, 4), (4, 5), (10, 9)] {
+        let w = texel(&g, x, y);
+        assert_eq!((w.peak, w.body), (0.5 * t.water_gain, 0));
+    }
+    // It swims on a cell west and dims there; the cell it left glows dimly.
+    mat[at(4, 4)] = Cell::WATER;
+    mat[at(3, 4)] = live(100);
+    mat[at(10, 10)] = live(0);
+    frame(&mut g, &mat, 0.0, &p);
+    assert_eq!(texel(&g, 3, 4).contact(), 100.0 * p.body_echo);
+    for (x, y, was) in [(4, 4, full), (10, 10, 63.0 * p.body_echo)] {
+        let c = texel(&g, x, y).contact();
+        assert!(c > 0.0 && c < t.body_trail * was, "({x}, {y}): {c}");
+    }
+    assert!(!g.is_idle());
+    // The afterglow ends, and loud reverberation does not bring it back.
+    mat[at(3, 4)] = live(0);
+    for _ in 0..40 {
+        frame(&mut g, &mat, 0.0, &p);
+    }
+    frame(&mut g, &mat, 2.0, &p);
+    for (x, y) in [(3, 4), (4, 4), (10, 10)] {
+        assert_eq!(texel(&g, x, y).contact(), 0.0, "({x}, {y})");
+    }
 }
 
 /// Ghost slices of `size` ghost cells at ghost `origin`, solid where
