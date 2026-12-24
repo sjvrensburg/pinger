@@ -17,6 +17,8 @@
 //! * every voice got a sampler in its pool on its start tick, and the
 //!   hydrophone bus is audible while contacts play;
 //! * continuous cues loop until their cue ends, and then stop;
+//! * while a voice plays, its direction, level and muffling are the cue's as
+//!   heard now, not as it began;
 //! * audio never feeds back: the checksums equal those of the same run
 //!   without the audio plugin.
 //!
@@ -37,18 +39,20 @@ use ai_scenario::*;
 use bevy::prelude::*;
 use bevy_seedling::node::DiffRate;
 use bevy_seedling::pool::Sampler;
+use bevy_seedling::prelude::{HrtfNode, SampleEffects, VolumeNode};
 use pinger::AppState;
 use pinger::LaunchOptions;
 use pinger::audio::{
-    FoleyVoice, HullPool, HydrophonePool, OfflineAudio, PingerAudioPlugin, VoiceLog, VoiceOf,
+    CueAudioTuning, CueVoice, FoleyVoice, HullPool, HydrophonePool, OfflineAudio,
+    PingerAudioPlugin, VoiceLog, VoiceOf,
 };
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
-use pinger::perception::{HeardCue, HearingState};
+use pinger::perception::{HeardCue, HearingState, HudState};
 use pinger::runtime::{RuntimeMode, build_app, prepare_manual};
 use pinger::sim::SimTick;
 use pinger::testing::run_until;
-use pinger::tuning::{Tunable, apply_tunable_text};
+use pinger::tuning::{Tunable, Tuned, apply_tunable_text};
 use pinger::vessel::{DiveStart, DiveTuning};
 use pinger_agent_protocol::{Checkpoint, PilotAction, PingKind};
 use pinger_core::TrenchPos;
@@ -197,6 +201,62 @@ fn assert_one_to_one<'a>(
 #[derive(Resource, Default, Debug, Clone)]
 struct Peaks(Vec<(u64, f32)>);
 
+/// The voices in play compared with their cues, every tick.
+#[derive(Resource, Default, Debug, Clone)]
+struct Following {
+    /// Direction and level each voice began with.
+    began: BTreeMap<u64, (Vec3, f32)>,
+    /// Checks of a voice whose cue has moved since: more than 5° or 1 dB.
+    moved: u32,
+    /// Those that did not follow: cue id, wanted, played.
+    wrong: Vec<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_following(
+    hearing: Option<Res<HearingState>>,
+    hud: Option<Res<HudState>>,
+    tuning: Res<Tuned<CueAudioTuning>>,
+    voices: Query<(&VoiceOf, &SampleEffects)>,
+    volumes: Query<&VolumeNode>,
+    hrtfs: Query<&HrtfNode>,
+    mut f: ResMut<Following>,
+) {
+    let (Some(hearing), Some(hud)) = (hearing, hud) else {
+        return;
+    };
+    for (tag, effects) in &voices {
+        let Some(cue) = hearing.active().find(|c| c.id == tag.cue.id) else {
+            continue;
+        };
+        let Some(want) = CueVoice::of(cue, f32::from(hud.heading_deg), &tuning) else {
+            continue;
+        };
+        let volume = effects.iter().find_map(|e| volumes.get(e).ok());
+        let hrtf = effects.iter().find_map(|e| hrtfs.get(e).ok());
+        let (Some(volume), Some(hrtf)) = (volume, hrtf) else {
+            continue;
+        };
+        let (dir, db) = *f
+            .began
+            .entry(cue.id)
+            .or_insert((want.direction, want.gain_db));
+        let away = |d: Vec3, g: f32| {
+            want.direction.angle_between(d) > 0.087 || (want.gain_db - g).abs() > 1.0
+        };
+        if away(dir, db) {
+            f.moved += 1;
+            if away(hrtf.offset, volume.volume.decibels()) {
+                let played = (hrtf.offset, volume.volume.decibels());
+                f.wrong.push(format!(
+                    "{:?} {}: {:?} {:.1} dB, played {played:?}",
+                    want.sound, cue.id, want.direction, want.gain_db
+                ));
+            }
+        }
+    }
+}
+
 /// The dive's start: the P3-07 encounter's geometry for `seed` (chamber B).
 #[derive(Debug, Clone, Copy)]
 struct Setup {
@@ -262,6 +322,8 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
             .init_resource::<VoiceLog>()
             .init_resource::<Assigned>()
             .init_resource::<Peaks>()
+            .init_resource::<Following>()
+            .add_systems(FixedLast, check_following)
             .init_resource::<Starts<VoiceOf>>()
             .init_resource::<Starts<FoleyVoice>>()
             .add_observer(on_assigned)
@@ -433,6 +495,22 @@ fn every_voice_is_a_heard_cue_and_every_cue_is_heard() {
     for v in voices.iter().take(20) {
         assert!(loud(v.tick, v.tick + 10) > 1e-4, "silent after voice {v:?}");
     }
+}
+
+/// The creatures come closer and pass while they are heard: the voice goes
+/// with them (up to Q345 it kept the direction and level it began with).
+#[test]
+fn a_voice_in_play_follows_its_cue() {
+    let app = dive(1, true, DIVE_S);
+    let f = app.world().resource::<Following>();
+    assert!(f.moved > 60, "the script moves nothing: {}", f.moved);
+    assert!(
+        f.wrong.is_empty(),
+        "{} of {} did not follow, first {:?}",
+        f.wrong.len(),
+        f.moved,
+        f.wrong.first()
+    );
 }
 
 #[test]

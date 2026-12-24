@@ -15,14 +15,14 @@
 //! 100 dB cue (−15 dB with the default `cue_audio.ron`).
 
 use bevy::prelude::*;
-use bevy_seedling::pool::sample_effects::{EffectsQuery, SampleEffects};
+use bevy_seedling::pool::sample_effects::SampleEffects;
 use bevy_seedling::prelude::{HrtfNode, SamplePlayer, sample_effects};
 use pinger_core::Seed;
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
 
 use super::bank::SoundBank;
-use super::buses::{sample_volume, spawn_on_bus};
+use super::buses::{effect_mut, sample_volume, spawn_on_bus};
 use super::cue_voice::{CueAudioTuning, hrtf_direction};
 use super::hydrophone::{HRTF_OFFSET_M, voice_hrtf};
 use super::synth::{BusKind, Sound};
@@ -195,7 +195,7 @@ fn run_bearing_test(
             tuning.elevation_deg,
         );
         if let Ok(fx) = effects.get(voice)
-            && let Ok(mut h) = hrtfs.get_effect_mut(fx)
+            && let Some(mut h) = effect_mut(&mut hrtfs, fx)
         {
             h.offset = dir * HRTF_OFFSET_M;
         }

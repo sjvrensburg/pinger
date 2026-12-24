@@ -25,11 +25,11 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use bevy_seedling::pool::sample_effects::{EffectsQuery, SampleEffects};
+use bevy_seedling::pool::sample_effects::SampleEffects;
 use bevy_seedling::prelude::{HrtfNode, SamplePlayer, Volume, VolumeNode, sample_effects};
 
 use super::bank::SoundBank;
-use super::buses::{default_hrtf, sample_volume, spawn_on_bus};
+use super::buses::{default_hrtf, effect_mut, sample_volume, spawn_on_bus};
 use super::cue_voice::{CueAudioTuning, CueVoice};
 use super::synth::{BusKind, Sound};
 use crate::perception::{HeardCue, HearingState, HudState};
@@ -201,13 +201,13 @@ pub(crate) fn render_cues(
             continue;
         };
         let Some(effects) = effects else { continue };
-        if let Ok(mut v) = volumes.get_effect_mut(effects) {
+        if let Some(mut v) = effect_mut(&mut volumes, effects) {
             let target = Volume::Decibels(voice.gain_db);
             if v.volume != target {
                 v.volume = target;
             }
         }
-        if let Ok(mut h) = hrtfs.get_effect_mut(effects) {
+        if let Some(mut h) = effect_mut(&mut hrtfs, effects) {
             let offset = voice.direction * HRTF_OFFSET_M;
             if h.offset != offset || h.muffle_cutoff_hz != voice.cutoff_hz {
                 h.offset = offset;

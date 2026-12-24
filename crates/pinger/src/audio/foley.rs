@@ -72,7 +72,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy_seedling::prelude::{
-    EffectsQuery, PlaybackSettings, SampleEffects, SamplePlayer, Volume, VolumeNode, sample_effects,
+    PlaybackSettings, SampleEffects, SamplePlayer, Volume, VolumeNode, sample_effects,
 };
 use pinger_core::Seed;
 use pinger_core::units::FIXED_TICK_HZ;
@@ -82,7 +82,7 @@ use rand_chacha::rand_core::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 
 use super::bank::SoundBank;
-use super::buses::{sample_volume, spawn_on_bus};
+use super::buses::{effect_mut, sample_volume, spawn_on_bus};
 use super::synth::{BusKind, Sound};
 use crate::perception::{HeardCue, HearingState, HudState};
 use crate::runtime::RunSeed;
@@ -1033,7 +1033,7 @@ fn run_foley(
             settings.speed = f64::from(p.speed);
         }
         if let Some(effects) = effects
-            && let Ok(mut node) = volumes.get_effect_mut(effects)
+            && let Some(mut node) = effect_mut(&mut volumes, effects)
             && node.volume != Volume::Decibels(p.level_db)
         {
             node.volume = Volume::Decibels(p.level_db);

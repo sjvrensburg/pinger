@@ -17,10 +17,11 @@
 //! * `MainBus` is the master; each bus volume comes from
 //!   [`AudioSettings`](super::AudioSettings).
 
+use bevy::ecs::component::Mutable;
 use bevy::prelude::*;
 use bevy_seedling::prelude::{
-    AudioGraphOutput, Connect, HrtfNode, LimiterNode, MainBus, NodeLabel, PoolLabel, SamplerPool,
-    Volume, VolumeNode, sample_effects,
+    AudioGraphOutput, Connect, HrtfNode, LimiterNode, MainBus, NodeLabel, PoolLabel, SampleEffects,
+    SamplerPool, Volume, VolumeNode, sample_effects,
 };
 
 use super::settings::{AudioSettings, bus_volume};
@@ -144,6 +145,19 @@ pub fn sample_volume(db: f32) -> VolumeNode {
         volume: Volume::Decibels(db),
         ..default()
     }
+}
+
+/// The node of type `C` among a playing sample's `effects`.
+///
+/// Not `EffectsQuery::get_effect_mut` (`bevy_seedling` 0.9): it counts all the
+/// sample's effects instead of those that match, so for a sample with two it
+/// always fails. Up to Q345 the hydrophone's voices never followed their cues.
+pub fn effect_mut<'q, C: Component<Mutability = Mutable>>(
+    nodes: &'q mut Query<&mut C>,
+    effects: &SampleEffects,
+) -> Option<Mut<'q, C>> {
+    let node = effects.iter().find(|e| nodes.contains(*e))?;
+    nodes.get_mut(node).ok()
 }
 
 /// Spawn `bundle` (a `SamplePlayer` and friends) into the pool of `bus`.
