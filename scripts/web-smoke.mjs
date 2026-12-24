@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Plays the start of a campaign in the browser version with a real browser (Q329, docs/web.md):
-//   scripts/build-web.sh && node scripts/web-smoke.mjs [webgpu] [webgl2] [touch]
+//   scripts/build-web.sh && node scripts/web-smoke.mjs [webgpu] [webgl2] [touch] [embedded]
 // Serves dist/web, clicks Start in a headless Chrome of its own, opens the campaign, enters the dive and
 // pings. Fails on an exception, a panic, an error in the log, a frozen page or a dive that never starts.
-// `touch` is WebGL 2 on a phone's screen on its side, played with taps (Q332).
+// `touch` is WebGL 2 on a phone's screen on its side, played with taps (Q332). `embedded` is the page as
+// itch.io shows it: in a frame of a page of another site, from a subfolder.
 // Needs Node 22 and Chrome (CHROME=path to use another one). About 15 seconds. SHOT=out/web writes a picture.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -14,7 +15,13 @@ import { extname, join, normalize } from 'node:path';
 const root = new URL('../dist/web/', import.meta.url).pathname;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
 const server = createServer((req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/html\/1\//, '/');
+  if (path === '/embed') { // `localhost`, so another site than the frame's 127.0.0.1
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<!doctype html><body style="margin:0"><iframe src="${site}html/1/index.html" width="1280" height="640"
+      style="border:0" allow="autoplay; fullscreen *; gamepad *; screen-wake-lock *"></iframe>`);
+    return;
+  }
   try {
     const body = readFileSync(join(root, path.endsWith('/') ? `${path}index.html` : path));
     res.writeHead(200, { 'content-type': types[extname(path)] ?? (path.endsWith('/') ? 'text/html' : 'application/octet-stream') });
@@ -27,6 +34,7 @@ const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 
 async function play(run) {
   const touch = run === 'touch';
+  const embedded = run === 'embedded';
   const build = touch ? 'webgl2' : run;
   const dir = mkdtempSync(join(tmpdir(), 'pinger-web-'));
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
@@ -47,10 +55,13 @@ async function play(run) {
     const problems = [];
     const waiting = new Map();
     let last = 0;
+    let frame; // the game's own session when it runs in a frame
     ws.onmessage = ({ data }) => {
       const m = JSON.parse(data);
       if (m.id) { waiting.get(m.id)(m.result); waiting.delete(m.id); return; }
-      if (m.method === 'Runtime.exceptionThrown') {
+      if (m.method === 'Target.attachedToTarget' && m.params.targetInfo.type === 'iframe') {
+        frame = m.params.sessionId;
+      } else if (m.method === 'Runtime.exceptionThrown') {
         const d = m.params.exceptionDetails;
         const text = d.exception?.description ?? d.text;
         if (!text.includes('Using exceptions for control flow')) problems.push(text);
@@ -60,8 +71,8 @@ async function play(run) {
         if (m.params.type === 'error') problems.push(text);
       }
     };
-    const send = (method, params = {}) => new Promise(ok => { waiting.set(++last, ok); ws.send(JSON.stringify({ id: last, method, params })); });
-    const js = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.value;
+    const send = (method, params = {}, sessionId = undefined) => new Promise(ok => { waiting.set(++last, ok); ws.send(JSON.stringify({ id: last, method, params, sessionId })); });
+    const js = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true }, frame)).result?.value;
     const until = async (what, seconds, test) => {
       for (let i = 0; i < seconds * 10; i++) {
         if (problems.length) throw new Error(problems.join('\n'));
@@ -89,7 +100,14 @@ async function play(run) {
       await send('Emulation.setDeviceMetricsOverride', { ...phone, deviceScaleFactor: 1, mobile: false });
       await send('Emulation.setTouchEmulationEnabled', { enabled: true });
     }
-    await send('Page.navigate', { url: `${site}?build=${build}${touch ? '&touch=1' : ''}` });
+    if (embedded) {
+      await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+      await send('Page.navigate', { url: `${site.replace('127.0.0.1', 'localhost')}embed` });
+      await until('the frame', 10, () => frame);
+      await send('Runtime.enable', {}, frame);
+    } else {
+      await send('Page.navigate', { url: `${site}?build=${build}${touch ? '&touch=1' : ''}` });
+    }
     await until('the Start button', 60, () => js(`document.querySelector('#start')?.hidden === false`));
     await js('delete Element.prototype.requestFullscreen'); // it would undo the screen's size
     const [x, y] = await js(`(() => { const r = document.querySelector('#start').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -124,7 +142,7 @@ async function play(run) {
 
 let failed = false;
 const runs = process.argv.slice(2);
-await Promise.all((runs.length ? runs : ['webgpu', 'webgl2', 'touch']).map(run =>
+await Promise.all((runs.length ? runs : ['webgpu', 'webgl2', 'touch', 'embedded']).map(run =>
   play(run).catch(e => { failed = true; console.error(`${run}: FAILED\n${e.message ?? e}`); })));
 server.close();
 server.closeAllConnections();

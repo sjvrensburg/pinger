@@ -90,6 +90,12 @@ cells write exactly `0.0`. The GPU selects `0.0` for every cut diagonal, the CPU
 are water (a solid one holds 0 already), so at most the sign of an exact zero differs. It evaluates every
 emitter at every water cell (the CPU visits only nearby columns, and the cells it skips have `wgt <= 0`).
 
+## `console_wrap.wgsl`: the console folded round the pilot (Q336)
+A `FullscreenMaterial` pass on the presentation camera, after the UI, only while the console view of a desktop
+screen is up. Bindings: `@group(0)` 0 the picture so far, 1 a sampler (unused), 2 `WrapParams` (288 bytes, twin of
+`console::wrap::ConsoleWrap`). Three faces are looked up through a matrix from the pixel seen to the pixel drawn,
+with a Catmull-Rom filter so that lettering stays crisp; the sonar's panel is copied unchanged.
+
 ## `phosphor_display.wgsl`: one display frame of phosphor persistence
 
 A port of `pinger_acoustics::phosphor::phosphor_cell` / `PhosphorGrid::update`. The floating-point

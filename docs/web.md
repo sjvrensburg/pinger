@@ -9,7 +9,7 @@ rustup target add wasm32-unknown-unknown     # already listed in rust-toolchain.
 cargo install wasm-bindgen-cli --version …   # the version of wasm-bindgen in Cargo.lock; the script checks it
 scripts/build-web.sh                         # → dist/web/ (a few minutes)
 python3 -m http.server -d dist/web 8123      # then open http://127.0.0.1:8123
-node scripts/web-smoke.mjs                   # both builds, and taps on a phone's screen, up to the first ping
+node scripts/web-smoke.mjs                   # both builds, taps on a phone's screen, and itch.io's kind of frame, up to the first ping
 ```
 `?build=webgl2` or `?build=webgpu` in the address picks a build by hand. Launch options go there too, one `a`
 for each argument: `?a=--sector&a=test`. `?touch=1` starts with the touch controls and `?touch=0` without them;
@@ -38,6 +38,13 @@ the game then took 23 s to start, minutes to make a cave, and drew 15 frames a s
 WebGPU needs `https` too. To see the effect on Linux, start WebKitGTK with `JSC_useBBQJIT=0 JSC_useOMGJIT=0`.
 
 Safari's engine also lets sound start only just after a tap. `boot.js` therefore asks again at every tap and key.
+
+## itch.io
+The lead means to publish there (2026-12-24); nothing is uploaded yet. Upload `dist/web` as a ZIP with `index.html`
+at its top, and tick "This file will be played in the browser". itch.io allows
+([its page](https://itch.io/docs/creators/html5)) 1,000 files, 500 MB unpacked and 200 MB for one file; the game has
+191 files, 145 MB and at most 61 MB. It shows the game in a frame of another site, from a subfolder, over https:
+`node scripts/web-smoke.mjs embedded` plays it that way.
 
 ## What it needs
 A download of 32 MB of sounds and pictures and one program (8 MB with Brotli, 12 MB with gzip). A web server

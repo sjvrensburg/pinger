@@ -1,4 +1,4 @@
-//! The cockpit console (Q270): five instruments on a gunmetal console, drawn
+//! The cockpit console (Q270): five instruments on a metal console, drawn
 //! by the game (`docs/design/cockpit-and-comms.md`).
 //!
 //! * [`layout`]: where every panel, screen and readout sits, for any
@@ -11,6 +11,8 @@
 //! * [`slowscan`]: Moss's slow-scan picture on the comms screen.
 //! * [`clips`]: Moss's talking-head clips in that picture while he speaks.
 //! * [`vignette`]: the whole view closing in as the air goes bad (Q297).
+//! * [`wrap`]: the console folded round the pilot, in one pass over the
+//!   finished picture (Q336).
 //!
 //! The other instruments draw themselves into their slot's screen: the CRT
 //! composite into the sonar's (its camera's viewport, `crt::update_crt`),
@@ -39,6 +41,7 @@ mod phone;
 pub mod readouts;
 pub mod slowscan;
 pub mod vignette;
+pub mod wrap;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraUpdateSystems, ScalingMode, Viewport};
@@ -98,8 +101,14 @@ pub struct ConsoleScreen {
     pub target: ConsoleLayout,
     /// Physical pixels per logical pixel of the target.
     pub scale: f32,
+    /// How far the console is folded round the pilot, 0-1 ([`wrap`], Q336).
+    pub wrap: f32,
+    /// A menu is open over the console, which lies flat under it (its rows
+    /// are clicked where they are drawn).
+    pub menu: bool,
     from: ConsoleLayout,
     started_s: f32,
+    now_s: f32,
 }
 
 impl ConsoleScreen {
@@ -111,8 +120,11 @@ impl ConsoleScreen {
             layout: l,
             target: l,
             scale,
+            wrap: if l.folds() { 1.0 } else { 0.0 },
+            menu: false,
             from: l,
             started_s: now_s - TRANSITION_S,
+            now_s,
         }
     }
 
@@ -125,13 +137,32 @@ impl ConsoleScreen {
             *self = Self::new(size, view, touch, scale, now_s);
             return;
         }
-        if view != self.target.view {
+        // A folded console lies flat first; only then do its panels move.
+        if view != self.target.view && self.wrap == 0.0 {
             self.from = self.layout;
             self.target = self.target.with_view(view);
             self.started_s = now_s;
         }
         let t = ((now_s - self.started_s) / TRANSITION_S).clamp(0.0, 1.0);
         self.layout = ConsoleLayout::lerp(&self.from, &self.target, layout::ease(t));
+        let step = (now_s - self.now_s).max(0.0) / wrap::WRAP_S;
+        self.now_s = now_s;
+        let rests = t >= 1.0 && view == self.target.view;
+        self.wrap = if rests && self.target.folds() && !self.menu {
+            (self.wrap + step).min(1.0)
+        } else {
+            (self.wrap - step).max(0.0)
+        };
+    }
+
+    /// The point of the flat console that the player sees at `px` (`None`:
+    /// the dark between the panels).
+    pub fn flat(&self, px: Vec2) -> Option<Vec2> {
+        if self.wrap > 0.0 && self.target.folds() {
+            wrap::Fold::new(&self.target, layout::ease(self.wrap)).flat(px)
+        } else {
+            Some(px)
+        }
     }
 
     /// A slot's rect in physical pixels of the target.
@@ -182,6 +213,7 @@ impl Plugin for ConsolePlugin {
         app.add_plugins((
             Material2dPlugin::<ConsoleMaterial>::default(),
             UiMaterialPlugin::<SlowScanMaterial>::default(),
+            wrap::WrapPlugin,
         ))
         .init_resource::<Draws>()
         .configure_sets(
@@ -324,6 +356,7 @@ fn update_screen(
     ui_cameras: Query<&Camera, With<IsDefaultUiCamera>>,
     screen: Option<ResMut<ConsoleScreen>>,
     touch: Option<Res<TouchControls>>,
+    menu: Option<Res<crate::flow::MenuOverlay>>,
 ) {
     let Some((size, scale)) = ui_target(&ui_cameras) else {
         return;
@@ -332,7 +365,10 @@ fn update_screen(
     let now = time.elapsed_secs();
     let touch = touch.is_some_and(|t| t.on);
     match screen {
-        Some(mut s) => s.advance(size, view, touch, scale, now),
+        Some(mut s) => {
+            s.menu = menu.is_some_and(|m| m.is_open());
+            s.advance(size, view, touch, scale, now);
+        }
         None => commands.insert_resource(ConsoleScreen::new(size, view, touch, scale, now)),
     }
 }
@@ -604,4 +640,56 @@ fn fill_readouts(
         air_ask: ask("call_air", Button::Air),
     };
     draws.0 = readouts::all(&screen.layout, &data, &colours);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Vec2 = Vec2::new(1600.0, 900.0);
+
+    fn run(s: &mut ConsoleScreen, view: ConsoleView, now: &mut f32, seconds: f32) {
+        for _ in 0..(seconds * 60.0).round() as u32 {
+            *now += 1.0 / 60.0;
+            s.advance(SIZE, view, false, 1.0, *now);
+        }
+    }
+
+    /// Q336: the console lies flat before its panels move, and folds again
+    /// only once they are back.
+    #[test]
+    fn a_change_of_view_unfolds_first_and_folds_last() {
+        let mut now = 5.0;
+        let mut s = ConsoleScreen::new(SIZE, ConsoleView::Console, false, 1.0, now);
+        let console = s.layout;
+        assert_eq!(s.wrap, 1.0);
+        for view in [ConsoleView::Sonar, ConsoleView::Console] {
+            for _ in 0..60 {
+                run(&mut s, view, &mut now, 1.0 / 60.0);
+                let resting = s.layout.slots == console.slots;
+                assert!(s.wrap == 0.0 || resting, "{view:?}: {}", s.wrap);
+            }
+            let folded = view == ConsoleView::Console;
+            assert_eq!(s.wrap, f32::from(u8::from(folded)), "{view:?} at rest");
+            assert_eq!(s.layout, s.target);
+        }
+    }
+
+    /// A menu's rows are clicked where they are drawn.
+    #[test]
+    fn a_menu_lays_the_console_flat() {
+        let mut now = 0.0;
+        let mut s = ConsoleScreen::new(SIZE, ConsoleView::Console, false, 1.0, now);
+        let corner = Vec2::new(8.0, 895.0);
+        assert_ne!(s.flat(corner), Some(corner));
+        s.menu = true;
+        run(&mut s, ConsoleView::Console, &mut now, 0.5);
+        assert_eq!((s.wrap, s.flat(corner)), (0.0, Some(corner)));
+        s.menu = false;
+        run(&mut s, ConsoleView::Console, &mut now, 0.5);
+        assert_eq!(s.wrap, 1.0);
+        // Touch screens never fold.
+        let t = ConsoleScreen::new(SIZE, ConsoleView::Console, true, 1.0, now);
+        assert_eq!((t.wrap, t.flat(corner)), (0.0, Some(corner)));
+    }
 }

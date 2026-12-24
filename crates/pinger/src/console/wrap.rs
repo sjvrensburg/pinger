@@ -1,0 +1,472 @@
+//! The console wraps round the pilot (Q336): the sonar faces them squarely,
+//! the BTR and the fathometer turn in from the sides, and the upper row
+//! leans over them.
+//!
+//! The console is drawn flat, as [`ConsoleLayout`] places it, and one pass
+//! after the UI ([`ConsoleWrap`], `assets/shaders/console_wrap.wgsl`) folds
+//! it: three [`Face`]s, each a rect of the flat picture seen as a rectangle
+//! in perspective. Everything between the sides stays where it was drawn,
+//! pixel for pixel, so the scope is round and as sharp as without it.
+//!
+//! ```text
+//!  \------------------------------------------/
+//!   \   COMMS            |      SYSTEMS      /
+//!    --------------------------------------
+//!  |---___                          ___---|
+//!  |      |  +------------------+  |      |
+//!  | BTR  |  |      SONAR       |  | FATH |
+//!  |   ___|  +------------------+  |___   |
+//!  |---                                ---|
+//! ```
+//!
+//! Only the console view of a desktop screen is folded, and only while it
+//! rests: a focus view, a menu and every touch screen are flat. A change of
+//! view unfolds the console first ([`WRAP_S`]), then moves the panels.
+//!
+//! Pointers are given in the picture the player sees; [`Fold::flat`] takes
+//! them back to the flat console, where [`ConsoleLayout::hit`] looks.
+
+use bevy::core_pipeline::Core2d;
+use bevy::core_pipeline::fullscreen_material::FullscreenMaterial;
+use bevy::core_pipeline::upscaling::upscaling;
+use bevy::ecs::schedule::{ScheduleConfigs, ScheduleLabel};
+use bevy::ecs::system::BoxedSystem;
+use bevy::math::{DMat3, DVec2, DVec3, Rect, Vec2, Vec4};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_component::ExtractComponent;
+use bevy::render::render_resource::ShaderType;
+use bevy::shader::ShaderRef;
+use bevy::ui::IsDefaultUiCamera;
+use bevy::ui_render::render_pass::ui_pass;
+
+use super::layout::{ConsoleLayout, Instrument};
+use super::{ConsoleScreen, ConsoleSystems, console_wanted};
+use crate::palette::{self, Palette};
+use crate::state::AppState;
+use crate::tuning::Tuned;
+
+/// The folding shader.
+pub const WRAP_SHADER: &str = "shaders/console_wrap.wgsl";
+/// Seconds the console takes to fold or unfold.
+pub const WRAP_S: f32 = 0.12;
+/// How far the lower corners of the upper row draw in, share of the width.
+const LEAN: f32 = 0.0275;
+/// How far the outer edge of a side reaches past the flat row, shares of
+/// the height: above it, and below it (off the screen's bottom).
+const REACH: (f32, f32) = (0.008, 0.034);
+/// Faces of the fold: the upper row, the left side, the right side.
+pub const FACES: usize = 3;
+
+/// One face: a rect of the flat console and where its corners are seen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Face {
+    /// On the flat console.
+    pub src: Rect,
+    /// Top left, top right, bottom right, bottom left, as seen.
+    pub dst: [Vec2; 4],
+    /// Seen to flat (projective).
+    inverse: DMat3,
+    forward: DMat3,
+}
+
+fn project(m: &DMat3, p: Vec2) -> Vec2 {
+    let h = *m * DVec3::new(f64::from(p.x), f64::from(p.y), 1.0);
+    DVec2::new(h.x / h.z, h.y / h.z).as_vec2()
+}
+
+fn corners(r: Rect) -> [Vec2; 4] {
+    [
+        r.min,
+        Vec2::new(r.max.x, r.min.y),
+        r.max,
+        Vec2::new(r.min.x, r.max.y),
+    ]
+}
+
+impl Face {
+    /// `src` seen with its corners at `dst` (a convex quad, in the order of
+    /// [`Face::dst`]).
+    pub fn new(src: Rect, dst: [Vec2; 4]) -> Self {
+        // The unit square to the quad (Heckbert 1989), after `src` to the
+        // unit square.
+        let [p0, p1, p2, p3] = dst.map(Vec2::as_dvec2);
+        let (d1, d2, s) = (p1 - p2, p3 - p2, p0 - p1 + p2 - p3);
+        let det = d1.x * d2.y - d2.x * d1.y;
+        let g = (s.x * d2.y - d2.x * s.y) / det;
+        let h = (d1.x * s.y - s.x * d1.y) / det;
+        let quad = DMat3::from_cols(
+            (p1 - p0 + g * p1).extend(g),
+            (p3 - p0 + h * p3).extend(h),
+            p0.extend(1.0),
+        );
+        let (min, size) = (src.min.as_dvec2(), src.size().as_dvec2());
+        let unit = DMat3::from_scale(1.0 / size) * DMat3::from_translation(-min);
+        let forward = quad * unit;
+        Self {
+            src,
+            dst,
+            inverse: forward.inverse(),
+            forward,
+        }
+    }
+
+    /// Where a point of the flat console is seen.
+    pub fn seen(&self, flat: Vec2) -> Vec2 {
+        project(&self.forward, flat)
+    }
+
+    /// The point of the flat console seen at `px`, if it is on this face.
+    pub fn flat(&self, px: Vec2) -> Option<Vec2> {
+        let p = project(&self.inverse, px);
+        self.src.contains(p).then_some(p)
+    }
+}
+
+/// The console folded `amount` of the way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fold {
+    /// The upper row, the left side, the right side.
+    pub faces: [Face; FACES],
+    /// What stays as it is drawn: the sonar's panel, with its margin.
+    pub centre: Rect,
+}
+
+impl Fold {
+    /// The fold of `console` (its console view, [`ConsoleLayout::folds`]),
+    /// `amount` 0 (flat) to 1.
+    pub fn new(console: &ConsoleLayout, amount: f32) -> Self {
+        let (w, h) = (console.viewport.x, console.viewport.y);
+        let panel = |i| console.slot(i).panel;
+        let (top, btr) = (panel(Instrument::Comms), panel(Instrument::Btr));
+        let (sonar, fath) = (panel(Instrument::Sonar), panel(Instrument::Fathometer));
+        // Half the gap between two panels: the faces meet in the dark.
+        let pad = 0.5 * (btr.min.y - top.max.y);
+        let row = (btr.min.y - pad, btr.max.y + pad);
+        let centre = Rect::from_corners(sonar.min - pad, sonar.max + pad);
+
+        let upper = Rect::new(0.0, 0.0, w, top.max.y + pad);
+        let lean = LEAN * w;
+        let upper_dst = [
+            upper.min,
+            Vec2::new(w, 0.0),
+            Vec2::new(w - lean, upper.max.y),
+            Vec2::new(lean, upper.max.y),
+        ];
+        let (rise, fall) = (row.0 - REACH.0 * h, row.1 + REACH.1 * h);
+        let left = Rect::new(0.0, row.0, centre.min.x, row.1);
+        let left_dst = [
+            Vec2::new(0.0, rise),
+            centre.min,
+            Vec2::new(centre.min.x, centre.max.y),
+            Vec2::new(0.0, fall),
+        ];
+        let right = Rect::new(fath.min.x - pad, row.0, w, row.1);
+        let right_dst = [
+            Vec2::new(centre.max.x, centre.min.y),
+            Vec2::new(w, rise),
+            Vec2::new(w, fall),
+            centre.max,
+        ];
+        let face = |src: Rect, dst: [Vec2; 4]| {
+            let from = corners(src);
+            Face::new(
+                src,
+                std::array::from_fn(|k| from[k].lerp(dst[k], amount.clamp(0.0, 1.0))),
+            )
+        };
+        Self {
+            faces: [
+                face(upper, upper_dst),
+                face(left, left_dst),
+                face(right, right_dst),
+            ],
+            centre,
+        }
+    }
+
+    /// The point of the flat console seen at `px` (`None`: the dark between
+    /// the panels).
+    pub fn flat(&self, px: Vec2) -> Option<Vec2> {
+        self.faces
+            .iter()
+            .find_map(|f| f.flat(px))
+            .or_else(|| self.centre.contains(px).then_some(px))
+    }
+
+    /// Where a point of the flat console is seen.
+    pub fn seen(&self, flat: Vec2) -> Vec2 {
+        self.faces
+            .iter()
+            .find(|f| f.src.contains(flat))
+            .map_or(flat, |f| f.seen(flat))
+    }
+}
+
+/// The folding pass: a component of the presentation camera while the
+/// console is folded, and the pass's uniform (`@group(0) @binding(2)`).
+///
+/// WGSL twin: `struct WrapParams` in `assets/shaders/console_wrap.wgsl`
+/// (`tests/console.rs` compares the layouts with naga): 288 bytes. Pixels
+/// are physical, `y` down.
+#[repr(C)]
+#[derive(Component, ExtractComponent, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
+#[extract_app(RenderApp)]
+pub struct ConsoleWrap {
+    /// Target size.
+    pub resolution: Vec2,
+    /// How far folded, 0-1.
+    pub amount: f32,
+    /// Physical pixels per logical pixel.
+    pub scale: f32,
+    /// The part that is not folded (min, max).
+    pub centre: Vec4,
+    /// Linear RGB of the dark behind the panels (`Palette::console_shadow`).
+    pub recess: Vec4,
+    /// Per face, its rect on the flat console (min, max).
+    pub src: [Vec4; FACES],
+    /// Per face, brightness at its left, right, top and bottom edge.
+    pub shade: [Vec4; FACES],
+    /// Per face, the three rows of the matrix from seen to flat.
+    pub inverse: [Vec4; 3 * FACES],
+}
+
+impl ConsoleWrap {
+    /// The uniform for `console` folded by `amount`, on a target of `scale`
+    /// physical pixels per logical one.
+    pub fn build(console: &ConsoleLayout, amount: f32, scale: f32, palette: &Palette) -> Self {
+        let fold = Fold::new(console, amount);
+        let v4 = |r: Rect| Vec4::new(r.min.x, r.min.y, r.max.x, r.max.y) * scale;
+        // The sides catch more of the cabin's light towards the pilot; the
+        // upper row hangs over them, its lower edge the furthest away.
+        let shade = [
+            Vec4::new(1.0, 1.0, 1.02, 0.94),
+            Vec4::new(1.06, 0.90, 1.0, 1.0),
+            Vec4::new(0.90, 1.06, 1.0, 1.0),
+        ];
+        let mut inverse = [Vec4::ZERO; 3 * FACES];
+        for (k, f) in fold.faces.iter().enumerate() {
+            // Physical pixels in, physical pixels out.
+            let s = f64::from(scale);
+            let m = DMat3::from_diagonal(DVec3::new(s, s, 1.0))
+                * f.inverse
+                * DMat3::from_diagonal(DVec3::new(1.0 / s, 1.0 / s, 1.0));
+            let t = (m * (1.0 / m.z_axis.z)).transpose();
+            for (j, row) in [t.x_axis, t.y_axis, t.z_axis].into_iter().enumerate() {
+                inverse[3 * k + j] = row.as_vec3().extend(0.0);
+            }
+        }
+        Self {
+            resolution: console.viewport * scale,
+            amount,
+            scale,
+            centre: v4(fold.centre),
+            recess: palette.console_shadow.linear(),
+            src: fold.faces.map(|f| v4(f.src)),
+            shade: shade.map(|s| Vec4::ONE.lerp(s, amount)),
+            inverse,
+        }
+    }
+}
+
+impl FullscreenMaterial for ConsoleWrap {
+    fn fragment_shader() -> ShaderRef {
+        WRAP_SHADER.into()
+    }
+
+    fn schedule() -> impl ScheduleLabel + Clone {
+        Core2d
+    }
+
+    fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
+        system.after(ui_pass).before(upscaling)
+    }
+}
+
+/// Adds the pass where the console is built.
+pub(super) struct WrapPlugin;
+
+impl Plugin for WrapPlugin {
+    fn build(&self, app: &mut App) {
+        if !console_wanted(app) {
+            return;
+        }
+        app.add_plugins(
+            bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<ConsoleWrap>::default(),
+        )
+        .add_systems(PostUpdate, fold_console.in_set(ConsoleSystems::Place))
+        .add_systems(OnExit(AppState::Dive), unfold);
+    }
+}
+
+/// `PostUpdate`: the pass follows [`ConsoleScreen::wrap`].
+fn fold_console(
+    mut commands: Commands,
+    screen: Option<Res<ConsoleScreen>>,
+    tuned: Option<Res<Tuned<Palette>>>,
+    mut cameras: Query<(Entity, Option<&mut ConsoleWrap>), With<IsDefaultUiCamera>>,
+) {
+    let want = screen
+        .filter(|s| s.wrap > 0.0 && s.target.folds())
+        .map(|s| {
+            let palette = palette::in_force(tuned.as_deref());
+            ConsoleWrap::build(&s.target, super::layout::ease(s.wrap), s.scale, &palette)
+        });
+    for (camera, pass) in &mut cameras {
+        match (want, pass) {
+            (Some(w), Some(mut p)) => {
+                p.set_if_neq(w);
+            }
+            (Some(w), None) => {
+                commands.entity(camera).insert(w);
+            }
+            (None, Some(_)) => {
+                commands.entity(camera).remove::<ConsoleWrap>();
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+/// `OnExit(Dive)`: the debrief is flat.
+fn unfold(mut commands: Commands, cameras: Query<Entity, With<ConsoleWrap>>) {
+    for camera in &cameras {
+        commands.entity(camera).remove::<ConsoleWrap>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pinger_agent_protocol::ConsoleView;
+
+    use super::*;
+
+    const SIZES: [(f32, f32); 5] = [
+        (1280.0, 720.0),
+        (1600.0, 900.0),
+        (1920.0, 1080.0),
+        (1920.0, 1200.0),
+        (3440.0, 1440.0),
+    ];
+
+    fn console(w: f32, h: f32) -> ConsoleLayout {
+        ConsoleLayout::new(Vec2::new(w, h), ConsoleView::Console)
+    }
+
+    #[test]
+    fn a_face_takes_its_corners_there_and_back() {
+        for (w, h) in SIZES {
+            for amount in [0.0, 0.4, 1.0] {
+                let fold = Fold::new(&console(w, h), amount);
+                for f in fold.faces {
+                    for (from, to) in corners(f.src).into_iter().zip(f.dst) {
+                        assert!(f.seen(from).distance(to) < 1e-2, "{w}x{h} {f:?}");
+                    }
+                    let c = f.src.center();
+                    let back = f.flat(f.seen(c)).expect("on the face");
+                    assert!(back.distance(c) < 1e-2, "{w}x{h}: {back} {c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unfolded_nothing_moves() {
+        let fold = Fold::new(&console(1600.0, 900.0), 0.0);
+        for p in [
+            Vec2::new(200.0, 100.0),
+            Vec2::new(100.0, 600.0),
+            Vec2::new(1500.0, 600.0),
+        ] {
+            assert!(fold.seen(p).distance(p) < 1e-2, "{p}");
+        }
+    }
+
+    /// The scope is what the player steers by: it is never bent, and no
+    /// other panel covers it.
+    #[test]
+    fn the_sonar_is_not_bent() {
+        for (w, h) in SIZES {
+            let l = console(w, h);
+            let fold = Fold::new(&l, 1.0);
+            let r = l.slot(Instrument::Sonar).panel;
+            for p in corners(r).into_iter().chain([r.center()]) {
+                assert_eq!(fold.flat(p), Some(p), "{w}x{h}");
+            }
+        }
+    }
+
+    /// Every other instrument is still read whole: its picture and readouts
+    /// stay on the screen, at nearly their size.
+    #[test]
+    fn the_sides_stay_on_the_screen_and_legible() {
+        for (w, h) in SIZES {
+            let l = console(w, h);
+            let fold = Fold::new(&l, 1.0);
+            let screen = Rect::new(0.0, 0.0, w, h);
+            for s in &l.slots {
+                for r in [Some(s.screen), s.aside, Some(s.title)]
+                    .into_iter()
+                    .flatten()
+                {
+                    for p in corners(r) {
+                        let q = fold.seen(p);
+                        // A bottom corner of the outer frame may dip a
+                        // little under the edge, never the lettering.
+                        let slack = 0.02 * h;
+                        assert!(
+                            screen.inflate(slack).contains(q),
+                            "{w}x{h} {:?}: {p} seen at {q}",
+                            s.instrument
+                        );
+                    }
+                    let c = r.center();
+                    let k = fold.seen(c + Vec2::Y).distance(fold.seen(c));
+                    assert!((0.9..1.15).contains(&k), "{w}x{h} {:?}: {k}", s.instrument);
+                }
+                for p in corners(s.plot) {
+                    assert!(screen.contains(fold.seen(p)), "{w}x{h} {:?}", s.instrument);
+                }
+            }
+        }
+    }
+
+    /// A click lands on the instrument the player sees under it.
+    #[test]
+    fn a_click_finds_the_instrument_seen_there() {
+        for (w, h) in SIZES {
+            let l = console(w, h);
+            let fold = Fold::new(&l, 1.0);
+            for i in Instrument::ALL {
+                let seen = fold.seen(l.slot(i).title.center());
+                let hit = fold.flat(seen).and_then(|p| l.hit(p));
+                assert_eq!(hit, Some(i.view()), "{w}x{h} {i:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_desktop_console_folds() {
+        let size = Vec2::new(1366.0, 1024.0);
+        for view in ConsoleView::ALL {
+            let folds = ConsoleLayout::new(size, view).folds();
+            assert_eq!(folds, view == ConsoleView::Console, "{view:?}");
+            assert!(!ConsoleLayout::of(size, view, true).folds(), "{view:?}");
+        }
+    }
+
+    #[test]
+    fn the_uniform_is_288_bytes_in_physical_pixels() {
+        assert_eq!(ConsoleWrap::min_size().get(), 288);
+        let l = console(1600.0, 900.0);
+        let p = ConsoleWrap::build(&l, 1.0, 2.0, &Palette::default());
+        assert_eq!(p.resolution, Vec2::new(3200.0, 1800.0));
+        // The matrix takes the physical pixel seen to the physical flat one.
+        let fold = Fold::new(&l, 1.0);
+        let flat = l.slot(Instrument::Btr).screen.center();
+        let seen = (fold.seen(flat) * 2.0).extend(1.0);
+        let row = |j: usize| p.inverse[3 + j].truncate().dot(seen);
+        let got = Vec2::new(row(0), row(1)) / row(2);
+        assert!(got.distance(flat * 2.0) < 0.05, "{got} {flat}");
+    }
+}

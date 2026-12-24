@@ -81,6 +81,26 @@ fn console_params_match_the_wgsl_struct() {
 }
 
 #[test]
+fn wrap_params_match_the_wgsl_struct() {
+    use pinger::console::wrap::ConsoleWrap;
+    assert_struct(
+        &module("console_wrap.wgsl"),
+        "WrapParams",
+        size_of::<ConsoleWrap>(),
+        &[
+            ("resolution", offset_of!(ConsoleWrap, resolution)),
+            ("amount", offset_of!(ConsoleWrap, amount)),
+            ("scale", offset_of!(ConsoleWrap, scale)),
+            ("centre", offset_of!(ConsoleWrap, centre)),
+            ("recess", offset_of!(ConsoleWrap, recess)),
+            ("src", offset_of!(ConsoleWrap, src)),
+            ("shade", offset_of!(ConsoleWrap, shade)),
+            ("inverse", offset_of!(ConsoleWrap, inverse)),
+        ],
+    );
+}
+
+#[test]
 fn slow_scan_params_match_the_wgsl_struct() {
     assert_struct(
         &module("slowscan.wgsl"),
@@ -299,8 +319,8 @@ fn headless_cpu_builds_no_console() {
 }
 
 /// `PINGER_GPU_TESTS=1`: a replay exported as the player saw it
-/// (`--export-player-view`) shows the console, its gunmetal panels and
-/// Moss's picture on the comms screen.
+/// (`--export-player-view`) shows the console, folded round the pilot
+/// (Q336), its metal panels and Moss's picture on the comms screen.
 #[test]
 #[ignore = "needs a GPU (PINGER_GPU_TESTS=1)"]
 fn gpu_player_view_export_draws_the_console() {
@@ -346,13 +366,23 @@ fn gpu_player_view_export_draws_the_console() {
         bevy::math::Vec2::new(960.0, 540.0),
         ConsoleView::Console,
     );
-    // A panel between its title plate and its screen: gunmetal, not black.
+    // A panel between its title plate and its screen: metal, not black. The
+    // lower corner of the row draws in, and leaves the dark behind it.
+    let fold = pinger::console::wrap::Fold::new(&layout, 1.0);
     let comms = layout.slot(pinger::console::Instrument::Comms);
-    let at = |x: f32, y: f32| *img.get_pixel(x as u32, y as u32);
+    let at = |x: f32, y: f32| {
+        let p = fold.seen(bevy::math::Vec2::new(x, y));
+        *img.get_pixel(p.x as u32, p.y as u32)
+    };
     let metal = at(comms.panel.min.x + 4.0, comms.panel.center().y);
     assert!(
         metal.0.iter().all(|&c| (25..110).contains(&c)),
-        "gunmetal panel: {metal:?}"
+        "metal panel: {metal:?}"
+    );
+    let behind = *img.get_pixel(5, comms.panel.max.y as u32 - 8);
+    assert!(
+        behind.0.iter().all(|&c| c < 25),
+        "the dark behind the folded row: {behind:?}"
     );
     // The comms screen shows a picture: lit, with detail.
     let screen = comms.screen;

@@ -142,7 +142,9 @@ The user's decisions of 2026-12-18 (mockup `out/ui-mockup-2026-12-18/mockup.png`
 3. **Drawn by the game**: a backdrop shader draws the panels, bevels, screws, bezels, glass and title plates from
    the layout's rects at the target's resolution; no image files, sharp at any size (`console::backdrop`).
    Since Q334 the panels are matte paint under one overhead lamp, the upper row upright and the desk below
-   sloping away, with cast screen frames whose glow falls on the paint. Nothing is distorted.
+   sloping away, with cast screen frames whose glow falls on the paint. Since Q336 the console view on a desktop is folded
+   round the pilot (`console::wrap`): the BTR and the fathometer turn in, the upper row leans over, and the
+   sonar stands back between them, flat and round. Focus views, menus, tablets and phones are flat.
 4. **Comms is a slow-scan portrait of Moss** (`assets/art/comms/moss.png`): built line by line every 6 s,
    torn by a weak link, frozen and rolling with static when the link is down (Q275).
 

@@ -519,6 +519,10 @@ fn click_console(
         return;
     };
     let now = view_now(focus.as_deref(), &pending);
+    // The click is on the folded picture (Q336).
+    let Some(at) = screen.flat(at) else {
+        return;
+    };
     if let Some(view) = screen.target.with_view(now).hit(at) {
         push(&mut pending, PilotAction::Focus { view });
     }

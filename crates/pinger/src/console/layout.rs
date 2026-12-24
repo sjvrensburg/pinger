@@ -96,6 +96,10 @@ pub const PORTRAIT_ASPECT: f32 = 4.0 / 3.0;
 /// axes); the narrowest it is squeezed to when the row runs short; and
 /// the widest it grows to in a focus view.
 pub const FATHOMETER_ASPECT: (f32, f32, f32) = (0.62, 0.42, 1.15);
+/// What the sonar's panel leaves free above and below it on a desktop's
+/// console, share of the height: it stands back between the two sides
+/// (Q336, `console::wrap`).
+pub const RECESS_SHARE: f32 = 0.033;
 /// Axis lettering as a share of the panel's text height.
 pub const LABEL_SHARE: f32 = 0.85;
 
@@ -556,7 +560,7 @@ impl ConsoleLayout {
             Form::Tablet => Self {
                 viewport,
                 form: Some(Form::Tablet),
-                ..Self::new(controls.main.max, view)
+                ..Self::build(controls.main.max, view, 0.0)
             },
             Form::PhoneWide | Form::PhoneTall => super::phone::layout(&controls, view),
         }
@@ -572,8 +576,20 @@ impl ConsoleLayout {
         self.form.is_some_and(|f| f != Form::Tablet)
     }
 
+    /// Whether this is what folds round the pilot ([`super::wrap`], Q336):
+    /// the console view on a screen without touch controls.
+    pub fn folds(&self) -> bool {
+        self.form.is_none() && self.view == ConsoleView::Console
+    }
+
     /// The console for a `viewport`-sized target showing `view`.
     pub fn new(viewport: Vec2, view: ConsoleView) -> Self {
+        Self::build(viewport, view, RECESS_SHARE)
+    }
+
+    /// [`Self::new`], with the sonar's panel set back by `recess` of the
+    /// height.
+    fn build(viewport: Vec2, view: ConsoleView, recess: f32) -> Self {
         let size = viewport.max(Vec2::splat(64.0));
         let (w, h) = (size.x, size.y);
         let small = w < MIN_SIZE.x || h < MIN_SIZE.y;
@@ -592,7 +608,7 @@ impl ConsoleLayout {
         let annunciator = snap(rect(margin, margin, w - 2.0 * margin, ann_h));
         let body = Rect::new(margin, annunciator.max.y + gap, w - margin, h - margin);
 
-        let console_slots = Self::console_slots(body, gap, panel);
+        let console_slots = Self::console_slots(body, gap, panel, (recess * h).round());
         let (slots, console_tile) = match Instrument::of(view) {
             None => (console_slots, None),
             Some(focused) => {
@@ -648,7 +664,7 @@ impl ConsoleLayout {
     }
 
     /// The five panels of the console view inside `body`.
-    fn console_slots(body: Rect, gap: f32, m: PanelMetrics) -> [Slot; 5] {
+    fn console_slots(body: Rect, gap: f32, m: PanelMetrics, recess: f32) -> [Slot; 5] {
         let top_h = ((body.height() - gap) * TOP_SHARE).round();
         let top = Rect::new(body.min.x, body.min.y, body.max.x, body.min.y + top_h);
         let bottom = Rect::new(body.min.x, top.max.y + gap, body.max.x, body.max.y);
@@ -664,7 +680,8 @@ impl ConsoleLayout {
         let row_w = bottom.width() - 2.0 * gap;
         let content_h = bottom.height() - 3.5 * m.pad - m.plate_h;
         let frame = 3.0 * m.pad + m.gap();
-        let mut sonar_w = (content_h + m.cols(SONAR_ASIDE_COLS) + frame).min(0.5 * row_w);
+        let scope_h = content_h - 2.0 * recess;
+        let mut sonar_w = (scope_h + m.cols(SONAR_ASIDE_COLS) + frame).min(0.5 * row_w);
         let fath = |aspect: f32| content_h * aspect + m.cols(FATHOMETER_ASIDE_COLS) + frame;
         let fath_w = fath(FATHOMETER_ASPECT.0);
         let (btr_min, btr_max) = (BTR_SHARE.0 * row_w, BTR_SHARE.1 * row_w);
@@ -680,9 +697,9 @@ impl ConsoleLayout {
         let btr = rect(bottom.min.x, bottom.min.y, btr_w.round(), bottom.height());
         let sonar = rect(
             btr.max.x + gap,
-            bottom.min.y,
+            bottom.min.y + recess,
             sonar_w.round(),
-            bottom.height(),
+            bottom.height() - 2.0 * recess,
         );
         let fath = Rect::new(sonar.max.x + gap, bottom.min.y, bottom.max.x, bottom.max.y);
         [
