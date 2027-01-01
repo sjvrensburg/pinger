@@ -58,6 +58,7 @@ recorders stay above (P4-12, Q160).
 | `files`, `web` | Q329 | `files`: every synchronous file read and the player's saves, from disk or (in a browser) from what the page fetched and `localStorage`; use it instead of `std::fs`. `web` (`wasm32` only): what the page hands the game, and the sector worker. See [`web.md`](web.md) |
 | `sim` | P0-07 | `SimTick` and the 60 Hz fixed clock |
 | `determinism` | P0-10 | `WorldChecksum` every 60 ticks in `FixedLast`; **plugins owning gameplay state add a `DeterminismSystems::Contribute` system** (`StateHash::add`); `.pingrec` record/replay verify |
+| `order` | Q350 | `SimOrderPlugin`: one order for the `FixedUpdate` sets that share a tick's data (who writes sounds or hurts the hull, then who reads it, then the brains); `tests/schedule_order.rs` fails while two conflicting systems have none |
 | `command` | P0-09 | `PendingCommands` (human/agent write) → latched in `FixedPreUpdate` (`CommandSystems::Latch`) → `CurrentCommands` (rules read) + `RecordedCommands` (RLE log); `CommandSource` Human/Agent/Replay. Types live in `pinger_agent_protocol::command` |
 | `perception` | 1–6 | Everything the player perceives, as data: scope, fathometer, HUD, `HeardCue`s, `UiScreen`, the briefing's `BriefingMap` |
 | `agent` | 2–6 | `AgentSession`, JSON-lines transport, oracle channel, replays |

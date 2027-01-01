@@ -216,8 +216,11 @@ impl Plugin for CampaignPlugin {
                 (
                     load_campaign
                         .after(crate::command::CommandSystems::Latch)
+                        .before(crate::recorders::RecorderSystems::Arm)
                         .before(FlowSystems::Rules),
-                    score_dive.after(FlowSystems::Rules),
+                    score_dive
+                        .after(FlowSystems::Rules)
+                        .after(crate::perception::PerceptionSystems::Moss),
                 ),
             )
             .add_systems(

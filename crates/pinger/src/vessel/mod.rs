@@ -278,7 +278,11 @@ impl Plugin for VesselPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    dive::select_from_title.run_if(in_state(AppState::Title)),
+                    // On the title nothing else of a dive runs.
+                    dive::select_from_title
+                        .before(crate::flow::FlowSystems::Rules)
+                        .ambiguous_with_all()
+                        .run_if(in_state(AppState::Title)),
                     step_vessel
                         .in_set(VesselSystems::Step)
                         .run_if(in_state(AppState::Dive))

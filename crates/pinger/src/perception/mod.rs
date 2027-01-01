@@ -325,6 +325,8 @@ impl Plugin for PerceptionPlugin {
             .add_systems(
                 FixedUpdate,
                 briefing_map::chart_sector
+                    // The rules prepare the sector it charts.
+                    .after(crate::flow::FlowSystems::Rules)
                     .run_if(in_state(AppState::Briefing))
                     .run_if(resource_exists::<PreparedSector>),
             )

@@ -53,7 +53,9 @@ INSTA_UPDATE=always cargo test -p pinger_procgen --test snapshots     # sector h
   - `FixedUpdate`: the rules run, reading only `CurrentCommands`. Their order comes from named sets, never
     from registration order: `VesselSystems::Step` → `AiSystems::{Move, Emit}` → `AcousticsSystems::Record` →
     `AiSystems::Think`; the chained `WaveSystems::{Commands, Window, Clock, Emit, Backend}` after the vessel
-    step; `PerceptionSystems::*` after what they read. Order a new system against these sets.
+    step; `PerceptionSystems::*` after what they read. Order a new system against these sets. `pinger::order`
+    makes the order total, and `tests/schedule_order.rs` fails when two systems share data with no order between
+    them (run it with `--features bevy/debug` to see their names).
   - `FixedLast`: on checkpoint ticks, `DeterminismSystems::{Begin, Contribute, Finish}` run in that order.
 - **Menus hold the clock** (`flow::menu`): while a `MenuOverlay` is open no fixed tick runs, and menu
   commands are handled in `PreUpdate` without being latched or recorded. `step_fixed(app, n)` and agent

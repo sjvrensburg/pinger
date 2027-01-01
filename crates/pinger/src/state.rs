@@ -50,6 +50,7 @@ impl Plugin for PingerCorePlugin {
             crate::sandbox::SandboxPlugin,
             crate::vessel::VesselPlugin,
             crate::acoustics::AcousticsPlugin,
+            crate::order::SimOrderPlugin,
             crate::perception::PerceptionPlugin,
             crate::ai::ListenerBodyPlugin,
             crate::ai::AiPlugin,

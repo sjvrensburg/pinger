@@ -95,9 +95,12 @@ impl Plugin for SandboxPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    select_from_title.run_if(in_state(AppState::Title)),
+                    select_from_title
+                        .before(crate::flow::FlowSystems::Rules)
+                        .run_if(in_state(AppState::Title)),
                     apply_sandbox_commands
                         .before(WaveSystems::Commands)
+                        .before(crate::vessel::VesselSystems::Step)
                         .run_if(in_state(AppState::Sandbox)),
                 ),
             )

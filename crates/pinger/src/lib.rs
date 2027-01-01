@@ -83,6 +83,7 @@ pub mod flow;
 pub mod guidance;
 pub mod hud;
 pub mod input;
+pub mod order;
 pub mod palette;
 pub mod perception;
 pub mod perf;

@@ -423,11 +423,19 @@ impl Plugin for FlowPlugin {
                 FixedUpdate,
                 (
                     title_rules.run_if(in_state(AppState::Title)),
-                    briefing_rules.run_if(in_state(AppState::Briefing)),
+                    // In the briefing nothing of a dive runs, and the wave is
+                    // idle; what does is ordered in `crate::order`.
+                    briefing_rules
+                        .ambiguous_with_all()
+                        .run_if(in_state(AppState::Briefing)),
                     dive_rules.run_if(in_state(AppState::Dive)),
                     extraction_rules.run_if(in_state(AppState::Extraction)),
-                    debrief_rules.run_if(in_state(AppState::Debrief)),
+                    debrief_rules
+                        // Moss talks in a dive only.
+                        .ambiguous_with(crate::perception::PerceptionSystems::Moss)
+                        .run_if(in_state(AppState::Debrief)),
                 )
+                    .chain()
                     .in_set(FlowSystems::Rules),
             )
             .add_systems(

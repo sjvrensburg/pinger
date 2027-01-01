@@ -1120,6 +1120,7 @@ impl Plugin for ListenerBodyPlugin {
                 (
                     listener_contact
                         .in_set(ListenerBodySystems::Contact)
+                        .before(listener_sounder_echoes)
                         .run_if(in_state(AppState::Dive)),
                     listener_sounder_echoes
                         .in_set(ListenerBodySystems::Contact)

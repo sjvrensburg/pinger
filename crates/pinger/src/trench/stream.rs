@@ -374,6 +374,7 @@ pub(super) fn build(app: &mut App) {
                 .run_if(not(resource_exists::<CurrentSector>))
                 .run_if(resource_exists::<SliceStream>),
         )
+            .chain()
             .in_set(TrenchSystems::Attach),
     )
     .add_systems(
