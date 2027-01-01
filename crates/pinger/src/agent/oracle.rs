@@ -359,6 +359,7 @@ pub fn oracle_nav(nav: &NavGraph) -> OracleNav {
                 kind: match n.kind {
                     NodeKind::Chamber => "chamber",
                     NodeKind::Passage => "passage",
+                    NodeKind::Cleft => "cleft",
                 }
                 .into(),
                 x_m: n.pos.x,

@@ -237,7 +237,8 @@ pub struct OracleNavNode {
     pub id: u32,
     /// Name, e.g. `A`, `A-B.mid`.
     pub name: String,
-    /// `chamber` (a chamber centre) or `passage` (a waypoint along one).
+    /// `chamber` (a chamber centre), `passage` (a waypoint along one) or
+    /// `cleft` (in a blind crack only the sub fits into, or at its mouth).
     pub kind: String,
     /// Metres east.
     pub x_m: f32,

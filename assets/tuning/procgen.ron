@@ -42,11 +42,12 @@
         tunnel_radius_m: (min: 8.0, max: 10.5),
         // Q315: how often a tunnel is a squeeze, ordinary or a wide gallery
         // (weights). The Listener (a 6 m sphere to the rock) does not fit a
-        // squeeze; the chambers always stay connected without them.
+        // squeeze for most of its length (Q353); the chambers always stay
+        // connected without them.
         widths: (squeeze: 1.0, tunnel: 3.0, gallery: 1.0),
         gallery_radius_m: (min: 13.0, max: 18.0),
-        squeeze_radius_m: (min: 5.5, max: 6.5),
-        squeeze_clearance_m: 9.0,
+        squeeze_radius_m: (min: 4.5, max: 5.25),
+        squeeze_clearance_m: 7.5,
         chimney_radius_m: (min: 9.0, max: 11.0),
         min_clearance_m: 15.0,
         // Thermocline chimneys: rock kept between the shaft and the chamber rims,
@@ -123,7 +124,7 @@
         pillar_radius_m: (min: 5.0, max: 12.0),
         pillar_flare: 0.8,
         // The clearance check's horizontal minimum (vertical: min_clearance_m).
-        min_horizontal_clearance_m: 7.0,
+        min_horizontal_clearance_m: 6.5,
         // Cellular automata per slice: water fills with >= ca_fill_at rock
         // neighbours (of 8), rock clears with <= ca_clear_at; never within
         // ca_protect_m of a core.
@@ -155,6 +156,29 @@
         // Rock between a spur and every other opening, before the noise.
         min_rock_m: 16.0,
         attempts: 60,
+    ),
+    // Clefts (Q353): blind cracks in the finished walls that the sub fits into
+    // and the Listener does not, so that most of the way has one within reach.
+    clefts: (
+        // Most a sector has (0: none).
+        max: 48,
+        // A point of the route (looked at every sample_m) further than this
+        // from every cleft and squeeze gets one, where the rock allows it.
+        reach_m: 40.0,
+        sample_m: 10.0,
+        // Half the width; the Listener fits into nothing under about 8.5 m.
+        radius_m: (min: 3.5, max: 4.0),
+        // Half the height before the rounded roof and floor.
+        half_height_m: 5.0,
+        // Mouth to blind end (deeper than its jaw reaches), mouth to bend, and
+        // how sharp the bend is.
+        depth_m: (min: 26.0, max: 32.0),
+        elbow_m: (min: 10.0, max: 13.0),
+        bend_deg: (min: 35.0, max: 60.0),
+        // Solid rock all round one.
+        rock_m: 5.0,
+        // Directions tried per place.
+        attempts: 24,
     ),
     // Thermoclines and SOFAR (P4-05, Q81-Q82).
     thermal: (

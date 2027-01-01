@@ -68,11 +68,12 @@ use pinger_acoustics::waveform::{
     PingKind, PingSchedule, PingSpec, PingTuning, RICKER_HALF_WIDTH_SIGMAS, ricker_sigma,
 };
 use pinger_core::units::CELL_SIZE_M;
-use pinger_core::{Cell, CellCoord, MaterialPalette, StableHasher};
+use pinger_core::{Cell, CellCoord, MaterialPalette, StableHasher, TrenchPos};
 use pinger_trench::{TrenchSectorVolume, sample_window};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::clefts::Cleft;
 use crate::config::ReadabilityConfig;
 use crate::graph::MacroGraph;
 use crate::output::GenError;
@@ -219,6 +220,7 @@ pub fn measure(
     cfg: &ReadabilityConfig,
     acoustics: &ReadabilityAcoustics,
     graph: &MacroGraph,
+    clefts: &[Cleft],
     volume: &TrenchSectorVolume,
 ) -> ReadabilityMetrics {
     if !cfg.enabled {
@@ -226,7 +228,7 @@ pub fn measure(
     }
     let windows: Vec<ChamberWindow> = (0..graph.chambers.len())
         .into_par_iter()
-        .map(|i| ChamberWindow::new(i, graph, cfg, &acoustics.fdtd, &acoustics.palette, volume))
+        .map(|i| ChamberWindow::new(i, graph, clefts, cfg, acoustics, volume))
         .collect();
     let shots = shots(cfg);
     let jobs: Vec<(usize, Shot)> = (0..windows.len())
@@ -288,17 +290,11 @@ pub fn chamber_view(
     cfg: &ReadabilityConfig,
     acoustics: &ReadabilityAcoustics,
     graph: &MacroGraph,
+    clefts: &[Cleft],
     volume: &TrenchSectorVolume,
     chamber: usize,
 ) -> ChamberView {
-    let w = ChamberWindow::new(
-        chamber,
-        graph,
-        cfg,
-        &acoustics.fdtd,
-        &acoustics.palette,
-        volume,
-    );
+    let w = ChamberWindow::new(chamber, graph, clefts, cfg, acoustics, volume);
     let runs: Vec<PingRun> = shots(cfg)
         .par_iter()
         .map(|s| w.run(*s, cfg, acoustics))
@@ -413,11 +409,12 @@ impl ChamberWindow {
     fn new(
         index: usize,
         graph: &MacroGraph,
+        clefts: &[Cleft],
         cfg: &ReadabilityConfig,
-        fdtd: &FdtdParams,
-        palette: &MaterialPalette,
+        acoustics: &ReadabilityAcoustics,
         volume: &TrenchSectorVolume,
     ) -> Self {
+        let (fdtd, palette) = (&acoustics.fdtd, &acoustics.palette);
         let chamber = &graph.chambers[index];
         let reach_m = cfg.boundary_reach * chamber.radius_m;
         let half = ((reach_m + cfg.window_margin_m) / CELL_SIZE_M).ceil() as i32
@@ -444,7 +441,14 @@ impl ChamberWindow {
         let cell_centre = |x: i32, y: i32| {
             Vec2::new((origin.0.x + x) as f32 + 0.5, (origin.0.y + y) as f32 + 0.5) * CELL_SIZE_M
         };
-        let inside = |x: i32, y: i32| cell_centre(x, y).distance(centre) <= reach_m;
+        // A cleft is dark on purpose (Q353): it is no part of the room's outline.
+        let inside = |x: i32, y: i32| {
+            let p = cell_centre(x, y);
+            p.distance(centre) <= reach_m
+                && !clefts
+                    .iter()
+                    .any(|c| c.holds(TrenchPos::new(p.x, p.y, chamber.centre.z)))
+        };
         // The source: the centre cell, or the nearest water cell within the
         // chamber's protected core if carving left the centre solid.
         let (mut sx, mut sy) = (half, half);

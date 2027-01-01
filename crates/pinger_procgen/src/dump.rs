@@ -47,11 +47,12 @@ pub fn summary(sector: &GeneratedSector) -> String {
     let rooms: Vec<&str> = g.chambers.iter().map(room).collect();
     let _ = writeln!(
         s,
-        "  character {}: {} squeezes, {} galleries, {} spurs; rooms {}",
+        "  character {}: {} squeezes, {} galleries, {} spurs, {} clefts; rooms {}",
         sector.metrics.character,
         m.squeezes,
         m.galleries,
         sector.carving.spurs.len(),
+        sector.carving.clefts.len(),
         rooms.join(" ")
     );
     for t in &sector.thermoclines {
@@ -798,6 +799,7 @@ mod tests {
             &cfg.readability,
             &crate::ReadabilityAcoustics::default(),
             &sector.graph,
+            &sector.carving.clefts,
             &sector.volume,
             0,
         );

@@ -101,7 +101,13 @@ fn perf_readability_band() {
             continue;
         };
         let started = Instant::now();
-        let m = readability::measure(&GenConfig::default().readability, &ac, &s.graph, &s.volume);
+        let m = readability::measure(
+            &GenConfig::default().readability,
+            &ac,
+            &s.graph,
+            &s.carving.clefts,
+            &s.volume,
+        );
         let t = started.elapsed().as_secs_f64();
         std::hint::black_box(m);
         worst = worst.max(t);

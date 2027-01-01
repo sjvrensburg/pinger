@@ -104,12 +104,12 @@ fn it_charts_the_campaigns_sector_and_the_recorders_rooms() {
     assert_eq!(rooms, map.recorders);
 }
 
-/// The chart does not know the side passages: they are no passages on the
+/// The chart does not know the side passages and the clefts: they are no passages on the
 /// map, and the walls are drawn closed over their mouths.
 #[test]
 fn no_side_passage_shows() {
     let config = GenConfig::default();
-    let mut spurs = 0;
+    let (mut spurs, mut clefts) = (0, 0);
     for seed in 0..4 {
         let config = config.for_sector(Seed(seed), 1);
         let Ok(sector) = generate(Seed(seed), 1, &config) else {
@@ -118,9 +118,12 @@ fn no_side_passage_shows() {
         let survey = generated_survey(&sector);
         assert_eq!(survey.passages.len(), sector.graph.passages.len());
         let walls = Wireframe::measure(&survey, &sector.volume, &WireDetail::default());
-        for spur in &sector.carving.spurs {
-            spurs += 1;
-            let end = spur.points.last().expect("points");
+        spurs += sector.carving.spurs.len();
+        clefts += sector.carving.clefts.len();
+        let blind = (sector.carving.spurs.iter())
+            .map(|s| *s.points.last().expect("points"))
+            .chain(sector.carving.clefts.iter().map(|c| c.end));
+        for end in blind {
             let end = Vec3::new(end.x, end.y, end.z);
             let near = walls
                 .shells()
@@ -134,6 +137,7 @@ fn no_side_passage_shows() {
         }
     }
     assert!(spurs >= 4, "only {spurs} side passages to look for");
+    assert!(clefts >= 20, "only {clefts} clefts to look for");
 }
 
 /// Update until `done`, for at most two minutes of wall time.

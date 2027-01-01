@@ -78,6 +78,9 @@ pub enum NodeKind {
     Chamber,
     /// A waypoint along a passage (an end or an intermediate point).
     Passage,
+    /// In a cleft (Q353), which leads nowhere: a way starts or ends at one
+    /// only when nothing else will do.
+    Cleft,
 }
 
 /// What an edge runs through.
@@ -294,11 +297,13 @@ impl NavGraph {
     /// for an empty graph. A node without edges leads nowhere (a squeeze or a
     /// blind passage left out of the Listener's graph, Q315), so it is passed
     /// over as long as the graph has any edge: a creature after something in
-    /// there heads for the mouth.
+    /// there heads for the mouth. So is a [`NodeKind::Cleft`]: it may be
+    /// nearer through the rock.
     pub fn nearest(&self, p: TrenchPos) -> Option<NodeId> {
         let mut best: Option<(f32, NodeId)> = None;
         for (i, n) in self.nodes.iter().enumerate() {
-            if !self.edges.is_empty() && self.adjacency[i].is_empty() {
+            if n.kind == NodeKind::Cleft || (!self.edges.is_empty() && self.adjacency[i].is_empty())
+            {
                 continue;
             }
             let d = distance_sq(n.pos, p);
@@ -310,24 +315,29 @@ impl NavGraph {
     }
 
     /// The nearest of the `tries` nodes closest to `p` that `sees` accepts
-    /// (say, with open water between), or plainly the [`nearest`](Self::nearest)
-    /// when none is.
+    /// (say, with open water between); else the nearest node in a cleft that it
+    /// accepts, or plainly the [`nearest`](Self::nearest) when there is none.
     pub fn nearest_seen(
         &self,
         p: TrenchPos,
         tries: usize,
         sees: impl Fn(TrenchPos) -> bool,
     ) -> Option<NodeId> {
-        let mut near: Vec<(f32, usize)> = (0..self.nodes.len())
-            .filter(|&i| self.edges.is_empty() || !self.adjacency[i].is_empty())
-            .map(|i| (distance_sq(self.nodes[i].pos, p), i))
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        near.iter()
-            .take(tries)
-            .find(|&&(_, i)| sees(self.nodes[i].pos))
-            .or(near.first())
-            .map(|&(_, i)| NodeId(i as u32))
+        let near = |clefts: bool| {
+            let mut near: Vec<(f32, usize)> = (0..self.nodes.len())
+                .filter(|&i| (self.nodes[i].kind == NodeKind::Cleft) == clefts)
+                .filter(|&i| self.edges.is_empty() || !self.adjacency[i].is_empty())
+                .map(|i| (distance_sq(self.nodes[i].pos, p), i))
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            near.into_iter()
+                .take(tries)
+                .find(|&(_, i)| sees(self.nodes[i].pos))
+                .map(|(_, i)| NodeId(i as u32))
+        };
+        near(false)
+            .or_else(|| near(true))
+            .or_else(|| self.nearest(p))
     }
 
     /// The shortest path from `from` to `to` (A*; squeezes count for more

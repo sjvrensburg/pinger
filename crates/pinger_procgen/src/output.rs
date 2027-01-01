@@ -172,6 +172,15 @@ impl GeneratedSector {
                 h.write_f32(p.x).write_f32(p.y).write_f32(p.z).write_f32(*r);
             }
         }
+        h.write_u64(self.carving.clefts.len() as u64);
+        for cleft in &self.carving.clefts {
+            h.write_u64(cleft.passage as u64)
+                .write_f32(cleft.radius_m)
+                .write_f32(cleft.half_height_m);
+            for p in [cleft.root, cleft.mouth, cleft.elbow, cleft.end] {
+                h.write_f32(p.x).write_f32(p.y).write_f32(p.z);
+            }
+        }
         self.placements.hash_into(&mut h);
         self.nav.hash_into(&mut h);
         h.write_u64(self.faults.lines.len() as u64);

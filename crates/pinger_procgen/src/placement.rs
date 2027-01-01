@@ -1083,6 +1083,7 @@ mod tests {
             bottom_m: 0.0,
             chamber,
             passage,
+            cleft: false,
         };
         let mut nodes: Vec<NavPoint> = (0..graph.chambers.len())
             .map(|i| point(format!("chamber {i}"), Some(i), None))

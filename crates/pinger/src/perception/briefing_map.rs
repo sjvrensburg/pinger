@@ -8,8 +8,8 @@
 //! briefing is left: in the dive the pilot has only memory and Moss.
 //!
 //! # What it keeps back
-//! * The blind side passages (spurs, Q315) are not in the
-//!   [`Survey`](pinger_trench::Survey), and
+//! * The blind side passages (spurs, Q315) and the clefts (Q353) are not in
+//!   the [`Survey`](pinger_trench::Survey), and
 //!   where one opens into a room or passage the wireframe's wall is closed
 //!   over it.
 //! * A recorder is known by its room, not its spot.

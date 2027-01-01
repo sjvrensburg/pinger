@@ -265,7 +265,7 @@ pub struct SectorLayout {
     /// so not hashed apart from it; read only by offline summaries.
     pub chambers: Vec<ChamberRegion>,
     /// What the briefing's map charts (Q324): the rooms and main passages,
-    /// **without** the side passages (spurs). Derived from the sector, so
+    /// **without** the side passages (spurs) and the clefts. Derived from the sector, so
     /// not hashed apart from it; no rule reads it.
     pub survey: Survey,
 }
@@ -473,7 +473,8 @@ pub fn test_sector_survey(s: &TestSector) -> Survey {
 }
 
 /// A generated sector's chambers and graph passages, in graph order. Its
-/// spurs (Q315) are left out: the chart does not know them (Q324).
+/// spurs (Q315) and clefts (Q353) are left out: the chart does not know them
+/// (Q324).
 pub fn generated_survey(sector: &GeneratedSector) -> Survey {
     let graph = &sector.graph;
     Survey {

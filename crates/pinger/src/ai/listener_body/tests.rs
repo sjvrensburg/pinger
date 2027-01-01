@@ -355,24 +355,47 @@ fn sounder_hears_bodies_in_the_beam_and_band() {
 fn hull_contact_needs_overlap_and_depth() {
     let t = tuning();
     let motion = MotionTuning::default();
+    let rock = &shared_test_sector().volume;
     let s = spawn();
     let mut sub = pinger_vessel::VesselState::new(s, 0.0, &motion);
     // The hull is a capsule: a 3 m segment, radius 1.5 m (bow 3 m ahead of
     // the centre). It touches the body (south edge 6 m from its centre)
     // when the centre is within 1.5 + 6 + 1.5 m ahead.
     let near = body_ahead(8.9, 0.0);
-    let (point, normal) = hull_contact(&near, &sub, &motion, &t).expect("bow touches");
+    let (point, normal) = hull_contact(&near, &sub, &motion, &t, rock).expect("bow touches");
     assert!(point.y > s.y, "at the bow: {point:?}");
     assert!(normal.y < -0.9, "out of the body toward the sub: {normal}");
     assert_eq!(point.z, s.z);
-    assert!(hull_contact(&body_ahead(9.1, 0.0), &sub, &motion, &t).is_none());
+    assert!(hull_contact(&body_ahead(9.1, 0.0), &sub, &motion, &t, rock).is_none());
     // Too deep below (beyond the absence band) never touches.
-    assert!(hull_contact(&body_ahead(0.0, 6.0), &sub, &motion, &t).is_none());
-    assert!(hull_contact(&body_ahead(0.0, 4.0), &sub, &motion, &t).is_some());
+    assert!(hull_contact(&body_ahead(0.0, 6.0), &sub, &motion, &t, rock).is_none());
+    assert!(hull_contact(&body_ahead(0.0, 4.0), &sub, &motion, &t, rock).is_some());
     // Broadside (facing east, alongside it): its beam touches within 6 + 1.5 m.
     sub.heading = FRAC_PI_2;
-    assert!(hull_contact(&body_ahead(7.4, 0.0), &sub, &motion, &t).is_some());
-    assert!(hull_contact(&body_ahead(7.6, 0.0), &sub, &motion, &t).is_none());
+    assert!(hull_contact(&body_ahead(7.4, 0.0), &sub, &motion, &t, rock).is_some());
+    assert!(hull_contact(&body_ahead(7.6, 0.0), &sub, &motion, &t, rock).is_none());
+}
+
+/// Q353: rock between the body and the hull keeps its jaw out, however near.
+#[test]
+fn nothing_is_bitten_through_rock() {
+    /// Open water but for a wall across the way, from `y` on, `thick` metres.
+    struct Wall(f32, f32);
+    impl DensityField for Wall {
+        fn density(&self, p: TrenchPos) -> f32 {
+            f32::from(u8::from((self.0..self.0 + self.1).contains(&p.y)))
+        }
+        fn gradient(&self, _: TrenchPos) -> Vec3 {
+            Vec3::ZERO
+        }
+    }
+    let (t, motion, s) = (tuning(), MotionTuning::default(), spawn());
+    let sub = pinger_vessel::VesselState::new(s, 0.0, &motion);
+    let body = body_ahead(8.0, 0.0);
+    let bitten = |wall: Wall| hull_contact(&body, &sub, &motion, &t, &wall).is_some();
+    assert!(bitten(Wall(s.y + 50.0, 2.0)), "nothing in between");
+    assert!(!bitten(Wall(s.y + 4.0, 2.0)), "a wall in between");
+    assert!(bitten(Wall(s.y - 9.0, 2.0)), "a wall behind the sub");
 }
 
 #[test]

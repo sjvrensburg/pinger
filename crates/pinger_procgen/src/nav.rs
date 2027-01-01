@@ -19,22 +19,26 @@
 //!   named `spur {i} #{k}`; the last is its blind end. Spur `i` counts as
 //!   passage `passages + i` in [`NavPoint::passage`] and [`NavLink::passage`].
 //!
+//! * Three per cleft ([`Cleft`](crate::Cleft)), `cleft {i} #0` on the route,
+//!   `#1` at its bend and `#2` at its blind end. Cleft `i` counts as passage
+//!   `passages + spurs + i`.
+//!
 //! Each node's depth band is the open water straight above and below it,
 //! measured in the carved volume.
 //!
 //! # Links
 //! Chamber centre → first joint and last joint → chamber centre are
 //! [`LinkKind::Chamber`]; joint → joint takes the passage's kind. Every link
-//! of a squeeze is a [`LinkKind::Squeeze`]. Every link
+//! of a squeeze or a cleft is a [`LinkKind::Squeeze`]. Every link
 //! records its passage, its length, the thermocline planes between its ends
 //! and its **clearance**: the narrowest open run, vertical or horizontal
 //! across it, measured every [`CLEARANCE_STEP_M`] along it.
 //!
 //! The **Listener's graph** leaves out every tunnel that crosses a
 //! thermocline, as `test_sector_nav` leaves out the ramp: the Listener changes
-//! layer only through chimneys. It also leaves out the squeezes and the spurs
-//! (Q315), which it does not fit into. The chambers stay connected without the
-//! squeezes.
+//! layer only through chimneys. It also leaves out the squeezes, the spurs
+//! (Q315) and the clefts (Q353), which it does not fit into. The chambers
+//! stay connected without the squeezes.
 
 use glam::Vec3;
 use pinger_core::{DensityField, StableHasher, TrenchPos};
@@ -66,6 +70,9 @@ pub struct NavPoint {
     pub chamber: Option<usize>,
     /// The passage it is a joint of.
     pub passage: Option<usize>,
+    /// It is in a cleft (Q353), or where one leaves the route.
+    #[serde(default)]
+    pub cleft: bool,
 }
 
 /// What a [`NavLink`] runs through.
@@ -112,7 +119,7 @@ pub struct SectorNav {
     /// Links, passage by passage.
     pub links: Vec<NavLink>,
     /// Passages the Listener's graph leaves out (tunnels across a
-    /// thermocline, squeezes, spurs), ascending.
+    /// thermocline, squeezes, spurs, clefts), ascending.
     pub listener_excluded: Vec<usize>,
 }
 
@@ -130,12 +137,26 @@ impl SectorNav {
             .map(|i| i as u32)
     }
 
-    /// The node nearest `p` (3D; lowest index on a tie).
+    /// The node nearest `p` (3D; lowest index on a tie), the clefts' left out.
     pub fn nearest(&self, p: TrenchPos) -> u32 {
         let mut best = (f32::INFINITY, 0u32);
-        for (i, n) in self.nodes.iter().enumerate() {
+        for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| !n.cleft) {
             let d = to_vec(n.pos).distance_squared(to_vec(p));
             if d < best.0 {
+                best = (d, i as u32);
+            }
+        }
+        best.1
+    }
+
+    /// The node of passage `passage`, its two rooms included, nearest `p`.
+    fn nearest_on(&self, passage: usize, p: TrenchPos, graph: &MacroGraph) -> u32 {
+        let ends = [graph.passages[passage].from, graph.passages[passage].to];
+        let mut best = (f32::INFINITY, 0u32);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let on = n.passage == Some(passage) || n.chamber.is_some_and(|c| ends.contains(&c));
+            let d = to_vec(n.pos).distance_squared(to_vec(p));
+            if on && d < best.0 {
                 best = (d, i as u32);
             }
         }
@@ -165,6 +186,8 @@ impl SectorNav {
         for n in &self.nodes {
             let kind = if n.chamber.is_some() {
                 NodeKind::Chamber
+            } else if n.cleft {
+                NodeKind::Cleft
             } else {
                 NodeKind::Passage
             };
@@ -267,6 +290,7 @@ pub fn build_nav(
             bottom_m,
             chamber,
             passage,
+            cleft: false,
         }
     };
     for (i, c) in graph.chambers.iter().enumerate() {
@@ -340,6 +364,21 @@ pub fn build_nav(
                 _ => LinkKind::Tunnel,
             };
             let link = nav.link(field, thermoclines, last, node, kind, passage);
+            nav.links.push(link);
+            last = node;
+        }
+        nav.listener_excluded.push(passage);
+    }
+    for (i, cleft) in carving.clefts.iter().enumerate() {
+        let passage = graph.passages.len() + carving.spurs.len() + i;
+        let mut last = nav.nearest_on(cleft.passage, cleft.root, graph);
+        for (k, &pos) in [cleft.root, cleft.elbow, cleft.end].iter().enumerate() {
+            let node = nav.nodes.len() as u32;
+            nav.nodes.push(NavPoint {
+                cleft: true,
+                ..point(format!("cleft {i} #{k}"), pos, None, Some(passage))
+            });
+            let link = nav.link(field, thermoclines, last, node, LinkKind::Squeeze, passage);
             nav.links.push(link);
             last = node;
         }

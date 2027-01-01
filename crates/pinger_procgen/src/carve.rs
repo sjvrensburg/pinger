@@ -50,6 +50,10 @@
 //! reach every chamber's centre, or the seed is rejected
 //! ([`GenError::Unreachable`]). With `seal_pockets`, water it does not reach
 //! (bubbles the noise opened inside rock) is filled with rock.
+//!
+//! # Clefts
+//! Last, the [`clefts`](crate::clefts) (Q353) are cut from the finished walls
+//! into what is then known to be solid rock.
 
 use glam::{IVec3, Vec2, Vec3};
 use pinger_core::units::{SLICE_SPACING_M, SOLID_DENSITY_THRESHOLD};
@@ -58,6 +62,7 @@ use pinger_trench::{TILE_SIZE, TrenchSectorVolume, WALL_RAMP_M, wall_cell};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::clefts::{Cleft, Slices, cut_clefts};
 use crate::config::GenConfig;
 use crate::graph::{Draw, MacroGraph, PassageKind, PassageWidth, Room};
 use crate::noise::Fractal;
@@ -100,6 +105,8 @@ pub struct Carving {
     pub paths: Vec<PassagePath>,
     /// Blind side passages (Q315).
     pub spurs: Vec<Spur>,
+    /// Cracks the sub fits into and the Listener does not (Q353).
+    pub clefts: Vec<Cleft>,
 }
 
 /// Numbers about the carved volume.
@@ -305,7 +312,7 @@ pub fn carve(
     graph: &MacroGraph,
 ) -> Result<(TrenchSectorVolume, Carving, CarveMetrics), GenError> {
     let b = &cfg.band;
-    let (plan, carving) = Plan::new(seed, cfg, graph);
+    let (plan, mut carving) = Plan::new(seed, cfg, graph);
     let mut slices: Vec<SliceOut> = (0..b.slice_count)
         .into_par_iter()
         .map(|s| plan.slice(s))
@@ -333,20 +340,31 @@ pub fn carve(
     }
 
     let mut sealed = 0u64;
-    let mut open = 0u64;
     for (s, slice) in slices.iter_mut().enumerate() {
         let reached = &reached[s * w * h..(s + 1) * w * h];
         for (cell, &r) in slice.cells.iter_mut().zip(reached) {
-            if is_water(*cell) {
-                if r {
-                    open += 1;
-                } else if cfg.carve.seal_pockets {
-                    *cell = TrenchSectorVolume::OUTSIDE;
-                    sealed += 1;
-                }
+            if is_water(*cell) && !r && cfg.carve.seal_pockets {
+                *cell = TrenchSectorVolume::OUTSIDE;
+                sealed += 1;
             }
         }
     }
+    carving.clefts = cut_clefts(
+        seed.derive("clefts"),
+        cfg,
+        graph,
+        &carving.paths,
+        &mut Slices {
+            cells: slices.iter_mut().map(|s| s.cells.as_mut_slice()).collect(),
+            width: w,
+            height: h,
+            top_m: b.top_m,
+        },
+    );
+    let open: u64 = slices
+        .par_iter()
+        .map(|s| s.cells.iter().filter(|&&c| is_water(c)).count() as u64)
+        .sum();
 
     let mut volume =
         TrenchSectorVolume::solid(b.width_cells, b.height_cells, b.slice_count, b.top_m);
@@ -605,6 +623,7 @@ impl<'a> Plan<'a> {
             core_radius_m: core_r,
             paths,
             spurs,
+            clefts: Vec::new(),
         };
         (plan, carving)
     }
@@ -773,7 +792,7 @@ fn smooth(
 }
 
 /// Whether a cell reads as water (below the solid threshold).
-fn is_water(c: Cell) -> bool {
+pub(crate) fn is_water(c: Cell) -> bool {
     c.density_f32() < SOLID_DENSITY_THRESHOLD
 }
 
@@ -939,11 +958,11 @@ pub fn path_clearance(field: &impl DensityField, path: &PassagePath, step_m: f32
     out
 }
 
-fn to_vec(p: TrenchPos) -> Vec3 {
+pub(crate) fn to_vec(p: TrenchPos) -> Vec3 {
     Vec3::new(p.x, p.y, p.z)
 }
 
-fn from_vec(v: Vec3) -> TrenchPos {
+pub(crate) fn from_vec(v: Vec3) -> TrenchPos {
     TrenchPos::new(v.x, v.y, v.z)
 }
 

@@ -92,6 +92,8 @@ pub struct GenConfig {
     pub carve: CarveConfig,
     /// Blind side passages: the wrong turns (Q315).
     pub spurs: SpurConfig,
+    /// Cracks the sub fits into and the Listener does not (Q353).
+    pub clefts: CleftConfig,
     /// Thermocline depths, SOFAR channels and the Listener constraint (P4-05).
     pub thermal: ThermalConfig,
     /// Silt, vents and wreckage on the carved walls (P4-04).
@@ -118,6 +120,7 @@ impl Default for GenConfig {
             thermoclines: vec![ThermoclineSlot::default()],
             carve: CarveConfig::default(),
             spurs: SpurConfig::default(),
+            clefts: CleftConfig::default(),
             thermal: ThermalConfig::default(),
             materials: MaterialConfig::default(),
             placement: PlacementConfig::default(),
@@ -488,8 +491,8 @@ impl Default for PassageConfig {
             tunnel_radius_m: Span::new(8.0, 10.5),
             widths: WidthMix::default(),
             gallery_radius_m: Span::new(13.0, 18.0),
-            squeeze_radius_m: Span::new(5.5, 6.5),
-            squeeze_clearance_m: 9.0,
+            squeeze_radius_m: Span::new(4.5, 5.25),
+            squeeze_clearance_m: 7.5,
             chimney_radius_m: Span::new(9.0, 11.0),
             min_clearance_m: 15.0,
             chimney_wall_m: 6.0,
@@ -597,6 +600,89 @@ impl SpurConfig {
         }
         if 2.0 * self.end_radius_m.min.min(self.mouth_radius_m.min) < self.min_clearance_m {
             return Err("spurs: a radius gives less than min_clearance_m".into());
+        }
+        Ok(())
+    }
+}
+
+/// Clefts (Q353): blind cracks cut into the finished walls, wide enough for the
+/// sub and too narrow for the Listener, so that most of the way has one within
+/// `reach_m`. See [`clefts`](crate::clefts).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CleftConfig {
+    /// Most a sector has (0: none).
+    pub max: u32,
+    /// A point of the route further than this from every cleft and squeeze
+    /// gets one, where the rock allows it, metres.
+    pub reach_m: f32,
+    /// Spacing of the points of the route looked at, metres.
+    pub sample_m: f32,
+    /// Half the width, metres. The Listener fits into nothing narrower than
+    /// about 8.5 m.
+    pub radius_m: Span<f32>,
+    /// Half the height before the rounded roof and floor, metres.
+    pub half_height_m: f32,
+    /// From the mouth to the blind end, metres: deeper than the Listener's jaw
+    /// reaches.
+    pub depth_m: Span<f32>,
+    /// From the mouth to the bend, metres.
+    pub elbow_m: Span<f32>,
+    /// How sharply it bends, degrees.
+    pub bend_deg: Span<f32>,
+    /// Solid rock all round one, metres.
+    pub rock_m: f32,
+    /// Directions tried per place.
+    pub attempts: u32,
+}
+
+impl Default for CleftConfig {
+    fn default() -> Self {
+        Self {
+            max: 48,
+            reach_m: 40.0,
+            sample_m: 10.0,
+            radius_m: Span::new(3.5, 4.0),
+            half_height_m: 5.0,
+            depth_m: Span::new(26.0, 32.0),
+            elbow_m: Span::new(10.0, 13.0),
+            bend_deg: Span::new(35.0, 60.0),
+            rock_m: 5.0,
+            attempts: 24,
+        }
+    }
+}
+
+impl CleftConfig {
+    fn check(&self) -> Result<(), String> {
+        if self.max > 64 {
+            return Err("clefts.max: at most 64".into());
+        }
+        self.radius_m.check_positive("clefts.radius_m")?;
+        self.depth_m.check_positive("clefts.depth_m")?;
+        self.elbow_m.check_positive("clefts.elbow_m")?;
+        self.bend_deg.check_positive("clefts.bend_deg")?;
+        for (what, v) in [
+            ("clefts.reach_m", self.reach_m),
+            ("clefts.sample_m", self.sample_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{what} must be > 0, got {v}"));
+            }
+        }
+        for (what, v) in [
+            ("clefts.half_height_m", self.half_height_m),
+            ("clefts.rock_m", self.rock_m),
+        ] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{what} must be finite and >= 0, got {v}"));
+            }
+        }
+        if self.bend_deg.max > 90.0 {
+            return Err("clefts.bend_deg: at most 90".into());
+        }
+        if self.elbow_m.max >= self.depth_m.min {
+            return Err("clefts: the bend must come before the end".into());
         }
         Ok(())
     }
@@ -757,7 +843,7 @@ impl Default for CarveConfig {
             pillars: Span::new(4, 8),
             pillar_radius_m: Span::new(5.0, 12.0),
             pillar_flare: 0.8,
-            min_horizontal_clearance_m: 7.0,
+            min_horizontal_clearance_m: 6.5,
             ca_passes: 2,
             ca_fill_at: 5,
             ca_clear_at: 3,
@@ -1353,6 +1439,7 @@ impl GenConfig {
     fn check_one(&self) -> Result<(), String> {
         self.threat.check()?;
         self.spurs.check()?;
+        self.clefts.check()?;
         let b = &self.band;
         let c = &self.chambers;
         let p = &self.passages;

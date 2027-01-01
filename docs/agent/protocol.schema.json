@@ -2740,7 +2740,7 @@
           "minimum": 0
         },
         "kind": {
-          "description": "`chamber` (a chamber centre) or `passage` (a waypoint along one).",
+          "description": "`chamber` (a chamber centre), `passage` (a waypoint along one) or\n`cleft` (in a blind crack only the sub fits into, or at its mouth).",
           "type": "string",
           "default": ""
         },

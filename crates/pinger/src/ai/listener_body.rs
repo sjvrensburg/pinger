@@ -149,7 +149,9 @@ use pinger_acoustics::gpu::{is_solid, solid_density_min};
 use pinger_acoustics::phosphor::body_echo_density;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
-use pinger_core::{Cell, CellCoord, Emission, EmissionKind, MaterialId, StableHasher, TrenchPos};
+use pinger_core::{
+    Cell, CellCoord, DensityField, Emission, EmissionKind, MaterialId, StableHasher, TrenchPos,
+};
 use pinger_trench::column;
 use pinger_trench::window::{CellRect, GhostLayer};
 use pinger_vessel::{MotionTuning, NoiseTuning};
@@ -157,7 +159,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::acoustics::AcousticsSystems;
 use crate::ai::brain_tuning;
-use crate::ai::creature::{Creature, Species};
+use crate::ai::creature::{Creature, LINE_OF_WATER_STEP_M, Species};
 use crate::ai::prey::Prey;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
@@ -1057,11 +1059,17 @@ impl ListenerOverlay {
 /// Where the hull touches `body`'s footprint, if it does: the hull point
 /// nearest the body's centre among those inside, and the unit horizontal
 /// direction from the body toward it (the "wall normal" of the hit).
+///
+/// The footprint is 30 m long and the body is only kept out of the rock round
+/// its centre, so a hull point counts only with open water to it from that
+/// centre: nothing is bitten through a wall, and a sub far enough inside a
+/// cleft is out of reach (Q353).
 pub fn hull_contact(
     body: &ListenerBody,
     sub: &pinger_vessel::VesselState,
     motion: &MotionTuning,
     tuning: &ListenerBodyTuning,
+    rock: &dyn DensityField,
 ) -> Option<(TrenchPos, Vec2)> {
     if (sub.pos.z - body.pos.z).abs() > tuning.absence_band_m {
         return None;
@@ -1076,7 +1084,10 @@ pub fn hull_contact(
     for k in -2..=2 {
         let p = centre + fwd * (half * k as f32 / 2.0);
         let q = grown.norm_sq(p);
-        if q <= 1.0 && best.is_none_or(|(bq, _)| q < bq) {
+        if q <= 1.0
+            && best.is_none_or(|(bq, _)| q < bq)
+            && open_water(rock, body.pos, TrenchPos::new(p.x, p.y, sub.pos.z))
+        {
             best = Some((q, p));
         }
     }
@@ -1088,6 +1099,16 @@ pub fn hull_contact(
         -fwd
     };
     Some((TrenchPos::new(p.x, p.y, sub.pos.z), normal))
+}
+
+/// No rock on the straight line from `a` to `b`, looked at every metre.
+fn open_water(rock: &dyn DensityField, a: TrenchPos, b: TrenchPos) -> bool {
+    let d = Vec3::new(b.x - a.x, b.y - a.y, b.z - a.z);
+    let n = (d.length() / LINE_OF_WATER_STEP_M).ceil().max(1.0) as u32;
+    (0..=n).all(|i| {
+        let t = i as f32 / n as f32;
+        !rock.is_solid(TrenchPos::new(a.x + d.x * t, a.y + d.y * t, a.z + d.z * t))
+    })
 }
 
 /// The Listener's body effects. Part of [`PingerCorePlugin`](crate::PingerCorePlugin);
@@ -1121,7 +1142,8 @@ impl Plugin for ListenerBodyPlugin {
                     listener_contact
                         .in_set(ListenerBodySystems::Contact)
                         .before(listener_sounder_echoes)
-                        .run_if(in_state(AppState::Dive)),
+                        .run_if(in_state(AppState::Dive))
+                        .run_if(resource_exists::<CurrentSector>),
                     listener_sounder_echoes
                         .in_set(ListenerBodySystems::Contact)
                         .run_if(in_state(AppState::Dive))
@@ -1267,6 +1289,7 @@ fn listener_contact(
     noise: Res<Tuned<NoiseTuning>>,
     fauna: Res<Tuned<FaunaTuning>>,
     layout: Option<Res<SectorLayout>>,
+    sector: Res<CurrentSector>,
     mut subs: Query<&mut Vessel>,
     mut bodies: Query<(&mut ListenerBody, Option<&mut Creature>)>,
     mut impacts: MessageWriter<HullImpact>,
@@ -1295,7 +1318,9 @@ fn listener_contact(
         }) {
             continue;
         }
-        let Some((point, normal)) = hull_contact(&body, &sub.state, &motion, &tuning) else {
+        let Some((point, normal)) =
+            hull_contact(&body, &sub.state, &motion, &tuning, &*sector.volume)
+        else {
             continue;
         };
         let hull = sub.resources.hull_pct;

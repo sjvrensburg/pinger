@@ -7,7 +7,8 @@
 //!    with guaranteed loops ([`build_graph`]).
 //! 2. [`carve`](mod@carve) *(P4-03)*: SDF + noise + cellular automata carving
 //!    into slices, rayon over slices ([`carve()`]). The [`spurs`] (Q315),
-//!    blind side passages, are placed here.
+//!    blind side passages, are placed here, and the [`clefts`] (Q353), cracks
+//!    only the sub fits into, are cut into the finished walls.
 //! 3. [`thermal`] *(P4-05)*: thermocline and SOFAR channel placement, and the
 //!    Listener constraint ([`place_thermoclines`], [`listener_ok`]).
 //! 4. [`materials`] *(P4-04)*: silt floors and vent faults
@@ -38,6 +39,7 @@
 
 pub mod carve;
 pub mod chart;
+pub mod clefts;
 pub mod config;
 pub mod dump;
 pub mod graph;
@@ -57,10 +59,11 @@ use pinger_core::Seed;
 use pinger_vessel::ResourceTuning;
 
 pub use carve::{CarveMetrics, Carving, Clearance, PassagePath, carve, path_clearance};
+pub use clefts::Cleft;
 pub use config::{
-    BandConfig, CarveConfig, ChamberConfig, CharacterConfig, GenConfig, MaterialConfig,
-    NoiseOctave, PassageConfig, PlacementConfig, ReadabilityConfig, RoomMix, SofarConfig, Span,
-    SpurConfig, ThermalConfig, ThermoclineSlot, WidthMix,
+    BandConfig, CarveConfig, ChamberConfig, CharacterConfig, CleftConfig, GenConfig,
+    MaterialConfig, NoiseOctave, PassageConfig, PlacementConfig, ReadabilityConfig, RoomMix,
+    SofarConfig, Span, SpurConfig, ThermalConfig, ThermoclineSlot, WidthMix,
 };
 pub use graph::{Chamber, MacroGraph, Passage, PassageKind, PassageWidth, Room, build_graph};
 pub use materials::{
@@ -157,7 +160,13 @@ pub fn generate_with(
     check_proportions(&cfg.materials, &materials)?;
     volume.compact();
     // The last stage: it needs no randomness (its stage seed is unused).
-    let readability = readability::measure(&cfg.readability, acoustics, &graph, &volume);
+    let readability = readability::measure(
+        &cfg.readability,
+        acoustics,
+        &graph,
+        &carving.clefts,
+        &volume,
+    );
     if cfg.readability.reject {
         readability::check(&cfg.readability, &readability)?;
     }

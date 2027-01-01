@@ -205,6 +205,7 @@ fn run(cfg: &GenConfig, campaign: Seed, sector: u32) -> Outcome {
         &cfg.readability,
         &ReadabilityAcoustics::default(),
         &generated.graph,
+        &generated.carving.clefts,
         &generated.volume,
     );
     let readability_s = read_started.elapsed().as_secs_f64();
@@ -813,6 +814,7 @@ fn save_readability(
         &cfg.readability,
         &ReadabilityAcoustics::default(),
         &sector.graph,
+        &sector.carving.clefts,
         &sector.volume,
         chamber,
     );

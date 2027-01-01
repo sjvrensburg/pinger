@@ -52,6 +52,7 @@ fn measure_one(v: &TrenchSectorVolume, radius: f32) -> ChamberReadability {
         &ReadabilityConfig::default(),
         &ReadabilityAcoustics::default(),
         &graph(radius),
+        &[],
         v,
     );
     assert_eq!(m.chambers.len(), 1);
@@ -162,7 +163,7 @@ fn chamber_view_matches_measure() {
     let v = room(30.0, MaterialId::Rock, |_, _, c| c);
     let cfg = ReadabilityConfig::default();
     let ac = ReadabilityAcoustics::default();
-    let view = chamber_view(&cfg, &ac, &graph(30.0), &v, 0);
+    let view = chamber_view(&cfg, &ac, &graph(30.0), &[], &v, 0);
     assert_eq!(view.metrics, measure_one(&v, 30.0));
     let len = (view.n * view.n) as usize;
     assert_eq!(view.cells.len(), len);
@@ -206,12 +207,12 @@ fn result_does_not_depend_on_the_thread_count() {
             .num_threads(threads)
             .build()
             .expect("thread pool")
-            .install(|| measure(&cfg, &ac, &g, &v))
+            .install(|| measure(&cfg, &ac, &g, &[], &v))
     };
     let one = run(1);
     assert_eq!(one.chambers.len(), 2);
     assert_eq!(one, run(4));
-    assert_eq!(one, measure(&cfg, &ac, &g, &v));
+    assert_eq!(one, measure(&cfg, &ac, &g, &[], &v));
 }
 
 #[test]
@@ -221,7 +222,13 @@ fn disabled_measures_nothing() {
         enabled: false,
         ..ReadabilityConfig::default()
     };
-    let m = measure(&cfg, &ReadabilityAcoustics::default(), &graph(30.0), &v);
+    let m = measure(
+        &cfg,
+        &ReadabilityAcoustics::default(),
+        &graph(30.0),
+        &[],
+        &v,
+    );
     assert!(m.chambers.is_empty());
     check(&cfg, &m).expect("nothing to reject");
 }
