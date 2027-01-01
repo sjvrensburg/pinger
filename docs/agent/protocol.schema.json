@@ -385,6 +385,16 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "air_flow_s": {
+          "description": "Seconds until the bottle aboard is empty, while it feeds the cabin\n(Q355): the O2 gauge climbs that long.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
         "air_in_reach": {
           "description": "The drone waits within the arm's reach: `Manipulator` takes its\nbottle, as it would a recorder.",
           "type": "boolean",

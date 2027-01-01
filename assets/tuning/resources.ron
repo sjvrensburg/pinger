@@ -29,6 +29,9 @@
     ping_sweep_wh: 0.0,
     // O2 used, percent of the supply per minute (Q284: 20 minutes of air, the dive's clock).
     o2_use_pct_per_min: 5.0,
+    // How fast the spare bottle of air (recorders.ron `drone.air_pct`) feeds the cabin once it
+    // is aboard, percent of the supply per minute (Q355: a minute for the 50 %).
+    o2_refill_pct_per_min: 50.0,
     // Normal cabin CO2 (start value and the scrubber's floor), percent.
     co2_baseline_pct: 0.5,
     // CO2 the crew breathes out, percent per minute.

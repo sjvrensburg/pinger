@@ -43,7 +43,8 @@
     exit_in_recorders: true,
     // The bottle and the drone that brings it (pinger::drone).
     drone: (
-        // It puts this much of the O2 supply back, percent ...
+        // It holds this much of the O2 supply, percent (resources.ron
+        // `o2_refill_pct_per_min`: how fast that gets into the cabin) ...
         air_pct: 50.0,
         // ... and can be called with the O2 gauge below this.
         below_pct: 75.0,

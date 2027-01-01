@@ -530,6 +530,10 @@ pub struct CargoFrame {
     /// Seconds until the drone is there, while it is on its way.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub air_eta_s: Option<u16>,
+    /// Seconds until the bottle aboard is empty, while it feeds the cabin
+    /// (Q355): the O2 gauge climbs that long.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air_flow_s: Option<u16>,
 }
 
 /// The spare bottle of air (Q326).

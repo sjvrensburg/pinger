@@ -885,6 +885,9 @@ pub struct HudCargo {
     pub air_in_reach: bool,
     /// Seconds until the drone is there, while it is on its way.
     pub air_eta_s: Option<u16>,
+    /// Seconds until the bottle aboard is empty, while it feeds the cabin
+    /// (Q355). [`read`](Self::read) leaves it to the caller, who has the sub.
+    pub air_flow_s: Option<u16>,
 }
 
 fn pct(f: f32) -> u8 {
@@ -929,6 +932,7 @@ impl HudCargo {
             air_callable: state.air_callable(o2_pct, link, tuning),
             air_in_reach: state.air_in_reach(pos, tuning.reach_m),
             air_eta_s: state.drone.eta_s(&tuning.drone).map(|s| s.ceil() as u16),
+            air_flow_s: None,
         }
     }
 }
@@ -1036,7 +1040,7 @@ fn clear_recorders(mut commands: Commands) {
 }
 
 /// `FixedUpdate` ([`RecorderSystems::Arm`]): one [`RecorderState::arm_step`].
-/// The bottle's air goes into the sub's supply (Q326).
+/// The bottle then feeds the sub's supply (Q326), over a minute (Q355).
 fn work_arm(
     cmds: Res<CurrentCommands>,
     tick: Res<SimTick>,
@@ -1051,7 +1055,7 @@ fn work_arm(
         && let Some(v) = &mut sub
     {
         info!("tick {}: the bottle of air is aboard", tick.0);
-        v.resources.refill_oxygen(f64::from(tuning.drone.air_pct));
+        v.resources.open_bottle(f64::from(tuning.drone.air_pct));
     }
 }
 

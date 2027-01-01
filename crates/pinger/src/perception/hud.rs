@@ -455,8 +455,10 @@ pub(super) fn read_gauges(
         next.decoys = rack.map(|r| r.remaining);
         next.scope_range_m = Some(range.of(&crt).range_m().round() as u16);
         next.view = focus.0;
-        next.cargo = cargo.map(|c| {
-            crate::recorders::HudCargo::read(
+        let bottle = vessel.resources.bottle_s(&resources);
+        next.cargo = cargo.map(|c| crate::recorders::HudCargo {
+            air_flow_s: bottle.map(|s| s.ceil() as u16),
+            ..crate::recorders::HudCargo::read(
                 &c,
                 vessel.state.pos,
                 vessel.resources.o2_pct,

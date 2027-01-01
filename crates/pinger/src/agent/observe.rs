@@ -241,6 +241,7 @@ pub fn cargo_frame(c: crate::recorders::HudCargo) -> CargoFrame {
         air_callable: c.air_callable,
         air_in_reach: c.air_in_reach,
         air_eta_s: c.air_eta_s,
+        air_flow_s: c.air_flow_s,
     }
 }
 

@@ -508,6 +508,9 @@ fn cargo_prompt(c: &CargoFrame) -> Option<String> {
             _ if c.at_buoy => "AT BUOY: HOLD STILL".into(),
             (None, AirLamp::Waiting) => "AIR WAITING".into(),
             (None, AirLamp::Coming) => format!("AIR COMING {} S", c.air_eta_s.unwrap_or(0)),
+            _ if c.air_flow_s.is_some() => {
+                format!("AIR FILLING {} S", c.air_flow_s.unwrap_or(0))
+            }
             _ if c.air_callable => "CALL FOR AIR".into(),
             _ => return None,
         },

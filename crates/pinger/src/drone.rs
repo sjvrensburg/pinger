@@ -19,7 +19,8 @@
 //! * **The bottle.** Once there the drone waits with a faint idle
 //!   (`waiting`), and Moss's legs lead to it ([`crate::perception::guidance`]).
 //!   The arm takes it like a recorder ([`crate::recorders`]): `air_pct` (50 %
-//!   of the supply, ten minutes) is aboard, and the drone is spent.
+//!   of the supply, ten minutes) is aboard, and the drone is spent. It feeds
+//!   the cabin over a minute (`resources.ron` `o2_refill_pct_per_min`, Q355).
 //!
 //! The drone is not a creature's prey and nothing can break it. It is part of
 //! [`RecorderState`](crate::recorders::RecorderState), which steps and hashes

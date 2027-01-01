@@ -308,7 +308,7 @@ fn cargo_line(c: HudCargo) -> HudLine {
 /// working or its last result, docking, something in the arm's reach (the
 /// bottle of air before a recorder, Q326), at the buoy ready to dock or
 /// (under the rules before Q326) to hook its line (Q242, Q302), then the
-/// bottle: waiting, on its way, or to be called.
+/// bottle: waiting, on its way, feeding the cabin (Q355), or to be called.
 fn prompt_line(c: HudCargo) -> HudLine {
     let (text, tone) = match c.arm {
         ArmLamp::Working => (format!("ARM WORKING {:>3}%", c.arm_pct), Tone::Normal),
@@ -325,6 +325,10 @@ fn prompt_line(c: HudCargo) -> HudLine {
             (None, AirLamp::Waiting) => ("AIR WAITING".into(), Tone::Normal),
             (None, AirLamp::Coming) => (
                 format!("AIR COMING {:>3} S", c.air_eta_s.unwrap_or(0)),
+                Tone::Normal,
+            ),
+            _ if c.air_flow_s.is_some() => (
+                format!("AIR FILLING {:>3} S", c.air_flow_s.unwrap_or(0)),
                 Tone::Normal,
             ),
             _ if c.air_callable => ("CALL FOR AIR".into(), Tone::Dim),
@@ -649,6 +653,7 @@ mod tests {
                 air_callable: true,
                 air_in_reach: true,
                 air_eta_s: Some(600),
+                air_flow_s: Some(600),
             }),
             view: Default::default(),
             faults: Vec::new(),
@@ -753,7 +758,7 @@ mod tests {
             ("AIR IN REACH".into(), Tone::Normal)
         );
         (c.air, c.air_callable) = (AirLamp::None, false);
-        (c.air_in_reach, c.air_eta_s) = (false, None);
+        (c.air_in_reach, c.air_eta_s, c.air_flow_s) = (false, None, None);
         assert_eq!(
             prompt_of(&mut hud, c),
             ("RECORDER IN REACH".into(), Tone::Normal)
@@ -799,6 +804,7 @@ mod tests {
             air_callable: false,
             air_in_reach: false,
             air_eta_s: None,
+            air_flow_s: None,
             ..hud.cargo.expect("cargo")
         };
         let mut prompt = |c: HudCargo, key: Option<&str>| {
@@ -850,6 +856,14 @@ mod tests {
         let take = Some(("AIR IN REACH - PRESS E".into(), true));
         assert_eq!(prompt(c, Some("PRESS E")), take);
         c.air_in_reach = false;
+        // Q355: aboard, it feeds the cabin for a while.
+        c.in_reach = false;
+        c.air = AirLamp::Spent;
+        c.air_flow_s = Some(42);
+        let filling = Some(("AIR FILLING  42 S".into(), false));
+        assert_eq!(prompt(c, Some("PRESS E")), filling);
+        c.air_flow_s = None;
+        assert_eq!(prompt(c, Some("PRESS E")), None);
         // The arm already working, or nothing to say.
         c.in_reach = true;
         c.arm = ArmLamp::Working;

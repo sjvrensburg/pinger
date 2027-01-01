@@ -199,7 +199,8 @@ Notes:
   loud, and you are not the only one who hears it. The prompt counts it
   down (`AIR COMING 70 S`); it stops near where you called, and Moss's legs
   lead to it. Take the bottle with the arm, like a recorder: about ten more
-  minutes. Tunables in `assets/tuning/recorders.ron` (`drone`).
+  minutes. It fills the cabin over a minute (`AIR FILLING  42 S`, Q355).
+  Tunables in `assets/tuning/recorders.ron` (`drone`).
 * **One life** (Q326): a lost sub ends the campaign, and a new one has other
   maps. So does giving up from the pause menu.
 * **Bearing ring** (P5-06): an accessibility aid that shows where heard

@@ -705,8 +705,11 @@ fn a_dock_that_has_begun_saves_a_pilot_whose_air_runs_out() {
 // --- the bottle of air (Q326) ----------------------------------------------------
 
 /// The air falls 6 % a second: the bottle can be called after 5 s, there are
-/// 16 s in all, and the bottle is worth 8.
-const FAST_AIR: (&str, &str) = ("resources", "(o2_use_pct_per_min: 360.0)");
+/// 16 s in all, and the bottle is worth 8, which it gives in two.
+const FAST_AIR: (&str, &str) = (
+    "resources",
+    "(o2_use_pct_per_min: 360.0, o2_refill_pct_per_min: 1500.0)",
+);
 /// ... and the drone goes in at once: called where the dive began, it is there
 /// after 2 s.
 const FAST_DRONE: (&str, &str) = (
@@ -766,8 +769,17 @@ fn the_surface_sends_air_once_and_takes_nobody_up_without_the_contract() {
     s.step(1);
     let c = cargo(&s);
     assert_eq!((c.air, c.arm), (AirLamp::Spent, ArmLamp::AirAboard));
-    let after = o2(&s);
-    assert!((after - before - 50.0).abs() < 1.0, "{before} to {after}");
+    // Q355: not at a stroke; half of it after half the time.
+    assert_eq!(c.air_flow_s, Some(2), "{c:?}");
+    assert!((o2(&s) - before).abs() < 1.0, "{before} to {}", o2(&s));
+    s.step(HZ);
+    let half = o2(&s) - before;
+    assert!((half - 19.0).abs() < 1.5, "{half} in a second");
+    assert_eq!(cargo(&s).air_flow_s, Some(1));
+    s.step(HZ);
+    let all = o2(&s) - before;
+    assert!((all - 38.0).abs() < 1.5, "{all} in two");
+    assert_eq!(cargo(&s).air_flow_s, None);
     assert_eq!(recovered(&s), [false, false, false]);
 
     // No second one, no lift, and the air ends the dive.
@@ -798,7 +810,8 @@ fn the_air_holds_while_the_arm_is_on_the_bottle() {
     let mut s = start();
     s.step(HZ);
     assert_eq!(cargo(&s).air, AirLamp::Spent);
-    assert!(s.observe().dive_end.is_none() && o2(&s) > 40.0);
+    s.step(2 * HZ);
+    assert!(s.observe().dive_end.is_none() && o2(&s) > 30.0);
 
     let mut s = start();
     s.act(PilotCommand {

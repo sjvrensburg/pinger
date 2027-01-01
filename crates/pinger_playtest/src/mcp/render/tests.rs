@@ -634,6 +634,12 @@ fn cockpit_words() {
         Some("AIR IN REACH")
     );
     assert_eq!(b(Spent, false, false, None), None);
+    let filling = CargoFrame {
+        air: Spent,
+        air_flow_s: Some(42),
+        ..c(ArmLamp::Idle, None, false, false, 1)
+    };
+    assert_eq!(cargo_prompt(&filling).as_deref(), Some("AIR FILLING 42 S"));
 }
 
 fn frame(size: u32) -> ScopeFrame {

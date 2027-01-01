@@ -55,7 +55,9 @@
 //! `scrubber_removal_pct_per_min` (times its powered fraction) but never
 //! below `co2_baseline_pct`. After a dark spell the scrubber recovers slowly:
 //! one minute off needs two minutes on. Oxygen still limits every dive
-//! to twenty minutes (P6-13).
+//! to twenty minutes (P6-13). The spare bottle (Q326) feeds the cabin at
+//! `o2_refill_pct_per_min` until it is empty (Q355), so the gauge climbs and
+//! the alarms clear one after another as it passes them.
 //!
 //! # Hull
 //! * **Impacts** ([`StepEvents::impact`]) at normal speed `v` take
@@ -269,7 +271,7 @@ pub struct AlarmLatch {
     /// Critical fired, not yet recovered past its band.
     pub critical: bool,
     /// Failure fired (never re-arms by itself; only
-    /// [`ResourceState::refill_oxygen`] clears the O2's).
+    /// [`ResourceState::open_bottle`] clears the O2's).
     pub failure: bool,
 }
 
@@ -330,6 +332,9 @@ pub struct ResourceTuning {
     // --- air -------------------------------------------------------------
     /// O2 used, percent of the supply per minute.
     pub o2_use_pct_per_min: f32,
+    /// How fast an open bottle of air feeds the cabin, percent of the supply
+    /// per minute (Q355).
+    pub o2_refill_pct_per_min: f32,
     /// Normal cabin CO2 (start value and the scrubber's floor), percent.
     pub co2_baseline_pct: f32,
     /// CO2 the crew breathes out, percent per minute.
@@ -388,6 +393,8 @@ impl Default for ResourceTuning {
             ping_sweep_wh: 0.0,
 
             o2_use_pct_per_min: 5.0,
+            // The 50 % bottle takes a minute (Q355).
+            o2_refill_pct_per_min: 50.0,
             co2_baseline_pct: 0.5,
             // 0.5 → 5.0 % in 6 min with the scrubber off (B4).
             co2_production_pct_per_min: 0.8,
@@ -513,6 +520,7 @@ impl ResourceTuning {
     pub fn validate(&self) -> Result<(), String> {
         let positive = [
             ("battery_capacity_wh", self.battery_capacity_wh),
+            ("o2_refill_pct_per_min", self.o2_refill_pct_per_min),
             ("depth_rating_m", self.depth_rating_m),
         ];
         for (name, v) in positive {
@@ -687,6 +695,8 @@ pub struct ResourceState {
     pub battery_wh: f64,
     /// O2 supply left, percent.
     pub o2_pct: f64,
+    /// Still in the open bottle of air, percent of the supply (Q355).
+    pub bottle_pct: f64,
     /// Cabin CO2, percent.
     pub co2_pct: f64,
     /// Hull integrity, percent.
@@ -709,6 +719,7 @@ impl ResourceState {
         Self {
             battery_wh: f64::from(tuning.battery_capacity_wh),
             o2_pct: 100.0,
+            bottle_pct: 0.0,
             co2_pct: f64::from(tuning.co2_baseline_pct),
             hull_pct: 100.0,
             power_w: 0.0,
@@ -740,16 +751,23 @@ impl ResourceState {
         drawn
     }
 
-    /// Put `pct` percent of the O2 supply back (the spare bottle, Q326), at
-    /// most to a full supply. Every O2 alarm, the failure too, starts over:
-    /// the next [`step`] raises again what the new reading still calls for.
-    /// Nothing happens for a non-positive or non-finite amount.
-    pub fn refill_oxygen(&mut self, pct: f64) {
+    /// Open a bottle with `pct` percent of the O2 supply in it (the spare
+    /// one, Q326). Each [`step`] lets some of it into the cabin, at most to a
+    /// full supply; what does not fit is lost. The O2 failure is over, the
+    /// other O2 alarms clear as the gauge passes them. Nothing happens for a
+    /// non-positive or non-finite amount.
+    pub fn open_bottle(&mut self, pct: f64) {
         if !(pct > 0.0 && pct.is_finite()) {
             return;
         }
-        self.o2_pct = (self.o2_pct + pct).min(100.0);
-        self.latches[ResourceKind::Oxygen.index()] = AlarmLatch::default();
+        self.bottle_pct += pct;
+        self.latches[ResourceKind::Oxygen.index()].failure = false;
+    }
+
+    /// Seconds until the open bottle is empty; `None` without one.
+    pub fn bottle_s(&self, tuning: &ResourceTuning) -> Option<f64> {
+        (self.bottle_pct > 0.0)
+            .then(|| self.bottle_pct / f64::from(tuning.o2_refill_pct_per_min) * S_PER_MIN)
     }
 
     /// The switches as the hardware sees them: all off with a flat battery,
@@ -814,6 +832,7 @@ impl ResourceState {
         for v in [
             self.battery_wh,
             self.o2_pct,
+            self.bottle_pct,
             self.co2_pct,
             self.hull_pct,
             self.power_w,
@@ -910,7 +929,10 @@ pub fn step(
     state.power_w = drawn_wh * S_PER_H / dt;
 
     // --- air -------------------------------------------------------------
-    state.o2_pct = (state.o2_pct - f(tuning.o2_use_pct_per_min) * dt / S_PER_MIN).clamp(0.0, 100.0);
+    let from_bottle = (f(tuning.o2_refill_pct_per_min) * dt / S_PER_MIN).min(state.bottle_pct);
+    state.bottle_pct -= from_bottle;
+    state.o2_pct = (state.o2_pct - f(tuning.o2_use_pct_per_min) * dt / S_PER_MIN + from_bottle)
+        .clamp(0.0, 100.0);
     let mut co2 = state.co2_pct + f(tuning.co2_production_pct_per_min) * dt / S_PER_MIN;
     if switches.scrubber {
         let removed = f(tuning.scrubber_removal_pct_per_min) * powered * dt / S_PER_MIN;
@@ -1047,37 +1069,60 @@ mod tests {
         assert_abs_diff_eq!(100.0 / tuning.o2_use_pct_per_min, 20.0);
     }
 
-    /// Q326: the spare bottle.
+    /// Q326, Q355: the spare bottle feeds the cabin over a minute, and the
+    /// alarms clear as the gauge passes them.
     #[test]
-    fn a_refill_adds_oxygen_and_starts_its_alarms_over() {
+    fn a_bottle_fills_the_cabin_bit_by_bit() {
         let tuning = t();
         let mut s = ResourceState::new(&tuning);
-        let run = |s: &mut ResourceState, minutes: u32| {
-            for _ in 0..minutes * 60 * 60 {
-                step(s, &ResourceInput::default(), &tuning, 1.0 / 60.0);
+        let run = |s: &mut ResourceState, seconds: u32| {
+            let mut fired = Vec::new();
+            for _ in 0..seconds * 60 {
+                fired.extend(step(s, &ResourceInput::default(), &tuning, 1.0 / 60.0));
             }
+            fired
         };
-        run(&mut s, 25);
+        run(&mut s, 25 * 60);
         assert_abs_diff_eq!(s.o2_pct, 0.0);
         let i = ResourceKind::Oxygen.index();
-        assert_ne!(s.latches[i], AlarmLatch::default());
-        let others = (s.co2_pct, s.battery_wh);
-        s.refill_oxygen(50.0);
-        assert_abs_diff_eq!(s.o2_pct, 50.0);
+        let latch = |warning, critical, failure| AlarmLatch {
+            warning,
+            critical,
+            failure,
+        };
+        assert_eq!(s.latches[i], latch(true, true, true));
+        assert_eq!(s.bottle_s(&tuning), None);
+        s.open_bottle(50.0);
+        assert_abs_diff_eq!(s.o2_pct, 0.0);
+        assert_abs_diff_eq!(s.bottle_s(&tuning).expect("open"), 60.0, epsilon = 1e-9);
+        let o2_again = |fired: &[ResourceEvent]| {
+            let air = |e: &&ResourceEvent| e.kind == ResourceKind::Oxygen;
+            fired.iter().filter(air).count()
+        };
+        // 50 % a minute in, 5 % breathed: 0.75 % a second.
+        let mut fired = run(&mut s, 1);
+        assert_abs_diff_eq!(s.o2_pct, 0.75, epsilon = 1e-3);
+        assert_eq!(s.latches[i], latch(true, true, false), "no longer empty");
+        fired.extend(run(&mut s, 29));
+        assert_abs_diff_eq!(s.o2_pct, 22.5, epsilon = 1e-3);
+        assert_eq!(s.latches[i], latch(true, false, false), "past critical");
+        assert_abs_diff_eq!(s.bottle_s(&tuning).expect("open"), 30.0, epsilon = 1e-2);
+        fired.extend(run(&mut s, 31));
+        assert_abs_diff_eq!(s.o2_pct, 50.0 - 61.0 / 12.0, epsilon = 1e-3);
         assert_eq!(s.latches[i], AlarmLatch::default());
-        assert_eq!((s.co2_pct, s.battery_wh), others, "air and nothing else");
+        assert_eq!((s.bottle_pct, s.bottle_s(&tuning)), (0.0, None));
+        assert_eq!(o2_again(&fired), 0, "nothing is raised on the way up");
         // The alarms come again on the way down.
-        run(&mut s, 1);
-        assert_eq!(s.latches[i], AlarmLatch::default(), "half full: quiet");
-        run(&mut s, 14);
-        assert_ne!(s.latches[i], AlarmLatch::default());
+        assert_eq!(o2_again(&run(&mut s, 10 * 60)), 3);
         // Never over a full supply; nonsense does nothing.
-        s.refill_oxygen(500.0);
-        assert_abs_diff_eq!(s.o2_pct, 100.0);
-        s.o2_pct = 30.0;
+        s.o2_pct = 90.0;
+        s.open_bottle(50.0);
+        run(&mut s, 60);
+        assert!(s.o2_pct > 99.0 && s.o2_pct <= 100.0, "{}", s.o2_pct);
+        let before = s;
         for pct in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            s.refill_oxygen(pct);
-            assert_abs_diff_eq!(s.o2_pct, 30.0);
+            s.open_bottle(pct);
+            assert_eq!(s, before);
         }
     }
 

@@ -475,12 +475,14 @@ it, and no `turn_back`. With the last one Moss says so (`moss.line` `exit_found`
   well as you do; waiting, it idles more quietly (High band). While it waits, Moss's legs lead to it (`guidance.goal`
   `air`). Take the bottle with `manipulator` within 6 m, held still for 3 s as for a recorder: 50 % of oxygen, about ten
   minutes. The sub goes on breathing its own air until then, so call early: the wait can cost 12.5 % of oxygen, and at 10 % there may be no time left. The
-  oxygen does not run out while the arm is on the bottle.
+  oxygen does not run out while the arm is on the bottle. Once aboard it feeds the cabin over a minute, 50 % a minute
+  (`resources.ron` `o2_refill_pct_per_min`, Q355).
 - **`hud.cargo`** (fair, during a dive): `recorders_aboard`, `recorders_total`, `in_reach` (the arm
   would start), `arm` (`idle`, `working`, `recovered`, `air_aboard`, `cancelled`, `nothing_in_reach`; the last four
   for 2 s after the event), `arm_pct`, `at_buoy`, `dock_ready` (holding still would dock), `docking_pct` (while docking),
   `air` (the bottle: `none`, `ready`, `coming`, `waiting`, `spent`), `air_callable` (`call_air` would be answered
-  now), `air_eta_s` (while it comes), `air_in_reach` (the arm would take it).
+  now), `air_eta_s` (while it comes), `air_in_reach` (the arm would take it), `air_flow_s` (aboard,
+  the seconds it still feeds the cabin).
 
 ## Files
 
@@ -699,5 +701,6 @@ Shown without ids; on the wire each may carry one.
 {"type":"observation","tick":4180,"time_s":69.66666666666667,"channel":"fair","screen":"dive","events":[{"tick":4180,"type":"arm","outcome":"cancelled"}],"macro_result":{"ticks":60,"stop":"salient","trigger":{"tick":4180,"type":"arm","outcome":"cancelled"}}}
 {"type":"observation","tick":130,"time_s":2.1666666666666665,"channel":"fair","screen":"briefing","briefing_map":{"start_room":0,"start_depth_m":3040,"start_heading_deg":45,"buoy":{"east_m":-10,"north_m":0,"depth_m":3030},"layers_m":[3100],"rooms":[{"id":0,"at":{"east_m":0,"north_m":0,"depth_m":3040},"radius_m":45,"top_m":3020,"bottom_m":3060},{"id":1,"at":{"east_m":180,"north_m":90,"depth_m":3070},"radius_m":55,"top_m":3040,"bottom_m":3095,"recorders":1}],"passages":[{"from":0,"to":1,"radius_m":10,"path":[{"east_m":30,"north_m":20,"depth_m":3045},{"east_m":180,"north_m":100,"depth_m":3070}]}]}}
 {"type":"observation","tick":36000,"time_s":600.0,"channel":"fair","screen":"dive","hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":41.0,"co2_pct":2.0,"hull_pct":85.0,"systems":{"scrubber":"off","thrusters":"on"},"warnings":[],"cargo":{"recorders_aboard":1,"recorders_total":3,"in_reach":false,"arm":"idle","arm_pct":0,"at_buoy":false,"air":"coming","air_callable":false,"air_in_reach":false,"air_eta_s":70}},"campaign":{"active":true,"sector":1,"sectors":3,"dives":2,"lost":0,"recorders":3,"complete":false,"bottle_used":true,"over":false}}
+{"type":"observation","tick":36000,"time_s":600.0,"channel":"fair","screen":"dive","hud":{"depth_m":3040.1,"depth_rating_m":3150.0,"heading_deg":0,"speed_mps":-0.4,"throttle_pct":100,"cavitating":true,"silent_running":false,"trim":"neutral","pumps":"idle","battery_pct":97.0,"power_w":2680,"o2_pct":41.0,"co2_pct":2.0,"hull_pct":85.0,"systems":{"scrubber":"off","thrusters":"on"},"warnings":[],"cargo":{"recorders_aboard":1,"recorders_total":3,"in_reach":false,"arm":"idle","arm_pct":0,"at_buoy":false,"air":"spent","air_callable":false,"air_in_reach":false,"air_flow_s":42}},"campaign":{"active":true,"sector":1,"sectors":3,"dives":2,"lost":0,"recorders":3,"complete":false,"bottle_used":true,"over":false}}
 ```
 <!-- END GENERATED EXAMPLES -->
