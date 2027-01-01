@@ -253,6 +253,33 @@ fn navigator_follows_the_route_then_the_target() {
     assert_eq!(nav.route().0, [NodeId(0), NodeId(1), NodeId(2), NodeId(3)]);
 }
 
+/// Q354: blocked on the way to the nearest node, it starts from the next
+/// nearest, and from the nearest again once it has passed one.
+#[test]
+fn a_blocked_navigator_starts_from_another_node() {
+    let g = line();
+    let mut n = Navigator::default();
+    let target = TrenchPos::new(40.0, 20.0, 3050.0);
+    // North of node 1; node 0 is further off, node 2 a little nearer.
+    let pos = TrenchPos::new(19.0, 30.0, 3050.0);
+    let first = |n: &mut Navigator, pos| {
+        let s = n.steer(&g, pos, target, 1.0);
+        (n.route().0.first().copied(), s.waypoint)
+    };
+    let nearest = g.nearest(pos);
+    assert_eq!(first(&mut n, pos).0, nearest);
+    n.replan();
+    let second = first(&mut n, pos);
+    assert_ne!(second.0, nearest);
+    n.replan();
+    assert_ne!(first(&mut n, pos).0, second.0);
+    // At the node it heads for: passed, so the count starts again.
+    let at = first(&mut n, pos).1.expect("a waypoint");
+    first(&mut n, at);
+    n.replan();
+    assert_eq!(first(&mut n, pos).0, second.0);
+}
+
 #[test]
 fn navigator_does_not_turn_back() {
     let g = line();

@@ -321,6 +321,8 @@ pub struct Creature {
     pub own_sounds: Vec<Emission>,
     /// The brain's last intent.
     pub intent: Intent,
+    /// The point it is swimming for, kept for a few ticks.
+    pub course: Course,
     /// How many sounds it perceived on its last tick (for overlays).
     pub heard_last_tick: u32,
     /// Seconds before it can take hold of (touch) the hull again after
@@ -340,6 +342,7 @@ impl Creature {
             attached: None,
             own_sounds: Vec::new(),
             intent: Intent::HOLD,
+            course: Course::default(),
             heard_last_tick: 0,
             regrip_s: 0.0,
         }
@@ -376,6 +379,7 @@ impl Creature {
             e.hash_into(h);
         }
         self.intent.hash_into(h);
+        self.course.hash_into(h);
         h.write_u64(u64::from(self.heard_last_tick))
             .write_f32(self.regrip_s);
     }
@@ -481,24 +485,36 @@ pub fn desired_velocity(body: &Body, intent: &Intent, accel_mps2: f32) -> Vec3 {
 /// Spacing of the samples of [`line_of_water`], metres.
 pub const LINE_OF_WATER_STEP_M: f32 = 1.0;
 
-/// Whether a body of `radius_m` can go straight from `a` to `b`: the body
-/// is clear ([`obstruction`]) at `b`, and the centre line is water every
-/// [`LINE_OF_WATER_STEP_M`] on the way. The line is checked without the
-/// radius (one density sample per metre instead of seven: a hunting
-/// creature checks it every tick); a body that brushes a wall on the way
-/// slides along it ([`move_body`]).
+/// The start of the line is looked at more closely, this far apart and this
+/// often: a knob of rock between two samples stops a body that is next to it.
+const NEAR_STEP_M: f32 = 0.2;
+const NEAR_STEPS: u32 = 10;
+
+/// Whether the body can go straight from `a` to `b`: it is clear
+/// ([`obstruction`]) at `b` and every [`LINE_OF_WATER_STEP_M`] on the way.
+/// The whole body is checked, not its centre: a 12 m wide Listener sent down
+/// a line only its middle fits wedged against the first narrow place, in one
+/// trip of four (Q354).
 pub fn line_of_water(
     field: &dyn DensityField,
     a: TrenchPos,
     b: TrenchPos,
     extent: impl Into<Extent>,
 ) -> bool {
+    let extent = extent.into();
     if obstruction(field, b, extent).is_some() {
         return false;
     }
     let d = Vec3::new(b.x - a.x, b.y - a.y, b.z - a.z);
     let n = (d.length() / LINE_OF_WATER_STEP_M).ceil().max(1.0) as u32;
-    (1..n).all(|i| blocked(field, offset(a, d * (i as f32 / n as f32))).is_none())
+    let at = |i: u32| offset(a, d * (i as f32 / n as f32));
+    // The centre first: it settles most lines at a seventh of the price.
+    (1..n).all(|i| blocked(field, at(i)).is_none())
+        && (1..n).all(|i| obstruction(field, at(i), extent).is_none())
+        && (1..=NEAR_STEPS).all(|i| {
+            let m = i as f32 * NEAR_STEP_M;
+            m >= d.length() || obstruction(field, offset(a, d * (m / d.length())), extent).is_none()
+        })
 }
 
 /// The point the brain's state is heading for, if it has one in the open:
@@ -541,13 +557,50 @@ pub fn clear_goal(
         .find(|p| obstruction(field, *p, extent).is_none())
 }
 
-/// `intent` steered straight at `goal` instead of at its nav waypoint when
-/// the brain is moving, `goal` is not where it already steers, and there is
-/// [`line_of_water`] from `pos` to `goal` (or to the nearest point a body of
-/// `radius_m` fits, [`clear_goal`]). The nav graph routes round rock;
-/// across open water it would detour through the node nearest a jittery
-/// target (a chamber's centre, a passage mouth). Arrival stays the brain's
-/// call (it holds once within its arrive radius of the goal).
+/// How far to the side [`detour`] looks for a way round, metres.
+const DETOUR_REACH_M: [f32; 3] = [4.0, 8.0, 12.0];
+
+/// A point to go by on the way from `pos` to `to`, when the body does not fit
+/// through on the straight line: of the points up to 12 m away (sixteen
+/// bearings, level and sloping) with room for the body all the way there and
+/// on to `to`, the one that makes the shortest way (the first on a tie).
+/// `None` if the body does not fit at `to`, or if there is no such point.
+pub fn detour(
+    field: &dyn DensityField,
+    pos: TrenchPos,
+    to: TrenchPos,
+    extent: impl Into<Extent>,
+) -> Option<TrenchPos> {
+    let extent = extent.into();
+    if obstruction(field, to, extent).is_some() {
+        return None;
+    }
+    let length = |a: TrenchPos, b: TrenchPos| Vec3::new(b.x - a.x, b.y - a.y, b.z - a.z).length();
+    let mut vias: Vec<(f32, TrenchPos)> = (0..16)
+        .map(|k| (k as f32 * std::f32::consts::TAU / 16.0).sin_cos())
+        .flat_map(|(s, c)| [0.0, -0.5, 0.5].map(|slope| Vec3::new(s, c, slope)))
+        .flat_map(|dir| DETOUR_REACH_M.map(|reach| offset(pos, dir * reach)))
+        .map(|via| (length(pos, via) + length(via, to), via))
+        .collect();
+    // Shortest way first (a stable sort, so ties keep their order).
+    vias.sort_by(|a, b| a.0.total_cmp(&b.0));
+    vias.into_iter().map(|(_, via)| via).find(|&via| {
+        line_of_water(field, pos, via, extent) && line_of_water(field, via, to, extent)
+    })
+}
+
+/// `intent` steered so that the body gets there, when the brain is moving:
+///
+/// * straight at `goal` (or the nearest point the body fits,
+///   [`clear_goal`]), if there is room for the body all the way
+///   ([`line_of_water`]). The nav graph routes round rock; across open water
+///   it would detour through the node nearest a jittery target (a chamber's
+///   centre, a passage mouth);
+/// * else at its nav waypoint, or, when a corner of rock is in the way of
+///   that, by way of a [`detour`] round it.
+///
+/// Arrival stays the brain's call (it holds once within its arrive radius of
+/// the goal).
 pub fn local_shortcut(
     intent: &Intent,
     goal: Option<TrenchPos>,
@@ -556,16 +609,77 @@ pub fn local_shortcut(
     field: &dyn DensityField,
 ) -> Intent {
     let extent = extent.into();
-    let (Some(w), Some(g)) = (intent.waypoint, goal) else {
+    let Some(w) = intent.waypoint else {
         return *intent;
     };
-    match clear_goal(field, g, extent) {
-        Some(g) if w != g && line_of_water(field, pos, g, extent) => Intent {
-            waypoint: Some(g),
-            depth_target_m: Some(g.z),
+    let by = |p: TrenchPos| Intent {
+        waypoint: Some(p),
+        depth_target_m: Some(p.z),
+        ..*intent
+    };
+    let goal = goal.and_then(|g| clear_goal(field, g, extent));
+    if let Some(g) = goal
+        && w != g
+        && line_of_water(field, pos, g, extent)
+    {
+        return by(g);
+    }
+    let w = TrenchPos::new(w.x, w.y, intent.depth_target_m.unwrap_or(w.z));
+    if line_of_water(field, pos, w, extent) {
+        return *intent;
+    }
+    detour(field, pos, w, extent).map_or(*intent, by)
+}
+
+/// How many ticks a [`Course`] is kept before it is looked at again: a
+/// quarter of a second, in which a hunting Listener swims less than a metre.
+pub const COURSE_TICKS: u32 = 15;
+
+/// The point a free creature is swimming for ([`local_shortcut`]), kept for
+/// [`COURSE_TICKS`]: looking for the way asks for the rock at hundreds of
+/// points, too many for every tick.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Course {
+    to: Option<TrenchPos>,
+    ticks_left: u32,
+}
+
+impl Course {
+    /// `intent` with the course's point for its waypoint. Holding ends the
+    /// course; the speed is always the intent's own.
+    pub fn follow(
+        &mut self,
+        intent: &Intent,
+        goal: Option<TrenchPos>,
+        pos: TrenchPos,
+        extent: impl Into<Extent>,
+        field: &dyn DensityField,
+    ) -> Intent {
+        if intent.waypoint.is_none() {
+            *self = Self::default();
+            return *intent;
+        }
+        if self.ticks_left == 0 || self.to.is_none() {
+            let by = local_shortcut(intent, goal, pos, extent, field);
+            self.to = by
+                .waypoint
+                .map(|w| TrenchPos::new(w.x, w.y, by.depth_target_m.unwrap_or(w.z)));
+            self.ticks_left = COURSE_TICKS;
+        }
+        self.ticks_left -= 1;
+        Intent {
+            waypoint: self.to,
+            depth_target_m: self.to.map(|w| w.z),
             ..*intent
-        },
-        _ => *intent,
+        }
+    }
+
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.write_bool(self.to.is_some());
+        if let Some(p) = self.to {
+            h.write_f32s(&[p.x, p.y, p.z]);
+        }
+        h.write_u64(u64::from(self.ticks_left));
     }
 }
 
@@ -765,6 +879,85 @@ mod tests {
             local_shortcut(&Intent::HOLD, Some(goal), pos, 0.6, &field),
             Intent::HOLD
         );
+    }
+
+    /// Open water but for a slab of rock across the way north, `|y| < 1`, that
+    /// leaves the water west of `x = gap`.
+    struct Slab {
+        gap: f32,
+    }
+
+    impl DensityField for Slab {
+        fn density(&self, p: TrenchPos) -> f32 {
+            (0.5 + (1.0 - p.y.abs()).min(p.x - self.gap) / 2.0).clamp(0.0, 1.0)
+        }
+
+        fn gradient(&self, p: TrenchPos) -> Vec3 {
+            if 1.0 - p.y.abs() < p.x - self.gap {
+                Vec3::new(0.0, -0.5 * p.y.signum(), 0.0)
+            } else {
+                Vec3::new(0.5, 0.0, 0.0)
+            }
+        }
+    }
+
+    /// Q354: the middle of a big body fits past the slab's end, the body does
+    /// not. It goes round, and a straight push would have wedged it.
+    #[test]
+    fn a_big_body_goes_round_a_corner_its_middle_would_clear() {
+        let field = Slab { gap: 2.0 };
+        let t = BodyTuning {
+            radius_m: 6.0,
+            half_height_m: Some(3.0),
+            accel_mps2: 1.0,
+            contact_gap_m: 1.0,
+        };
+        let (from, to) = (
+            TrenchPos::new(0.0, -14.0, 50.0),
+            TrenchPos::new(0.0, 14.0, 50.0),
+        );
+        assert!(line_of_water(&field, from, to, 0.5), "a small one fits");
+        assert!(!line_of_water(&field, from, to, t.extent()));
+        let via = detour(&field, from, to, t.extent()).expect("a way round");
+        assert!(via.x <= -4.0 + 1e-3, "{via:?}");
+
+        let mut b = Body::at(from);
+        let mut course = Course::default();
+        for _ in 0..60 * 30 {
+            let i = course.follow(&go(to, 3.5), Some(to), b.pos, t.extent(), &field);
+            steer(&mut b, &i, &t, &field, DT);
+        }
+        assert!((b.pos.y - to.y).abs() < 0.2, "{:?}", b.pos);
+        // Nowhere to go at all: the brain's way, as it is.
+        let walled = Slab { gap: -500.0 };
+        assert_eq!(detour(&walled, from, to, t.extent()), None);
+        let i = go(to, 3.5);
+        assert_eq!(local_shortcut(&i, Some(to), from, t.extent(), &walled), i);
+    }
+
+    #[test]
+    fn a_course_is_kept_a_quarter_second_and_dropped_when_holding() {
+        let field = Basin {
+            floor: 100.0,
+            wall: 100.0,
+        };
+        let pos = TrenchPos::new(0.0, 0.0, 50.0);
+        let (a, b) = (
+            TrenchPos::new(0.0, 20.0, 50.0),
+            TrenchPos::new(20.0, 0.0, 50.0),
+        );
+        let mut c = Course::default();
+        let to = |c: &mut Course, p| c.follow(&go(p, 1.0), Some(p), pos, 0.6, &field).waypoint;
+        assert_eq!(to(&mut c, a), Some(a));
+        for _ in 1..COURSE_TICKS {
+            assert_eq!(to(&mut c, b), Some(a), "kept");
+        }
+        assert_eq!(to(&mut c, b), Some(b), "looked at again");
+        assert_eq!(
+            c.follow(&Intent::HOLD, Some(a), pos, 0.6, &field),
+            Intent::HOLD
+        );
+        assert_eq!(to(&mut c, a), Some(a), "a new one at once");
     }
 
     #[test]

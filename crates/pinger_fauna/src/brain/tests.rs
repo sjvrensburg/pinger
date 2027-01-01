@@ -424,6 +424,33 @@ fn an_investigation_stalled_short_of_an_unreachable_target_ends() {
     assert_eq!(sim.brain.state(), BrainState::Investigate { target });
 }
 
+/// Q354: on its way west from node 2 to node 0 it is put down west of node 1,
+/// with rock between: it plans again from there instead of pushing for node 1
+/// for ever.
+#[test]
+fn a_creature_cut_off_from_its_route_plans_again() {
+    let territory = Territory {
+        home: home(),
+        patrol: vec![NodeId(0), NodeId(2)],
+    };
+    let mut sim = Sim::new(territory, TrenchPos::new(90.0, 0.0, 3050.0));
+    for _ in 0..60 * 60 {
+        sim.step(&[], Touch::None);
+        if sim.brain.state() == (BrainState::Patrol { leg: 0 })
+            && sim.brain.navigator().on_the_way()
+        {
+            break;
+        }
+    }
+    assert_eq!(sim.brain.state(), BrainState::Patrol { leg: 0 });
+    sim.pos = TrenchPos::new(20.0, 0.0, 3050.0);
+    sim.wall_x = 20.0;
+    for _ in 0..60 * 5 {
+        sim.step(&[], Touch::None);
+    }
+    assert!(sim.pos.x < 18.0, "on its way: {:?}", sim.pos);
+}
+
 #[test]
 fn patrols_its_loop_and_resumes_at_the_nearest_node() {
     let territory = Territory {

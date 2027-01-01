@@ -1037,6 +1037,9 @@ impl CreatureBrain {
     }
 }
 
+/// A creature that has made no way for this long, s, plans its route again.
+const REPLAN_AFTER_S: f32 = 2.0;
+
 impl Brain for CreatureBrain {
     fn tick(&mut self, inputs: &BrainInputs, dt: f32, rng: &mut ChaCha8Rng) -> Intent {
         let t = inputs.tuning;
@@ -1207,6 +1210,17 @@ impl Brain for CreatureBrain {
         } else {
             0.0
         };
+        // Getting nowhere on the way to a node (pushed off its route, it may
+        // have rock in between): plan again by another node, now and every
+        // `REPLAN_AFTER_S` (Q354). The last leg is left alone: against rock at
+        // its target it is as near as it gets.
+        let replans = |s: f32| (s / REPLAN_AFTER_S).floor();
+        if waypoint.is_some()
+            && self.nav.on_the_way()
+            && replans(self.at_goal_s) > replans(self.at_goal_s - dt_s).max(0.0)
+        {
+            self.nav.replan();
+        }
         match waypoint {
             Some(w) => Intent {
                 waypoint: Some(w),

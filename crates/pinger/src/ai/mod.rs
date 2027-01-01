@@ -42,8 +42,11 @@
 //!    intent's waypoint and depth at the intent's speed, or straight at the
 //!    brain's goal (its target, or home; moved a body's radius off rock when
 //!    it lies on a floor or wall, [`creature::clear_goal`]) when there is
-//!    open water all the way to it ([`creature::local_shortcut`]): the nav
-//!    graph is for getting round rock, not for crossing a chamber. Then
+//!    room for its body all the way to it ([`creature::local_shortcut`]): the
+//!    nav graph is for getting round rock, not for crossing a chamber. A
+//!    corner in the way is gone round ([`creature::detour`], Q354), and the
+//!    point it swims for is looked at four times a second
+//!    ([`creature::Course`]). Then
 //!    [`sync_listener_bodies`]: a Listener's [`ListenerBody`] (on the same
 //!    entity) takes its creature's position and heading, before
 //!    [`ListenerBodySystems::Contact`] and [`ListenerBodySystems::Overlay`],
@@ -683,7 +686,7 @@ fn in_id_order<'a>(q: impl Iterator<Item = Mut<'a, Creature>>) -> Vec<Mut<'a, Cr
 /// `FixedUpdate` ([`AiSystems::Move`]): attached creatures ride the hull at
 /// their attach point; free ones steer toward their last intent's waypoint
 /// (or straight at the brain's goal across open water,
-/// [`creature::local_shortcut`]) and move without entering rock.
+/// [`creature::local_shortcut`], looked at four times a second) and move without entering rock.
 pub fn move_creatures(
     tuning: Res<Tuned<CreatureTuning>>,
     motion: Res<Tuned<MotionTuning>>,
@@ -702,7 +705,7 @@ pub fn move_creatures(
                 c.body.vel = s.state.vel;
             }
             _ => {
-                let intent = creature::local_shortcut(
+                let intent = c.course.follow(
                     &c.intent,
                     creature::brain_goal(&c.brain),
                     c.body.pos,

@@ -314,6 +314,23 @@ impl NavGraph {
         best.map(|(_, id)| id)
     }
 
+    /// The `n`-th nearest node to `p` (0: the [`nearest`](Self::nearest)) of
+    /// those that one counts, or the last there is.
+    fn nth_nearest(&self, p: TrenchPos, n: usize) -> Option<NodeId> {
+        if n == 0 {
+            return self.nearest(p);
+        }
+        let mut near: Vec<(f32, usize)> = (0..self.nodes.len())
+            .filter(|&i| self.nodes[i].kind != NodeKind::Cleft && !self.adjacency[i].is_empty())
+            .map(|i| (distance_sq(self.nodes[i].pos, p), i))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.get(n)
+            .or(near.last())
+            .map(|&(_, i)| NodeId(i as u32))
+            .or_else(|| self.nearest(p))
+    }
+
     /// The nearest of the `tries` nodes closest to `p` that `sees` accepts
     /// (say, with open water between); else the nearest node in a cleft that it
     /// accepts, or plainly the [`nearest`](Self::nearest) when there is none.
@@ -474,7 +491,13 @@ pub struct Navigator {
     route: Vec<NodeId>,
     next: usize,
     unreachable: bool,
+    /// How often in a row it was blocked on the way ([`Self::replan`]).
+    blocked: u32,
 }
+
+/// The start nodes [`Navigator::replan`] goes through: this many of the
+/// nearest.
+const START_TRIES: u32 = 6;
 
 impl Navigator {
     /// Forget the route (the next [`steer`](Self::steer) plans afresh).
@@ -482,9 +505,26 @@ impl Navigator {
         *self = Self::default();
     }
 
+    /// Blocked on the way: forget the route and start the next one from
+    /// another node, the second nearest, the time after the third, and so on
+    /// until a node is passed (Q354). The graph does not know the rock, and the
+    /// nearest node may lie behind it.
+    pub fn replan(&mut self) {
+        let blocked = (self.blocked + 1) % START_TRIES;
+        *self = Self {
+            blocked,
+            ..Self::default()
+        };
+    }
+
     /// The planned route and the index of the next node on it.
     pub fn route(&self) -> (&[NodeId], usize) {
         (&self.route, self.next)
+    }
+
+    /// Whether nodes of the route are still ahead (not only the target).
+    pub fn on_the_way(&self) -> bool {
+        self.next < self.route.len()
     }
 
     /// Steer from `pos` toward `target`.
@@ -530,6 +570,7 @@ impl Navigator {
                 };
             }
             self.next += 1;
+            self.blocked = 0;
         }
         let arrived = distance(pos, final_point) <= arrive_radius_m;
         Steer {
@@ -541,7 +582,9 @@ impl Navigator {
     fn plan(&mut self, nav: &NavGraph, pos: TrenchPos, target: TrenchPos, goal: NodeId) {
         self.goal = Some(goal);
         self.next = 0;
-        let path = nav.nearest(pos).and_then(|start| nav.path(start, goal));
+        let path = nav
+            .nth_nearest(pos, self.blocked as usize)
+            .and_then(|start| nav.path(start, goal));
         self.unreachable = path.is_none();
         self.route = path.map(|p| p.nodes).unwrap_or_default();
         let after = match self.route.get(1) {
@@ -565,7 +608,9 @@ impl Navigator {
         for id in &self.route {
             h.write_u64(u64::from(id.0));
         }
-        h.write_u64(self.next as u64).write_bool(self.unreachable);
+        h.write_u64(self.next as u64)
+            .write_bool(self.unreachable)
+            .write_u64(u64::from(self.blocked));
     }
 }
 

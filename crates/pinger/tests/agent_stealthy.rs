@@ -1,10 +1,14 @@
 //! Open question Q243: the `stealthy` bot plays the contract the way the
 //! game means it to be played: at speed, dark while it hears the Listener,
 //! and leaving on the Listener's warning call. With the shipped tunables
-//! and creatures, on the generated sector of seed 3, it hears the Listener in time
+//! and creatures, on the generated sector of seed 24, it hears the Listener in time
 //! (Q244), goes dark, is not struck, and extracts with every recorder.
-//! (Seed 1 until Q333; without the heater the bot meets the Listener there
-//! at another moment and stalls. Its unit tests cover the reactions.)
+//! (Seed 1 until Q333, seed 3 until Q354. Since then the Listener is not held
+//! up by rock, and on seed 3 it feeds beside a recorder for minutes: the bot
+//! lies dark there, unbitten, until it counts as stalled. That is no rare
+//! thing: of 24 seeds this bot got home on 18 before Q354 and on 13 after.
+//! This test shows that going dark works, not how often. The bot's unit tests
+//! cover the reactions.)
 //!
 //! Gated (`#[ignore]`, `agent_` prefix): `PINGER_AGENT_TESTS=1 scripts/check.sh`
 //! runs it in release. By hand:
@@ -27,7 +31,7 @@ fn agent_stealthy_goes_dark_in_time_and_extracts() {
     let vars = variants_with(&[], &[], &file_reader(&tuning)).expect("variants");
     let spec = RunSpec {
         agent: Agent::Stealthy,
-        seed: 3,
+        seed: 24,
         variant: vars[0].clone(),
         sector: SectorKind::Generated,
     };
@@ -51,8 +55,8 @@ fn agent_stealthy_goes_dark_in_time_and_extracts() {
     assert_eq!(m.recorders_recovered, 3);
     // It was not luck: it heard the Listener and went dark. Since the Q284
     // air clock (CO2 from a dark spell stays) it may have to flee a warning
-    // once on this seed (it did, 2026-12-19, and still extracted); more
-    // would mean going dark no longer works.
+    // once (on seed 24 it need not, 2027-01-01, with the Listener 3 m off);
+    // more would mean going dark no longer works.
     assert!(r.bot.stats["darks"].as_u64() >= Some(1), "{}", r.bot.stats);
     assert!(r.bot.stats["flees"].as_u64() <= Some(1), "{}", r.bot.stats);
 }

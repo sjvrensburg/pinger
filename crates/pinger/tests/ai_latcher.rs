@@ -26,7 +26,7 @@ use pinger::determinism::{WorldChecksum, install_replay, recording};
 use pinger::testing::step_fixed;
 use pinger_agent_protocol::{Channel, HeardCue, ObsConfig, PilotAction, PilotCommand, UiCommand};
 use pinger_core::{EmissionKind, TrenchPos};
-use pinger_fauna::{Brain, BrainState};
+use pinger_fauna::{Brain, BrainState, FaunaTuning};
 
 /// Ticks per second.
 const HZ: u64 = 60;
@@ -366,8 +366,10 @@ fn it_goes_where_it_heard_the_sub_not_where_the_sub_went() {
         dist(target, heard_at) < dist(target, sub),
         "the fix is where it was heard"
     );
+    // (As near as its brain calls arrived.)
+    let arrived = FaunaTuning::default().latcher.brain.arrive_radius_m;
     assert!(
-        dist(c.body.pos, target) < 2.0,
+        dist(c.body.pos, target) < arrived,
         "it went to the fix: {}",
         dist(c.body.pos, target)
     );
