@@ -34,10 +34,10 @@ use pinger::agent::{AgentSession, SessionConfig, SessionMode};
 use pinger::ai::creature::obstruction;
 use pinger::ai::{CreatureEventKind, CreatureTuning, ListenerBodyTuning, ListenerOverlay};
 use pinger::determinism::{WorldChecksum, install_replay, recording};
-use pinger::perception::HudState;
+use pinger::perception::{HearingState, HudState};
 use pinger::testing::step_fixed;
 use pinger::tuning::{Tunable, Tuned};
-use pinger::vessel::DiveEnded;
+use pinger::vessel::{DiveEnded, Vessel};
 use pinger_agent_protocol::{
     Channel, DiveEndCause, GameEventKind, ObsConfig, PilotAction, PilotCommand, PingKind, UiCommand,
 };
@@ -623,6 +623,52 @@ fn a_sub_that_went_dark_in_time_is_nosed_past_not_bitten() {
     );
     let (s, _) = run(false);
     assert!(!s.contacts().is_empty(), "every touch strikes without it");
+}
+
+/// Q352: running dark hides a sound hull, not a badly damaged one. A dark
+/// sub that never pinged lies 32 m from the Listener. At 60 % hull (one
+/// bite) it is silent; at 50 % it creaks too seldom to raise much interest;
+/// at 20 % (two bites) its creaks bring the Listener to look. The pilot
+/// hears every creak the Listener can.
+#[test]
+fn a_badly_damaged_hull_gives_a_dark_sub_away() {
+    let run = |hull: f64| {
+        let at = spawn();
+        let near = listener_at(TrenchPos::new(at.x + 20.0, at.y + 25.0, at.z), &[]);
+        let mut s = Scenario::new_with(9, &near, dark());
+        let world = s.app.world_mut();
+        for mut v in world.query::<&mut Vessel>().iter_mut(world) {
+            v.resources.hull_pct = hull;
+        }
+        let (mut roused, mut creaks) = (None, Vec::new());
+        for t in 0..60 * HZ {
+            s.step(1);
+            if roused.is_none() && (s.creature(1).brain.state().engaged() || warned(&s)) {
+                roused = Some(t);
+            }
+            let heard = s.app.world().resource::<HearingState>();
+            for c in heard.active().filter(|c| c.signature_id == "hull_creak") {
+                assert!(c.is_self);
+                if !creaks.contains(&c.id) {
+                    creaks.push(c.id);
+                }
+            }
+        }
+        println!(
+            "hull {hull} %: roused {:?} s, knocked {}, {} creaks, {:.0} m, hits {}",
+            roused.map(|t| t / HZ),
+            warned(&s),
+            creaks.len(),
+            s.range(1),
+            s.contacts().len()
+        );
+        (roused.is_some(), creaks.len())
+    };
+    assert_eq!(run(60.0), (false, 0));
+    let (roused, seldom) = run(50.0);
+    assert!(!roused && seldom >= 3, "{seldom} creaks");
+    let (roused, often) = run(20.0);
+    assert!(roused && often > seldom, "{often} creaks");
 }
 
 /// P6-14: real pings lure it in; quiet is followed by an audible local

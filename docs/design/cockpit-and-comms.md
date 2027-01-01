@@ -205,8 +205,8 @@ above).
 ## Closing in (Q288)
 
 As the dive worsens, the sub feels claustrophobic — the screen closes in, the picture dims, the glass
-frosts, the pilot's own breath grows loud, and the hull creaks from damage. Every effect is presentation
-only: it reads the cockpit gauges and never touches gameplay state or the checksum. Flicker is never
+frosts, the pilot's own breath grows loud, and the hull creaks from damage. Every effect but the creaks
+(Q352) is presentation only: it reads the cockpit gauges and never touches gameplay state or the checksum. Flicker is never
 raised (photosensitivity, review B6), and the effects follow the player's video settings the way the death
 look does.
 
@@ -216,9 +216,8 @@ look does.
 | The cockpit closing in (Q297) | The same closing as the scope's vignette | In the cockpit the scope is one screen among five, so the scope's vignette alone went unnoticed (the lead's watch of a dive lost to oxygen, 2026-12-20: the picture's edges were as bright at 1 % oxygen as at 92 %). A black rim with a clear middle is drawn over the whole console (`console/vignette.rs`, one UI image above every instrument). It starts `cockpit_vignette_open` 1.8 times the size of the view and shrinks to the view itself at failure while its darkness rises to `cockpit_vignette` 0.9, so it moves in as it darkens: at the oxygen critical alarm the corners are about 45 % dark, just before the end the edges are nearly black. The middle third of the view stays clear throughout. 0 for `cockpit_vignette` switches it off |
 | Battery dimming | Battery gauge | Below `battery_dim_start_pct` 40 % the picture brightness drops smoothly, reaching `battery_dim_min` 0.6 of normal at 0 % (phosphor gains, graticule, glow and sub mark all dim together) |
 | Pilot's breath | CO2 and oxygen gauges, the worse of the two (Q289: on the lead's second dive the scrubber held CO2 at its baseline while the oxygen ran out, and the breath stayed silent) | Oxygen stress: 0 at and above `breath_o2_start_pct` 50 %, `breath_o2_warning` 0.3 at the oxygen warning (30 %), `breath_o2_critical` 0.6 at critical (15 %), 1 at failure, so on the 20-minute air clock the calm loop comes in from about 10:40, heavy from 14:30 and laboured for the last two minutes. Three recorded loops on the hull bus (`breath_calm`, `breath_heavy`, `breath_laboured`: MOSS-SoundEffect takes the lead picked, 2026-12-19), crossfaded with equal power as stress rises from 0 at `breath_calm_co2_pct` 0.5 % to 1 at CO2 failure: calm fades in over 0.05–0.15 at −15 dB, hands to heavy over 0.35–0.5 (−6 dB), heavy to laboured over 0.7–0.85 (−4 dB); while breathing that is about 9, 3 and −5 dB against the cabin hum. Played at their own speed (a sped-up breath stops sounding like one). The pilot's own breath, never an emission creatures can hear |
-| Damage creaks | Hull gauge | Below `creak_damage_start_pct` 70 % hull integrity the existing hull creak foley also fires from structural damage, the rate rising from `creak_damage_slow_hz` 0.05 Hz at the threshold to `creak_damage_fast_hz` 0.6 Hz at 0 % hull; audio only, no water emission (creatures do not hear these extra creaks) |
+| Damage creaks | Hull gauge | No longer presentation (Q352): below 60 % hull the noise model makes them (`damage_creak_*` in `noise.ron`), every 20 s down to every 6 s, and creatures hear them |
 
 All calculations are in `crates/pinger/src/squeeze.rs` (`SqueezeTuning`, `Squeeze`). The CRT tuning is
 bent in `crt/mod.rs`'s `update_crt` (squeeze runs before the death sequence); the breath loops' levels
-and crossfade points are `breath` in `assets/audio/foley.ron` (`BreathTuning`); the damage creak clock is in `audio/foley.rs`
-(`DamageCreakClock`).
+and crossfade points are `breath` in `assets/audio/foley.ron` (`BreathTuning`).

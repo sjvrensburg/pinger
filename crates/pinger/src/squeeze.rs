@@ -3,7 +3,7 @@
 //! Presentation only: reads the cockpit gauges ([`HudState`]), never writes
 //! gameplay state, never reaches the [`StateHash`](crate::determinism::StateHash).
 //!
-//! Five effects, each with tunables in `assets/tuning/squeeze.ron`:
+//! Three effects, each with tunables in `assets/tuning/squeeze.ron`:
 //!
 //! 1. **Vignette closing with the air:** from `co2_start_pct` to the CO2
 //!    failure level, and from `o2_start_pct` down to the oxygen failure level
@@ -19,9 +19,9 @@
 //!    oxygen warning, `breath_o2_critical` at critical, everything at
 //!    failure), whichever is worse. The levels and crossfade points are the
 //!    foley's `breath` (`assets/audio/foley.ron`). Creatures do not hear it.
-//! 4. **Creaks with hull damage:** the hull creak foley also fires, at a lower
-//!    rate, when hull integrity is below `creak_damage_start_pct`, more often
-//!    as it falls. Audio only; no water emission.
+//!
+//! The creaks of a damaged hull were a fourth until Q352: they are the noise
+//! model's now ([`pinger_vessel::noise`]), and creatures hear them.
 //!
 //! Flicker is never raised (photosensitivity, review B6).
 
@@ -71,14 +71,6 @@ pub struct SqueezeTuning {
     /// Breath stress `[0, 1]` at the oxygen critical alarm. Default 0.6: the
     /// heavy loop. At oxygen failure the stress is 1 (laboured).
     pub breath_o2_critical: f32,
-    // ---- creaks with hull damage ----
-    /// Hull integrity percent below which damage creaks start.
-    pub creak_damage_start_pct: f32,
-    /// Creaks per second at `creak_damage_start_pct` (just below the
-    /// threshold).
-    pub creak_damage_slow_hz: f32,
-    /// Creaks per second at 0 % hull.
-    pub creak_damage_fast_hz: f32,
 }
 
 impl Default for SqueezeTuning {
@@ -94,9 +86,6 @@ impl Default for SqueezeTuning {
             breath_o2_start_pct: 50.0,
             breath_o2_warning: 0.3,
             breath_o2_critical: 0.6,
-            creak_damage_start_pct: 70.0,
-            creak_damage_slow_hz: 0.05,
-            creak_damage_fast_hz: 0.6,
         }
     }
 }
@@ -113,9 +102,6 @@ impl SqueezeTuning {
             ("breath_o2_start_pct", self.breath_o2_start_pct),
             ("breath_o2_warning", self.breath_o2_warning),
             ("breath_o2_critical", self.breath_o2_critical),
-            ("creak_damage_start_pct", self.creak_damage_start_pct),
-            ("creak_damage_slow_hz", self.creak_damage_slow_hz),
-            ("creak_damage_fast_hz", self.creak_damage_fast_hz),
         ] {
             if !v.is_finite() {
                 return Err(format!("{name}: {v} is not finite"));
@@ -126,15 +112,6 @@ impl SqueezeTuning {
         }
         if !(0.0..=1.0).contains(&self.battery_dim_min) {
             return Err("battery_dim_min must be in [0, 1]".into());
-        }
-        if !(0.0..=100.0).contains(&self.creak_damage_start_pct) {
-            return Err("creak_damage_start_pct must be in [0, 100]".into());
-        }
-        if self.creak_damage_slow_hz <= 0.0 || self.creak_damage_fast_hz <= 0.0 {
-            return Err("damage creak rates must be > 0".into());
-        }
-        if self.creak_damage_fast_hz < self.creak_damage_slow_hz {
-            return Err("creak_damage_fast_hz must be >= creak_damage_slow_hz".into());
         }
         if !(0.0..=1.0).contains(&self.cockpit_vignette) {
             return Err("cockpit_vignette must be in [0, 1]".into());
@@ -285,17 +262,6 @@ impl SqueezeTuning {
         self.breathing_co2(gauges.co2_pct, co2_failure)
             .max(self.breathing_o2(gauges.o2_pct, &resources.oxygen_alarms))
     }
-
-    /// Damage creak rate, Hz, for `hull_pct`. 0 at and above
-    /// `creak_damage_start_pct`, up to `creak_damage_fast_hz` at 0 %.
-    pub fn damage_creak_rate(&self, hull_pct: f32) -> f32 {
-        if hull_pct >= self.creak_damage_start_pct {
-            return 0.0;
-        }
-        let x = ((self.creak_damage_start_pct - hull_pct) / self.creak_damage_start_pct)
-            .clamp(0.0, 1.0);
-        self.creak_damage_slow_hz + (self.creak_damage_fast_hz - self.creak_damage_slow_hz) * x
-    }
 }
 
 /// The squeeze values in force this frame, computed from the cockpit gauges.
@@ -308,9 +274,6 @@ pub struct Squeeze {
     pub dim_scale: f32,
     /// Breathing factor `[0, 1]` from CO2 and oxygen: 0 calm, 1 laboured.
     pub breathing: f32,
-    /// Damage creak rate, Hz, from hull damage alone (the noise model's depth
-    /// creaks are separate).
-    pub damage_creak_rate_hz: f32,
 }
 
 impl Squeeze {
@@ -338,12 +301,10 @@ impl Squeeze {
             ));
         let dim_scale = squeeze.dim_for_battery(gauges.battery_pct);
         let breathing = squeeze.breathing(gauges, resources);
-        let damage_creak_rate_hz = squeeze.damage_creak_rate(gauges.hull_pct);
         Self {
             vignette_add,
             dim_scale,
             breathing,
-            damage_creak_rate_hz,
         }
     }
 
@@ -371,7 +332,7 @@ impl Squeeze {
 /// between the main and render worlds.
 ///
 /// * `crt/mod.rs` `update_crt` computes vignette and dimming.
-/// * `audio/foley.rs` `run_foley` computes breathing and damage creak rates.
+/// * `audio/foley.rs` `run_foley` computes the breathing.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,21 +486,6 @@ mod tests {
     }
 
     #[test]
-    fn damage_creak_rate_ramps_from_threshold_down_to_zero() {
-        let t = tuning();
-
-        assert_eq!(t.damage_creak_rate(t.creak_damage_start_pct + 1.0), 0.0);
-        assert_eq!(t.damage_creak_rate(t.creak_damage_start_pct), 0.0);
-
-        let half = t.creak_damage_start_pct * 0.5;
-        let mid = t.damage_creak_rate(half);
-        assert!(mid > t.creak_damage_slow_hz && mid < t.creak_damage_fast_hz);
-
-        assert_eq!(t.damage_creak_rate(0.0), t.creak_damage_fast_hz);
-        assert_eq!(t.damage_creak_rate(-1.0), t.creak_damage_fast_hz);
-    }
-
-    #[test]
     fn squeeze_is_zero_at_nominal_state() {
         let t = tuning();
         let gauges = HudState {
@@ -556,7 +502,6 @@ mod tests {
         assert_eq!(s.vignette_add, 0.0, "no CO2, no vignette");
         assert_eq!(s.dim_scale, 1.0, "full battery, no dim");
         assert_eq!(s.breathing, 0.0, "baseline CO2, full air, calm breathing");
-        assert_eq!(s.damage_creak_rate_hz, 0.0, "full hull, no damage creaks");
     }
 
     #[test]
@@ -566,7 +511,6 @@ mod tests {
             vignette_add: 0.5,
             dim_scale: 0.7,
             breathing: 0.0,
-            damage_creak_rate_hz: 0.0,
         };
         let modified = s.apply_crt(&crt);
         assert_eq!(modified.vignette_intensity, crt.vignette_intensity + 0.5);
@@ -580,7 +524,7 @@ mod tests {
         let ok = SqueezeTuning::default();
         assert_eq!(ok.validate(), Ok(()));
 
-        let cases: [(fn(&mut SqueezeTuning), &str); 6] = [
+        let cases: [(fn(&mut SqueezeTuning), &str); 5] = [
             (|t| t.o2_start_pct = 120.0, "o2 start > 100"),
             (|t| t.breath_o2_warning = 1.5, "warning stress > 1"),
             (
@@ -589,13 +533,6 @@ mod tests {
             ),
             (|t| t.battery_dim_start_pct = 0.0, "dim start 0"),
             (|t| t.battery_dim_min = 1.5, "dim min > 1"),
-            (
-                |t| {
-                    t.creak_damage_fast_hz = 0.1;
-                    t.creak_damage_slow_hz = 0.5;
-                },
-                "fast < slow",
-            ),
         ];
         for (f, label) in cases {
             let mut t = SqueezeTuning::default();
@@ -620,7 +557,7 @@ mod tests {
         let flow = FlowTuning::default();
 
         let _s1 = Squeeze::from_gauges(&gauges, &t, &resources, &crt, &flow);
-        // All-zero gauges: CO2 0 <= start (no vignette), battery 0 (max dim), temp 0 (cold: condensation), hull 0 (max creaks)
+        // All-zero gauges: CO2 0 <= start (no vignette), battery 0 (max dim), temp 0 (cold: condensation)
         // This is at the extremes, not nominal. The point is: the function
         // is deterministic and never writes hash state. The integration test
         // in tests/determinism.rs should also run headless with squeeze at

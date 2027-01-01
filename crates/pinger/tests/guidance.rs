@@ -1060,7 +1060,10 @@ fn dive_on_moss_and_pings(seed: u64, tunables: &[(&str, &str)]) -> AgentSession 
 #[ignore = "a whole dive: PINGER_AGENT_TESTS=1 scripts/check.sh"]
 fn agent_moss_and_pings_lead_a_dive_through_the_test_sector() {
     // `PINGER_MOSS_DIVE_REC=path` keeps the replay (for `scripts/replay-video.sh`).
-    let s = dive_on_moss_and_pings(31, &[]);
+    // The test is of Moss's directions. Flown blind, this dive hits rock for
+    // half the hull at the damage of before Q352, and for all of it since.
+    let soft_rock = [("resources", "(impact_damage_pct_per_mps2: 1.6)")];
+    let s = dive_on_moss_and_pings(31, &soft_rock);
     if let Some(path) = std::env::var_os("PINGER_MOSS_DIVE_REC") {
         s.save_replay(&path).expect("save the replay");
     }

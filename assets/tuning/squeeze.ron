@@ -36,11 +36,4 @@
     // ... this much at the oxygen critical alarm (the heavy loop), and 1 at
     // failure (laboured for about the last minute and a half).
     breath_o2_critical: 0.6,
-    // ---- creaks from hull damage ----
-    // Hull integrity percent below which damage creaks start.
-    creak_damage_start_pct: 70.0,
-    // Creaks per second just below the threshold.
-    creak_damage_slow_hz: 0.05,
-    // Creaks per second at 0 % hull.
-    creak_damage_fast_hz: 0.6,
 )

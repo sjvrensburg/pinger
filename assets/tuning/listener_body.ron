@@ -21,8 +21,9 @@
     // Half-angle of the fathometer's sounder beam, degrees off the vertical.
     sounder_beam_half_angle_deg: 30.0,
     // One contact costs this much of a full hull (B3: 40-60), then it cannot
-    // hit again for the cooldown. 33 % and 8 s: Q222, user decision 2026-12-14.
-    contact_damage_pct: 33.0,
+    // hit again for the cooldown. 8 s: Q222, user decision 2026-12-14.
+    // 40 %, so the third kills: Q352, user decision 2027-01-01 (33 before, which left 1 % after three).
+    contact_damage_pct: 40.0,
     contact_cooldown_s: 8.0,
     // A contact feels (jolt) and sounds (the thud) like a ram at this speed.
     contact_feel_speed_mps: 4.0,

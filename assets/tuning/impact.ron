@@ -1,8 +1,8 @@
 // How a hull impact feels (pinger::vessel::ImpactTuning, P2-13): the CRT jolt.
-// Presentation only; the hull damage is resources.ron's (`impact_threshold_mps` 0.5,
-// `impact_damage_pct_per_mps2` 2.0). It scales with the impact speed `v` (m/s into the wall),
+// Presentation only; the hull damage is resources.ron's (`impact_threshold_mps` 0.9,
+// `impact_damage_pct_per_mps2` 3.5). It scales with the impact speed `v` (m/s into the wall),
 // capped: `min(per_mps · v, max)`. Crawl ≈ 0.86 m/s (a scrape, no damage), full speed 3 m/s
-// (a ram, about 17.5 % hull).
+// (a ram, about 29 % hull).
 // Hot-reloads under `cargo dev`.
 (
     // Jolt amplitude per m/s, fraction of the screen height (the scope image's largest offset).

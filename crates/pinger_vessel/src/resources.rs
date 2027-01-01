@@ -61,9 +61,10 @@
 //! * **Impacts** ([`StepEvents::impact`]) at normal speed `v` take
 //!   `impact_damage_pct_per_mps2 · (v² − v₀²)` with `v₀ =
 //!   impact_threshold_mps` (nothing at or below `v₀`, continuous above it).
-//!   Defaults: no damage up to 0.5 m/s (scrapes at crawl speed, ≈ 0.86 m/s,
-//!   still cost nothing), **~17.5 %** for a head-on ram at the 3.0 m/s top
-//!   speed.
+//!   Defaults: no damage up to 0.9 m/s (scrapes at crawl speed, ≈ 0.86 m/s,
+//!   cost nothing), **~29 %** for a head-on ram at the 3.0 m/s top speed
+//!   (Q352).
+//! * A hull below 60 % creaks, and creatures hear it ([`crate::noise`], Q352).
 //! * **Knocks** ([`ResourceTuning::knock_min_mps`]): a hard impact whose
 //!   normal speed is at or above `knock_min_mps` (1.5 m/s) knocks out one
 //!   system for a time that grows with the speed: `knock_base_s` (15 s) +
@@ -339,10 +340,10 @@ pub struct ResourceTuning {
     // --- hull ------------------------------------------------------------
     /// Impacts at or below this normal speed do no damage, m/s. A scrape at
     /// crawl speed (≈ 0.86 m/s) costs nothing; a full-speed ram (3 m/s) costs
-    /// about 17.5 % hull.
+    /// about 29 % hull.
     pub impact_threshold_mps: f32,
-    /// Impact damage, percent per (m/s)² above the threshold. 2.0 · (3² − 0.5²)
-    /// ≈ 17.5 % at the 3.0 m/s top speed.
+    /// Impact damage, percent per (m/s)² above the threshold. 3.5 · (3² − 0.9²)
+    /// ≈ 29 % at the 3.0 m/s top speed.
     pub impact_damage_pct_per_mps2: f32,
     /// Depth rating, m (upgrades raise it).
     pub depth_rating_m: f32,
@@ -395,7 +396,8 @@ impl Default for ResourceTuning {
             // Just above the crawl, so a silent-running scrape stays free (Q286).
             impact_threshold_mps: 0.9,
             // 1.6 · (3² − 0.9²) ≈ 13.1 % at the 3.0 m/s top speed.
-            impact_damage_pct_per_mps2: 1.6,
+            // Q352 (user, 2027-01-01): rock hurts; 1.6 before.
+            impact_damage_pct_per_mps2: 3.5,
             depth_rating_m: 3150.0,
             depth_stress_pct_per_s: 5.0,
             knock_min_mps: 1.5,
@@ -1425,14 +1427,14 @@ mod tests {
         assert_eq!(tuning.impact_damage(0.86), 0.0);
         assert_eq!(tuning.impact_damage(0.3), 0.0);
         assert_eq!(tuning.impact_damage(f32::NAN), 0.0);
-        // A full-speed ram: 10–20 %.
+        // A full-speed ram: 25–33 % (Q352).
         let ram = tuning.impact_damage(motion.top_speed());
-        assert!((10.0..=20.0).contains(&ram), "{ram}");
-        assert_abs_diff_eq!(ram, 13.104, epsilon = 1e-3);
+        assert!((25.0..=33.0).contains(&ram), "{ram}");
+        assert_abs_diff_eq!(ram, 28.665, epsilon = 1e-3);
         // ∝ v² above the threshold.
         assert_abs_diff_eq!(
             tuning.impact_damage(2.0),
-            1.6 * (4.0 - 0.81),
+            3.5 * (4.0 - 0.81),
             epsilon = 1e-4
         );
         // Through step.
@@ -1446,7 +1448,7 @@ mod tests {
             &tuning,
             DT,
         );
-        assert_abs_diff_eq!(s.hull_pct, 86.896, epsilon = 1e-3);
+        assert_abs_diff_eq!(s.hull_pct, 71.335, epsilon = 1e-3);
         assert!(ev.is_empty());
     }
 
@@ -1469,7 +1471,7 @@ mod tests {
         }
         let motion = MotionTuning::default();
         let tuning = t();
-        for (throttle, silent, lo, hi) in [(1.0, false, 10.0, 20.0), (1.0, true, 0.0, 2.0)] {
+        for (throttle, silent, lo, hi) in [(1.0, false, 25.0, 40.0), (1.0, true, 0.0, 2.0)] {
             let mut v = VesselState::new(TrenchPos::new(0.0, 0.0, 3050.0), 0.0, &motion);
             let mut r = ResourceState::new(&tuning);
             let input = MotionInput {

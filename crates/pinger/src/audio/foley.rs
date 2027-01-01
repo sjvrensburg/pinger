@@ -32,8 +32,9 @@
 //! past the rating, down to every 1.5 s at 25 % over: `noise.ron`, Q16): each
 //! one plays here, at a pitch and level that rise with the over-depth
 //! fraction `(depth − rating) / rating` from the gauges, saturating where the
-//! noise model's rate does (`creak_full_over_depth`). Within the rating there
-//! are none.
+//! noise model's rate does (`creak_full_over_depth`). Within the rating only a
+//! damaged hull creaks (Q352: below 60 %, every 20 to 6 s), at the base pitch
+//! and level: each of these, too, is one creatures can hear.
 //!
 //! **Hooks, not fake triggers** (Q120): there is no leak model yet, so
 //! [`HullFeel::leak`] is always `None` and the leak hiss never plays; a leak
@@ -577,11 +578,6 @@ pub struct HullFeel {
     /// Gains of the calm, heavy and laboured breath loops (Q288):
     /// [`BreathTuning::weights`] of the squeeze module's breathing factor.
     pub breath: [f32; 3],
-    /// Hull integrity, whole percent (Q288): for damage creaks.
-    pub hull_pct: f32,
-    /// Damage creak rate, Hz (Q288): from the squeeze module for convenience,
-    /// so the foley doesn't need to compute it again.
-    pub damage_creak_rate_hz: f32,
 }
 
 impl HullFeel {
@@ -596,11 +592,6 @@ impl HullFeel {
             throttle: (f32::from(hud.throttle_pct).abs() / 100.0).min(1.0),
             over_depth: over,
             leak: None,
-            hull_pct: if hud.hull_pct.is_finite() {
-                hud.hull_pct.clamp(0.0, 100.0)
-            } else {
-                100.0
-            },
             ..Default::default()
         }
     }
@@ -860,58 +851,6 @@ impl FoleyState {
     }
 }
 
-/// Damage creaks (Q288): the label the clock derives from the run seed.
-pub const CREAK_DAMAGE_SEED_LABEL: &str = "audio.creak_damage";
-
-/// A clock for hull-damage creaks (Q288), like [`DripClock`]. Fires
-/// one-shot HullCreak sounds at a rate that rises as hull integrity falls.
-/// Presentation only: no emission, creatures do not hear these extra creaks.
-#[derive(Debug, Clone)]
-pub struct DamageCreakClock {
-    rng: ChaCha8Rng,
-    phase: f32,
-    next: f32,
-}
-
-impl DamageCreakClock {
-    pub fn new(seed: Seed) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed.derive(CREAK_DAMAGE_SEED_LABEL).0);
-        let next = 1.0 + 0.8 * signed(&mut rng);
-        Self {
-            rng,
-            phase: 0.0,
-            next,
-        }
-    }
-
-    /// Advance by `dt_s` at `rate_hz`. Returns the number of creaks to fire.
-    pub fn advance(&mut self, dt_s: f32, rate_hz: f32) -> u32 {
-        let mut count = 0;
-        if !(rate_hz > 0.0 && rate_hz.is_finite() && dt_s > 0.0 && dt_s.is_finite()) {
-            self.phase = 0.0;
-            return 0;
-        }
-        self.phase += dt_s * rate_hz;
-        while self.phase >= self.next {
-            self.phase -= self.next;
-            self.next = 1.0 + 0.8 * signed(&mut self.rng);
-            if count >= 2 {
-                self.phase = 0.0;
-                break;
-            }
-            count += 1;
-        }
-        count
-    }
-}
-
-/// Damage creak clock state, reset per dive.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct DamageCreakState {
-    pub clock: Option<DamageCreakClock>,
-    pub last_tick: Option<u64>,
-}
-
 /// The hull foley. Added by [`PingerAudioPlugin`](super::PingerAudioPlugin).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FoleyPlugin;
@@ -923,7 +862,6 @@ impl Plugin for FoleyPlugin {
         }
         app.init_resource::<FoleyState>()
             .init_resource::<DripState>()
-            .init_resource::<DamageCreakState>()
             .add_systems(Update, run_foley.in_set(FoleySystems));
     }
 }
@@ -943,11 +881,10 @@ fn run_foley(
     noise: Option<Res<Tuned<NoiseTuning>>>,
     tuning: Res<FoleyTuning>,
     mut state: ResMut<FoleyState>,
-    (tick, seed, mut drip_state, mut creak_state): (
+    (tick, seed, mut drip_state): (
         Option<Res<SimTick>>,
         Option<Res<RunSeed>>,
         ResMut<DripState>,
-        ResMut<DamageCreakState>,
     ),
     squeeze_tuning: Option<Res<crate::tuning::Tuned<crate::squeeze::SqueezeTuning>>>,
     resource_tuning: Option<Res<crate::tuning::Tuned<pinger_vessel::ResourceTuning>>>,
@@ -969,29 +906,25 @@ fn run_foley(
         }
         *state = FoleyState::default();
         *drip_state = DripState::default();
-        *creak_state = DamageCreakState::default();
         return;
     };
     if hearing.is_added() {
         // A new dive: cue ids start again.
         *state = FoleyState::default();
         *drip_state = DripState::default();
-        *creak_state = DamageCreakState::default();
     }
     // Compute squeeze inline from gauges (Q288). The Squeeze resource isn't
-    // used; instead we compute breathing and damage creak rates directly.
-    let (sq_co2, sq_creak) = match (
+    // used; instead we compute the breathing directly.
+    let sq_co2 = match (
         hud.as_deref(),
         squeeze_tuning.as_deref(),
         resource_tuning.as_deref(),
     ) {
         (Some(h), Some(st), Some(rt)) if h.depth_m > 0.0 || h.battery_pct > 0.0 => {
             // The worse of CO2 and the oxygen left (Q289).
-            let q = st.breathing(h, rt);
-            let cr = st.damage_creak_rate(h.hull_pct);
-            (q, cr)
+            st.breathing(h, rt)
         }
-        _ => (0.0, 0.0),
+        _ => 0.0,
     };
     let now = tick.as_deref().map_or(0, |t| t.0);
     let in_reach = hud
@@ -1013,7 +946,6 @@ fn run_foley(
         .map(|h| {
             let mut f = HullFeel::from_hud(&h);
             f.breath = tuning.breath.weights(sq_co2.max(encounter));
-            f.damage_creak_rate_hz = sq_creak;
             f
         })
         .unwrap_or_default();
@@ -1131,29 +1063,6 @@ fn run_foley(
             ),
         );
     }
-    // Damage creaks (Q288): extra hull creaks from structural damage.
-    // Presentation only: no emission, creatures do not hear them.
-    let damage_creaks = advance_damage_creaks(&mut creak_state, run_tick, run_seed, &feel);
-    if let Some(handle) = bank.get(Sound::HullCreak) {
-        let mut p = voice_params(Sound::HullCreak, &feel, &tuning, creak_full);
-        p.level_db += hush_db;
-        for _ in 0..damage_creaks {
-            spawn_on_bus(
-                &mut commands,
-                BusKind::Hull,
-                (
-                    SamplePlayer::new(handle.clone()),
-                    PlaybackSettings::default().with_speed(f64::from(p.speed)),
-                    FoleyVoice {
-                        sound: Sound::HullCreak,
-                        cue_id: None,
-                    },
-                    sample_effects![sample_volume(p.level_db)],
-                    Name::new("Foley: hull_creak (damage)"),
-                ),
-            );
-        }
-    }
 }
 
 /// Run the drip clock over the sim ticks since the last frame (none while
@@ -1178,27 +1087,6 @@ pub fn advance_drips(
         (ticks as f64 / FIXED_TICK_HZ) as f32,
         tuning.rate_hz(feel),
         tuning,
-    )
-}
-
-/// Run the damage creak clock over the sim ticks since the last frame.
-pub fn advance_damage_creaks(
-    state: &mut DamageCreakState,
-    tick: Option<u64>,
-    seed: Seed,
-    feel: &HullFeel,
-) -> u32 {
-    let Some(tick) = tick else {
-        return 0;
-    };
-    let ticks = state.last_tick.map_or(0, |last| tick.saturating_sub(last));
-    state.last_tick = Some(tick);
-    let clock = state
-        .clock
-        .get_or_insert_with(|| DamageCreakClock::new(seed));
-    clock.advance(
-        (ticks as f64 / FIXED_TICK_HZ) as f32,
-        feel.damage_creak_rate_hz,
     )
 }
 

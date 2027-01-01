@@ -181,7 +181,7 @@ fn a_ram_drops_the_hull_gauge_and_lights_the_impact_lamp() {
     );
     let hull = sub(&mut app).resources.hull_pct as f32;
     assert_eq!(hit.hull_pct, hull.round());
-    assert!((80.0..=90.0).contains(&hit.hull_pct), "{}", hit.hull_pct);
+    assert!((65.0..=75.0).contains(&hit.hull_pct), "{}", hit.hull_pct);
 
     // The lamp goes out a few seconds after the last hit (throttle off).
     set(&mut app, PilotCommand::default());

@@ -388,7 +388,7 @@ impl Default for ListenerBodyTuning {
             ghost_min_m: 5.0,
             ghost_max_m: 40.0,
             sounder_beam_half_angle_deg: 30.0,
-            contact_damage_pct: 33.0,
+            contact_damage_pct: 40.0,
             contact_cooldown_s: 8.0,
             contact_feel_speed_mps: 4.0,
             echoes: EchoTuning::default(),

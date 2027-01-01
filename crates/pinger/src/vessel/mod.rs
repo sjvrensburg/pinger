@@ -446,6 +446,7 @@ pub fn tick_vessel(
         t: tick.saturating_sub(1) as f64 / FIXED_TICK_HZ,
         dt,
         over_depth: resources.over_depth(vessel.state.pos.z),
+        hull_lost_pct: (100.0 - vessel.resources.hull_pct) as f32,
         manipulator,
         silent_running: cmd.silent_running,
         pings: &pings,

@@ -5,7 +5,7 @@
 //! 45 m), facing north, and drives straight at the chamber's north wall
 //! (head-on: the worst case for each speed). At crawl speed (silent running)
 //! the hits are scrapes: very little hull damage. At full throttle it rams the
-//! wall at the 3 m/s top speed, which costs ~17.5 % of the hull.
+//! wall at the 3 m/s top speed, which costs ~29 % of the hull.
 
 use bevy::prelude::*;
 use pinger::command::PendingCommands;
@@ -143,7 +143,7 @@ fn assert_thuds_match(run: &Run) {
 }
 
 #[test]
-fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent() {
+fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_over_a_quarter() {
     let motion = MotionTuning::default();
     let resources = ResourceTuning::default();
 
@@ -195,7 +195,7 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
     );
     let hit = ram.impacts[0];
     assert!(hit.speed > 0.95 * motion.top_speed(), "{hit:?}");
-    assert!((10.0..=20.0).contains(&hit.damage_pct), "{hit:?}");
+    assert!((25.0..=33.0).contains(&hit.damage_pct), "{hit:?}");
     assert_eq!(hit.damage_pct, resources.impact_damage(hit.speed));
     let lost = 100.0 - ram.hull_pct;
     let charged: f64 = ram.impacts.iter().map(|h| f64::from(h.damage_pct)).sum();
@@ -203,7 +203,7 @@ fn crawl_scrapes_do_no_damage_and_a_full_speed_ram_costs_ten_to_twenty_percent()
         (lost - charged).abs() < 1e-3,
         "lost {lost}, charged {charged}"
     );
-    assert!((10.0..=20.0).contains(&lost), "lost {lost}");
+    assert!((25.0..=40.0).contains(&lost), "lost {lost}");
     assert_thuds_match(&ram);
     // Felt as a damaging bow hit; the bounces back into the wall that may
     // follow (the thrusters still push) are slower.

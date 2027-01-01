@@ -453,7 +453,7 @@ fn contact_hits_once_per_cooldown() {
     pinger::tuning::apply_tunable_text(app.world_mut(), "flow", "(death_sequence_s: 30.0)")
         .expect("flow override");
     // A test of the cooldown and the clamp: two hits breach the hull at 50 %
-    // (the shipped 33 % is Q222).
+    // (the shipped 40 % is Q352).
     pinger::tuning::apply_tunable_text(
         app.world_mut(),
         "listener_body",

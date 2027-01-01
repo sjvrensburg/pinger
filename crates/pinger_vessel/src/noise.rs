@@ -20,6 +20,7 @@
 //! | `Flood` | a flood fired | 115 | Mid (rushing water) | 2.0 s |
 //! | `ManipulatorWhine` | the arm is working (P6-02) | 105 | Mid (whine) | tick |
 //! | `HullCreak` | below the rated depth, on the creak timer | 110 → 130 | Low (groan) | 1.0 s |
+//! | `HullCreak` | hull damaged below 60 %, on the same timer | 100 → 110 | Low (groan) | 1.0 s |
 //! | `Impact` | the hull hit rock | 110 + 6·v | Low (thud) | 0.3 s |
 //! | `Ping(Tick)` | a Tick fired | 110 | High | 0.05 s |
 //! | `Ping(Sweep)` | a Sweep fired | 130 | Mid | 0.08 s, cone ±45° |
@@ -45,6 +46,13 @@
 //!   `lerp(creak_interval_s, creak_interval_full_s, f)` seconds (the rate is
 //!   interpolated). The first creak comes on the tick the sub crosses the
 //!   rating; within the rating there are none and the timer re-arms.
+//! * **Damage creaks** (Q352): a hull below `damage_creak_start_pct` creaks at
+//!   any depth, running dark too, so a badly holed sub cannot hide for ever.
+//!   With `f` from 0 at that integrity to 1 at 0 %, a creak is
+//!   `lerp(damage_creak_db, damage_creak_max_db, f)` loud and they come every
+//!   `damage_creak_interval_s` to `damage_creak_interval_full_s` seconds (the
+//!   rate is interpolated). Below the rating as well, the two rates add on
+//!   the one timer and the louder level counts.
 //! * **Impact** level grows with the impact speed into the wall (m/s), from
 //!   the hull point that hit.
 //! * **Pings** come from the sub's position. A Sweep carries a [`Cone`] along
@@ -55,8 +63,8 @@
 //! Bands follow [`Band`]'s rough meaning; the pings follow their
 //! wavelengths (Tick 6 cells High, Sweep 8 Mid).
 //!
-//! "Running dark" (scrubber and thrusters off), with the pumps idle
-//! and no events, emits **nothing**.
+//! "Running dark" (scrubber and thrusters off), with the pumps idle, the
+//! hull sound and no events, emits **nothing**.
 //!
 //! # Order
 //! The output is in [`EmissionKind`] order (`Scrubber` first, then `Impact`
@@ -135,6 +143,18 @@ pub struct NoiseTuning {
     pub creak_interval_s: f32,
     /// Seconds between creaks at `creak_full_over_depth` (> 0).
     pub creak_interval_full_s: f32,
+    /// Hull integrity, percent, below which a damaged hull creaks at any
+    /// depth (Q352), `[0, 100]`. 0: never.
+    pub damage_creak_start_pct: f32,
+    /// Damage creak level just below `damage_creak_start_pct`, dB (band and
+    /// duration are `creak`'s).
+    pub damage_creak_db: f32,
+    /// Damage creak level at 0 % hull, dB.
+    pub damage_creak_max_db: f32,
+    /// Seconds between damage creaks just below `damage_creak_start_pct` (> 0).
+    pub damage_creak_interval_s: f32,
+    /// Seconds between damage creaks at 0 % hull (> 0).
+    pub damage_creak_interval_full_s: f32,
     /// Tick ping.
     pub ping_tick: ImpulseSpec,
     /// Sweep ping (directional).
@@ -172,6 +192,12 @@ impl Default for NoiseTuning {
             creak_full_over_depth: 0.25,
             creak_interval_s: 8.0,
             creak_interval_full_s: 1.5,
+            // Q352 (user, 2027-01-01): damage is heard.
+            damage_creak_start_pct: 60.0,
+            damage_creak_db: 100.0,
+            damage_creak_max_db: 110.0,
+            damage_creak_interval_s: 20.0,
+            damage_creak_interval_full_s: 6.0,
             // Q220 (user, 2026-12-14): creatures no longer hear pings sector-wide.
             ping_tick: imp(110.0, Band::High, 0.05),
             ping_sweep: imp(130.0, Band::Mid, 0.08),
@@ -241,6 +267,24 @@ impl NoiseTuning {
         slow + (fast - slow) * f
     }
 
+    /// The level (dB) and rate (Hz) of the creaks of a hull that has lost
+    /// `hull_lost_pct` percent (Q352); `None` while it is sound enough.
+    pub fn damage_creak(&self, hull_lost_pct: f32) -> Option<(f32, f32)> {
+        let below = self.damage_creak_start_pct - (100.0 - hull_lost_pct);
+        if !(below > 0.0 && self.damage_creak_start_pct > 0.0) {
+            return None;
+        }
+        let f = (below / self.damage_creak_start_pct).min(1.0);
+        let (slow, fast) = (
+            1.0 / self.damage_creak_interval_s,
+            1.0 / self.damage_creak_interval_full_s,
+        );
+        Some((
+            self.damage_creak_db + (self.damage_creak_max_db - self.damage_creak_db) * f,
+            slow + (fast - slow) * f,
+        ))
+    }
+
     /// Reject values the model cannot run with.
     pub fn validate(&self) -> Result<(), String> {
         let continuous = [
@@ -293,6 +337,11 @@ impl NoiseTuning {
             ("creak_full_over_depth", self.creak_full_over_depth),
             ("creak_interval_s", self.creak_interval_s),
             ("creak_interval_full_s", self.creak_interval_full_s),
+            ("damage_creak_interval_s", self.damage_creak_interval_s),
+            (
+                "damage_creak_interval_full_s",
+                self.damage_creak_interval_full_s,
+            ),
         ];
         for (name, v) in positive {
             if !(v > 0.0 && v.is_finite()) {
@@ -303,6 +352,21 @@ impl NoiseTuning {
             return Err(format!(
                 "creak_max_db {} must be finite and >= creak.level_db {}",
                 self.creak_max_db, self.creak.level_db
+            ));
+        }
+        if !(0.0..=100.0).contains(&self.damage_creak_start_pct) {
+            return Err(format!(
+                "damage_creak_start_pct {} outside 0..=100",
+                self.damage_creak_start_pct
+            ));
+        }
+        if !(self.damage_creak_db.is_finite()
+            && self.damage_creak_max_db.is_finite()
+            && self.damage_creak_max_db >= self.damage_creak_db)
+        {
+            return Err(format!(
+                "damage_creak_max_db {} must be finite and >= damage_creak_db {}",
+                self.damage_creak_max_db, self.damage_creak_db
             ));
         }
         if !(self.sweep_half_angle_deg > 0.0 && self.sweep_half_angle_deg <= 180.0) {
@@ -346,6 +410,8 @@ pub struct NoiseInput<'a> {
     /// `(z − rated) / rated` (P2-06 owns the rating). `<= 0` = within the
     /// rating; NaN counts as 0.
     pub over_depth: f32,
+    /// Hull lost, percent of a full hull (0 = sound; NaN counts as 0).
+    pub hull_lost_pct: f32,
     /// The manipulator arm is working this tick (P6-02: the game's recorder
     /// rules decide when it works).
     pub manipulator: bool,
@@ -362,7 +428,7 @@ pub struct NoiseInput<'a> {
 #[serde(default)]
 pub struct NoiseState {
     /// Creak timer phase; a creak fires when it reaches 1. Held at 1
-    /// (armed) within the rated depth.
+    /// (armed) while a sound hull is within the rated depth.
     pub creak_phase: f32,
 }
 
@@ -452,10 +518,14 @@ pub fn emissions(
     } else {
         input.over_depth
     };
-    if over > 0.0 {
+    let strain = (over > 0.0).then(|| (tuning.creak_level_db(over), tuning.creak_rate_hz(over)));
+    let creaks = match (strain, tuning.damage_creak(input.hull_lost_pct)) {
+        (Some((a, p)), Some((b, q))) => Some((a.max(b), p + q)),
+        (one, other) => one.or(other),
+    };
+    if let Some((level, rate_hz)) = creaks {
         if noise.creak_phase >= 1.0 {
             noise.creak_phase -= 1.0;
-            let level = tuning.creak_level_db(over);
             out.push(impulse(
                 EmissionKind::HullCreak,
                 level,
@@ -464,7 +534,7 @@ pub fn emissions(
             ));
         }
         // At most one creak per tick: a huge `dt` does not queue a backlog.
-        noise.creak_phase = (noise.creak_phase + tuning.creak_rate_hz(over) * dt).min(1.0);
+        noise.creak_phase = (noise.creak_phase + rate_hz * dt).min(1.0);
     } else {
         noise.creak_phase = 1.0;
     }
@@ -543,6 +613,7 @@ mod tests {
             t: 12.5,
             dt: DT,
             over_depth: -0.2,
+            hull_lost_pct: 0.0,
             manipulator: false,
             silent_running: false,
             pings,
@@ -1053,6 +1124,52 @@ mod tests {
         assert_eq!(step(&mut noise, 0.1), 1, "re-crossing creaks at once");
     }
 
+    /// Q352: what a sub running dark within its rating gives away at
+    /// `hull_lost_pct`: the creaks' ticks over `seconds` and the level.
+    fn damage_creaks(hull_lost_pct: f32, over_depth: f32, seconds: f32) -> (usize, f32) {
+        let mut noise = NoiseState::default();
+        let mut levels = Vec::new();
+        for _ in 0..(seconds / DT).round() as u32 {
+            let inp = NoiseInput {
+                hull_lost_pct,
+                over_depth,
+                ..input(&[])
+            };
+            let (events, t) = (StepEvents::default(), NoiseTuning::default());
+            for e in emissions(&sub(), &DARK, &events, &inp, &mut noise, &t) {
+                assert_eq!((e.kind, e.band), (EmissionKind::HullCreak, Band::Low));
+                levels.push(e.source_level_db);
+            }
+        }
+        (levels.len(), levels.first().copied().unwrap_or(0.0))
+    }
+
+    #[test]
+    fn a_damaged_hull_creaks_even_running_dark() {
+        // Sound, or at the threshold exactly (one bite of 40 %): silent.
+        for lost in [0.0, 30.0, 40.0, f32::NAN, -5.0] {
+            assert_eq!(damage_creaks(lost, -0.2, 120.0).0, 0, "{lost} % lost");
+        }
+        // Just below it: every 20 s, as quiet as idle thrusters.
+        let (n, level) = damage_creaks(40.1, -0.2, 119.0);
+        assert_eq!(n, 6);
+        assert!((100.0..100.1).contains(&level), "{level}");
+        // Two bites: every 8 s or so, and louder.
+        let (two, louder) = damage_creaks(80.0, -0.2, 119.0);
+        assert!((14..=17).contains(&two), "{two}");
+        assert!(louder > level + 5.0, "{louder}");
+        // Nearly gone: every 6 s.
+        assert_eq!(damage_creaks(100.0, -0.2, 119.0), (20, 110.0));
+    }
+
+    #[test]
+    fn damage_and_depth_share_the_creak_timer() {
+        let (deep, level) = damage_creaks(0.0, 0.1, 119.0);
+        let (both, both_level) = damage_creaks(80.0, 0.1, 119.0);
+        assert!(both > deep, "{both} > {deep}");
+        assert_eq!(both_level, level, "the louder of the two");
+    }
+
     #[test]
     fn bad_dt_skips_continuous_sources_but_keeps_impulses() {
         for dt in [0.0, -1.0, f32::NAN, f32::INFINITY] {
@@ -1120,6 +1237,18 @@ mod tests {
             },
             NoiseTuning {
                 creak_interval_full_s: f32::INFINITY,
+                ..d()
+            },
+            NoiseTuning {
+                damage_creak_start_pct: 120.0,
+                ..d()
+            },
+            NoiseTuning {
+                damage_creak_max_db: 90.0,
+                ..d()
+            },
+            NoiseTuning {
+                damage_creak_interval_s: 0.0,
                 ..d()
             },
             NoiseTuning {

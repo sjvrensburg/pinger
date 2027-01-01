@@ -66,6 +66,16 @@
     creak_interval_s: 8.0,
     // Seconds between creaks at `creak_full_over_depth` (> 0).
     creak_interval_full_s: 1.5,
+    // Damage creaks (Q352, user decision 2027-01-01): below this hull integrity, percent, the
+    // hull creaks at any depth, running dark too, and creatures hear it. One bite (40 %) leaves it
+    // just silent. 0: never.
+    damage_creak_start_pct: 60.0,
+    // Their level just below that, and at 0 % hull, dB. 100 is idling thrusters.
+    damage_creak_db: 100.0,
+    damage_creak_max_db: 110.0,
+    // Seconds between them just below that, and at 0 % hull (> 0). About 8 s after two bites.
+    damage_creak_interval_s: 20.0,
+    damage_creak_interval_full_s: 6.0,
     // Ping levels as creatures hear them (the ledger); the scope's wave amplitude is `pings.ron`.
     // 110/130 dB (and 150 for the Pulse, dropped by Q258): Q220, user decision 2026-12-14 (was 150/170/190, heard sector-wide).
     // Tick ping.

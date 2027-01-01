@@ -22,7 +22,7 @@
 //! nothing at or below `impact_threshold_mps` (0.9 m/s), so anything at crawl
 //! speed (≈ 0.86 m/s) is a **scrape**: a [`HullImpact`] with
 //! `damage_pct == 0`, a quiet thud (≈ 129 dB) and a small jolt. A head-on ram
-//! at the 3 m/s top speed costs 15 % of the hull.
+//! at the 3 m/s top speed costs about 29 % of the hull (Q352).
 //!
 //! The feel of an impact (the jolt) is in [`ImpactTuning`]
 //! (`assets/tuning/impact.ron`).

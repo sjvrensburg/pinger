@@ -40,8 +40,9 @@
     // (≈ 0.86 m/s), so a silent-running scrape stays free.
     impact_threshold_mps: 0.9,
     // Impact damage, percent per (m/s)²: `· (v² − threshold²)`. A full-speed ram (3 m/s) costs
-    // 1.6 · (9 − 0.81) ≈ 13 % hull; half speed (1.5 m/s) ≈ 2.3 %.
-    impact_damage_pct_per_mps2: 1.6,
+    // 3.5 · (9 − 0.81) ≈ 29 % hull; half speed (1.5 m/s) ≈ 5 %. Q352, user decision 2027-01-01
+    // (1.6 before).
+    impact_damage_pct_per_mps2: 3.5,
     // Depth rating, m (upgrades raise it).
     depth_rating_m: 3150.0,
     // Hull loss per second at a depth 100 % beyond the rating, percent (scales linearly with `(z −
