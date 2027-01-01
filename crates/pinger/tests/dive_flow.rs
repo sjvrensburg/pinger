@@ -646,7 +646,7 @@ fn gpu_briefing_and_debrief_screens_draw() {
     run_until(
         &mut app,
         |w| *w.resource::<State<AppState>>().get() == AppState::Debrief,
-        10 * HZ,
+        15 * HZ,
     )
     .expect("debrief");
     for _ in 0..20 {

@@ -1,0 +1,117 @@
+// The death scenes (pinger::death_scene, Q351): how the cockpit dies around the pilot,
+// one script per kind of death. Presentation only: not in checksums.
+//
+// Times are seconds from the end of the dive, for a sequence of 10 s (flow.ron
+// `death_sequence_s`; another length plays the same scene faster or slower). A pair is
+// where something begins and where it is complete.
+//
+// take: the scene's sound, assets/audio/death/<take>.wav (made by scripts/sfx/death-mix.py
+//   to these times: change both together).
+// *_out_s: when a screen goes out (None: it stays on); tube_s: how long it takes.
+//   The sonar always goes last. No light may flicker (photosensitivity, review B6).
+// carrier_lost_s: Moss's picture breaks up. lamp_s, lamp_left: the cabin lamp goes down.
+// red_s, red: the red light comes up. water_s: the sea climbs over the view.
+// blows_s, shake: blows that throw the view (share of its height).
+// daze: how far apart the pilot sees double (share of the width). close_s: the eyes close.
+// outside_s: the hydrophone goes silent; cabin_s: the pilot's breath and the creaks do.
+// black_s: the last of the picture goes. Then darkness and silence until the debrief.
+(
+    // Rock, or the depth.
+    hull: (
+        take: "hull",
+        comms_out_s: Some(4.7),
+        systems_out_s: Some(3.2),
+        btr_out_s: Some(1.7),
+        sonar_out_s: Some(7.5),
+        fathometer_out_s: Some(0.5),
+        strip_out_s: Some(5.5),
+        tube_s: 0.6,
+        carrier_lost_s: Some(3.5),
+        lamp_s: Some((0.1, 0.9)),
+        lamp_left: 0.1,
+        red_s: (0.6, 1.6),
+        red: 1.0,
+        water_s: Some((1.0, 7.4)),
+        blows_s: [0.0, 3.0],
+        shake: 0.012,
+        daze: 0.0,
+        close_s: None,
+        outside_s: (0.5, 3.0),
+        cabin_s: (5.0, 7.4),
+        black_s: (7.7, 8.5),
+    ),
+    // The same, bitten three times.
+    listener: (
+        take: "listener",
+        comms_out_s: Some(4.7),
+        systems_out_s: Some(1.7),
+        btr_out_s: Some(2.9),
+        sonar_out_s: Some(7.5),
+        fathometer_out_s: Some(0.3),
+        strip_out_s: Some(5.5),
+        tube_s: 0.6,
+        carrier_lost_s: Some(3.5),
+        lamp_s: Some((0.1, 0.9)),
+        lamp_left: 0.1,
+        red_s: (0.6, 1.6),
+        red: 1.0,
+        water_s: Some((1.0, 7.4)),
+        blows_s: [0.0, 1.5, 2.8],
+        shake: 0.018,
+        daze: 0.0,
+        close_s: None,
+        outside_s: (0.5, 3.0),
+        cabin_s: (5.0, 7.4),
+        black_s: (7.7, 8.5),
+    ),
+    // O2 or CO2: nothing breaks, the pilot passes out.
+    air: (
+        take: "air",
+        comms_out_s: None,
+        systems_out_s: None,
+        btr_out_s: None,
+        sonar_out_s: None,
+        fathometer_out_s: None,
+        strip_out_s: None,
+        tube_s: 0.5,
+        carrier_lost_s: None,
+        lamp_s: None,
+        lamp_left: 1.0,
+        red_s: (0.0, 0.0),
+        red: 0.0,
+        water_s: None,
+        blows_s: [],
+        shake: 0.0,
+        daze: 0.011,
+        close_s: Some((0.3, 7.0)),
+        outside_s: (0.0, 4.0),
+        cabin_s: (0.0, 1.5),
+        black_s: (5.8, 7.2),
+    ),
+    // The battery: everything goes out, and the pilot breathes in the dark.
+    power: (
+        take: "power",
+        comms_out_s: Some(0.4),
+        systems_out_s: Some(2.9),
+        btr_out_s: Some(1.3),
+        sonar_out_s: Some(4.8),
+        fathometer_out_s: Some(2.0),
+        strip_out_s: Some(3.4),
+        tube_s: 0.9,
+        carrier_lost_s: None,
+        lamp_s: Some((0.2, 4.0)),
+        lamp_left: 0.0,
+        red_s: (0.0, 0.0),
+        red: 0.0,
+        water_s: None,
+        blows_s: [],
+        shake: 0.0,
+        daze: 0.0,
+        close_s: None,
+        outside_s: (3.5, 5.0),
+        cabin_s: (0.0, 1.5),
+        black_s: (5.2, 6.0),
+    ),
+    // The debrief comes up out of the dark.
+    debrief_fade_s: 1.6,
+)

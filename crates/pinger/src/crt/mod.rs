@@ -386,7 +386,12 @@ pub(crate) fn update_crt(
         ),
         _ => tuning,
     };
-    let shown = match (death.as_deref(), flow.as_deref()) {
+    // On the console every screen of a dead battery goes out by itself (Q351);
+    // the scope alone collapses where there is no console.
+    let scope_dies = |seq: &&crate::flow::DeathSequence| {
+        console.is_none() || seq.style != crate::flow::DeathStyle::Collapse
+    };
+    let shown = match (death.as_deref().filter(scope_dies), flow.as_deref()) {
         (Some(seq), Some(flow)) => Some(death::death_tuning(
             &burst,
             &death::look_for_player(&flow.death_look, &burst, crt_static),

@@ -96,6 +96,11 @@ fn wrap_params_match_the_wgsl_struct() {
             ("src", offset_of!(ConsoleWrap, src)),
             ("shade", offset_of!(ConsoleWrap, shade)),
             ("inverse", offset_of!(ConsoleWrap, inverse)),
+            ("screens", offset_of!(ConsoleWrap, screens)),
+            ("power", offset_of!(ConsoleWrap, power)),
+            ("light", offset_of!(ConsoleWrap, light)),
+            ("water", offset_of!(ConsoleWrap, water)),
+            ("shake", offset_of!(ConsoleWrap, shake)),
         ],
     );
 }

@@ -380,7 +380,7 @@ Screen changes raise `screen_changed` events.
 |---|---|---|
 | `title` | `continue_campaign` (only with a campaign in progress), `new_campaign`, `settings`, `credits`, `exit_to_desktop` (ends the game and with it the session). Not listed, but `select` takes them (Q338, Q339): `new_dive` (one dive outside the campaign), `dive` (the same without the briefing, what the bots send), `sandbox` | `briefing`, `dive`, the menus, `sandbox` |
 | `briefing` | `start_dive`, `back` | `dive`, `title` |
-| `dive` | none | once the dive ends: the death sequence (4 s, `flow.ron`), then `debrief` |
+| `dive` | none | once the dive ends: the death sequence (10 s, `flow.ron`; Q351), then `debrief` |
 | `extraction` | `continue` | `debrief` (also by itself after 3 s; reached by docking at the buoy, P6-02) |
 | `debrief` | `title`, `new_dive` | `title`, `briefing` |
 | `debrief` in a campaign | `new_dive` (labelled `NEXT SECTOR`), `title`; once the campaign is lost `new_campaign` and `title` (Q326); once the campaign is complete `play_recorder` (also `Advance`, Q321) and `title` | `briefing`, `title`, `recorder` |

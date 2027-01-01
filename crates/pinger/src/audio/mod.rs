@@ -48,6 +48,7 @@ pub mod bearing_test;
 pub mod buses;
 pub mod comms;
 pub mod cue_voice;
+pub mod death;
 pub mod foley;
 pub mod hydrophone;
 pub mod music;
@@ -146,6 +147,8 @@ impl Plugin for PingerAudioPlugin {
             .register_node::<SvfNode>()
             .add_systems(FixedPostUpdate, thermocline::sweep_hydrophone)
             .add_systems(FixedPostUpdate, comms::voice_moss)
+            .add_systems(FixedPostUpdate, death::play_scene)
+            .add_systems(Update, death::hush_outside.after(buses::apply_volumes))
             .add_systems(Update, comms::play_recorder)
             .add_systems(
                 Last,
@@ -159,6 +162,8 @@ impl Plugin for PingerAudioPlugin {
             )
             .add_observer(bank::on_stream_start)
             .add_observer(bank::on_stream_restart)
+            .add_observer(death::on_stream_start)
+            .add_observer(death::on_stream_restart)
             .add_observer(comms::on_stream_start)
             .add_observer(comms::on_stream_restart)
             .add_observer(music::on_stream_start)

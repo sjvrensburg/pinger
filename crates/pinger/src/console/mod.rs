@@ -448,6 +448,7 @@ fn update_picture(
         Option<Res<CommsStill>>,
         ResMut<Assets<Image>>,
     ),
+    scene: Scene,
 ) {
     let Some(screen) = screen else {
         return;
@@ -455,7 +456,8 @@ fn update_picture(
     let link = guidance
         .as_deref()
         .and_then(|g| g.fix.as_ref())
-        .is_none_or(|f| f.link);
+        .is_none_or(|f| f.link)
+        && scene.moment().is_none_or(|m| m.carrier);
     let mut frame = scan.0.step(tick.0, link);
     // A talking-head clip while Moss says a line that has one.
     let clip = moss
@@ -526,6 +528,19 @@ fn update_picture(
     }
 }
 
+/// The death scene, if one plays (Q351).
+#[derive(bevy::ecs::system::SystemParam)]
+struct Scene<'w> {
+    death: Option<Res<'w, crate::flow::DeathSequence>>,
+    tuning: Option<Res<'w, Tuned<crate::death_scene::DeathSceneTuning>>>,
+}
+
+impl Scene<'_> {
+    fn moment(&self) -> Option<crate::death_scene::Moment> {
+        crate::death_scene::moment_of(self.death.as_deref(), self.tuning.as_deref())
+    }
+}
+
 /// `PostUpdate` (dive): this frame's readouts into [`Draws`].
 #[allow(clippy::too_many_arguments)]
 fn fill_readouts(
@@ -549,6 +564,7 @@ fn fill_readouts(
         Option<Res<crate::settings::KeyBindings>>,
         Option<Res<TouchControls>>,
     ),
+    scene: Scene,
 ) {
     let Some(screen) = screen else {
         return;
@@ -562,7 +578,10 @@ fn fill_readouts(
     let frame = scan.0.frame();
     let comms = readouts::CommsReadout {
         speaker: comms_text.speaker.clone(),
-        call: fix.map(|f| f.call.clone()),
+        // Nobody is left to steer (Q351).
+        call: fix
+            .filter(|_| scene.death.is_none())
+            .map(|f| f.call.clone()),
         said: moss
             .as_deref()
             .and_then(|m| m.speaking.as_ref())

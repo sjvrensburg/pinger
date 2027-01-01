@@ -3,8 +3,9 @@
 // The fail thresholds themselves are the resources' failure alarms in resources.ron
 // (`failure: None` turns that death off). Open questions Q107-Q112.
 (
-    // The death sequence: how long the dead sub drifts, the CRT dying, before the debrief.
-    death_sequence_s: 4.0,
+    // The death sequence: how long the cockpit takes to die before the debrief (Q351; 4 s
+    // before it). What happens in it is in death_scene.ron, written for these 10 s.
+    death_sequence_s: 10.0,
     // The extraction screen before the debrief (Advance / "continue" skips it).
     extraction_s: 3.0,
     // A hull breach this soon after a Listener's hit took hull is the Listener's

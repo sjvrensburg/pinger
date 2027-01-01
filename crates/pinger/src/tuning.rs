@@ -393,6 +393,15 @@ impl Tunable for crate::squeeze::SqueezeTuning {
     }
 }
 
+impl Tunable for crate::death_scene::DeathSceneTuning {
+    const NAME: &'static str = "death_scene";
+    const HASHED: bool = false;
+
+    fn validate(&self) -> Result<(), String> {
+        crate::death_scene::DeathSceneTuning::validate(self)
+    }
+}
+
 /// The values of tunable `T` in force. Read it every frame.
 #[derive(Resource, Debug, Clone, Default, Deref, DerefMut)]
 pub struct Tuned<T: Tunable>(pub T);
@@ -722,6 +731,7 @@ impl Plugin for GameTunablesPlugin {
             TunablesPlugin::<crate::squeeze::SqueezeTuning>::default(),
             TunablesPlugin::<crate::perception::BriefingMapTuning>::default(),
             TunablesPlugin::<crate::audio::MusicTuning>::default(),
+            TunablesPlugin::<crate::death_scene::DeathSceneTuning>::default(),
         ));
     }
 }
@@ -981,6 +991,18 @@ mod tests {
         assert!(parse_tunable::<ScopeTuning>("(size: 4096)").is_err());
         assert!(parse_tunable::<ScopeTuning>("(saturation: 0.0)").is_err());
         assert!(parse_tunable::<ScopeTuning>("(quantisation: Gamma(-1.0))").is_err());
+    }
+
+    #[test]
+    fn shipped_death_scene_parses_as_default_and_is_not_hashed() {
+        use crate::death_scene::DeathSceneTuning;
+        let path = TuningDir::default_dir().join("death_scene.ron");
+        let text = std::fs::read_to_string(path).expect("shipped death_scene.ron");
+        assert_eq!(
+            parse_tunable::<DeathSceneTuning>(&text).expect("parse"),
+            DeathSceneTuning::default()
+        );
+        const { assert!(!<DeathSceneTuning as Tunable>::HASHED) };
     }
 
     #[test]

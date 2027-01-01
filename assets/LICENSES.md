@@ -160,6 +160,13 @@ starts 2 ms before its onset with a 1 ms fade-in; "onset trim" gives where that 
 | `assets/audio/comms/dive_start.wav`, `latcher.wav`, `air_critical.wav`, `no_progress.wav`, `co2_warning.wav`, `co2_critical.wav` | CC0 1.0; local Qwen3-TTS-12Hz-1.7B-Base (Apache-2.0), the same synthetic Moss references described above | `scripts/moss/render-polish.py`; sentence-level voices and pauses, trimmed and normalised to -20 LUFS, mono 24 kHz PCM16; subtitles in `assets/text/moss_lines.ron` |
 | `assets/art/comms/clips/dive_start.png`, `latcher.png`, `air_critical.png`, `no_progress.png`, `co2_warning.png`, `co2_critical.png` | CC0 1.0; same fictional portrait, EchoMimicV3/Wan (Apache-2.0), wav2vec2 (MIT) | `scripts/moss/render-polish-clips.sh`; 256 px, 8 steps, seed 43, matching corrected audio; 10 fps greyscale 160 × 120 frame sheets |
 
+### The death scenes (Q351, 2027-01-01)
+
+| Files | Source and ownership | Recipe and processing |
+|---|---|---|
+| `assets/audio/death/hull.wav`, `listener.wav`, `air.wav`, `power.wav` | CC0 1.0; generated with MOSS-SoundEffect-v2.0 (Apache-2.0, local), mixed with the project's own creak, hiss, thud, kill and breath takes above; the heartbeat is synthesised | prompts and seeds in `scripts/sfx/death-gen.sh`, the mix in `scripts/sfx/death-mix.py`; 10 s, mono, 48 kHz PCM16 |
+| `assets/audio/comms/hull_lost.wav`, `air_lost.wav` | CC0 1.0; local Qwen3-TTS-12Hz-1.7B-Base (Apache-2.0), the same synthetic Moss references described above | `scripts/moss/render-q351.py`; trimmed, -20 LUFS, mono 24 kHz PCM16; `air_lost` is dulled and fades; no clips |
+
 ## Generated music (ACE Music V1 Flash, 2026-12-24)
 
 The two loops of the menus (Q345) come from the user's local **ACE Music V1 Flash** (`ACE-Music/ACE-Music-V1-Flash`, Q8_0

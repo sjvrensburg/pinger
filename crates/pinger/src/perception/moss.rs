@@ -34,6 +34,7 @@
 //! | [`MossTrigger::NoBottle`] | the pilot asking for air with the only bottle already called (`PilotAction::CallAir`, Q327): only then does Moss say that there is no other |
 //! | [`MossTrigger::ExitFound`] | the last recorder coming aboard, and with it the hidden way out (Q326) |
 //! | [`MossTrigger::Extract`] | the hull docking at the buoy (P6-03) |
+//! | [`MossTrigger::HullLost`] / [`MossTrigger::AirLost`] | the dive's end (`dive_end` in the observation), `after_s` seconds later; from then on he says nothing else (Q351) |
 //! | [`MossTrigger::Knock`] | a system fault lighting after a hard hit (Q286: sonar, thrusters or scrubber) |
 //!
 //! # Struck, not bumped (Q304)
@@ -86,7 +87,7 @@
 use bevy::prelude::*;
 use pinger_acoustics::phosphor::PhosphorTuning;
 use pinger_acoustics::waveform::PingTuning;
-use pinger_agent_protocol::PilotAction;
+use pinger_agent_protocol::{DiveEndCause, PilotAction};
 use pinger_core::PingKind;
 use pinger_core::units::FIXED_TICK_HZ;
 use serde::Deserialize;
@@ -175,6 +176,33 @@ pub enum MossTrigger {
     NoBottle,
     /// Q326: the whole contract is aboard, and with it the way out.
     ExitFound,
+    /// Q351: the hull is gone, the pilot with it (`after_s` later).
+    HullLost,
+    /// Q351: the pilot has no air left to wake up with (`after_s` later).
+    AirLost,
+}
+
+/// What Moss sees of the end of a dive (Q351).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiveOver {
+    /// The fixed tick it ended on.
+    pub tick: u64,
+    /// His last line's trigger; `None` with the battery gone: no link.
+    pub last: Option<MossTrigger>,
+}
+
+impl DiveOver {
+    /// From what ended the dive.
+    pub fn of(end: &crate::vessel::DiveEnded) -> Self {
+        Self {
+            tick: end.tick,
+            last: match end.cause {
+                DiveEndCause::HullBreached | DiveEndCause::Listener => Some(MossTrigger::HullLost),
+                DiveEndCause::O2Exhausted | DiveEndCause::Co2Blackout => Some(MossTrigger::AirLost),
+                DiveEndCause::BatteryDead => None,
+            },
+        }
+    }
 }
 
 /// How things stand when a line is said (Q295): from the hull gauge, see
@@ -197,7 +225,8 @@ pub struct MossLine {
     pub id: String,
     /// When.
     pub trigger: MossTrigger,
-    /// For [`MossTrigger::DiveStart`]: seconds into the dive.
+    /// For [`MossTrigger::DiveStart`]: seconds into the dive; for the last
+    /// lines (Q351): seconds after its end.
     #[serde(default)]
     pub after_s: u32,
     /// Said only in this mood (Q295); `None`: in any.
@@ -499,6 +528,8 @@ pub struct MossInputs {
     /// The whole contract is aboard and the exit was hidden until then
     /// (Q326).
     pub exit_found: bool,
+    /// The dive is over, and the pilot dead or dying (Q351).
+    pub over: Option<DiveOver>,
 }
 
 /// Who is saying what. See the [module docs](self).
@@ -582,6 +613,9 @@ impl MossComms {
     /// One fixed tick. Returns the line that started, if any.
     pub fn step(&mut self, tick: u64, inp: MossInputs, lines: &MossLines) -> Option<&Speaking> {
         let dive_tick = *self.dive_tick.get_or_insert(tick);
+        if let Some(over) = inp.over {
+            return self.last_words(tick, over, inp.link, lines);
+        }
         // What fired this tick.
         let link_back = self.last_link == Some(false) && inp.link;
         let more_aboard = self.last_aboard.is_some_and(|a| inp.aboard > a);
@@ -693,6 +727,8 @@ impl MossComms {
             MossTrigger::BottleAboard => bottle_aboard,
             MossTrigger::NoBottle => no_bottle,
             MossTrigger::ExitFound => exit_found,
+            // Said by `last_words`.
+            MossTrigger::HullLost | MossTrigger::AirLost => false,
         };
         // The highest-priority line that fired and may be said. Ties: the
         // first, but of one trigger's variants the one said longest ago
@@ -754,6 +790,34 @@ impl MossComms {
             return self.speaking.as_ref();
         }
         None
+    }
+
+    /// The dive is over (Q351): he stops whatever he was saying and says one
+    /// line, `after_s` after the end, if the link is up. No leg, no advice.
+    fn last_words(
+        &mut self,
+        tick: u64,
+        over: DiveOver,
+        link: bool,
+        lines: &MossLines,
+    ) -> Option<&Speaking> {
+        self.pending = None;
+        if self
+            .speaking
+            .as_ref()
+            .is_some_and(|s| s.start_tick < over.tick || tick >= s.end_tick || !link)
+        {
+            self.speaking = None;
+        }
+        let line = lines
+            .lines
+            .iter()
+            .position(|l| Some(l.trigger) == over.last && tick == over.tick + secs(l.after_s))?;
+        if !link {
+            return None;
+        }
+        self.start(line, tick, lines);
+        self.speaking.as_ref()
     }
 
     /// Track headway on the called leg; the cause when there has been none
@@ -875,7 +939,11 @@ pub(super) fn clear_moss(mut moss: ResMut<MossComms>) {
 pub(super) fn derive_moss(
     tick: Res<SimTick>,
     mut moss: ResMut<MossComms>,
-    (text, commands): (Option<Res<GameText>>, Res<CurrentCommands>),
+    (text, commands, ended): (
+        Option<Res<GameText>>,
+        Res<CurrentCommands>,
+        Option<Res<crate::vessel::DiveEnded>>,
+    ),
     dropout: Res<CommsDropout>,
     impacts: Res<ImpactObservation>,
     hearing: Option<Res<HearingState>>,
@@ -1000,6 +1068,7 @@ pub(super) fn derive_moss(
             .and_then(|h| h.cargo)
             .map_or(AirLamp::None, |c| c.air),
         air_asked: commands.0.pilot.actions.contains(&PilotAction::CallAir),
+        over: ended.as_deref().map(DiveOver::of),
     };
     moss.step(t, inp, lines);
 }
@@ -1072,6 +1141,8 @@ mod tests {
             MossTrigger::NearLayer,
             MossTrigger::ListenerHeard,
             MossTrigger::ExitFound,
+            MossTrigger::HullLost,
+            MossTrigger::AirLost,
         ] {
             assert!(l.lines.iter().any(|x| x.trigger == t), "{t:?}");
         }
@@ -1517,6 +1588,50 @@ mod tests {
             let words = x.text.split_whitespace().count();
             assert!(words <= 14, "{}: {words} words", x.id);
             assert!(x.ms <= 6500, "{}: {} ms", x.id, x.ms);
+        }
+    }
+
+    /// Q351: whatever he was saying, the pilot's end stops it; he says one
+    /// line, and then nothing, whatever the gauges do.
+    #[test]
+    fn a_death_gets_one_last_line_and_then_silence() {
+        for (cause, want) in [
+            (DiveEndCause::HullBreached, Some("hull_lost")),
+            (DiveEndCause::Listener, Some("hull_lost")),
+            (DiveEndCause::O2Exhausted, Some("air_lost")),
+            (DiveEndCause::Co2Blackout, Some("air_lost")),
+            (DiveEndCause::BatteryDead, None),
+        ] {
+            let l = lines();
+            let mut m = MossComms::new(0);
+            // He is half way through the dive's first line.
+            run(&mut m, 0, 240, up(), &l);
+            assert!(m.speaking.is_some());
+            let end = crate::vessel::DiveEnded { cause, tick: 241 };
+            let over = MossInputs {
+                over: Some(DiveOver::of(&end)),
+                air: Some(Severity::Failure),
+                hit: true,
+                damaging_hit: true,
+                ..up()
+            };
+            m.step(241, over, &l);
+            assert_eq!(id(&m), None, "{cause:?}: he stops");
+            let said = run(&mut m, 242, 1200, over, &l);
+            assert_eq!(said, Vec::from_iter(want), "{cause:?}");
+            // Not over a broken link.
+            let mut m = MossComms::new(0);
+            let said = run(
+                &mut m,
+                241,
+                1200,
+                MossInputs {
+                    link: false,
+                    ..over
+                },
+                &l,
+            );
+            assert!(said.is_empty(), "{cause:?}");
         }
     }
 

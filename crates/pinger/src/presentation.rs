@@ -14,6 +14,7 @@ impl Plugin for PingerPresentationPlugin {
             crate::guidance::GuidanceRenderPlugin,
             crate::scope_marks::ScopeMarksPlugin,
             crate::console::ConsolePlugin,
+            crate::death_scene::DeathScenePlugin,
             crate::hud::LoadingScreenPlugin,
             crate::hud::MenuScreenPlugin,
         ))

@@ -74,6 +74,7 @@ pub mod cli;
 pub mod command;
 pub mod console;
 pub mod crt;
+pub mod death_scene;
 pub mod determinism;
 pub mod drone;
 pub mod emission;

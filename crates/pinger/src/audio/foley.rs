@@ -673,6 +673,12 @@ pub fn voice_params(
     }
 }
 
+/// What a cabin at `gain` (0-1) takes off every level, dB: nothing, down to
+/// far under hearing.
+fn hush_db(gain: f32) -> f32 {
+    20.0 * gain.clamp(1e-5, 1.0).log10()
+}
+
 /// A hull-foley sampler: what it plays and which self cue it voices
 /// (`None` for hull feel without a cue: the leak, the drips). For P5-10's
 /// parity check.
@@ -944,6 +950,10 @@ fn run_foley(
     ),
     squeeze_tuning: Option<Res<crate::tuning::Tuned<crate::squeeze::SqueezeTuning>>>,
     resource_tuning: Option<Res<crate::tuning::Tuned<pinger_vessel::ResourceTuning>>>,
+    (death, scenes): (
+        Option<Res<crate::flow::DeathSequence>>,
+        Option<Res<crate::tuning::Tuned<crate::death_scene::DeathSceneTuning>>>,
+    ),
     voices: Query<(Entity, &FoleyVoice, Option<&SampleEffects>)>,
     mut playback: Query<&mut PlaybackSettings, With<FoleyVoice>>,
     mut volumes: Query<&mut VolumeNode>,
@@ -993,6 +1003,10 @@ fn run_foley(
         .chain(hearing.recent().map(|c| (c, false)))
         .map(|(c, active)| tuning.encounter_breath.for_cue(c, now, active))
         .fold(0.0, f32::max);
+    // The pilot is dying (Q351): the scene's own take breathes and creaks.
+    let cabin =
+        crate::death_scene::moment_of(death.as_deref(), scenes.as_deref()).map_or(1.0, |m| m.cabin);
+    let hush_db = hush_db(cabin);
     let feel = hud
         .map(|h| {
             let mut f = HullFeel::from_hud(&h);
@@ -1026,7 +1040,8 @@ fn run_foley(
             continue;
         }
         playing.push(key);
-        let p = voice_params(voice.sound, &feel, &tuning, creak_full);
+        let mut p = voice_params(voice.sound, &feel, &tuning, creak_full);
+        p.level_db += hush_db;
         if let Ok(mut settings) = playback.get_mut(entity)
             && settings.speed != f64::from(p.speed)
         {
@@ -1053,7 +1068,8 @@ fn run_foley(
         let Some(handle) = bank.get(sound) else {
             continue;
         };
-        let p = voice_params(sound, &feel, &tuning, creak_full);
+        let mut p = voice_params(sound, &feel, &tuning, creak_full);
+        p.level_db += hush_db;
         let player = SamplePlayer::new(handle);
         let player = if sound.loops() {
             player.looping()
@@ -1112,7 +1128,8 @@ fn run_foley(
     // Presentation only: no emission, creatures do not hear them.
     let damage_creaks = advance_damage_creaks(&mut creak_state, run_tick, run_seed, &feel);
     if let Some(handle) = bank.get(Sound::HullCreak) {
-        let p = voice_params(Sound::HullCreak, &feel, &tuning, creak_full);
+        let mut p = voice_params(Sound::HullCreak, &feel, &tuning, creak_full);
+        p.level_db += hush_db;
         for _ in 0..damage_creaks {
             spawn_on_bus(
                 &mut commands,
@@ -1183,6 +1200,13 @@ mod tests {
     use super::*;
     use crate::perception::Elevation;
     use pinger_core::Band;
+
+    #[test]
+    fn a_hushed_cabin_is_silent_and_an_open_one_untouched() {
+        assert_eq!(hush_db(1.0), 0.0);
+        assert!((hush_db(0.5) + 6.02).abs() < 0.01);
+        assert_eq!(hush_db(0.0), -100.0);
+    }
 
     #[test]
     fn encounter_breath_uses_only_heard_threats_and_settles_in_silence() {

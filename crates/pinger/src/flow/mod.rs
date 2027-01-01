@@ -39,11 +39,10 @@
 //! On the tick the dive ends ([`DiveEnded`], [`crate::vessel::dive_end`]) a
 //! [`DeathSequence`] starts and runs `death_sequence_s` (`flow.ron`): the
 //! sub drifts dark, the HUD says `DIVE OVER`, the dive screen's body carries
-//! the cause's headline, and the CRT composite plays the cause's
-//! [`DeathStyle`] ([`crate::crt::death`]). A [`DeathSequenceStarted`]
-//! message goes out once: **the hook for the audio sequence** (the audio
-//! stack is not built yet). Then the [`DiveReport`] is taken and the
-//! debrief shows.
+//! the cause's headline, and the cockpit dies around the pilot
+//! ([`crate::death_scene`], Q351), the scope in the cause's [`DeathStyle`]
+//! ([`crate::crt::death`]). A [`DeathSequenceStarted`] message goes out
+//! once. Then the [`DiveReport`] is taken and the debrief shows.
 //!
 //! # Extraction
 //! [`ExtractionRequested`] is inserted when the sub has docked at the buoy
@@ -136,7 +135,7 @@ fn before_q326() -> bool {
 impl Default for FlowTuning {
     fn default() -> Self {
         Self {
-            death_sequence_s: 4.0,
+            death_sequence_s: crate::death_scene::SCENE_S,
             extraction_s: 3.0,
             listener_blame_s: 3.0,
             recorders_contract: 3,
@@ -270,7 +269,7 @@ impl DeathStyle {
 }
 
 /// The death sequence running (perception data, in a dive that has ended):
-/// what the CRT and, later, the audio play.
+/// what the CRT, the console and the audio play.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeathSequence {
     /// Why the dive ended.
@@ -296,8 +295,8 @@ impl DeathSequence {
     }
 }
 
-/// Sent once when a death sequence starts: **the audio hook** (P5 plays the
-/// cause's sound sequence from it; nothing reads it yet).
+/// Sent once when a death sequence starts (the scene itself follows
+/// [`DeathSequence`], so that a replay can begin in the middle of it).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeathSequenceStarted {
     /// Why the dive ended.
@@ -690,7 +689,7 @@ mod tests {
     fn defaults_validate_and_bad_values_do_not() {
         let t = FlowTuning::default();
         assert_eq!(t.validate(), Ok(()));
-        assert_eq!(t.death_ticks(), 240);
+        assert_eq!(t.death_ticks(), 600);
         assert_eq!(t.listener_blame_ticks(), 180);
         for bad in [
             FlowTuning {

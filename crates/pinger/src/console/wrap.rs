@@ -23,6 +23,12 @@
 //! rests: a focus view, a menu and every touch screen are flat. A change of
 //! view unfolds the console first ([`WRAP_S`]), then moves the panels.
 //!
+//! # The death scenes (Q351)
+//! When the pilot dies the same pass draws the cockpit's end
+//! ([`ConsoleWrap::with_scene`], [`crate::death_scene`]): the screens going
+//! out, the red light, the water, the eyes closing. It then runs on a flat
+//! console too (touch screens, a focus view), which it leaves flat.
+//!
 //! Pointers are given in the picture the player sees; [`Fold::flat`] takes
 //! them back to the flat console, where [`ConsoleLayout::hit`] looks.
 
@@ -41,7 +47,10 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::ui_render::render_pass::ui_pass;
 
 use super::layout::{ConsoleLayout, Instrument};
+use super::readouts::readout_glass;
 use super::{ConsoleScreen, ConsoleSystems, console_wanted};
+use crate::death_scene::{DeathSceneTuning, INSTRUMENTS, Moment, moment_of};
+use crate::flow::DeathSequence;
 use crate::palette::{self, Palette};
 use crate::state::AppState;
 use crate::tuning::Tuned;
@@ -57,6 +66,9 @@ const LEAN: f32 = 0.0275;
 const REACH: (f32, f32) = (0.008, 0.034);
 /// Faces of the fold: the upper row, the left side, the right side.
 pub const FACES: usize = 3;
+/// Glass that goes dark in a death scene: each instrument's picture and
+/// aside, and the strip of lamps.
+pub const SCREENS: usize = 2 * INSTRUMENTS + 1;
 
 /// One face: a rect of the flat console and where its corners are seen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -207,7 +219,7 @@ impl Fold {
 /// console is folded, and the pass's uniform (`@group(0) @binding(2)`).
 ///
 /// WGSL twin: `struct WrapParams` in `assets/shaders/console_wrap.wgsl`
-/// (`tests/console.rs` compares the layouts with naga): 288 bytes. Pixels
+/// (`tests/console.rs` compares the layouts with naga): 560 bytes. Pixels
 /// are physical, `y` down.
 #[repr(C)]
 #[derive(Component, ExtractComponent, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
@@ -215,7 +227,7 @@ impl Fold {
 pub struct ConsoleWrap {
     /// Target size.
     pub resolution: Vec2,
-    /// How far folded, 0-1.
+    /// How far folded, 0-1. 0: flat, and only drawn for a death scene.
     pub amount: f32,
     /// Physical pixels per logical pixel.
     pub scale: f32,
@@ -229,6 +241,20 @@ pub struct ConsoleWrap {
     pub shade: [Vec4; FACES],
     /// Per face, the three rows of the matrix from seen to flat.
     pub inverse: [Vec4; 3 * FACES],
+    /// The death scene's: the glass of every screen on the flat console
+    /// (min, max): five pictures, their five asides, the strip of lamps.
+    pub screens: [Vec4; SCREENS],
+    /// How far each of them is on, 0-1, four to a vector.
+    pub power: [Vec4; SCREENS.div_ceil(4)],
+    /// The cabin lamp, the red light, the dark over everything (0-1), and 1
+    /// while a scene plays.
+    pub light: Vec4,
+    /// The water's surface (pixels from the top), seconds into the scene,
+    /// how far apart the pilot sees double (pixels), how far the eyes have
+    /// closed (0-1).
+    pub water: Vec4,
+    /// How far the view is thrown, pixels (two unused).
+    pub shake: Vec4,
 }
 
 impl ConsoleWrap {
@@ -265,7 +291,46 @@ impl ConsoleWrap {
             src: fold.faces.map(|f| v4(f.src)),
             shade: shade.map(|s| Vec4::ONE.lerp(s, amount)),
             inverse,
+            ..Self::default()
         }
+    }
+
+    /// The uniform for a console that lies flat.
+    pub fn flat(console: &ConsoleLayout, scale: f32, palette: &Palette) -> Self {
+        Self {
+            resolution: console.viewport * scale,
+            scale,
+            recess: palette.console_shadow.linear(),
+            ..Self::default()
+        }
+    }
+
+    /// The same with the death scene at `m` on it, `layout` being drawn.
+    pub fn with_scene(mut self, layout: &ConsoleLayout, m: &Moment) -> Self {
+        let v4 = |r: Rect| Vec4::new(r.min.x, r.min.y, r.max.x, r.max.y) * self.scale;
+        let mut on = [1.0; 4 * SCREENS.div_ceil(4)];
+        for (k, slot) in layout.slots.iter().enumerate() {
+            self.screens[k] = v4(slot.screen);
+            self.screens[INSTRUMENTS + k] = v4(readout_glass(slot).unwrap_or_default());
+            on[k] = m.instruments[k];
+            on[INSTRUMENTS + k] = m.instruments[k];
+        }
+        self.screens[2 * INSTRUMENTS] = v4(layout.annunciator);
+        on[2 * INSTRUMENTS] = m.strip;
+        for (v, four) in self.power.iter_mut().zip(on.as_chunks::<4>().0) {
+            *v = Vec4::from_array(*four);
+        }
+        let size = self.resolution;
+        // A dry scene has its water well under the view: no ripple shows.
+        let surface = if m.water > 0.0 {
+            size.y * (1.02 - 1.06 * m.water)
+        } else {
+            2.0 * size.y
+        };
+        self.light = Vec4::new(m.lamp, m.red, m.black, 1.0);
+        self.water = Vec4::new(surface, m.seconds, m.daze * size.x, m.closed);
+        self.shake = (m.shake * size.y).extend(0.0).extend(0.0);
+        self
     }
 }
 
@@ -299,19 +364,29 @@ impl Plugin for WrapPlugin {
     }
 }
 
-/// `PostUpdate`: the pass follows [`ConsoleScreen::wrap`].
+/// `PostUpdate`: the pass follows [`ConsoleScreen::wrap`], and the death
+/// scene (not under a menu, which the pass would darken too).
 fn fold_console(
     mut commands: Commands,
     screen: Option<Res<ConsoleScreen>>,
     tuned: Option<Res<Tuned<Palette>>>,
+    death: Option<Res<DeathSequence>>,
+    scenes: Option<Res<Tuned<DeathSceneTuning>>>,
     mut cameras: Query<(Entity, Option<&mut ConsoleWrap>), With<IsDefaultUiCamera>>,
 ) {
-    let want = screen
-        .filter(|s| s.wrap > 0.0 && s.target.folds())
-        .map(|s| {
-            let palette = palette::in_force(tuned.as_deref());
-            ConsoleWrap::build(&s.target, super::layout::ease(s.wrap), s.scale, &palette)
-        });
+    let want = screen.and_then(|s| {
+        let palette = palette::in_force(tuned.as_deref());
+        let folded = (s.wrap > 0.0 && s.target.folds())
+            .then(|| ConsoleWrap::build(&s.target, super::layout::ease(s.wrap), s.scale, &palette));
+        match moment_of(death.as_deref(), scenes.as_deref()).filter(|_| !s.menu) {
+            Some(m) => Some(
+                folded
+                    .unwrap_or_else(|| ConsoleWrap::flat(&s.layout, s.scale, &palette))
+                    .with_scene(&s.layout, &m),
+            ),
+            None => folded,
+        }
+    });
     for (camera, pass) in &mut cameras {
         match (want, pass) {
             (Some(w), Some(mut p)) => {
@@ -455,9 +530,45 @@ mod tests {
         }
     }
 
+    /// Q351: the scene knows every piece of glass, in the order the shader
+    /// reads their power, and leaves the fold alone.
     #[test]
-    fn the_uniform_is_288_bytes_in_physical_pixels() {
-        assert_eq!(ConsoleWrap::min_size().get(), 288);
+    fn a_death_scene_lies_over_the_fold() {
+        let l = console(1600.0, 900.0);
+        let (pal, scale) = (Palette::default(), 2.0);
+        let folded = ConsoleWrap::build(&l, 1.0, scale, &pal);
+        assert_eq!(folded.light.w, 0.0, "no scene");
+        let script = DeathSceneTuning::default().hull;
+        // The fathometer is out, the BTR on its way, the rest still on.
+        let m = script.at(2.0);
+        let p = folded.with_scene(&l, &m);
+        assert_eq!(
+            (p.src, p.inverse, p.amount),
+            (folded.src, folded.inverse, 1.0)
+        );
+        assert_eq!(p.light.w, 1.0);
+        let on = |k: usize| p.power[k / 4][k % 4];
+        for i in Instrument::ALL {
+            let k = i.index();
+            let r = l.slot(i).screen;
+            assert_eq!(p.screens[k].x, r.min.x * scale);
+            assert_eq!(on(k), m.instruments[k], "{i:?}");
+            assert_eq!(on(INSTRUMENTS + k), on(k), "{i:?}: its readouts too");
+        }
+        assert_eq!(on(Instrument::Fathometer.index()), 0.0);
+        assert!(on(Instrument::Btr.index()) < 1.0);
+        assert_eq!(on(Instrument::Sonar.index()), 1.0);
+        assert_eq!(on(2 * INSTRUMENTS), 1.0, "the strip");
+        // The water is in the lower part of the view, and nowhere when dry.
+        assert!(p.water.x > 900.0 && p.water.x < 1800.0, "{}", p.water.x);
+        let dry = ConsoleWrap::flat(&l, scale, &pal).with_scene(&l, &script.at(0.5));
+        assert_eq!((dry.amount, dry.light.w), (0.0, 1.0));
+        assert!(dry.water.x > 1.5 * dry.resolution.y);
+    }
+
+    #[test]
+    fn the_uniform_is_560_bytes_in_physical_pixels() {
+        assert_eq!(ConsoleWrap::min_size().get(), 560);
         let l = console(1600.0, 900.0);
         let p = ConsoleWrap::build(&l, 1.0, 2.0, &Palette::default());
         assert_eq!(p.resolution, Vec2::new(3200.0, 1800.0));

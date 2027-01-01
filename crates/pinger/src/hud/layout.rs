@@ -366,7 +366,8 @@ pub fn cargo_prompt(
     arm_ask: Option<&str>,
     air_ask: Option<&str>,
 ) -> Option<(HudLine, bool)> {
-    let c = hud.cargo?;
+    // Nobody is left to answer it (Q351).
+    let c = hud.cargo.filter(|_| hud.dive_over.is_none())?;
     let mut line = prompt_line(c);
     if line.value.is_empty() {
         return None;
@@ -787,6 +788,10 @@ mod tests {
     #[test]
     fn the_prompts_that_want_the_arm_name_its_key() {
         let mut hud = busy_state();
+        // Q351: a dead pilot is asked for nothing.
+        assert!(hud.dive_over.is_some());
+        assert_eq!(cargo_prompt(&hud, Some("PRESS E"), None), None);
+        hud.dive_over = None;
         let mut c = HudCargo {
             arm: ArmLamp::Idle,
             docking_pct: None,

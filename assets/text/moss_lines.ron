@@ -39,6 +39,7 @@
 // bottle_left: said only while the spare bottle of air is still to be called (true) or once it is used
 // (false) (Q326). NoBottle: the pilot asks for a second one (Q327). BottleCalled / BottleWaiting / BottleAboard: it is called, its drone is there, its air is
 // aboard. ExitFound: the whole contract is aboard, and with it the way out.
+// HullLost / AirLost: the pilot is dead or dying, after_s later (Q351).
 // NearLayer: within near_layer_m of a layer before the dive's first crossing;
 // ListenerHeard: the Listener's movement heard (Q323).
 (
@@ -170,6 +171,27 @@
             frames: 31,
             priority: 2,
             once_per_dive: true,
+        ),
+        // The pilot dies (Q351): one line, and nothing after it. He trained the
+        // Tern's pilot, and lost her here.
+        (
+            id: "hull_lost",
+            trigger: HullLost,
+            after_s: 1,
+            text: "NO. NOT AGAIN.",
+            ms: 2188,
+            frames: 0,
+            priority: 9,
+        ),
+        // Dulled and fading in the take itself: the pilot is passing out.
+        (
+            id: "air_lost",
+            trigger: AirLost,
+            after_s: 1,
+            text: "STAY WITH ME, PILOT. STAY WITH ME.",
+            ms: 3066,
+            frames: 0,
+            priority: 9,
         ),
         (
             id: "listener_warning",
