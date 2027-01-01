@@ -64,7 +64,9 @@ The game stands still between your calls. 60 ticks make one game second.
   `heard_new_cue`, `warning_raised`, `impact`, `screen_changed`, or one of
   `{"event":"arrived_at_depth","depth_m":D,"tolerance_m":T}`,
   `{"event":"arrived_at_heading","heading_deg":H,"tolerance_deg":T}`, `{"event":"ping_faded"}`.
-- `ping_and_listen {"kind":K,"seconds":S}` pings, then lets S seconds pass.
+- `ping_and_listen {"kind":K,"seconds":S}` pings, then lets S seconds pass. What a ping draws fades within about three
+  seconds, so the answer ends with what was on the display one second after the ping (`THE PING DREW`), and a picture
+  asked for here is from that moment too.
 - `turn_to {"heading_deg":H}` turns the short way to compass heading H and lets go of the lever; the other
   levers stay. Its first line (`TURN`) says whether it got there. A new sound does not stop it.
 
@@ -93,6 +95,7 @@ the hull and the hydrophone through headphones. Every answer shows the same as t
 | `FATHOMETER` | the depth strip: rock straight above and below, how fast you rise or sink, the strip's range, the crush depth, any amber band drawn across it, the tint of the strip at your depth marker (warm, or cold and hatched; the strip changes tint at an amber band), an amber marker on the strip's top or bottom edge with a distance when a band lies beyond the strip, the echoes of your pings from above and below, its warnings, the metres of water above and below your hull, and `ahead`: what your last ping saw along its bearing at your depth (how far the way is open or where rock closes it, the lowest ceiling and highest floor still ahead, and `profile`, the two lines the strip draws: the ceiling and floor depths in each 10 m stretch, up to where rock closes the way, with ranges from the middle of your sub, whose bow is 3 m ahead of it. The way is judged at the depth you pinged from; a tick sees 30 m, a sweep 90 m along its aim; it is as old as the ping and goes after 12 s) |
 | `HEARD` | the hydrophone: each sound with its number (`#id`, kept while it lasts), compass bearing, above / level / below, level in dB, how far it stands above the background (snr), its pitch band, how muffled it sounds, whether its streak on the scope is dashed and in one of the depth strip's two tints instead of green, and how long it has lasted. `own:` your sub's own sounds; `ended:` sounds that stopped recently |
 | `SCOPE` | the round display, centred on you, north up: in each of eight compass sectors, the distance in metres to the nearest bright green and the nearest amber on it (`-`: none) |
+| `THE PING DREW` | the outline your ping drew on the display, read off all the way round: at every tenth degree of the compass, how many metres off the drawn wall is (`-`: nothing drawn there) |
 | `PASSIVE` | the faint line that turns around the display and the faint dots it leaves |
 | `EVENTS` | what happened since your last look |
 | `DEBRIEF` | the debrief's numbers |

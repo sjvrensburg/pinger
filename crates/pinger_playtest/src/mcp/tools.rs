@@ -13,15 +13,15 @@ use std::sync::{Mutex, PoisonError};
 
 use pinger_agent_protocol::client::ProcessClient;
 use pinger_agent_protocol::{
-    Backend, Channel, GameEventKind, ObsConfig, Observation, PROTOCOL_VERSION, PingRec, Request,
-    Response, SalientEvent,
+    Backend, Channel, GameEventKind, MacroAction, MacroStop, ObsConfig, Observation,
+    PROTOCOL_VERSION, PingRec, Request, Response, SalientEvent,
 };
 
 use super::params::{
     ActArgs, EndSessionArgs, HoldArgs, NoteArgs, ObserveArgs, PingAndListenArgs, StartSessionArgs,
     StepArgs, TICKS_PER_S, TURN_TO_S, TurnToArgs, WaitUntilArgs, turn_deg,
 };
-use super::render::{event_text, image_png};
+use super::render::{event_text, image_png, ping_line};
 use super::session::{GAME_LOG, GameLink, Session, SessionTable, SharedSession, lock};
 use crate::SectorKind;
 
@@ -221,6 +221,10 @@ pub fn obs_config(backend: Backend, image: bool) -> ObsConfig {
     }
 }
 
+/// How long after a ping its picture is clearest, game seconds: the front has
+/// reached the walls, and the glow has not faded yet.
+const PING_SHOWS_S: f32 = 1.0;
+
 /// The reset of a new session: always the fair channel.
 pub fn reset_request(cfg: &McpConfig, seed: u64, backend: Backend, image: bool) -> Request {
     let mut tunables = cfg.overrides.clone();
@@ -349,13 +353,25 @@ impl McpServer {
         image: Option<bool>,
         grid: bool,
     ) -> ToolOutput {
+        self.answer_with_picture_of(s, obs, obs, image, grid)
+    }
+
+    /// [`answer`](Self::answer) whose picture is of an earlier observation.
+    fn answer_with_picture_of(
+        &self,
+        s: &mut Session,
+        obs: &Observation,
+        pictured: &Observation,
+        image: Option<bool>,
+        grid: bool,
+    ) -> ToolOutput {
         let mut text = s.render(obs, grid);
         let want = image.unwrap_or(s.image);
         let img = if want && self.cfg.text_only {
             text.push_str("(no image: this server is text only)\n");
             None
         } else if want {
-            let img = image_png(obs, self.cfg.image_scale);
+            let img = image_png(pictured, self.cfg.image_scale);
             if img.is_none() {
                 text.push_str(if s.backend == Backend::Gpu && !s.image {
                     "(no image: on gpu the screen is captured only for sessions started with image: true)\n"
@@ -469,8 +485,36 @@ impl McpServer {
                 (Some(_), Some(h)) => h,
                 (Some(_), None) => return Err("bearing_deg needs a compass: start a dive".into()),
             };
-            let obs = s.observe(&args.request(heading))?;
-            Ok(self.answer(s, &obs, args.image, false))
+            // The glow is gone about three seconds after the ping. Somebody
+            // at the screen watches it come and go, so the answer says what it
+            // showed at its clearest, not only what is left after the wait.
+            let first = args.seconds.min(PING_SHOWS_S);
+            let shown = s.observe(&args.request_for(heading, first))?;
+            let rest = args.seconds - first;
+            let went_on = rest > 0.0
+                && shown
+                    .macro_result
+                    .as_ref()
+                    .is_some_and(|m| m.stop == MacroStop::Elapsed);
+            let mut out = if went_on {
+                let mut obs = s.observe(&Request::Macro {
+                    action: MacroAction::Hold {
+                        pilot: s.levers().clone(),
+                        seconds: rest,
+                    },
+                })?;
+                if let (Some(a), Some(b)) = (&shown.macro_result, &mut obs.macro_result) {
+                    b.ticks += a.ticks;
+                }
+                self.answer_with_picture_of(s, &obs, &shown, args.image, false)
+            } else {
+                self.answer(s, &shown, args.image, false)
+            };
+            if let Some(walls) = shown.scope.as_ref().and_then(ping_line) {
+                out.text.push_str(&walls);
+                out.text.push('\n');
+            }
+            Ok(out)
         })
     }
 

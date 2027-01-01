@@ -8,12 +8,14 @@
 # OUT_DIR is /srv, so no path of this machine is in what the model reads. The provider comes from the
 # environment (ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN, or ANTHROPIC_API_KEY).
 # For a model that takes no images (GLM) add --text-only.
+# PINGER_LLM_TIP=FILE puts one more text between the prompt and the guide: what this pilot is told
+# that a new player is not (say so in the report, docs/playtests/llm-protocol.md).
 # PINGER_LLM_EFFORT (default high) and PINGER_LLM_TIMEOUT (default 60m) limit it.
 #
 # OUT_DIR gets stream.jsonl (every message and tool result), result.json and the session's folder
 # with its .pingrec. Needs: cargo build --release -p pinger -p pinger_playtest
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '2,16p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,18p' "$0"; exit 2; }
 model=$1 out=$2; shift 2
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out/config"
@@ -25,6 +27,10 @@ json.dump({"mcpServers": {"pinger": {"command": "/mnt/target/release/pinger-mcp"
 PY
 cat "$repo/docs/playtests/llm-pilot-prompt.md" > "$out/system-prompt.md"
 printf '\n' >> "$out/system-prompt.md"
+if [ -n "${PINGER_LLM_TIP:-}" ]; then
+  cat "$PINGER_LLM_TIP" >> "$out/system-prompt.md"
+  printf '\n' >> "$out/system-prompt.md"
+fi
 cat "$repo/docs/agent/llm-player-guide.md" >> "$out/system-prompt.md"
 claude=$(readlink -f "$(command -v claude)")
 timeout "${PINGER_LLM_TIMEOUT:-60m}" bwrap --dev-bind / / --ro-bind "$repo" /mnt --bind "$out" /srv \

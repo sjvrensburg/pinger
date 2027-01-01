@@ -957,6 +957,69 @@ pub fn scope_line(frame: &ScopeFrame) -> String {
     s
 }
 
+/// Bearings of [`ping_line`], degrees apart.
+const WALL_STEP_DEG: usize = 10;
+/// Nearer than this, metres, the sub's own glow can outshine a wall behind it:
+/// green there counts only where there is none further out.
+const SUB_GLOW_M: f32 = 6.0;
+/// Nearer than this, metres, is the sub's own mark.
+const SUB_MARK_M: f32 = 3.0;
+/// Dimmest green that reads as a drawn wall while a ping's glow is fresh.
+const WALL_LIT: u8 = 12;
+/// A wall is a line: outwards from the sub the picture brightens by at least
+/// this much where one is drawn. The sub's own glow only fades.
+const WALL_RISE: u8 = 8;
+
+/// The outline a ping drew, as a line: along every tenth degree of the
+/// compass, how far off the brightest green is (the wall, where the ping
+/// reached one), `-` where it drew nothing. Only what is on the picture.
+/// `None` when that is nothing at all.
+pub fn ping_line(frame: &ScopeFrame) -> Option<String> {
+    if !frame.is_consistent() || frame.metres_per_px <= 0.0 {
+        return None;
+    }
+    let half = frame.size as f32 / 2.0;
+    let at = |bearing_deg: f32, px: f32| {
+        let (sin, cos) = (bearing_deg - frame.up_deg).to_radians().sin_cos();
+        let (x, y) = (half + px * sin, half - px * cos);
+        (x >= 0.0 && y >= 0.0)
+            .then(|| frame.green_at(x as u32, y as u32))
+            .flatten()
+            .unwrap_or(0)
+    };
+    let brightest = |bearing_deg: usize, from_m: f32, to_px: f32| {
+        let mut best: Option<(u8, f32)> = None;
+        let mut darkest = u8::MAX;
+        let mut px = from_m / frame.metres_per_px;
+        while px < to_px {
+            let lit = at(bearing_deg as f32, px);
+            darkest = darkest.min(lit);
+            if lit >= WALL_LIT.max(darkest.saturating_add(WALL_RISE))
+                && best.is_none_or(|(b, _)| lit > b)
+            {
+                best = Some((lit, px));
+            }
+            px += 0.5;
+        }
+        best.map(|(_, px)| px * frame.metres_per_px)
+    };
+    let wall = |b: usize| {
+        brightest(b, SUB_GLOW_M, half)
+            .or_else(|| brightest(b, SUB_MARK_M, SUB_GLOW_M / frame.metres_per_px))
+    };
+    let walls: Vec<Option<f32>> = (0..360).step_by(WALL_STEP_DEG).map(wall).collect();
+    walls.iter().any(Option::is_some).then(|| {
+        let mut s = String::from("THE PING DREW walls, bearing:m");
+        for (i, w) in walls.iter().enumerate() {
+            let _ = match w {
+                Some(m) => write!(s, " {:03}:{m:.0}", i * WALL_STEP_DEG),
+                None => write!(s, " {:03}:-", i * WALL_STEP_DEG),
+            };
+        }
+        s
+    })
+}
+
 /// The scope as a character grid ([`GRID_CELLS`] across, each cell the
 /// brightest of its pixels): `#` bright green, `.` dim green, `a` amber,
 /// `C` a creature's outline (only while one glows), `@` the sub, blank dark.

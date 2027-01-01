@@ -10,6 +10,8 @@ the cockpit does not tell a pilot, before human testers spend an evening on it. 
 - It is told [`llm-pilot-prompt.md`](llm-pilot-prompt.md) and the player guide
   ([`../agent/llm-player-guide.md`](../agent/llm-player-guide.md)), word for word the same in every run. Do not explain
   the game in the prompt. If the pilot lacks something, that is a finding.
+- To test whether a pilot can *use* something it knows about, `PINGER_LLM_TIP=FILE` adds a text to the prompt (round
+  four told pilots what clefts are for). Such a round says nothing about what the game explains by itself.
 - A pilot that has read the documentation, the sector's map or an earlier dive is a different test. Say so in the report.
 
 ## A round

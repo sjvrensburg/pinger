@@ -412,13 +412,18 @@ impl PingAndListenArgs {
     /// The protocol request; `heading_deg` is what the compass shows now,
     /// to aim at a `bearing_deg`.
     pub fn request(&self, heading_deg: f32) -> Request {
+        self.request_for(heading_deg, self.seconds)
+    }
+
+    /// [`request`](Self::request), listening for `seconds` instead.
+    pub fn request_for(&self, heading_deg: f32, seconds: f32) -> Request {
         Request::Macro {
             action: MacroAction::PingAndListen {
                 ping: self.kind,
                 aim_deg: self
                     .aim_deg
                     .or(self.bearing_deg.map(|b| turn_deg(heading_deg, b))),
-                seconds: self.seconds,
+                seconds,
             },
         }
     }

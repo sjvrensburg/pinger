@@ -648,6 +648,81 @@ fn frame(size: u32) -> ScopeFrame {
     }
 }
 
+/// A room 20 m in radius with a crack 8 m wide that runs on to 40 m in the
+/// east: the two bearings in it stand out.
+#[test]
+fn the_ping_line_shows_an_opening_in_the_wall() {
+    let size = 128u32;
+    let mut f = frame(size);
+    f.metres_per_px = 1.0;
+    assert_eq!(ping_line(&f), None, "dark");
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (x as f32 + 0.5 - 64.0, y as f32 + 0.5 - 64.0);
+            let r = dx.hypot(dy);
+            let crack = dx > 0.0 && dy.abs() < 4.0;
+            let wall = if crack {
+                (39.5..41.0).contains(&dx)
+            } else {
+                (19.3..20.7).contains(&r)
+            };
+            f.green[(y * size + x) as usize] = if wall { 80 } else { 6 };
+        }
+    }
+    let s = ping_line(&f).expect("drawn");
+    assert!(s.starts_with("THE PING DREW walls, bearing:m 000:"), "{s}");
+    let at = |b: &str| -> f32 {
+        let i = s.find(&format!(" {b}:")).expect("bearing") + 5;
+        s[i..]
+            .split(' ')
+            .next()
+            .and_then(|m| m.parse().ok())
+            .expect("metres")
+    };
+    assert!(at("090") > 38.0, "{s}");
+    for b in ["060", "120", "180", "270"] {
+        assert!((18.0..22.0).contains(&at(b)), "{b}: {s}");
+    }
+    // The sub's own glow, 4 m off in the north, does not hide the wall.
+    f.green[(60 * size + 64) as usize] = 200;
+    assert!((18.0..22.0).contains(&at("000")), "{s}");
+    assert_eq!(ping_line(&f).as_ref(), Some(&s));
+    // Heading up at 090, the same picture's crack is in the south.
+    f.up_deg = 90.0;
+    let turned = ping_line(&f).expect("drawn");
+    assert!(
+        turned.contains(" 180:4") || turned.contains(" 180:39"),
+        "{turned}"
+    );
+    f.green.pop();
+    assert_eq!(ping_line(&f), None, "unreadable");
+}
+
+/// The glow round the sub fades outwards. Where the ping reached no wall, its
+/// edge is not one: an opening must not read as rock beside the hull.
+#[test]
+fn the_ping_line_does_not_take_the_subs_glow_for_a_wall() {
+    let size = 128u32;
+    let mut f = frame(size);
+    f.metres_per_px = 1.0;
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (x as f32 + 0.5 - 64.0, y as f32 + 0.5 - 64.0);
+            let r = dx.hypot(dy);
+            // A wall all round but for the west, which is open water.
+            let wall = (29.3..30.7).contains(&r) && (dx > 0.0 || dy.abs() > 12.0);
+            f.green[(y * size + x) as usize] = if wall {
+                60
+            } else {
+                (90.0 - 5.0 * r).max(0.0) as u8
+            };
+        }
+    }
+    let s = ping_line(&f).expect("drawn");
+    assert!(s.contains(" 270:- "), "{s}");
+    assert!(s.contains(" 090:30 ") || s.contains(" 090:29 "), "{s}");
+}
+
 #[test]
 fn scope_summary_and_grid() {
     let mut f = frame(16);
