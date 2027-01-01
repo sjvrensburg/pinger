@@ -5,6 +5,10 @@ ping that lets them see tells something else exactly where they are.*
 
 ![The cockpit console during a dive: sonar, fathometer, bearing display, comms and life support](docs/images/dive.png)
 
+| ![The sea breaks into the cockpit: a jet of white water across the instruments](docs/images/breach.jpg) | ![The flooded cockpit: every screen dark but the sonar](docs/images/flooded.jpg) |
+|---|---|
+| *Something heard you.* | *The sonar goes last.* |
+
 A 2.5D top-down sonar horror game about stealth and exploration, in Rust with Bevy 0.20. There is no window
 to look through: you fly by the sonar, by what you hear, and by what the ship above tells you.
 
