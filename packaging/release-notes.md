@@ -1,10 +1,16 @@
 A sonar horror game. A lone salvage pilot dives into a lightless trench; every ping that lets them see tells
 something else where they are. Three dives, one sub, one spare bottle of air. Wear headphones.
 
-**New in 1.1.0**
-- Music on the title and in the briefing, with its own volume in the settings. The dives stay without.
-- Fixed: a creature's sound now moves around you and grows louder or fainter while it lasts. It used to keep the
-  direction and loudness it began with.
+**New in 1.2.0**
+- Losing the sub is no longer a cut to a status screen. The cockpit dies around you, in a different way for each cause:
+  the sea breaking in, the air running out, the battery going dead.
+- The cabin turns red while the air is critical, and turns back when it is better.
+- The sounds of the cabin and Moss's voice fade when a dive ends or a line is cut short. They used to stop dead.
+- Fixed: a creature that keeps calling is now heard every time. It used to call once and go on in silence.
+- The Listener's knock now warns of a bite within 40 seconds of the last knock. A bite could come more than two minutes
+  after its warning.
+- Fixed: a recorded dive could, now and then, play back differently from how it was flown. Recordings made with 1.1.0 may
+  not play back in this version.
 
 **Windows 10 or 11** (64-bit): download `pinger-windows-x86_64.zip`, unpack all of it, run `pinger.exe`. Windows may
 warn about an unknown publisher, because the program is not signed: choose *More info*, then *Run anyway*.
