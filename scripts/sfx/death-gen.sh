@@ -18,6 +18,15 @@ GASP="A man suffocating, desperately gasping for air, loud frantic ragged inhale
 CHOKE="A man choking and fighting for breath, strained throat, sharp desperate gasps, whimpering between them, close microphone"
 LASTS="A dying man's last breaths, weak rattling gasps far apart, a final long exhale, close microphone"
 BURST="A submarine hull bursting open, explosive jet of high-pressure water blasting into the cabin, violent roaring torrent, crashing white water"
+# The lead on the second takes: overacted. So no voice in them, and nobody performing.
+HUNGER="Close microphone recording of a person running out of air, quick shallow breaths through an open mouth, tight throat, breath only, no voice, no moaning, realistic, dry small room"
+STRAIN="Field recording, slow strained inhale through a nearly closed airway, thin whistling wheeze, a short exhale, again and again, breath only, no voice, realistic"
+FADING="Close microphone, a person losing consciousness, weak shallow breaths getting further apart, soft air sounds only, no voice, realistic, quiet"
+for s in 1 2 3; do
+  take hunger 10 $s "$HUNGER"
+  take strain 10 $s "$STRAIN"
+  take fading 10 $s "$FADING"
+done
 for s in 1 2 3; do
   take gasp 8 $s "$GASP"
   take choke 8 $s "$CHOKE"

@@ -49,6 +49,7 @@ pub mod buses;
 pub mod comms;
 pub mod cue_voice;
 pub mod death;
+pub mod fade;
 pub mod foley;
 pub mod hydrophone;
 pub mod music;
@@ -147,6 +148,7 @@ impl Plugin for PingerAudioPlugin {
             .register_node::<SvfNode>()
             .add_systems(FixedPostUpdate, thermocline::sweep_hydrophone)
             .add_systems(FixedPostUpdate, comms::voice_moss)
+            .add_systems(FixedPostUpdate, fade::fade_voices)
             .add_systems(FixedPostUpdate, death::play_scene)
             .add_systems(Update, death::hush_outside.after(buses::apply_volumes))
             .add_systems(Update, comms::play_recorder)

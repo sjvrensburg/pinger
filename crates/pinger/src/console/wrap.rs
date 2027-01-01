@@ -222,7 +222,7 @@ impl Fold {
 /// console is folded, and the pass's uniform (`@group(0) @binding(2)`).
 ///
 /// WGSL twin: `struct WrapParams` in `assets/shaders/console_wrap.wgsl`
-/// (`tests/console.rs` compares the layouts with naga): 576 bytes. Pixels
+/// (`tests/console.rs` compares the layouts with naga): 560 bytes. Pixels
 /// are physical, `y` down.
 #[repr(C)]
 #[derive(Component, ExtractComponent, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
@@ -252,15 +252,12 @@ pub struct ConsoleWrap {
     /// The cabin lamp, the red light, the dark over everything (0-1), and 1
     /// while a scene plays.
     pub light: Vec4,
-    /// The water's surface (pixels from the top), seconds into the scene,
+    /// How far the view is that of clear water (0-1), seconds into the scene,
     /// how far apart the pilot sees double (pixels), how far the eyes have
     /// closed (0-1).
     pub water: Vec4,
     /// How far the view is thrown, pixels (two unused).
     pub shake: Vec4,
-    /// How far each jet of water has come in (right, left, above), and how
-    /// white the water is, 0-1.
-    pub breach: Vec4,
 }
 
 impl ConsoleWrap {
@@ -327,16 +324,9 @@ impl ConsoleWrap {
             *v = Vec4::from_array(*four);
         }
         let size = self.resolution;
-        // A dry scene has its water well under the view: no ripple shows.
-        let surface = if m.water > 0.0 {
-            size.y * (1.02 - 1.06 * m.water)
-        } else {
-            2.0 * size.y
-        };
         self.light = Vec4::new(m.lamp, m.red, m.black, 1.0);
-        self.water = Vec4::new(surface, m.seconds, m.daze * size.x, m.closed);
+        self.water = Vec4::new(m.water, m.seconds, m.daze * size.x, m.closed);
         self.shake = (m.shake * size.y).extend(0.0).extend(0.0);
-        self.breach = Vec4::new(m.jets[0], m.jets[1], m.jets[2], m.foam);
         self
     }
 }
@@ -351,9 +341,16 @@ impl FullscreenMaterial for ConsoleWrap {
     }
 
     fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system.after(ui_pass).before(upscaling)
+        system
+            .after(ui_pass)
+            .before(upscaling)
+            .in_set(WrapPassSystems)
     }
 }
+
+/// The folding pass, in the camera's schedule: the flood comes after it.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WrapPassSystems;
 
 /// Adds the pass where the console is built.
 pub(super) struct WrapPlugin;
@@ -592,17 +589,18 @@ mod tests {
         assert!(on(Instrument::Btr.index()) < 1.0);
         assert_eq!(on(Instrument::Sonar.index()), 1.0);
         assert_eq!(on(2 * INSTRUMENTS), 1.0, "the strip");
-        // The water is in the lower part of the view, and nowhere when dry.
-        assert!(p.water.x > 300.0 && p.water.x < 1800.0, "{}", p.water.x);
-        assert_eq!(p.breach, Vec4::new(1.0, 1.0, m.jets[2], 1.0));
-        let dry = ConsoleWrap::flat(&l, scale, &pal).with_scene(&l, &script.at(0.2));
-        assert_eq!((dry.amount, dry.light.w), (0.0, 1.0));
-        assert!(dry.water.x > 1.5 * dry.resolution.y);
+        // The torrent is the film's (`super::flood`); the water after it is here.
+        assert_eq!(p.water.x, 0.0);
+        let after = ConsoleWrap::flat(&l, scale, &pal).with_scene(&l, &script.at(6.0));
+        assert_eq!(
+            (after.amount, after.light.w, after.water.x),
+            (0.0, 1.0, 1.0)
+        );
     }
 
     #[test]
-    fn the_uniform_is_576_bytes_in_physical_pixels() {
-        assert_eq!(ConsoleWrap::min_size().get(), 576);
+    fn the_uniform_is_560_bytes_in_physical_pixels() {
+        assert_eq!(ConsoleWrap::min_size().get(), 560);
         let l = console(1600.0, 900.0);
         let p = ConsoleWrap::build(&l, 1.0, 2.0, &Palette::default());
         assert_eq!(p.resolution, Vec2::new(3200.0, 1800.0));

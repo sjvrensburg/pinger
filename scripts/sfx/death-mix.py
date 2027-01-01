@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 import pyloudnorm as pyln
+from scipy import signal
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import butter, sosfilt, sosfiltfilt
 
 SR, LENGTH = 48000, 10.0
@@ -93,8 +95,7 @@ def times(script):
     body = body[: body.index("\n    ),")]
     out = {k: float(v) for k, v in re.findall(r"(\w+)_out_s: Some\(([\d.]+)\)", body)}
     blows = [float(v) for v in re.search(r"blows_s: \[(.*?)\]", body)[1].split(",") if v.strip()]
-    jets = re.search(r"jets_s: \[(.*?)\]", body)[1]
-    return out, blows, [float(v) for v in jets.split(",") if v.strip()]
+    return out, blows
 
 
 TUBE = level(part(raw("tube-1"), 0, 1.5), -24)
@@ -119,17 +120,21 @@ def room(x, start, end, share=0.85):
     return x - share * np.interp(t, [start - 0.15, start, end, end + 0.25], [0, 1, 1, 0]) * band
 
 
-def sea(m, out, holes):
+# When each hole opens in the flood's film (scripts/flood/sim.py).
+HOLES = (0.07, 0.95, 1.7)
+
+
+def sea(m, out):
     """The sea bursts in through every hole; over the pilot's head from about 2.5 s."""
     water = Mix()
-    for k, at in enumerate(holes):
+    for k, at in enumerate(HOLES):
         x = part(onset(BURST[k % 3]), 0, 4.0, 0.01)
         water.add(x * env(len(x), [(0, 3), (0.5, 0), (2.2, -2), (3.2, -16), (4, -40)]), at, (1, -2, -2)[k])
     flood = part(FLOOD, 1.5, 4.0, 0.3)
     water.add(flood * env(len(flood), [(0, -14), (1.0, 0), (2.2, 1), (3.0, -14), (4, -40)]), 0.3)
     m.add(room(water.x, 1.0, 3.2))
-    breath = level(part(onset(raw("gasp-3")), 0, 2.0, 0.05), -19)
-    m.add(breath * env(len(breath), [(0, 0), (1.6, 0), (2.0, -20)]), 0.55)
+    breath = part(own("breath_laboured"), 0, 1.9, 0.1)
+    m.add(breath * env(len(breath), [(0, -2), (1.5, 2), (1.9, -20)]), 0.5)
     # Under it the roar goes dull, then far away.
     m.add(DULL * env(len(DULL), [(0, -60), (1.4, -30), (2.4, 0), (3.6, -3), (5.2, -16), (7, -34), (8, -50)]), 0.4)
     m.add(part(UNDER, 0, 5.6, 0.5), 2.7, 0)
@@ -141,18 +146,18 @@ WET_END = [(0, 0), (7.4, 0), (8.2, -50), (8.3, -120), (10, -120)]
 
 
 def hull():
-    out, blows, holes = times("hull")
+    out, blows = times("hull")
     m = Mix()
     m.add(own("impact_thud"), blows[0], 0)
     m.add(part(BUCKLE[1], 0, 2.2, 0.02) * env(int(2.2 * SR), [(0, 3), (0.9, -3), (1.2, -12), (2.2, -24)]), blows[0])
     m.add(part(BUCKLE[0], 0, 4.5, 0.05), blows[1], 0)
     m.add(own("hull_creak"), 5.3, -12)
-    sea(m, out, holes)
+    sea(m, out)
     m.write("hull", WET_END)
 
 
 def listener():
-    out, blows, holes = times("listener")
+    out, blows = times("listener")
     m = Mix()
     for i, at in enumerate(blows):
         bite = BITE[(i + 1) % 2]
@@ -160,7 +165,7 @@ def listener():
         m.add(own("impact_thud"), at, -4)
     m.add(own("listener_kill"), 0.15, -5)
     m.add(part(BUCKLE[0], 0, 4.0, 0.1), blows[-1] + 0.5, -2)
-    sea(m, out, holes)
+    sea(m, out)
     m.write("listener", WET_END)
 
 
@@ -176,30 +181,50 @@ def heart(beats):
     return x
 
 
+# The foley's level of the laboured loop (assets/audio/foley.ron `laboured_db`).
+LABOURED_DB = -4
+
+
+def same_throat(x, like, amount=0.8):
+    """`x` with the long-term colour of `like`, so that two takes are one person in one place."""
+    def colour(a):
+        power = np.mean(np.abs(signal.stft(a, SR, nperseg=2048)[2]) ** 2, axis=1)
+        return np.exp(gaussian_filter1d(np.log(power + 1e-12), 12))
+    gain = np.clip((colour(like) / colour(x)) ** (amount / 2), 0.1, 10)
+    spectrum = signal.stft(x, SR, nperseg=2048)[2] * gain[:, None]
+    return signal.istft(spectrum, SR, nperseg=2048)[1][: len(x)]
+
+
 def air():
     m = Mix()
-    # Fighting for air, then choking on it, then the last of it.
-    gasp = level(raw("gasp-3"), -13)
-    # Without the pauses in the middle of it: there is no rest.
-    m.add(part(gasp, 0, 3.4, 0.05) * env(int(3.4 * SR), [(0, -2), (0.9, 0), (1.1, -3), (3.4, -3)]), 0.05)
-    m.add(part(gasp, 5.35, 2.0, 0.05) * env(int(2.0 * SR), [(0, -2), (0.7, 1), (2.0, 1)]), 3.4)
-    choke = level(raw("choke-1"), -15)
-    m.add(part(choke, 4.35, 1.55, 0.05), 5.35, 0)
-    last = low(level(raw("lasts-2"), -19), 3200)
-    m.add(part(last, 3.4, 1.8, 0.1) * env(int(1.8 * SR), [(0, -2), (0.9, -6), (1.8, -18)]), 6.9)
-    # The heart races, then it cannot keep up.
-    at, gap, beats = 0.15, 0.43, []
+    # The breath that has been in the cabin for minutes goes on, and gets worse: the
+    # scene takes it over at its own level while the foley's fades (`cabin_s`).
+    own_breath = own("breath_laboured")
+    going = part(own_breath, 0.0, 3.7, 0.5)
+    m.add(going * env(len(going), [(0, 0), (1.5, 1), (3.0, 3), (3.7, 1)]), 0, LABOURED_DB)
+    # The throat closes: long thin pulls for air that hardly comes. No voice in any of it.
+    loud = pyln.Meter(SR).integrated_loudness(own_breath) + LABOURED_DB
+    pull = level(same_throat(raw("strain-1"), own_breath), loud + 5)
+    for start, length, at, db in ((0.0, 1.3, 1.9, -9), (2.0, 1.4, 3.1, -4), (4.2, 1.6, 4.6, -1)):
+        m.add(part(pull, start, length, 0.4), at, db)
+    # And the last of it.
+    last = level(same_throat(raw("fading-3"), own_breath), loud - 2)
+    for start, length, at, db in ((2.25, 1.2, 6.25, 0), (6.0, 1.1, 7.45, -4)):
+        m.add(part(last, start, length, 0.15), at, db)
+    # The heart races, then it cannot keep up. It comes up from nothing.
+    at, gap, beats = 0.3, 0.5, []
     while at < 8.3:
-        beats.append((at, -6 - 0.25 * at if at < 4.5 else -7 - 2.2 * (at - 4.5), 0.42 * min(gap, 0.6)))
-        at, gap = at + gap, gap * (0.985 if at < 3.5 else 1.15)
+        rise = min(0.0, -16 + 8 * at)
+        beats.append((at, rise - 9 if at < 5 else -9 - 2.4 * (at - 5), 0.42 * min(gap, 0.6)))
+        at, gap = at + gap, gap * (0.98 if at < 4 else 1.15)
     m.add(heart(beats))
     t = np.arange(int(LENGTH * SR)) / SR
-    m.add(np.sin(2 * np.pi * 5600 * t) * env(len(t), [(0, -80), (1.5, -52), (5.5, -40), (7.0, -52), (7.6, -120)]))
-    m.write("air", [(0, 0), (8.4, 0), (8.8, -60), (8.9, -120), (10, -120)])
+    m.add(np.sin(2 * np.pi * 5600 * t) * env(len(t), [(0, -80), (1.5, -56), (5.5, -42), (7.0, -52), (7.6, -120)]))
+    m.write("air", [(0, 0), (8.5, 0), (8.8, -60), (8.9, -120), (10, -120)])
 
 
 def power():
-    out, _, _ = times("power")
+    out, _ = times("power")
     m = Mix()
     down = level(raw("down-1"), -20)
     m.add(down * env(len(down), [(0, 0), (4.5, -2), (5.5, -20), (7, -60)]), 0.0)

@@ -10,9 +10,10 @@
 // *_out_s: when a screen goes out (None: it stays on); tube_s: how long it takes.
 //   The sonar always goes last. No light may flicker (photosensitivity, review B6).
 // carrier_lost_s: Moss's picture breaks up. lamp_s, lamp_left: the cabin lamp goes down.
-// red_s, red: the red light comes up. water_s: the sea climbs over the view.
-// jets_s: the sea breaks in from the right, the left, above. foam_s: the white water clears
-//   after it has filled the view. rumble: how far the torrent shakes the view.
+// red_s, red: the red light comes up.
+// flood_s: the sea breaks in, at 0, 0.95 and 1.7 s of its film (assets/art/flood/flood.bin, 5 s);
+//   flood_mirrored: from the other side. flood_clear_s: the white water gives way to clear dark
+//   water. rumble, rumble_s: how far the torrent shakes the view, and when that dies down.
 // blows_s, shake: blows that throw the view (share of its height).
 // daze: how far apart the pilot sees double (share of the width). close_s: the eyes close.
 // outside_s: the hydrophone goes silent; cabin_s: the pilot's breath and the creaks do.
@@ -33,11 +34,12 @@
         lamp_left: 0.1,
         red_s: (0.1, 0.8),
         red: 1.0,
-        water_s: Some((0.3, 2.7)),
-        jets_s: [0.1, 1.0, 1.6],
-        foam_s: (2.8, 5.4),
+        flood_s: Some(0.0),
+        flood_mirrored: false,
+        flood_clear_s: (3.9, 5.0),
         rumble: 0.003,
-        blows_s: [0.0, 1.0],
+        rumble_s: (2.3, 3.3),
+        blows_s: [0.0, 0.95],
         shake: 0.014,
         daze: 0.0,
         close_s: None,
@@ -60,11 +62,12 @@
         lamp_left: 0.1,
         red_s: (0.1, 0.8),
         red: 1.0,
-        water_s: Some((0.3, 2.7)),
-        jets_s: [0.1, 0.95, 1.75],
-        foam_s: (2.8, 5.4),
+        flood_s: Some(0.0),
+        flood_mirrored: true,
+        flood_clear_s: (3.9, 5.0),
         rumble: 0.003,
-        blows_s: [0.0, 0.9, 1.7],
+        rumble_s: (2.3, 3.3),
+        blows_s: [0.0, 0.95, 1.7],
         shake: 0.02,
         daze: 0.0,
         close_s: None,
@@ -87,16 +90,17 @@
         lamp_left: 0.25,
         red_s: (0.0, 0.0),
         red: 1.0,
-        water_s: None,
-        jets_s: [],
-        foam_s: (0.0, 0.0),
+        flood_s: None,
+        flood_mirrored: false,
+        flood_clear_s: (0.0, 0.0),
         rumble: 0.0,
+        rumble_s: (0.0, 0.0),
         blows_s: [],
         shake: 0.0,
         daze: 0.011,
         close_s: Some((0.3, 7.0)),
         outside_s: (0.0, 4.0),
-        cabin_s: (0.0, 1.5),
+        cabin_s: (0.0, 0.6),
         black_s: (5.8, 7.2),
     ),
     // The battery: everything goes out, and the pilot breathes in the dark.
@@ -114,10 +118,11 @@
         lamp_left: 0.0,
         red_s: (0.0, 0.0),
         red: 0.0,
-        water_s: None,
-        jets_s: [],
-        foam_s: (0.0, 0.0),
+        flood_s: None,
+        flood_mirrored: false,
+        flood_clear_s: (0.0, 0.0),
         rumble: 0.0,
+        rumble_s: (0.0, 0.0),
         blows_s: [],
         shake: 0.0,
         daze: 0.0,

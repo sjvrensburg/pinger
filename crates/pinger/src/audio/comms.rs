@@ -1,6 +1,6 @@
 //! Moss's voice on the cabin speaker (2026-12-18): the baked take of each
 //! voiced line (`assets/audio/comms/<line id>.wav`), played on the hull bus
-//! while [`MossComms`] says the line, and stopped when the link cuts it.
+//! while [`MossComms`] says the line, and faded out when the link cuts it.
 //!
 //! Presentation only, like the rest of the audio: it renders what the
 //! perception says ([`MossComms::speaking`]). A missing take is silent; the
@@ -16,6 +16,7 @@ use bevy_seedling::prelude::{AudioSample, SamplePlayer, sample_effects};
 
 use super::bank::MonoSample;
 use super::buses::{sample_volume, spawn_on_bus};
+use super::fade::{CUT_S, DIVE_END_S, fade_out};
 use super::synth::BusKind;
 use super::wav::load_mono;
 use crate::flow::GameText;
@@ -143,6 +144,7 @@ pub(crate) fn voice_moss(
     moss: Option<Res<MossComms>>,
     bank: Option<Res<CommsVoiceBank>>,
     text: Option<Res<GameText>>,
+    ended: Option<Res<crate::vessel::DiveEnded>>,
     mut playing: Local<Option<Playing>>,
     mut commands: Commands,
 ) {
@@ -158,11 +160,11 @@ pub(crate) fn voice_moss(
     if same {
         return;
     }
-    // A cut, an end or a new line: the old take stops.
-    if let Some(p) = playing.take()
-        && let Ok(mut e) = commands.get_entity(p.entity)
-    {
-        e.despawn();
+    // A cut, an end or a new line: the old take stops, in a moment and not
+    // with a click; with the dive, as its other sounds do (Q351).
+    if let Some(p) = playing.take() {
+        let seconds = if ended.is_some() { DIVE_END_S } else { CUT_S };
+        fade_out::<()>(&mut commands, p.entity, seconds);
     }
     let Some((start_tick, id)) = now else {
         return;

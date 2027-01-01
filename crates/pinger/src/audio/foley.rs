@@ -83,6 +83,7 @@ use serde::{Deserialize, Serialize};
 
 use super::bank::SoundBank;
 use super::buses::{effect_mut, sample_volume, spawn_on_bus};
+use super::fade::{DIVE_END_S, fade_out};
 use super::synth::{BusKind, Sound};
 use crate::perception::{HeardCue, HearingState, HudState};
 use crate::runtime::RunSeed;
@@ -950,7 +951,8 @@ fn run_foley(
     ),
     squeeze_tuning: Option<Res<crate::tuning::Tuned<crate::squeeze::SqueezeTuning>>>,
     resource_tuning: Option<Res<crate::tuning::Tuned<pinger_vessel::ResourceTuning>>>,
-    (death, scenes): (
+    (ended, death, scenes): (
+        Option<Res<crate::vessel::DiveEnded>>,
         Option<Res<crate::flow::DeathSequence>>,
         Option<Res<crate::tuning::Tuned<crate::death_scene::DeathSceneTuning>>>,
     ),
@@ -1036,7 +1038,12 @@ fn run_foley(
         }
         let key = (voice.sound, voice.cue_id);
         if !plan.loops.contains(&key) {
-            commands.entity(entity).despawn();
+            if ended.is_some() {
+                // The boat stops with the dive: not with a click (Q351).
+                fade_out::<FoleyVoice>(&mut commands, entity, DIVE_END_S);
+            } else {
+                commands.entity(entity).despawn();
+            }
             continue;
         }
         playing.push(key);

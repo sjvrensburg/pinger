@@ -36,6 +36,7 @@ pub mod axes;
 pub mod backdrop;
 pub mod clips;
 pub mod draw;
+pub mod flood;
 pub mod layout;
 mod phone;
 pub mod readouts;
@@ -214,6 +215,7 @@ impl Plugin for ConsolePlugin {
             Material2dPlugin::<ConsoleMaterial>::default(),
             UiMaterialPlugin::<SlowScanMaterial>::default(),
             wrap::WrapPlugin,
+            flood::FloodPlugin,
         ))
         .init_resource::<Draws>()
         .configure_sets(

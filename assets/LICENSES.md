@@ -165,6 +165,7 @@ starts 2 ms before its onset with a 1 ms fade-in; "onset trim" gives where that 
 | Files | Source and ownership | Recipe and processing |
 |---|---|---|
 | `assets/audio/death/hull.wav`, `listener.wav`, `air.wav`, `power.wav` | CC0 1.0; generated with MOSS-SoundEffect-v2.0 (Apache-2.0, local), mixed with the project's own creak, hiss, thud, kill and breath takes above; the heartbeat is synthesised | prompts and seeds in `scripts/sfx/death-gen.sh`, the mix in `scripts/sfx/death-mix.py`; 10 s, mono, 48 kHz PCM16 |
+| `assets/art/flood/flood.bin` | CC0 1.0; own work, water simulated and rendered with Blender 5.2 (GPL tool, its output is free) | `scripts/flood/README.md`; 150 frames at 30 fps, 768 × 1080 JPEG pages |
 | `assets/audio/comms/hull_lost.wav`, `air_lost.wav` | CC0 1.0; local Qwen3-TTS-12Hz-1.7B-Base (Apache-2.0), the same synthetic Moss references described above | `scripts/moss/render-q351.py`; trimmed, -20 LUFS, mono 24 kHz PCM16; `air_lost` is dulled and fades; no clips |
 
 ## Generated music (ACE Music V1 Flash, 2026-12-24)

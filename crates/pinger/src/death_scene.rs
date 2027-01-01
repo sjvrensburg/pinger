@@ -7,8 +7,8 @@
 //!
 //! | Cause | Script | What happens |
 //! |---|---|---|
-//! | the hull | `hull` | a blow; the sea bursts in through the hull and fills the cabin with white water in seconds; the screens go out one by one under red light, the sonar last, alone in the dark water |
-//! | the Listener | `listener` | the same, bitten three times, a new hole with every bite |
+//! | the hull | `hull` | a blow; the sea bursts in and fills the cabin with white water in seconds (a film, `console::flood`); the screens go out one by one under red light, the sonar last, alone in the dark water |
+//! | the Listener | `listener` | the same, bitten three times, a new hole with every bite, from the other side |
 //! | O2, CO2 | `air` | nothing breaks: the pilot fights for breath under the red light, the eyes close |
 //! | the battery | `power` | the screens and the lamp go out; the pilot breathes in the dark |
 //!
@@ -24,6 +24,7 @@
 //! # Who plays it
 //! * `console::wrap`: everything seen, in the last pass over the picture
 //!   (`assets/shaders/console_wrap.wgsl`).
+//! * `console::flood`: the torrent, a film of simulated water over that.
 //! * `console`: Moss's picture when the carrier is lost ([`Moment::carrier`]).
 //! * `audio::death`: the scene's own take, and the fading of the rest.
 //! * [`debrief_from_black`]: the debrief's fade.
@@ -46,10 +47,6 @@ use crate::tuning::Tuned;
 pub const SCENE_S: f32 = 10.0;
 /// Instruments of the console, in `console::Instrument::ALL`'s order.
 pub const INSTRUMENTS: usize = 5;
-/// Places where the sea can break in.
-pub const JETS: usize = 3;
-/// How long a jet takes to cross the cabin, seconds.
-const JET_S: f32 = 0.35;
 /// Above every dive screen (90), below the loading card (100).
 const FADE_Z: i32 = 95;
 
@@ -84,15 +81,16 @@ pub struct Script {
     pub red_s: (f32, f32),
     /// ... to this strength (0: there is none).
     pub red: f32,
-    /// The water climbing from the bottom of the view to its top.
-    pub water_s: Option<(f32, f32)>,
-    /// When the sea breaks through the hull: to the right, to the left, from
-    /// above (at most [`JETS`]).
-    pub jets_s: Vec<f32>,
-    /// The white water clearing, once it has filled the view.
-    pub foam_s: (f32, f32),
-    /// How far the torrent shakes the view, share of its height.
+    /// When the sea breaks in: the start of the flood's film (`None`: dry).
+    pub flood_s: Option<f32>,
+    /// The film mirrored: the first hole on the left.
+    pub flood_mirrored: bool,
+    /// The white water giving way to clear dark water.
+    pub flood_clear_s: (f32, f32),
+    /// How far the torrent shakes the view, share of its height ...
     pub rumble: f32,
+    /// ... and that dying down.
+    pub rumble_s: (f32, f32),
     /// The blows that shake the view.
     pub blows_s: Vec<f32>,
     /// How far a blow moves the view, share of its height.
@@ -127,10 +125,11 @@ impl Default for Script {
             lamp_left: 1.0,
             red_s: (0.0, 0.0),
             red: 0.0,
-            water_s: None,
-            jets_s: Vec::new(),
-            foam_s: (0.0, 0.0),
+            flood_s: None,
+            flood_mirrored: false,
+            flood_clear_s: (0.0, 0.0),
             rumble: 0.0,
+            rumble_s: (0.0, 0.0),
             blows_s: Vec::new(),
             shake: 0.0,
             daze: 0.0,
@@ -211,11 +210,11 @@ impl Default for DeathSceneTuning {
             lamp_left: 0.1,
             red_s: (0.1, 0.8),
             red: 1.0,
-            water_s: Some((0.3, 2.7)),
-            jets_s: vec![0.1, 1.0, 1.6],
-            foam_s: (2.8, 5.4),
+            flood_s: Some(0.0),
+            flood_clear_s: (3.9, 5.0),
             rumble: 0.003,
-            blows_s: vec![0.0, 1.0],
+            rumble_s: (2.3, 3.3),
+            blows_s: vec![0.0, 0.95],
             shake: 0.014,
             outside_s: (0.1, 1.5),
             cabin_s: (1.2, 2.7),
@@ -226,8 +225,8 @@ impl Default for DeathSceneTuning {
             listener: Script {
                 take: "listener".into(),
                 btr_out_s: Some(1.8),
-                blows_s: vec![0.0, 0.9, 1.7],
-                jets_s: vec![0.1, 0.95, 1.75],
+                blows_s: vec![0.0, 0.95, 1.7],
+                flood_mirrored: true,
                 shake: 0.02,
                 ..hull.clone()
             },
@@ -240,7 +239,7 @@ impl Default for DeathSceneTuning {
                 daze: 0.011,
                 close_s: Some((0.3, 7.0)),
                 outside_s: (0.0, 4.0),
-                cabin_s: (0.0, 1.5),
+                cabin_s: (0.0, 0.6),
                 black_s: (5.8, 7.2),
                 ..Script::default()
             },
@@ -318,12 +317,12 @@ impl Script {
     fn validate(&self) -> Result<(), String> {
         let spans = [
             Some(self.red_s),
-            Some(self.foam_s),
+            Some(self.flood_clear_s),
+            Some(self.rumble_s),
             Some(self.outside_s),
             Some(self.cabin_s),
             Some(self.black_s),
             self.lamp_s,
-            self.water_s,
             self.close_s,
         ];
         for (a, b) in spans.into_iter().flatten() {
@@ -334,10 +333,9 @@ impl Script {
         let times = self
             .instruments_out_s()
             .into_iter()
-            .chain([self.strip_out_s, self.carrier_lost_s])
+            .chain([self.strip_out_s, self.carrier_lost_s, self.flood_s])
             .flatten()
-            .chain(self.blows_s.iter().copied())
-            .chain(self.jets_s.iter().copied());
+            .chain(self.blows_s.iter().copied());
         for t in times {
             if !(0.0..=SCENE_S).contains(&t) {
                 return Err(format!("{t} is not within 0 to {SCENE_S} s"));
@@ -353,9 +351,6 @@ impl Script {
                 return Err(format!("shake, daze and rumble must be 0 to 0.1, not {v}"));
             }
         }
-        if self.jets_s.len() > JETS {
-            return Err(format!("at most {JETS} jets_s"));
-        }
         if !(self.tube_s > 0.0 && self.tube_s <= SCENE_S) {
             return Err("tube_s must be > 0".into());
         }
@@ -366,15 +361,9 @@ impl Script {
     pub fn at(&self, s: f32) -> Moment {
         let out = |t: Option<f32>| t.map_or(1.0, |t| 1.0 - ((s - t) / self.tube_s).clamp(0.0, 1.0));
         let closed = self.close_s.map_or(0.0, |c| span(c, s));
-        let mut jets = [0.0; JETS];
-        for (jet, t) in jets.iter_mut().zip(&self.jets_s) {
-            *jet = ((s - t) / JET_S).clamp(0.0, 1.0);
-        }
-        let foam = if self.water_s.is_some_and(|(a, _)| s >= a) {
-            1.0 - span(self.foam_s, s)
-        } else {
-            0.0
-        };
+        let flood_s = self.flood_s.map(|t| s - t).filter(|t| *t >= 0.0);
+        let clear = span(self.flood_clear_s, s);
+        let torrent = if flood_s.is_some() { 1.0 - clear } else { 0.0 };
         Moment {
             seconds: s,
             instruments: self.instruments_out_s().map(out),
@@ -382,15 +371,12 @@ impl Script {
             carrier: self.carrier_lost_s.is_none_or(|t| s < t),
             lamp: 1.0 - (1.0 - self.lamp_left) * self.lamp_s.map_or(0.0, |l| span(l, s)),
             red: self.red * span(self.red_s, s),
-            water: self.water_s.map_or(0.0, |(a, b)| {
-                // It climbs fast at first: the air it drives together holds it.
-                let t = ((s - a) / (b - a).max(f32::EPSILON)).clamp(0.0, 1.0);
-                t * (1.3 - 0.3 * t)
-            }),
-            jets,
-            foam,
+            flood_s,
+            mirrored: self.flood_mirrored,
+            torrent,
+            water: if flood_s.is_some() { clear } else { 0.0 },
             shake: self.shake * self.blows_s.iter().map(|b| swing(s - b)).sum::<Vec2>()
-                + self.rumble * foam * tremble(s),
+                + self.rumble * torrent * (1.0 - span(self.rumble_s, s)) * tremble(s),
             daze: self.daze * closed,
             closed,
             outside: 1.0 - span(self.outside_s, s),
@@ -415,12 +401,14 @@ pub struct Moment {
     pub lamp: f32,
     /// The red light, 0-1.
     pub red: f32,
-    /// How much of the view is under water, 0-1 from the bottom.
+    /// Seconds into the flood's film (`None`: the sea is still outside).
+    pub flood_s: Option<f32>,
+    /// That film is mirrored.
+    pub mirrored: bool,
+    /// How far the film is over the view, 0-1.
+    pub torrent: f32,
+    /// How far the view is that of clear dark water, 0-1.
     pub water: f32,
-    /// How far each jet of water has come in, 0-1 (right, left, above).
-    pub jets: [f32; JETS],
-    /// How white the water is, 0-1.
-    pub foam: f32,
     /// How far the view is thrown, shares of its height.
     pub shake: Vec2,
     /// How far apart the pilot sees double, share of the view's width.
@@ -444,9 +432,10 @@ impl Moment {
         carrier: true,
         lamp: 1.0,
         red: 0.0,
+        flood_s: None,
+        mirrored: false,
+        torrent: 0.0,
         water: 0.0,
-        jets: [0.0; JETS],
-        foam: 0.0,
         shake: Vec2::ZERO,
         daze: 0.0,
         closed: 0.0,
@@ -598,8 +587,8 @@ mod tests {
             let first = s.at(0.0);
             assert_eq!(first.instruments, [1.0; INSTRUMENTS], "{cause:?}");
             assert_eq!(
-                (first.strip, first.water, first.foam, first.black),
-                (1.0, 0.0, 0.0, 0.0),
+                (first.strip, first.water, first.black),
+                (1.0, 0.0, 0.0),
                 "{cause:?}"
             );
             // Bad air has had the red light on for a while.
@@ -635,11 +624,8 @@ mod tests {
                 assert!(b.red >= a.red && b.black >= a.black, "{cause:?}");
                 assert!(b.water >= a.water && b.closed >= a.closed, "{cause:?}");
                 assert!(b.red - a.red < 0.05, "{cause:?}: the red light jumps");
-                for k in 0..JETS {
-                    assert!(b.jets[k] >= a.jets[k], "{cause:?}: a jet stops");
-                }
-                // White once, from the first drop, and then only clearing.
-                assert!(b.foam <= a.foam || a.water == 0.0, "{cause:?}");
+                // The torrent comes once, and then only clears.
+                assert!(b.torrent <= a.torrent || a.flood_s.is_none(), "{cause:?}");
             }
         }
     }
@@ -676,16 +662,19 @@ mod tests {
 
     /// The lead (2027-01-01): a breach bursts in, it does not fill up.
     #[test]
-    fn the_sea_fills_the_cabin_in_three_seconds_and_then_clears() {
+    fn the_sea_is_there_at_once_and_then_clears() {
         let t = DeathSceneTuning::default();
         for s in [&t.hull, &t.listener] {
-            assert!(s.at(0.3).jets[0] > 0.5, "a jet at once");
-            let full = s.at(2.8);
-            assert!(full.water > 0.999 && full.foam > 0.99, "{full:?}");
+            let first = s.at(0.0);
+            assert_eq!((first.flood_s, first.torrent), (Some(0.0), 1.0));
             // The sonar is seen once more, in clear dark water.
             let clear = s.at(6.0);
-            assert_eq!((clear.foam, clear.instruments[3]), (0.0, 1.0));
+            assert_eq!(
+                (clear.torrent, clear.water, clear.instruments[3]),
+                (0.0, 1.0, 1.0)
+            );
         }
+        assert_ne!(t.hull.flood_mirrored, t.listener.flood_mirrored);
     }
 
     /// The red light comes up with the alarm, and the scene takes it over
@@ -735,6 +724,6 @@ mod tests {
         assert!(bad(|s| s.red = 1.5));
         assert!(bad(|s| s.tube_s = 0.0));
         assert!(bad(|s| s.blows_s = vec![-1.0]));
-        assert!(bad(|s| s.jets_s = vec![0.1; JETS + 1]));
+        assert!(bad(|s| s.flood_s = Some(-0.1)));
     }
 }

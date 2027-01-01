@@ -101,7 +101,22 @@ fn wrap_params_match_the_wgsl_struct() {
             ("light", offset_of!(ConsoleWrap, light)),
             ("water", offset_of!(ConsoleWrap, water)),
             ("shake", offset_of!(ConsoleWrap, shake)),
-            ("breach", offset_of!(ConsoleWrap, breach)),
+        ],
+    );
+}
+
+#[test]
+fn flood_params_match_the_wgsl_struct() {
+    use pinger::console::flood::FloodParams;
+    assert_struct(
+        &module("flood.wgsl"),
+        "FloodParams",
+        size_of::<FloodParams>(),
+        &[
+            ("amount", offset_of!(FloodParams, amount)),
+            ("black", offset_of!(FloodParams, black)),
+            ("side", offset_of!(FloodParams, side)),
+            ("_pad", offset_of!(FloodParams, _pad)),
         ],
     );
 }

@@ -63,7 +63,7 @@ noise = "0.9"
 rayon = "1.12"
 # Only its `Icon` type, for the window icon (Q338): the version bevy_winit uses.
 winit = { version = "0.30.13", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 # --- agent play (ADR 0008); added to crates as phases need them ---
 # Sectors between a browser page and its worker (Q329): compact and exact (MIT/Apache-2.0).
