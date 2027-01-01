@@ -31,6 +31,9 @@
 //!   that corrects the plot. It confirms the hole with the fathometer (the
 //!   floor drops away), centres over it, and sinks through, keeping centred
 //!   with Tick returns from the shaft wall.
+//!   A spot it cannot reach is not waited for: it looks from where it is, takes
+//!   back the fix that sent it there, and searches on round the charted point
+//!   until the fathometer shows the hole.
 //! * **Impacts**: back off from the side that hit and mark the rock in the map.
 
 use pinger_agent_protocol::{
@@ -153,6 +156,8 @@ enum Mode {
     Shaft {
         /// Flood/blow already used.
         kicked: bool,
+        /// Looks taken before it went in.
+        search: usize,
     },
     /// At the end of a leg with a [`LegTask`]: the arm or the dock.
     Work {
@@ -173,6 +178,13 @@ const STEEP_DEPTH_TOL_M: f32 = 3.0;
 /// seconds.
 const WORK_WAIT_S: f64 = 2.0;
 
+/// No nearer what a shaft's step wants for this long, seconds: it is stuck.
+const STUCK_S: f32 = 12.0;
+/// "Nearer" is this much, metres.
+const STUCK_GAIN_M: f32 = 1.0;
+/// Held up this near a shaft's end, metres, it is through.
+const SHAFT_END_M: f32 = 5.0;
+
 /// Offsets (bearing, metres) from the plotted shaft to look from when the
 /// first look finds nothing.
 const SEARCH: [(f32, f32); 9] = [
@@ -186,6 +198,44 @@ const SEARCH: [(f32, f32); 9] = [
     (225.0, 12.0),
     (315.0, 12.0),
 ];
+
+/// The step of a shaft it is at, and whether that gets anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct ShaftWatch {
+    /// The leg, the step ([`WaypointPilot::shaft`]'s modes) and the look.
+    step: (usize, u8, usize),
+    /// The nearest it has been to what the step wants, metres.
+    best_m: f32,
+    /// Seconds of flying since it was that near.
+    since_s: f32,
+    last_t: Option<f64>,
+}
+
+impl ShaftWatch {
+    /// Whether the sub, `left_m` from what `step` wants, has come no nearer
+    /// for [`STUCK_S`]. A new step starts the clock again, and time in which
+    /// the pilot did not decide (dark, waiting) does not count.
+    fn stuck(&mut self, step: (usize, u8, usize), left_m: f32, t: f64) -> bool {
+        if self.step != step || self.last_t.is_none() {
+            *self = Self {
+                step,
+                best_m: left_m,
+                since_s: 0.0,
+                last_t: Some(t),
+            };
+            return false;
+        }
+        let dt = self.last_t.map_or(0.0, |l| (t - l) as f32);
+        self.last_t = Some(t);
+        if left_m < self.best_m - STUCK_GAIN_M {
+            self.best_m = left_m;
+            self.since_s = 0.0;
+        } else if dt <= 1.0 {
+            self.since_s += dt;
+        }
+        self.since_s >= STUCK_S
+    }
+}
 
 /// A short manoeuvre after a hull impact.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -205,6 +255,8 @@ pub struct PilotStats {
     pub fix_correction_m: f32,
     /// Impacts handled.
     pub impacts: u32,
+    /// Times it was stuck in a shaft and searched on.
+    pub unsticks: u32,
     /// Floods and blows.
     pub flood_blows: u32,
     /// Retrims.
@@ -277,6 +329,11 @@ pub struct WaypointPilot {
     last_tick_s: f64,
     last_event_tick: u64,
     recovery: Option<Recovery>,
+    shaft_watch: ShaftWatch,
+    /// The last fix on a shaft's rim, taken back if it led into rock.
+    rim_fix: Xy,
+    /// It did, on this leg.
+    rim_failed: bool,
     /// Recorders aboard when the leg being flown began.
     aboard_at_leg: u8,
     /// This decision's command is the arm's: levers at rest, `Manipulator`
@@ -324,6 +381,9 @@ impl WaypointPilot {
             last_tick_s: f64::NEG_INFINITY,
             last_event_tick: 0,
             recovery: None,
+            shaft_watch: ShaftWatch::default(),
+            rim_fix: Xy::default(),
+            rim_failed: false,
             aboard_at_leg: 0,
             still: None,
             leave_dock: false,
@@ -492,6 +552,8 @@ impl WaypointPilot {
             return;
         };
         let leg = wp.leg.clone();
+        self.rim_fix = Xy::default();
+        self.rim_failed = false;
         self.aboard_at_leg = self.stats.recorders_aboard;
         self.mode = match leg.kind {
             LegKind::Shaft => Mode::Locate {
@@ -947,9 +1009,21 @@ impl WaypointPilot {
                     hold_s: 0.25,
                 };
                 match pinged_s {
+                    // Searching, the hole itself ends the search.
+                    None if search > 0
+                        && g.pos.distance(centre) < radius + 6.0
+                        && self.opens_ahead(down, g) =>
+                    {
+                        self.note("the fathometer shows the hole");
+                        self.fix(centre - g.pos, "fathometer hole");
+                        (Mode::Centre { search }, plan)
+                    }
                     None => {
-                        let settled = g.pos.distance(spot) < 3.0 && g.speed.abs() < 0.25;
-                        if settled && g.ready_tick {
+                        let off = g.pos.distance(spot);
+                        let settled = off < 3.0 && g.speed.abs() < 0.25;
+                        // Rock in between: look from here.
+                        let blocked = self.shaft_watch.stuck((leg, 0, search), off, g.t);
+                        if (settled || blocked) && g.ready_tick {
                             plan.ping = Some((PingKind::Tick, None));
                             (
                                 Mode::Locate {
@@ -1005,26 +1079,32 @@ impl WaypointPilot {
                     ping: None,
                     hold_s: 0.25,
                 };
-                if g.pos.distance(centre) < 1.5 && g.speed.abs() < 0.2 {
+                let off = g.pos.distance(centre);
+                if self.shaft_watch.stuck((leg, 1, search), off, g.t) {
+                    self.stats.unsticks += 1;
+                    self.note(format!(
+                        "cannot get over the shaft, {off:.0} m off: searching"
+                    ));
+                    self.search_on(search, plan)
+                } else if off < 1.5 && g.speed.abs() < 0.2 {
                     if self.opens_ahead(down, g) {
                         self.note("over the shaft: going through");
-                        (Mode::Shaft { kicked: false }, plan)
-                    } else {
-                        self.note("no open water through here: searching");
                         (
-                            Mode::Locate {
-                                pinged_s: None,
-                                points: Vec::new(),
-                                search: search + 1,
+                            Mode::Shaft {
+                                kicked: false,
+                                search,
                             },
                             plan,
                         )
+                    } else {
+                        self.note("no open water through here: searching");
+                        self.search_on(search, plan)
                     }
                 } else {
                     (Mode::Centre { search }, plan)
                 }
             }
-            Mode::Shaft { mut kicked } => {
+            Mode::Shaft { mut kicked, search } => {
                 let (heading, throttle) = self.station_keep(centre, 2.0, g);
                 let target = self.clamp_depth(wp.leg.depth_m, g);
                 self.leg_fraction((wp.leg.depth_m - g.depth).abs());
@@ -1062,10 +1142,20 @@ impl WaypointPilot {
                     self.last_tick_s = g.t;
                     plan.ping = Some((PingKind::Tick, None));
                 }
-                if (g.depth - wp.leg.depth_m).abs() < 2.0 && g.vz.abs() < 0.4 {
+                let left = (g.depth - wp.leg.depth_m).abs();
+                let blocked = self.shaft_watch.stuck((leg, 2, search), left, g.t);
+                if left < 2.0 && g.vz.abs() < 0.4 || blocked && left < SHAFT_END_M {
                     self.next_leg(g);
+                    (Mode::Shaft { kicked, search }, plan)
+                } else if blocked {
+                    self.stats.unsticks += 1;
+                    self.note(format!(
+                        "a ledge {left:.0} m from the shaft's end: searching"
+                    ));
+                    self.search_on(search, plan)
+                } else {
+                    (Mode::Shaft { kicked, search }, plan)
                 }
-                (Mode::Shaft { kicked }, plan)
             }
             Mode::Cruise | Mode::Work { .. } => (
                 Mode::Locate {
@@ -1190,6 +1280,33 @@ impl WaypointPilot {
         }
     }
 
+    /// Back to looking for the shaft, from the next spot of [`SEARCH`]: where
+    /// its rim seemed to be there is no way through, so the fix that said so is
+    /// taken back, and on this leg only the fathometer is believed.
+    fn search_on(&mut self, search: usize, plan: Plan) -> (Mode, Plan) {
+        let back = std::mem::take(&mut self.rim_fix);
+        if back.length() > 0.0 {
+            self.fix(Xy::default() - back, "no shaft there");
+        }
+        self.rim_failed = true;
+        let next = search + 1;
+        if next >= SEARCH.len() {
+            self.fail(format!(
+                "no way through the shaft of leg {} after {} looks",
+                self.leg + 1,
+                SEARCH.len()
+            ));
+        }
+        (
+            Mode::Locate {
+                pinged_s: None,
+                points: Vec::new(),
+                search: next,
+            },
+            plan,
+        )
+    }
+
     /// Whether the fathometer shows open water through the shaft (the floor
     /// far below for a way down, the ceiling far above for a way up).
     fn opens_ahead(&self, down: bool, g: &Gauges) -> bool {
@@ -1211,13 +1328,16 @@ impl WaypointPilot {
         plan: Plan,
     ) -> (Mode, Plan) {
         let fit = fit_circle_robust(&points).filter(|(c, r)| {
-            (0.6 * radius..=1.5 * radius).contains(r) && c.distance(centre) <= self.cfg.fix_max_m
+            !self.rim_failed
+                && (0.6 * radius..=1.5 * radius).contains(r)
+                && c.distance(centre) <= self.cfg.fix_max_m
         });
         if let Some((c, r)) = fit {
             self.note(format!(
                 "shaft rim seen ({} points, radius {r:.1} m)",
                 points.len()
             ));
+            self.rim_fix = centre - c;
             self.fix(centre - c, "shaft rim");
             return (Mode::Centre { search }, plan);
         }
@@ -1525,7 +1645,7 @@ impl Policy for WaypointPilot {
 
 #[cfg(test)]
 mod tests {
-    use pinger_agent_protocol::CargoFrame;
+    use pinger_agent_protocol::{CargoFrame, FathometerFrame, FathometerSample};
 
     use super::*;
     use crate::briefing::Leg;
@@ -1713,5 +1833,59 @@ mod tests {
         let out = p.act(&obs(0.0, counting));
         assert!(command(&out).throttle >= 0.5);
         assert_eq!(p.stats().dock_escapes, 1);
+    }
+
+    /// The plot puts a shaft where the sub cannot get to: it does not wait
+    /// there for ever, but looks from where it is, and looks again.
+    #[test]
+    fn a_shaft_it_cannot_get_to_is_searched_for() {
+        let mut shaft = leg(10.0, None);
+        shaft.kind = LegKind::Shaft;
+        shaft.radius_m = Some(8.0);
+        shaft.depth_m += 20.0;
+        let mut p = pilot(vec![shaft]);
+        let mut looks = 0;
+        for i in 0..800 {
+            let t = f64::from(i) * 0.25;
+            let mut o = obs(t, CargoFrame::default());
+            if let Some(h) = &mut o.hud {
+                h.sonar.get_or_insert_default().ready.tick = true;
+            }
+            o.fathometer = Some(FathometerFrame {
+                trace: vec![FathometerSample {
+                    t_s: t,
+                    depth_m: 100.0,
+                    ceiling_m: Some(80.0),
+                    floor_m: Some(104.0),
+                }],
+                ..Default::default()
+            });
+            let c = command(&p.act(&o)).clone();
+            looks += c
+                .actions
+                .iter()
+                .filter(|a| matches!(a, PilotAction::Ping { .. }))
+                .count();
+        }
+        assert!(looks >= 3, "{looks} looks");
+        assert!(
+            matches!(p.status(), PolicyStatus::Running | PolicyStatus::Failed(_)),
+            "{:?}",
+            p.status()
+        );
+    }
+
+    /// No nearer for [`STUCK_S`] of flying is stuck; coming nearer, a new step
+    /// and time spent dark are not.
+    #[test]
+    fn the_shafts_watch_counts_only_flying_that_gets_nowhere() {
+        let mut w = ShaftWatch::default();
+        let run = |w: &mut ShaftWatch, from: f64, step, left: &dyn Fn(i32) -> f32| {
+            (0..60).any(|i| w.stuck(step, left(i), from + f64::from(i) * 0.25))
+        };
+        assert!(run(&mut w, 0.0, (1, 0, 0), &|_| 6.0));
+        assert!(!run(&mut w, 100.0, (1, 0, 1), &|i| 30.0 - 0.3 * i as f32));
+        let mut w = ShaftWatch::default();
+        assert!(!(0..20).any(|i| w.stuck((1, 0, 0), 6.0, f64::from(i) * 30.0)));
     }
 }

@@ -346,6 +346,7 @@ fn play_bot(
                 "dock_escapes": st.dock_escapes,
                 "fixes": st.fixes,
                 "fix_correction_m": st.fix_correction_m,
+                "unsticks": st.unsticks,
                 "flood_blows": st.flood_blows,
                 "retrims": st.retrims,
             });
