@@ -47,11 +47,11 @@ Safari's engine also lets sound start only just after a tap. `boot.js` therefore
 Every release puts this build on the [itch.io page](https://stefan11767.itch.io/pinger) as its channel `html`
 ([release.md](release.md#itchio-q344)). itch.io allows
 ([its page](https://itch.io/docs/creators/html5)) 1,000 files, 500 MB unpacked and 200 MB for one file; the game has
-191 files, 145 MB and at most 61 MB. It shows the game in a frame of another site, from a subfolder, over https:
+206 files, 170 MB and at most 62 MB. It shows the game in a frame of another site, from a subfolder, over https:
 `node scripts/web-smoke.mjs embedded` plays it that way.
 
 ## What it needs
-A download of 32 MB of sounds and pictures and one program (8 MB with Brotli, 12 MB with gzip). A web server
+A download of 47 MB of sounds and pictures and one program (8 MB with Brotli, 12 MB with gzip). A web server
 should compress the `.wasm` file; its content type does not matter.
 
 Measured on 2026-12-23 on the development machine (Ryzen AI Max+ 395), in the first dive with pings:
