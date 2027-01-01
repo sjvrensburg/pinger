@@ -28,4 +28,10 @@
     // ---- direction ----
     // `above` / `below` cues are placed this far off the horizontal, degrees.
     elevation_deg: 35.0,
+
+    // ---- calls that repeat ----
+    // Creatures' calls (Chatterers, the Listener's warning) sound every time they are
+    // heard. The recorders' and the buoy's beacons sound once, when first
+    // heard (Q132); true: at every click.
+    beacon_pulses: false,
 )

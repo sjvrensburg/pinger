@@ -13,6 +13,7 @@
 //! | **cutoff** | `open_cutoff_hz · 2^(−muffle_db / muffle_db_per_octave)`, at least `min_cutoff_hz`: rock and thermoclines on the way (the cue's `muffle_db`) make it duller |
 //! | **direction** | the bearing relative to the sub's heading (the listener faces the bow), `above` / `below` tilted by `elevation_deg`, as a unit offset for the HRTF (x right, y up, −z ahead) |
 //! | **loops** | the cue's kind goes on ([`EmissionKind::is_continuous`]): it loops until the cue ends; otherwise it plays once |
+//! | **pulses** | the cue is a train of calls ([`EmissionKind::is_periodic`]): its sound plays again for each call heard ([`cue_pulses`]), so the rhythm on the signature sheet is what the pilot hears. The contract's beacons only with `beacon_pulses` (Q132) |
 //! | **sound** | [`Sound::for_signature`], else a placeholder per band ([`fallback_sound`]) so that every world cue is heard (P5-10's 1:1 parity) |
 //!
 //! **Self cues get no voice here** ([`CueVoice::of`] is `None`): the sub's
@@ -56,6 +57,9 @@ pub struct CueAudioTuning {
     /// How far above or below the horizontal `above` / `below` cues are
     /// placed, degrees (`[0, 90]`).
     pub elevation_deg: f32,
+    /// A recorder's or the buoy's beacon sounds at every one of its clicks,
+    /// not once when it is first heard (Q132). Creatures' calls always do.
+    pub beacon_pulses: bool,
 }
 
 impl Default for CueAudioTuning {
@@ -69,6 +73,7 @@ impl Default for CueAudioTuning {
             muffle_db_per_octave: 5.0,
             min_cutoff_hz: 150.0,
             elevation_deg: 35.0,
+            beacon_pulses: false,
         }
     }
 }
@@ -179,6 +184,15 @@ pub fn cue_loops(cue: &HeardCue) -> bool {
     signature_kind(cue.signature_id).is_some_and(EmissionKind::is_continuous)
 }
 
+/// Whether a cue is a train of calls that each sound: one voice per call,
+/// where the call came from, instead of one voice per cue. Without it the
+/// knocking that ends when the Listener's warning does would be four knocks
+/// and then silence, however long the warning lasts.
+pub fn cue_pulses(cue: &HeardCue, tuning: &CueAudioTuning) -> bool {
+    signature_kind(cue.signature_id)
+        .is_some_and(|k| k.is_periodic() && (k.is_creature() || tuning.beacon_pulses))
+}
+
 /// One contact as a hydrophone voice. See the [module docs](self).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CueVoice {
@@ -196,6 +210,8 @@ pub struct CueVoice {
     pub start_tick: u64,
     /// Loops until the cue ends (else plays once).
     pub looping: bool,
+    /// One call of a train ([`cue_pulses`]): the next call is another voice.
+    pub pulse: bool,
 }
 
 impl CueVoice {
@@ -222,6 +238,7 @@ impl CueVoice {
             direction,
             start_tick: cue.onset_tick,
             looping: cue_loops(cue),
+            pulse: cue_pulses(cue, tuning),
         })
     }
 }
@@ -282,6 +299,39 @@ mod tests {
             },
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn creatures_calls_pulse_and_beacons_only_when_told_to() {
+        let cue = |signature_id| HeardCue {
+            id: 1,
+            signature_id,
+            band: Band::High,
+            level_db: 80,
+            snr_db: 20,
+            bearing_deg: Some(90),
+            elevation: Elevation::Level,
+            muffle_db: 0,
+            across_layer: false,
+            onset_tick: 10,
+            duration_ticks: 1,
+            is_self: false,
+        };
+        let shipped = CueAudioTuning::default();
+        let all = CueAudioTuning {
+            beacon_pulses: true,
+            ..shipped.clone()
+        };
+        for sig in ["listener.warning", "chatterer.click"] {
+            assert!(cue_pulses(&cue(sig), &shipped), "{sig}");
+        }
+        for sig in ["recorder.beacon", "buoy.beacon"] {
+            assert!(!cue_pulses(&cue(sig), &shipped), "{sig}");
+            assert!(cue_pulses(&cue(sig), &all), "{sig}");
+        }
+        for sig in ["listener.presence", "latcher.scrape", "no.such.sound"] {
+            assert!(!cue_pulses(&cue(sig), &all), "{sig}");
         }
     }
 

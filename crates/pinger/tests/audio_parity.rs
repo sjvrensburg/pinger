@@ -6,7 +6,8 @@
 //!
 //! * **hydrophone bus ↔ world cues, 1:1**: every non-self cue gets exactly
 //!   one hydrophone sampler and every hydrophone sampler is a non-self cue,
-//!   started within ±1 tick of the cue's arrival (onset) tick;
+//!   started within ±1 tick of the cue's arrival (onset) tick (the later
+//!   calls of a train of calls come on top);
 //! * **no self cue reaches the hydrophone bus**, and the emitters start
 //!   nothing on the hull bus;
 //! * **hull bus ↔ self cues, 1:1**: P5-02's hull foley gives every self cue
@@ -17,8 +18,10 @@
 //! * every voice got a sampler in its pool on its start tick, and the
 //!   hydrophone bus is audible while contacts play;
 //! * continuous cues loop until their cue ends, and then stop;
+//! * a train of calls (the Listener's warning) is one cue, and every call of it
+//!   that is heard sounds, so the knocking lasts as long as the warning;
 //! * while a voice plays, its direction, level and muffling are the cue's as
-//!   heard now, not as it began;
+//!   heard now, not as it began (a call of a train stays where it came from);
 //! * audio never feeds back: the checksums equal those of the same run
 //!   without the audio plugin.
 //!
@@ -31,7 +34,7 @@
 #[path = "support/ai_scenario.rs"]
 mod ai_scenario;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::time::Duration;
 
@@ -42,9 +45,11 @@ use bevy_seedling::pool::Sampler;
 use bevy_seedling::prelude::{HrtfNode, SampleEffects, VolumeNode};
 use pinger::AppState;
 use pinger::LaunchOptions;
+use pinger::ai::{CreatureTuning, SpawnPoint, Species};
+use pinger::audio::cue_voice::cue_pulses;
 use pinger::audio::{
     CueAudioTuning, CueVoice, FoleyVoice, HullPool, HydrophonePool, OfflineAudio,
-    PingerAudioPlugin, VoiceLog, VoiceOf,
+    PingerAudioPlugin, Sound, VoiceLog, VoiceOf,
 };
 use pinger::command::PendingCommands;
 use pinger::determinism::WorldChecksum;
@@ -225,7 +230,8 @@ fn check_following(
     let (Some(hearing), Some(hud)) = (hearing, hud) else {
         return;
     };
-    for (tag, effects) in &voices {
+    // (A call of a train stays the call it was.)
+    for (tag, effects) in voices.iter().filter(|(tag, _)| !tag.pulse) {
         let Some(cue) = hearing.active().find(|c| c.id == tag.cue.id) else {
             continue;
         };
@@ -281,8 +287,7 @@ fn setup() -> Setup {
     }
 }
 
-fn creatures(st: &Setup) -> pinger::ai::CreatureTuning {
-    use pinger::ai::{CreatureTuning, SpawnPoint, Species};
+fn creatures(st: &Setup) -> CreatureTuning {
     CreatureTuning {
         spawn: true,
         spawns: vec![
@@ -305,9 +310,9 @@ fn in_dive(w: &World) -> bool {
     *w.resource::<State<AppState>>().get() == AppState::Dive
 }
 
-/// The scripted dive, with the audio plugin (offline) or without.
-fn dive(seed: u64, audio: bool, secs: u64) -> App {
-    let st = setup();
+/// A dive from `at` among `creatures`, entered, with the audio plugin
+/// (offline) or without.
+fn enter(seed: u64, audio: bool, at: DiveStart, creatures: &CreatureTuning) -> Scenario {
     let mut app = build_app(&LaunchOptions {
         mode: RuntimeMode::HeadlessCpu,
         seed,
@@ -331,12 +336,9 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
             .add_observer(on_start::<FoleyVoice>);
     }
     prepare_manual(&mut app);
-    Scenario::prepare(&mut app, &creatures(&st));
+    Scenario::prepare(&mut app, creatures);
     let text = ron::to_string(&DiveTuning {
-        start: Some(DiveStart {
-            at: st.sub,
-            heading_deg: st.heading_deg,
-        }),
+        start: Some(at),
         ..Default::default()
     })
     .expect("dive RON");
@@ -348,8 +350,17 @@ fn dive(seed: u64, audio: bool, secs: u64) -> App {
         .resource_mut::<PendingCommands>()
         .set_pilot(idle());
     run_until(&mut app, in_dive, 10).expect("dive entered");
+    Scenario { app }
+}
 
-    let mut s = Scenario { app };
+/// The scripted dive, with the audio plugin (offline) or without.
+fn dive(seed: u64, audio: bool, secs: u64) -> App {
+    let st = setup();
+    let start = DiveStart {
+        at: st.sub,
+        heading_deg: st.heading_deg,
+    };
+    let mut s = enter(seed, audio, start, &creatures(&st));
     let ping = |kind| {
         Some(PilotAction::Ping {
             kind,
@@ -434,11 +445,23 @@ fn every_voice_is_a_heard_cue_and_every_cue_is_heard() {
     ids.dedup();
     assert_eq!(ids.len(), cues.len(), "a cue started twice");
 
-    // The hydrophone bus: world cues, 1:1, within ±1 tick of the arrival.
+    // The hydrophone bus: world cues, 1:1, within ±1 tick of the arrival,
+    // but for the later calls of a train, which only a train of calls has
+    // (`every_call_of_a_train_sounds` counts them).
     let starts = &w.resource::<Starts<VoiceOf>>().0;
+    let tuning = w.resource::<Tuned<CueAudioTuning>>();
+    let mut voiced = BTreeSet::new();
+    let (first, later): (Vec<Start>, Vec<Start>) =
+        starts.iter().partition(|s| voiced.insert(s.cue_id));
+    for l in &later {
+        let cue = cues.iter().find(|c| c.id == l.cue_id).expect("its cue");
+        assert!(cue_pulses(cue, tuning), "a second voice for {cue:?}");
+        assert!(l.tick > cue.onset_tick && l.tick <= last[&cue.id]);
+    }
+    println!("{} later calls of trains", later.len());
     assert_one_to_one(
         "hydrophone",
-        starts,
+        &first,
         cues.iter().filter(|c| !c.is_self),
         Pool::Hydrophone,
     );
@@ -511,6 +534,61 @@ fn a_voice_in_play_follows_its_cue() {
         f.moved,
         f.wrong.first()
     );
+}
+
+/// The Listener warns the sub off: it knocks every few seconds until the
+/// warning is over. Its knocks are one cue from first to last; the pilot
+/// hears each run of them, so the silence after the last one means something.
+#[test]
+fn every_call_of_a_train_sounds() {
+    const SIG: &str = "listener.warning";
+    let st = setup();
+    let start = DiveStart {
+        at: st.sub,
+        heading_deg: st.heading_deg,
+    };
+    let mut s = enter(1, true, start, &creatures(&st));
+    // The ticks on which the hydrophone heard a knock.
+    let mut heard: Vec<u64> = Vec::new();
+    while s.tick() < 40 * HZ {
+        if s.tick() == HZ {
+            s.act(PilotAction::Ping {
+                kind: PingKind::Sweep,
+                aim_deg: None,
+            });
+        }
+        s.step(1);
+        render_tick(&mut s.app);
+        let tick = s.tick();
+        let hearing = s.app.world().resource::<HearingState>();
+        heard.extend(
+            hearing
+                .active()
+                .filter(|c| c.signature_id == SIG && c.last_tick() == tick)
+                .map(|_| tick),
+        );
+    }
+    let w = s.app.world();
+    let cues = w.resource::<CueLog>().0.iter();
+    let cues = cues.filter(|c| c.signature_id == SIG).count();
+    let voices: Vec<u64> = w
+        .resource::<VoiceLog>()
+        .0
+        .iter()
+        .filter(|v| v.sound == Sound::ListenerWarning)
+        .map(|v| v.tick)
+        .collect();
+    assert_eq!(voices, heard, "a voice for every call, on its tick");
+    assert!(
+        heard.len() > 3 * cues.max(1),
+        "{} calls in {cues} cues",
+        heard.len()
+    );
+    // Every one of them got its sampler.
+    let assigned: BTreeMap<Entity, u64> = w.resource::<Assigned>().0.iter().copied().collect();
+    for v in &w.resource::<VoiceLog>().0 {
+        assert_eq!(assigned.get(&v.entity), Some(&v.tick), "{v:?}");
+    }
 }
 
 #[test]

@@ -14,6 +14,10 @@
 //!   tick by tick, and stops on the tick the cue ends;
 //! * a **one-shot** plays its sound once (seedling despawns it at the end);
 //!   while it plays its direction still follows the heading;
+//! * a **train of calls** ([`cue_pulses`](super::cue_voice::cue_pulses): a
+//!   swarm's clicks, the Listener's warning) is one cue but plays its sound
+//!   for every call heard, each from where that call came: such a voice keeps
+//!   its own bearing and level, and only the heading turns it;
 //! * every voice turns with the sub: the listener faces the bow, read from
 //!   the compass on the [`HudState`] (what the pilot sees);
 //! * leaving the dive (the [`HearingState`] goes) stops every voice, and a
@@ -44,8 +48,11 @@ pub const HRTF_OFFSET_M: f32 = 1.0;
 /// On a sampler entity: the cue it voices, as last heard.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct VoiceOf {
-    /// The cue (its bearing, level and muffling follow it while it lasts).
+    /// The cue (its bearing, level and muffling follow it while it lasts,
+    /// but for a `pulse`).
     pub cue: HeardCue,
+    /// One call of a train: it stays the call it was.
+    pub pulse: bool,
 }
 
 /// One voice started (see [`VoiceLog`]).
@@ -100,7 +107,10 @@ fn spawn_voice(
         player = player.looping();
     }
     let level = sample_volume(voice.gain_db);
-    let tag = VoiceOf { cue: *cue };
+    let tag = VoiceOf {
+        cue: *cue,
+        pulse: voice.pulse,
+    };
     let entity = spawn_on_bus(
         commands,
         BusKind::Hydrophone,
@@ -168,11 +178,20 @@ pub(crate) fn render_cues(
     if let Some(bank) = bank {
         let from = voices.voiced_up_to;
         let mut up_to = from;
-        for cue in hearing.active().filter(|c| c.id > from) {
+        for cue in hearing.active() {
             up_to = up_to.max(cue.id);
+            // A cue already voiced sounds again only for a new call of a
+            // train: a call heard this tick is what makes it last until now.
+            let again = cue.id <= from;
+            if again && cue.last_tick() != tick.0 {
+                continue;
+            }
             let Some(voice) = CueVoice::of(cue, heading, &tuning) else {
                 continue;
             };
+            if again && !voice.pulse {
+                continue;
+            }
             let Some(entity) = spawn_voice(&mut commands, &bank, cue, &voice) else {
                 continue;
             };
@@ -194,7 +213,9 @@ pub(crate) fn render_cues(
 
     // Every voice in play follows its cue and the heading.
     for (_, mut tag, effects) in &mut tags {
-        if let Some(now) = hearing.active().find(|c| c.id == tag.cue.id) {
+        if !tag.pulse
+            && let Some(now) = hearing.active().find(|c| c.id == tag.cue.id)
+        {
             tag.cue = *now;
         }
         let Some(voice) = CueVoice::of(&tag.cue, heading, &tuning) else {
