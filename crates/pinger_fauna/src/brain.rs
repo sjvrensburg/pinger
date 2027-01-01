@@ -104,7 +104,8 @@
 //! shipped so since Q325; recordings from before it have the first sector's.
 //!
 //! **Warn first** (Q316): with `warn_before_strike_m`, a striker that has not
-//! warned the sub within `warning_memory_s` *owes* it a warning. Engaged on
+//! warned the sub within `warning_memory_s` (counted from the end of the
+//! warning, for it knocks all through it) *owes* it a warning. Engaged on
 //! the sub and owing one, it warns instead of closing in once its estimate
 //! of a sub it still hears (one whose hull is not rock to it) is within
 //! that distance: the same warning as after a strike,
@@ -398,7 +399,8 @@ pub struct BrainTuning {
     /// `None`: it strikes unwarned.
     pub warn_before_strike_m: Option<f32>,
     /// Strike mode, with `warn_before_strike_m`: seconds a warning counts as
-    /// given, from its start; after that the next strike needs a fresh one.
+    /// given, from its **end** (it knocks all through it, so from its last
+    /// knock, Q346); after that the next strike needs a fresh one.
     pub warning_memory_s: f32,
     /// Sounds of the sub's that still draw it while it is wary (Q316): a
     /// decoy's clicks, so a charge thrown after a knock leads it off. It
@@ -756,7 +758,8 @@ pub struct CreatureBrain {
     last_pos: Option<TrenchPos>,
     /// Seconds into its current warning of the sub (`None`: not wary).
     warning_s: Option<f32>,
-    /// Seconds since its last warning began (`None`: it never warned).
+    /// Seconds since its last warning ended, 0 while one runs (`None`: it
+    /// never warned, or the sub left).
     since_warned_s: Option<f32>,
     /// The current warning's values (Q317), drawn when it began.
     warning_draw: WarningDraw,
@@ -1041,7 +1044,12 @@ impl Brain for CreatureBrain {
         self.state_time_s += dt.max(0.0);
         self.memory.pass(dt, t);
         if let Some(s) = &mut self.since_warned_s {
-            *s += dt.max(0.0);
+            // It knocks all through a warning.
+            *s = if self.warning_s.is_some() {
+                0.0
+            } else {
+                *s + dt.max(0.0)
+            };
         }
         if let Some(w) = &mut self.warning_s {
             *w += dt.max(0.0);

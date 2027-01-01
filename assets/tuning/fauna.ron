@@ -143,9 +143,12 @@
             warning_max_s: 60.0,
             // Knock first (Q316): hunting the sub, it warns instead of closing
             // in once it places the sub this close, unless it warned within
-            // warning_memory_s and the sub stayed. No bite comes unwarned.
+            // warning_memory_s of the warning's last knock and the sub stayed. No
+            // bite comes unwarned.
             warn_before_strike_m: Some(35.0),
-            warning_memory_s: 150.0,
+            // (150 s before Q346: in PINGER II's bot dives 20 of 53 bites came more
+            // than 45 s after the last knock, and read as unwarned.)
+            warning_memory_s: 40.0,
             // Wary, it still goes after a decoy's clicks (Q316): a charge
             // thrown after a knock leads it off. It strikes nothing meanwhile.
             lures: [ClatterClick],

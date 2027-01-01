@@ -1496,8 +1496,8 @@ fn the_shipped_listener_stays_wary_after_a_strike() {
 }
 
 /// Q322: heard, never met. Hearing the sub, it warns from where it is and
-/// does not come; a touch strikes nothing; it warns again only after
-/// `warning_memory_s`.
+/// does not come; a touch strikes nothing; it warns again only
+/// `warning_memory_s` after the warning ended.
 #[test]
 fn a_listener_that_keeps_its_distance_warns_and_never_comes() {
     let mut sim = Sim::new(Territory::home(home()), home());
@@ -1517,21 +1517,57 @@ fn a_listener_that_keeps_its_distance_warns_and_never_comes() {
         assert!(!sim.brain.state().engaged(), "{:?}", sim.brain.state());
         assert!(!sim.brain.will_strike(&sim.tuning));
     }
-    // It warns again, but never sooner than warning_memory_s after the last.
+    // It warns again, but never sooner than warning_memory_s after the last
+    // one ended (Q346).
     let memory = sim.tuning.warning_memory_s as f64;
-    let mut starts = vec![0.0];
+    let mut gaps = Vec::new();
+    let mut ended = None;
     let mut was = sim.brain.is_wary();
     for _ in 0..(250.0 * 60.0) as u32 {
         let heard = hum_from(at, sim.time());
         sim.step(&[heard], Touch::None);
-        if sim.brain.is_wary() && !was {
-            starts.push(sim.time());
+        match (was, sim.brain.is_wary()) {
+            (true, false) => ended = Some(sim.time()),
+            (false, true) => gaps.extend(ended.map(|e| sim.time() - e)),
+            _ => {}
         }
         was = sim.brain.is_wary();
     }
-    assert!(starts.len() >= 3, "{starts:?}");
-    for w in starts.windows(2) {
-        let gap = w[1] - w[0];
-        assert!(gap > memory - 0.01 && gap < memory + 2.0, "{starts:?}");
+    assert!(!gaps.is_empty());
+    for gap in &gaps {
+        assert!(*gap > memory - 0.1 && *gap < memory + 2.0, "{gaps:?}");
     }
+}
+
+/// Q346: a warning counts from its last knock. One that lasted longer than
+/// `warning_memory_s`, beside a sub that stayed, still gives the right to
+/// strike; counted from its first knock the Listener would owe the next as
+/// this one ends, and knock for ever.
+#[test]
+fn a_long_warning_still_counts_when_it_ends() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        warning_memory_s: 20.0,
+        ..warns_first()
+    };
+    assert!(sim.tuning.warning_max_s > sim.tuning.warning_memory_s);
+    let at = TrenchPos::new(30.0, 0.0, 3050.0);
+    let (mut last_wary, mut struck) = (None, None);
+    for _ in 0..(120.0 * 60.0) as u32 {
+        let heard = hum_from(at, sim.time());
+        sim.step(&[heard], Touch::Contact);
+        if sim.brain.is_wary() {
+            last_wary = Some(sim.time());
+        }
+        if sim.brain.state() == BrainState::Attack {
+            struck = Some(sim.time());
+            break;
+        }
+    }
+    let (wary, struck) = (last_wary.expect("it knocks"), struck.expect("it bites"));
+    let since = struck - wary;
+    assert!(
+        since <= f64::from(sim.tuning.warning_memory_s),
+        "bitten {since:.1} s after the last knock"
+    );
 }

@@ -211,7 +211,9 @@ impl Default for FaunaTuning {
                     warning_release_m: Some(45.0),
                     warning_max_s: 60.0,
                     warn_before_strike_m: Some(35.0),
-                    warning_memory_s: 150.0,
+                    // Q346 (user, 2026-12-26; 150 s before): a knock warns of a
+                    // bite that comes while the pilot still remembers it.
+                    warning_memory_s: 40.0,
                     lures: vec![EmissionKind::ClatterClick],
                     // Q317 (user, 2026-12-22): an animal, not a timer.
                     warning_jitter: 0.3,
