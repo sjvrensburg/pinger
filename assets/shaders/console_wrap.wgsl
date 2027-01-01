@@ -5,14 +5,15 @@
 //
 // When the pilot dies (Q351) the same pass draws the end of the cockpit: the
 // screens going out, the cabin lamp and the red light, the water, the eyes
-// closing. `crates/pinger/src/death_scene.rs` says what is on when. Nothing in
+// closing. Air that is critical lights the red light before that.
+// `crates/pinger/src/death_scene.rs` says what is on when. Nothing in
 // it flickers (photosensitivity).
 //
 // Self-contained (no `#import`): Bevy's `FullscreenMaterial` supplies the
 // vertex stage (`uv` at location 0), the picture so far, a sampler this pass
 // does not need, and the uniform.
 
-// keep in sync with pinger::console::wrap::ConsoleWrap (560 bytes)
+// keep in sync with pinger::console::wrap::ConsoleWrap (576 bytes)
 struct WrapParams {
     resolution: vec2<f32>,
     amount: f32,
@@ -27,6 +28,7 @@ struct WrapParams {
     light: vec4<f32>,
     water: vec4<f32>,
     shake: vec4<f32>,
+    breach: vec4<f32>,
 };
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -186,6 +188,85 @@ fn bubbles(p: vec2<f32>, t: f32, cell: f32, speed: f32) -> f32 {
     return (smoothstep(0.65, 0.95, d) - smoothstep(0.95, 1.1, d)) * (0.55 - 0.45 * at.y / size);
 }
 
+// Smooth noise, 0-1.
+fn noise(p: vec2<f32>) -> f32 {
+    let b = vec2<i32>(floor(p));
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    let top = mix(hash2(b).x, hash2(b + vec2<i32>(1, 0)).x, w.x);
+    let low = mix(hash2(b + vec2<i32>(0, 1)).x, hash2(b + vec2<i32>(1, 1)).x, w.x);
+    return mix(top, low, w.y);
+}
+
+fn fbm(p: vec2<f32>) -> f32 {
+    return 0.5 * noise(p) + 0.25 * noise(2.03 * p + 17.3) + 0.15 * noise(4.1 * p + 51.7)
+        + 0.1 * noise(8.3 * p + 93.1);
+}
+
+// Rounded heaps with dark creases between them, 0-1: froth.
+fn heaps(p: vec2<f32>) -> f32 {
+    // Each layer is turned against the last: no grid shows.
+    let a = mat2x2<f32>(0.80, 0.60, -0.60, 0.80) * p;
+    let b = mat2x2<f32>(0.28, 0.96, -0.96, 0.28) * p;
+    let c = mat2x2<f32>(-0.45, 0.89, -0.89, -0.45) * p;
+    let sum = 0.46 * abs(2.0 * noise(a) - 1.0) + 0.27 * abs(2.0 * noise(2.1 * b + 31.7) - 1.0)
+        + 0.17 * abs(2.0 * noise(4.3 * c + 11.3) - 1.0) + 0.10 * abs(2.0 * noise(9.1 * a + 71.9) - 1.0);
+    return clamp(1.5 * sum + 0.08, 0.0, 1.0);
+}
+
+// White water at `p` (in heights), driven upwards: how much air is in it, and
+// how it catches the light, both 0-1.
+fn churn(p: vec2<f32>, t: f32) -> vec2<f32> {
+    let swirl = vec2<f32>(fbm(2.4 * p + vec2<f32>(0.0, 2.3 * t)), fbm(2.4 * p + vec2<f32>(40.0, -1.7 * t)));
+    let sheets = fbm(vec2<f32>(4.5 * p.x + 0.8 * t, 3.6 * p.y + 2.9 * t) + 1.1 * (swirl - 0.5));
+    // Two flights of froth through each other, so that it boils.
+    let q = p + 0.10 * (swirl - 0.5);
+    let near = heaps(vec2<f32>(7.0 * q.x + 1.3 * t, 7.0 * q.y + 6.5 * t));
+    let back = heaps(vec2<f32>(11.0 * q.x - 2.1 * t, 11.0 * q.y + 4.2 * t) + 57.0);
+    let up = p + vec2<f32>(0.0, 0.42 * t);
+    let fizz = 0.5 * noise(mat2x2<f32>(88.0, 66.0, -66.0, 88.0) * up)
+        + 0.5 * noise(mat2x2<f32>(60.0, -170.0, 170.0, 60.0) * up);
+    let froth = 0.62 * max(near, back) + 0.38 * min(near, back);
+    return vec2<f32>(0.55 * sheets + 0.35 * froth + 0.10 * fizz, 0.20 * sheets + 0.66 * froth + 0.14 * fizz);
+}
+
+// A jet out of a hole at `hole` along `dir`, `come` (0-1) of the way across:
+// how much white there is at `p`. In heights.
+fn jet(p: vec2<f32>, hole: vec2<f32>, dir: vec2<f32>, come: f32, t: f32) -> f32 {
+    if come <= 0.0 {
+        return 0.0;
+    }
+    let far = dot(p - hole, dir);
+    if far < -0.02 {
+        return 0.0;
+    }
+    // It falls as it flies, and spreads.
+    let d = max(far, 0.0);
+    let q = p - hole - vec2<f32>(0.0, 0.13 * d * d);
+    let off = dot(q, vec2<f32>(-dir.y, dir.x));
+    let wide = 0.014 + 0.15 * d;
+    let x = off / wide;
+    let streaks = fbm(vec2<f32>(3.5 * d - 15.0 * t, 5.0 * x + 30.0 * hole.x));
+    let torn = fbm(vec2<f32>(16.0 * d - 34.0 * t, 11.0 * x));
+    let body = exp(-1.3 * x * x) * (1.25 - 0.35 * min(d, 1.6));
+    let front = 1.0 - smoothstep(2.2 * come - 0.35, 2.2 * come, d);
+    return clamp(body * (0.15 + 1.05 * streaks + 0.65 * torn) - 0.10, 0.0, 0.97) * front;
+}
+
+// Drops flung across the view, in cells of `cell` heights.
+fn drops(p: vec2<f32>, t: f32, cell: f32, speed: vec2<f32>) -> f32 {
+    let q = (p - speed * t) / cell;
+    let r = hash2(vec2<i32>(floor(q)));
+    if r.x > 0.13 {
+        return 0.0;
+    }
+    let along = normalize(speed);
+    let d = fract(q) - vec2<f32>(0.5) + 0.3 * (r.y - 0.5);
+    let a = dot(d, along);
+    let b = dot(d, vec2<f32>(-along.y, along.x));
+    return (1.0 - smoothstep(0.2, 1.0, length(vec2<f32>(2.2 * a, 20.0 * b)) * (0.8 + 6.0 * r.x))) * (0.3 + 0.7 * r.y);
+}
+
 @fragment
 fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     var p = in.position.xy;
@@ -200,7 +281,15 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let u = p.x / size.y;
     let heave = 0.011 * sin(5.0 * u + 4.1 * t) + 0.006 * sin(13.0 * u - 6.3 * t)
         + 0.0025 * sin(37.0 * u + 9.0 * t);
-    let under = (p.y - params.water.x) / size.y + heave;
+    let foam = params.breach.w;
+    let h = p / size.y;
+    // A torrent throws its surface about.
+    var surge = 0.0;
+    if foam > 0.0 {
+        surge = foam * (0.16 * (fbm(vec2<f32>(2.6 * u - 1.1 * t, 1.9 * t)) - 0.5)
+            + 0.07 * (fbm(vec2<f32>(11.0 * u + 2.0 * t, 5.0 * t)) - 0.5));
+    }
+    let under = (p.y - params.water.x) / size.y + heave + surge;
     var at = p;
     if under > 0.0 {
         let deep = smoothstep(0.0, 0.06, under);
@@ -229,7 +318,42 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let edge = under * size.y / (1.4 * params.scale);
     let broken = 0.55 + 0.45 * sin(23.0 * u + 3.0 * t) * sin(7.0 * u - 2.0 * t);
     let glint = broken * exp(-edge * edge) + 0.12 * exp(-50.0 * under) * step(0.0, under);
-    col += (vec3<f32>(0.06, 0.15, 0.17) + RED * 0.16 * params.light.y) * glint;
+    col += (vec3<f32>(0.06, 0.15, 0.17) + RED * 0.16 * params.light.y) * glint * (1.0 - foam);
+
+    // The sea bursting in: jets, spray and white water, all of it torn so
+    // fine that no large part of the view goes light and dark by turns.
+    if params.breach.x + params.breach.y + params.breach.z + foam > 0.0 {
+        let wide = size.x / size.y;
+        let white = vec3<f32>(0.62, 0.74, 0.77) * (0.55 + 0.45 * params.light.x) + RED * 0.10 * params.light.y;
+        let shade = vec3<f32>(0.05, 0.17, 0.21);
+        // Above the water.
+        let dry = 1.0 - smoothstep(-0.02, 0.05, under);
+        if dry > 0.0 {
+            let a = jet(h, vec2<f32>(wide - 0.02, 0.34), normalize(vec2<f32>(-1.0, 0.10)), params.breach.x, t);
+            let b = jet(h, vec2<f32>(0.02, 0.33), normalize(vec2<f32>(1.0, -0.08)), params.breach.y, t + 3.0);
+            let c = jet(h, vec2<f32>(0.60 * wide, 0.0), normalize(vec2<f32>(-0.22, 1.0)), params.breach.z, t + 7.0);
+            let jets = 1.0 - (1.0 - a) * (1.0 - b) * (1.0 - c);
+            let force = (params.breach.x + params.breach.y + params.breach.z) / 3.0;
+            let mist = force * clamp(1.5 * fbm(vec2<f32>(3.0 * h.x + 5.0 * t, 3.0 * h.y - 1.5 * t)) - 0.38, 0.0, 1.0);
+            let flung = drops(h, t, 0.045, vec2<f32>(-2.3, 0.5)) * params.breach.x
+                + drops(h + 7.0, t, 0.06, vec2<f32>(1.9, 0.7)) * params.breach.y
+                + drops(h + 3.0, t, 0.03, vec2<f32>(-0.5, 2.1)) * params.breach.z;
+            col = mix(col, white, dry * clamp(jets + 0.55 * mist + 0.6 * flung, 0.0, 0.96));
+        }
+        // Under it, and its crest thrown up over it.
+        if foam > 0.0 && under > -0.12 {
+            let c = churn(h, t);
+            // Solid at the surface; further down, and as it clears, the
+            // dark shows between the sheets.
+            let crest = smoothstep(-0.08, 0.02, under + 0.26 * (c.x - 0.5));
+            let thin = mix(0.70, 0.20, foam) + 0.10 * smoothstep(0.0, 0.9, under);
+            let cover = crest * smoothstep(thin, thin + 0.2, c.x) * smoothstep(0.0, 0.35, foam);
+            // The light comes from above, and does not reach far.
+            let deep = mix(1.05, 0.34, smoothstep(0.0, 0.9, under));
+            let lit_foam = mix(shade, white * 1.15, smoothstep(0.12, 0.80, c.y)) * deep;
+            col = mix(col, lit_foam, 0.95 * cover);
+        }
+    }
 
     // The eyes close: a soft oval that shrinks to nothing.
     let shut = params.water.w;

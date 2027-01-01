@@ -101,6 +101,7 @@ fn wrap_params_match_the_wgsl_struct() {
             ("light", offset_of!(ConsoleWrap, light)),
             ("water", offset_of!(ConsoleWrap, water)),
             ("shake", offset_of!(ConsoleWrap, shake)),
+            ("breach", offset_of!(ConsoleWrap, breach)),
         ],
     );
 }

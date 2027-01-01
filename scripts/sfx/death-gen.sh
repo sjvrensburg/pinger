@@ -13,6 +13,17 @@ INRUSH="High-pressure seawater bursting into a small steel compartment, roaring 
 BUCKLE="A huge steel hull buckling and groaning under deep pressure, long metal groan, rivets popping, plates tearing"
 BITE="Enormous jaws crushing a thick metal hull from outside, one massive impact, crunching and tearing steel, heard from inside the cabin"
 BREATH="A man breathing very slowly and weakly in a closed cabin, close microphone, shallow exhausted breaths with long pauses"
+# The lead on the first takes (2027-01-01): the breath more desperate, the water bursting in.
+GASP="A man suffocating, desperately gasping for air, loud frantic ragged inhales, choking and wheezing, panicked, close microphone"
+CHOKE="A man choking and fighting for breath, strained throat, sharp desperate gasps, whimpering between them, close microphone"
+LASTS="A dying man's last breaths, weak rattling gasps far apart, a final long exhale, close microphone"
+BURST="A submarine hull bursting open, explosive jet of high-pressure water blasting into the cabin, violent roaring torrent, crashing white water"
+for s in 1 2 3; do
+  take gasp 8 $s "$GASP"
+  take choke 8 $s "$CHOKE"
+  take lasts 8 $s "$LASTS"
+  take burst 8 $s "$BURST"
+done
 for s in 1 2; do
   take inrush 9 $s "$INRUSH"
   take buckle 5 $s "$BUCKLE"

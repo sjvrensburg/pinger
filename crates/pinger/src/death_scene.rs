@@ -7,14 +7,19 @@
 //!
 //! | Cause | Script | What happens |
 //! |---|---|---|
-//! | the hull | `hull` | a blow; the sea comes in and climbs over the console; the screens go out one by one under red light, the sonar last |
-//! | the Listener | `listener` | the same, bitten three times |
-//! | O2, CO2 | `air` | nothing breaks: the eyes close, the sound outside goes, the breath gets slower |
+//! | the hull | `hull` | a blow; the sea bursts in through the hull and fills the cabin with white water in seconds; the screens go out one by one under red light, the sonar last, alone in the dark water |
+//! | the Listener | `listener` | the same, bitten three times, a new hole with every bite |
+//! | O2, CO2 | `air` | nothing breaks: the pilot fights for breath under the red light, the eyes close |
 //! | the battery | `power` | the screens and the lamp go out; the pilot breathes in the dark |
 //!
 //! Each ends in darkness and silence before the debrief, which comes up out
 //! of the dark. Moss has one short line (`moss_lines.ron`, `HullLost` and
 //! `AirLost`); with the battery gone there is no link to say it over.
+//!
+//! # Before it
+//! The red light comes up while there is still time: as soon as the air (O2 or
+//! CO2) is critical ([`AlarmLight`], the lamps of the HUD's own warnings), and
+//! it goes again when the air does better.
 //!
 //! # Who plays it
 //! * `console::wrap`: everything seen, in the last pass over the picture
@@ -41,6 +46,10 @@ use crate::tuning::Tuned;
 pub const SCENE_S: f32 = 10.0;
 /// Instruments of the console, in `console::Instrument::ALL`'s order.
 pub const INSTRUMENTS: usize = 5;
+/// Places where the sea can break in.
+pub const JETS: usize = 3;
+/// How long a jet takes to cross the cabin, seconds.
+const JET_S: f32 = 0.35;
 /// Above every dive screen (90), below the loading card (100).
 const FADE_Z: i32 = 95;
 
@@ -77,6 +86,13 @@ pub struct Script {
     pub red: f32,
     /// The water climbing from the bottom of the view to its top.
     pub water_s: Option<(f32, f32)>,
+    /// When the sea breaks through the hull: to the right, to the left, from
+    /// above (at most [`JETS`]).
+    pub jets_s: Vec<f32>,
+    /// The white water clearing, once it has filled the view.
+    pub foam_s: (f32, f32),
+    /// How far the torrent shakes the view, share of its height.
+    pub rumble: f32,
     /// The blows that shake the view.
     pub blows_s: Vec<f32>,
     /// How far a blow moves the view, share of its height.
@@ -112,6 +128,9 @@ impl Default for Script {
             red_s: (0.0, 0.0),
             red: 0.0,
             water_s: None,
+            jets_s: Vec::new(),
+            foam_s: (0.0, 0.0),
+            rumble: 0.0,
             blows_s: Vec::new(),
             shake: 0.0,
             daze: 0.0,
@@ -119,6 +138,40 @@ impl Default for Script {
             outside_s: (0.0, 8.0),
             cabin_s: (0.0, 8.0),
             black_s: (6.0, 8.0),
+        }
+    }
+}
+
+/// The red light of air that is critical, before anybody dies of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlarmLight {
+    /// Its strength, 0-1.
+    pub red: f32,
+    /// The share of the cabin lamp's light that is left beside it.
+    pub lamp_left: f32,
+    /// Seconds it takes to come up, or to go.
+    pub rise_s: f32,
+}
+
+impl Default for AlarmLight {
+    fn default() -> Self {
+        Self {
+            red: 1.0,
+            lamp_left: 0.25,
+            rise_s: 1.2,
+        }
+    }
+}
+
+impl AlarmLight {
+    /// The cockpit as it is, in this light, `up` (0-1) of the way.
+    pub fn at(&self, up: f32) -> Moment {
+        let up = span((0.0, 1.0), up);
+        Moment {
+            lamp: 1.0 - (1.0 - self.lamp_left) * up,
+            red: self.red * up,
+            ..Moment::ALIVE
         }
     }
 }
@@ -135,47 +188,55 @@ pub struct DeathSceneTuning {
     pub air: Script,
     /// The battery.
     pub power: Script,
+    /// The red light before a death by bad air.
+    pub alarm: AlarmLight,
     /// Seconds the debrief takes to come up out of the dark after a death.
     pub debrief_fade_s: f32,
 }
 
 impl Default for DeathSceneTuning {
     fn default() -> Self {
+        let alarm = AlarmLight::default();
         let hull = Script {
             take: "hull".into(),
-            fathometer_out_s: Some(0.5),
-            btr_out_s: Some(1.7),
-            systems_out_s: Some(3.2),
-            comms_out_s: Some(4.7),
-            strip_out_s: Some(5.5),
-            sonar_out_s: Some(7.5),
-            tube_s: 0.6,
-            carrier_lost_s: Some(3.5),
+            fathometer_out_s: Some(0.2),
+            systems_out_s: Some(0.9),
+            btr_out_s: Some(1.5),
+            strip_out_s: Some(2.2),
+            comms_out_s: Some(2.9),
+            sonar_out_s: Some(6.9),
+            tube_s: 0.5,
+            carrier_lost_s: Some(2.0),
             lamp_s: Some((0.1, 0.9)),
             lamp_left: 0.1,
-            red_s: (0.6, 1.6),
+            red_s: (0.1, 0.8),
             red: 1.0,
-            water_s: Some((1.0, 7.4)),
-            blows_s: vec![0.0, 3.0],
-            shake: 0.012,
-            outside_s: (0.5, 3.0),
-            cabin_s: (5.0, 7.4),
-            black_s: (7.7, 8.5),
+            water_s: Some((0.3, 2.7)),
+            jets_s: vec![0.1, 1.0, 1.6],
+            foam_s: (2.8, 5.4),
+            rumble: 0.003,
+            blows_s: vec![0.0, 1.0],
+            shake: 0.014,
+            outside_s: (0.1, 1.5),
+            cabin_s: (1.2, 2.7),
+            black_s: (7.2, 8.2),
             ..Script::default()
         };
         Self {
             listener: Script {
                 take: "listener".into(),
-                fathometer_out_s: Some(0.3),
-                systems_out_s: Some(1.7),
-                btr_out_s: Some(2.9),
-                blows_s: vec![0.0, 1.5, 2.8],
-                shake: 0.018,
+                btr_out_s: Some(1.8),
+                blows_s: vec![0.0, 0.9, 1.7],
+                jets_s: vec![0.1, 0.95, 1.75],
+                shake: 0.02,
                 ..hull.clone()
             },
             hull,
             air: Script {
                 take: "air".into(),
+                lamp_s: Some((0.0, 0.0)),
+                lamp_left: alarm.lamp_left,
+                red: alarm.red,
                 daze: 0.011,
                 close_s: Some((0.3, 7.0)),
                 outside_s: (0.0, 4.0),
@@ -199,6 +260,7 @@ impl Default for DeathSceneTuning {
                 black_s: (5.2, 6.0),
                 ..Script::default()
             },
+            alarm,
             debrief_fade_s: 1.6,
         }
     }
@@ -230,6 +292,10 @@ impl DeathSceneTuning {
         for (name, s) in self.scripts() {
             s.validate().map_err(|e| format!("{name}: {e}"))?;
         }
+        let a = self.alarm;
+        if !((0.0..=1.0).contains(&a.red) && (0.0..=1.0).contains(&a.lamp_left) && a.rise_s > 0.0) {
+            return Err("alarm: red and lamp_left must be 0 to 1, rise_s > 0".into());
+        }
         if !(0.0..=10.0).contains(&self.debrief_fade_s) {
             return Err("debrief_fade_s must be 0 to 10".into());
         }
@@ -252,6 +318,7 @@ impl Script {
     fn validate(&self) -> Result<(), String> {
         let spans = [
             Some(self.red_s),
+            Some(self.foam_s),
             Some(self.outside_s),
             Some(self.cabin_s),
             Some(self.black_s),
@@ -269,7 +336,8 @@ impl Script {
             .into_iter()
             .chain([self.strip_out_s, self.carrier_lost_s])
             .flatten()
-            .chain(self.blows_s.iter().copied());
+            .chain(self.blows_s.iter().copied())
+            .chain(self.jets_s.iter().copied());
         for t in times {
             if !(0.0..=SCENE_S).contains(&t) {
                 return Err(format!("{t} is not within 0 to {SCENE_S} s"));
@@ -280,10 +348,13 @@ impl Script {
                 return Err(format!("{v} is not within 0 to 1"));
             }
         }
-        for v in [self.shake, self.daze] {
+        for v in [self.shake, self.daze, self.rumble] {
             if !(0.0..=0.1).contains(&v) {
-                return Err(format!("shake and daze must be 0 to 0.1, not {v}"));
+                return Err(format!("shake, daze and rumble must be 0 to 0.1, not {v}"));
             }
+        }
+        if self.jets_s.len() > JETS {
+            return Err(format!("at most {JETS} jets_s"));
         }
         if !(self.tube_s > 0.0 && self.tube_s <= SCENE_S) {
             return Err("tube_s must be > 0".into());
@@ -295,6 +366,15 @@ impl Script {
     pub fn at(&self, s: f32) -> Moment {
         let out = |t: Option<f32>| t.map_or(1.0, |t| 1.0 - ((s - t) / self.tube_s).clamp(0.0, 1.0));
         let closed = self.close_s.map_or(0.0, |c| span(c, s));
+        let mut jets = [0.0; JETS];
+        for (jet, t) in jets.iter_mut().zip(&self.jets_s) {
+            *jet = ((s - t) / JET_S).clamp(0.0, 1.0);
+        }
+        let foam = if self.water_s.is_some_and(|(a, _)| s >= a) {
+            1.0 - span(self.foam_s, s)
+        } else {
+            0.0
+        };
         Moment {
             seconds: s,
             instruments: self.instruments_out_s().map(out),
@@ -307,7 +387,10 @@ impl Script {
                 let t = ((s - a) / (b - a).max(f32::EPSILON)).clamp(0.0, 1.0);
                 t * (1.3 - 0.3 * t)
             }),
-            shake: self.shake * self.blows_s.iter().map(|b| swing(s - b)).sum::<Vec2>(),
+            jets,
+            foam,
+            shake: self.shake * self.blows_s.iter().map(|b| swing(s - b)).sum::<Vec2>()
+                + self.rumble * foam * tremble(s),
             daze: self.daze * closed,
             closed,
             outside: 1.0 - span(self.outside_s, s),
@@ -334,6 +417,10 @@ pub struct Moment {
     pub red: f32,
     /// How much of the view is under water, 0-1 from the bottom.
     pub water: f32,
+    /// How far each jet of water has come in, 0-1 (right, left, above).
+    pub jets: [f32; JETS],
+    /// How white the water is, 0-1.
+    pub foam: f32,
     /// How far the view is thrown, shares of its height.
     pub shake: Vec2,
     /// How far apart the pilot sees double, share of the view's width.
@@ -346,6 +433,36 @@ pub struct Moment {
     pub cabin: f32,
     /// How far everything has gone dark, 0-1.
     pub black: f32,
+}
+
+impl Moment {
+    /// Nobody is dying: everything on, and nothing to be seen of a scene.
+    pub const ALIVE: Self = Self {
+        seconds: 0.0,
+        instruments: [1.0; INSTRUMENTS],
+        strip: 1.0,
+        carrier: true,
+        lamp: 1.0,
+        red: 0.0,
+        water: 0.0,
+        jets: [0.0; JETS],
+        foam: 0.0,
+        shake: Vec2::ZERO,
+        daze: 0.0,
+        closed: 0.0,
+        outside: 1.0,
+        cabin: 1.0,
+        black: 0.0,
+    };
+
+    /// This moment in a cockpit that `alarm` lights already: a scene that
+    /// starts under the red light does not begin by putting it out. It goes
+    /// down with the scene's own lamp.
+    pub fn under(mut self, alarm: &Self) -> Self {
+        self.red = self.red.max(alarm.red * self.lamp);
+        self.lamp = self.lamp.min(alarm.lamp);
+        self
+    }
 }
 
 /// The moment that `seq` is at.
@@ -381,6 +498,15 @@ fn swing(s: f32) -> Vec2 {
     }
     let turn = std::f32::consts::TAU * s;
     (-3.2 * s).exp() * Vec2::new(0.6 * (5.3 * turn).sin(), (8.1 * turn).sin())
+}
+
+/// The torrent's shaking of the view, each axis within -1 to 1.
+fn tremble(s: f32) -> Vec2 {
+    let turn = std::f32::consts::TAU * s;
+    Vec2::new(
+        0.3 * (6.7 * turn).sin() + 0.2 * (10.3 * turn).sin(),
+        0.6 * (7.9 * turn).sin() + 0.4 * (12.1 * turn).sin(),
+    )
 }
 
 /// The dark that the debrief comes up out of.
@@ -472,8 +598,16 @@ mod tests {
             let first = s.at(0.0);
             assert_eq!(first.instruments, [1.0; INSTRUMENTS], "{cause:?}");
             assert_eq!(
-                (first.strip, first.lamp, first.red, first.water, first.black),
-                (1.0, 1.0, 0.0, 0.0, 0.0),
+                (first.strip, first.water, first.foam, first.black),
+                (1.0, 0.0, 0.0, 0.0),
+                "{cause:?}"
+            );
+            // Bad air has had the red light on for a while.
+            let air = matches!(cause, DiveEndCause::O2Exhausted | DiveEndCause::Co2Blackout);
+            let light = if air { t.alarm.at(1.0) } else { Moment::ALIVE };
+            assert_eq!(
+                (first.lamp, first.red),
+                (light.lamp, light.red),
                 "{cause:?}"
             );
             assert!(first.carrier);
@@ -501,6 +635,11 @@ mod tests {
                 assert!(b.red >= a.red && b.black >= a.black, "{cause:?}");
                 assert!(b.water >= a.water && b.closed >= a.closed, "{cause:?}");
                 assert!(b.red - a.red < 0.05, "{cause:?}: the red light jumps");
+                for k in 0..JETS {
+                    assert!(b.jets[k] >= a.jets[k], "{cause:?}: a jet stops");
+                }
+                // White once, from the first drop, and then only clearing.
+                assert!(b.foam <= a.foam || a.water == 0.0, "{cause:?}");
             }
         }
     }
@@ -535,6 +674,41 @@ mod tests {
         assert_eq!(wet(DiveEndCause::BatteryDead), 0.0);
     }
 
+    /// The lead (2027-01-01): a breach bursts in, it does not fill up.
+    #[test]
+    fn the_sea_fills_the_cabin_in_three_seconds_and_then_clears() {
+        let t = DeathSceneTuning::default();
+        for s in [&t.hull, &t.listener] {
+            assert!(s.at(0.3).jets[0] > 0.5, "a jet at once");
+            let full = s.at(2.8);
+            assert!(full.water > 0.999 && full.foam > 0.99, "{full:?}");
+            // The sonar is seen once more, in clear dark water.
+            let clear = s.at(6.0);
+            assert_eq!((clear.foam, clear.instruments[3]), (0.0, 1.0));
+        }
+    }
+
+    /// The red light comes up with the alarm, and the scene takes it over
+    /// without a step; a battery that dies under it takes it down.
+    #[test]
+    fn the_alarm_light_runs_into_the_scene() {
+        let t = DeathSceneTuning::default();
+        let on = t.alarm.at(1.0);
+        assert_eq!(t.alarm.at(0.0), Moment::ALIVE);
+        assert!((on.red - t.alarm.red).abs() < 1e-6);
+        assert!((on.lamp - t.alarm.lamp_left).abs() < 1e-6);
+        let air = t.air.at(0.0).under(&on);
+        assert_eq!((air.red, air.lamp), (on.red, on.lamp));
+        let power = |s| t.power.at(s).under(&on);
+        assert_eq!(power(0.0).red, on.red);
+        assert_eq!(power(4.0).red, 0.0);
+        // Without the alarm a scene is as it was.
+        assert_eq!(
+            t.hull.at(1.0).under(&Moment::ALIVE).lamp,
+            t.hull.at(1.0).lamp
+        );
+    }
+
     #[test]
     fn a_shorter_sequence_plays_the_whole_scene() {
         let t = DeathSceneTuning::default();
@@ -561,5 +735,6 @@ mod tests {
         assert!(bad(|s| s.red = 1.5));
         assert!(bad(|s| s.tube_s = 0.0));
         assert!(bad(|s| s.blows_s = vec![-1.0]));
+        assert!(bad(|s| s.jets_s = vec![0.1; JETS + 1]));
     }
 }

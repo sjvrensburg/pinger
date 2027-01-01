@@ -5,7 +5,7 @@ Usage: ~/venvs/echomimic/bin/python scripts/sfx/death-mix.py RAWDIR
 RAWDIR holds the raw sounds of scripts/sfx/death-gen.sh; the rest are the game's own.
 Writes assets/audio/death/{hull,listener,air,power}.wav: 10 s, mono, 48 kHz. The hull
 bus plays them at 0 dB. Moss's line starts 1 s in and must stay plain to hear: the
-water is kept down until he is done. Change these times and the RON's together.
+water loses its middle, where his voice lies, until he is done. Change these times and the RON's together.
 """
 import re
 import sys
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pyloudnorm as pyln
-from scipy.signal import butter, sosfilt
+from scipy.signal import butter, sosfilt, sosfiltfilt
 
 SR, LENGTH = 48000, 10.0
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,52 +93,75 @@ def times(script):
     body = body[: body.index("\n    ),")]
     out = {k: float(v) for k, v in re.findall(r"(\w+)_out_s: Some\(([\d.]+)\)", body)}
     blows = [float(v) for v in re.search(r"blows_s: \[(.*?)\]", body)[1].split(",") if v.strip()]
-    return out, blows
+    jets = re.search(r"jets_s: \[(.*?)\]", body)[1]
+    return out, blows, [float(v) for v in jets.split(",") if v.strip()]
 
 
 TUBE = level(part(raw("tube-1"), 0, 1.5), -24)
-FLOOD = level(raw("inrush-2"), -14)
+BURST = [level(raw(f"burst-{k}"), -11) for k in (1, 2, 3)]
+FLOOD = level(raw("inrush-2"), -12)
 DULL = low(level(raw("inrush-1"), -12), 260)
 UNDER = level(raw("under-1"), -20)
 BUCKLE = [level(raw("buckle-1"), -14), level(raw("buckle-2"), -14)]
 BITE = [level(part(raw("bite-1"), 0, 1.4, 0.05), -11), level(part(raw("bite-2"), 0, 2.6, 0.05), -11)]
 
 
-def sea(m, out):
-    """The sea comes in; over the pilot's head from about 5 s."""
-    hiss = part(own("leak_hiss"), 0, 7.0, 0.4)
-    m.add(hiss * env(len(hiss), [(0, -20), (1, -16), (3, -12), (5, -14), (5.8, -60)]), 0.2)
-    n = len(FLOOD)
-    m.add(FLOOD * env(n, [(0, -26), (0.6, -13), (2.3, -11), (3.3, 0), (4.6, 1), (5.4, -12), (6, -60)]), 0.7)
-    m.add(DULL * env(len(DULL), [(0, -60), (3.6, -30), (4.8, 0), (7, -6), (8, -14)]), 0.4)
-    m.add(part(UNDER, 0, 5.5, 0.5), 4.3, -1)
-    breath = part(own("breath_laboured"), 0, 4.1, 0.1)
-    m.add(breath * env(len(breath), [(0, -14), (2, -9), (3.6, -5), (4.1, -30)]), 1.2)
+def onset(x, db=-20):
+    """`x` from where it first gets loud."""
+    near = np.abs(x) > 10 ** (db / 20) * np.abs(x).max()
+    return x[max(0, int(np.argmax(near)) - int(0.01 * SR)) :]
+
+
+def room(x, start, end, share=0.85):
+    """Room for a voice: most of 400-3600 Hz goes between `start` and `end`."""
+    band = sosfiltfilt(butter(2, (400, 3600), "band", fs=SR, output="sos"), x)
+    t = np.arange(len(x)) / SR
+    return x - share * np.interp(t, [start - 0.15, start, end, end + 0.25], [0, 1, 1, 0]) * band
+
+
+def sea(m, out, holes):
+    """The sea bursts in through every hole; over the pilot's head from about 2.5 s."""
+    water = Mix()
+    for k, at in enumerate(holes):
+        x = part(onset(BURST[k % 3]), 0, 4.0, 0.01)
+        water.add(x * env(len(x), [(0, 3), (0.5, 0), (2.2, -2), (3.2, -16), (4, -40)]), at, (1, -2, -2)[k])
+    flood = part(FLOOD, 1.5, 4.0, 0.3)
+    water.add(flood * env(len(flood), [(0, -14), (1.0, 0), (2.2, 1), (3.0, -14), (4, -40)]), 0.3)
+    m.add(room(water.x, 1.0, 3.2))
+    breath = level(part(onset(raw("gasp-3")), 0, 2.0, 0.05), -19)
+    m.add(breath * env(len(breath), [(0, 0), (1.6, 0), (2.0, -20)]), 0.55)
+    # Under it the roar goes dull, then far away.
+    m.add(DULL * env(len(DULL), [(0, -60), (1.4, -30), (2.4, 0), (3.6, -3), (5.2, -16), (7, -34), (8, -50)]), 0.4)
+    m.add(part(UNDER, 0, 5.6, 0.5), 2.7, 0)
     for name, at in out.items():
-        m.add(TUBE, at, 4 if name == "sonar" else -3)
+        m.add(TUBE, at, 5 if name == "sonar" else -4)
+
+
+WET_END = [(0, 0), (7.4, 0), (8.2, -50), (8.3, -120), (10, -120)]
 
 
 def hull():
-    out, blows = times("hull")
+    out, blows, holes = times("hull")
     m = Mix()
-    m.add(own("impact_thud"), blows[0], -2)
-    m.add(part(BUCKLE[1], 0, 2.2, 0.3) * env(int(2.2 * SR), [(0, 2), (0.9, -3), (1.2, -14), (2.2, -24)]), blows[0])
-    m.add(part(BUCKLE[0], 0, 4.5, 0.1), blows[1], 1)
-    m.add(own("hull_creak"), 5.6, -12)
-    sea(m, out)
-    m.write("hull", [(0, 0), (7.6, 0), (8.5, -50), (8.6, -120), (10, -120)])
+    m.add(own("impact_thud"), blows[0], 0)
+    m.add(part(BUCKLE[1], 0, 2.2, 0.02) * env(int(2.2 * SR), [(0, 3), (0.9, -3), (1.2, -12), (2.2, -24)]), blows[0])
+    m.add(part(BUCKLE[0], 0, 4.5, 0.05), blows[1], 0)
+    m.add(own("hull_creak"), 5.3, -12)
+    sea(m, out, holes)
+    m.write("hull", WET_END)
 
 
 def listener():
-    out, blows = times("listener")
+    out, blows, holes = times("listener")
     m = Mix()
     for i, at in enumerate(blows):
-        m.add(BITE[(i + 1) % 2] * env(len(BITE[(i + 1) % 2]), [(0, 2), (0.5, 0), (0.9, -12), (2.6, -24)]), at)
-        m.add(own("impact_thud"), at, -6)
-    m.add(own("listener_kill"), 0.15, -6)
+        bite = BITE[(i + 1) % 2]
+        m.add(bite * env(len(bite), [(0, 3), (0.5, 0), (0.9, -12), (2.6, -24)]), at)
+        m.add(own("impact_thud"), at, -4)
+    m.add(own("listener_kill"), 0.15, -5)
     m.add(part(BUCKLE[0], 0, 4.0, 0.1), blows[-1] + 0.5, -2)
-    sea(m, out)
-    m.write("listener", [(0, 0), (7.6, 0), (8.5, -50), (8.6, -120), (10, -120)])
+    sea(m, out, holes)
+    m.write("listener", WET_END)
 
 
 def heart(beats):
@@ -146,22 +169,29 @@ def heart(beats):
     x = np.zeros(int(LENGTH * SR))
     t = np.arange(int(0.22 * SR)) / SR
     thump = np.sin(2 * np.pi * (48 + 26 * np.exp(-t / 0.02)) * t) * np.exp(-t / 0.05) * (1 - np.exp(-t / 0.004))
-    for at, db in beats:
-        for lag, less in ((0.0, 0.0), (0.24, -4.0)):
-            a = int((at + lag) * SR)
+    for at, db, lag in beats:
+        for late, less in ((0.0, 0.0), (lag, -4.0)):
+            a = int((at + late) * SR)
             x[a : a + len(t)] += thump[: len(x) - a] * 10 ** ((db + less) / 20)
     return x
 
 
 def air():
     m = Mix()
-    breath = level(raw("breath-1"), -22)
-    breath = part(breath, 0.8, 8.0, 0.3)
-    m.add(breath * env(len(breath), [(0, -7), (3.2, -6), (4, 0), (7.4, -2), (8, -20)]), 0)
-    at, gap, beats = 0.4, 0.85, []
-    while at < 8.4:
-        beats.append((at, -9 - 0.9 * at))
-        at, gap = at + gap, gap * 1.11
+    # Fighting for air, then choking on it, then the last of it.
+    gasp = level(raw("gasp-3"), -13)
+    # Without the pauses in the middle of it: there is no rest.
+    m.add(part(gasp, 0, 3.4, 0.05) * env(int(3.4 * SR), [(0, -2), (0.9, 0), (1.1, -3), (3.4, -3)]), 0.05)
+    m.add(part(gasp, 5.35, 2.0, 0.05) * env(int(2.0 * SR), [(0, -2), (0.7, 1), (2.0, 1)]), 3.4)
+    choke = level(raw("choke-1"), -15)
+    m.add(part(choke, 4.35, 1.55, 0.05), 5.35, 0)
+    last = low(level(raw("lasts-2"), -19), 3200)
+    m.add(part(last, 3.4, 1.8, 0.1) * env(int(1.8 * SR), [(0, -2), (0.9, -6), (1.8, -18)]), 6.9)
+    # The heart races, then it cannot keep up.
+    at, gap, beats = 0.15, 0.43, []
+    while at < 8.3:
+        beats.append((at, -6 - 0.25 * at if at < 4.5 else -7 - 2.2 * (at - 4.5), 0.42 * min(gap, 0.6)))
+        at, gap = at + gap, gap * (0.985 if at < 3.5 else 1.15)
     m.add(heart(beats))
     t = np.arange(int(LENGTH * SR)) / SR
     m.add(np.sin(2 * np.pi * 5600 * t) * env(len(t), [(0, -80), (1.5, -52), (5.5, -40), (7.0, -52), (7.6, -120)]))
@@ -169,7 +199,7 @@ def air():
 
 
 def power():
-    out, _ = times("power")
+    out, _, _ = times("power")
     m = Mix()
     down = level(raw("down-1"), -20)
     m.add(down * env(len(down), [(0, 0), (4.5, -2), (5.5, -20), (7, -60)]), 0.0)

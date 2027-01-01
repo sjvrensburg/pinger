@@ -49,11 +49,14 @@ use bevy::ui_render::render_pass::ui_pass;
 use super::layout::{ConsoleLayout, Instrument};
 use super::readouts::readout_glass;
 use super::{ConsoleScreen, ConsoleSystems, console_wanted};
-use crate::death_scene::{DeathSceneTuning, INSTRUMENTS, Moment, moment_of};
+use crate::death_scene::{AlarmLight, DeathSceneTuning, INSTRUMENTS, Moment, moment_of};
 use crate::flow::DeathSequence;
 use crate::palette::{self, Palette};
+use crate::perception::HudState;
+use crate::perception::hud::WarningKind;
 use crate::state::AppState;
 use crate::tuning::Tuned;
+use pinger_vessel::Severity;
 
 /// The folding shader.
 pub const WRAP_SHADER: &str = "shaders/console_wrap.wgsl";
@@ -219,7 +222,7 @@ impl Fold {
 /// console is folded, and the pass's uniform (`@group(0) @binding(2)`).
 ///
 /// WGSL twin: `struct WrapParams` in `assets/shaders/console_wrap.wgsl`
-/// (`tests/console.rs` compares the layouts with naga): 560 bytes. Pixels
+/// (`tests/console.rs` compares the layouts with naga): 576 bytes. Pixels
 /// are physical, `y` down.
 #[repr(C)]
 #[derive(Component, ExtractComponent, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
@@ -255,6 +258,9 @@ pub struct ConsoleWrap {
     pub water: Vec4,
     /// How far the view is thrown, pixels (two unused).
     pub shake: Vec4,
+    /// How far each jet of water has come in (right, left, above), and how
+    /// white the water is, 0-1.
+    pub breach: Vec4,
 }
 
 impl ConsoleWrap {
@@ -330,6 +336,7 @@ impl ConsoleWrap {
         self.light = Vec4::new(m.lamp, m.red, m.black, 1.0);
         self.water = Vec4::new(surface, m.seconds, m.daze * size.x, m.closed);
         self.shake = (m.shake * size.y).extend(0.0).extend(0.0);
+        self.breach = Vec4::new(m.jets[0], m.jets[1], m.jets[2], m.foam);
         self
     }
 }
@@ -364,21 +371,47 @@ impl Plugin for WrapPlugin {
     }
 }
 
-/// `PostUpdate`: the pass follows [`ConsoleScreen::wrap`], and the death
-/// scene (not under a menu, which the pass would darken too).
+/// Air that has gone critical, O2 or CO2, as the HUD's own lamps say it.
+fn air_is_critical(hud: &HudState) -> bool {
+    [WarningKind::Oxygen, WarningKind::Co2]
+        .into_iter()
+        .any(|k| hud.warning(k).is_some_and(|s| s >= Severity::Critical))
+}
+
+/// `PostUpdate`: the pass follows [`ConsoleScreen::wrap`], the red light of
+/// bad air, and the death scene (not under a menu, which the pass would
+/// darken too).
+#[allow(clippy::too_many_arguments)] // Bevy system params.
 fn fold_console(
     mut commands: Commands,
     screen: Option<Res<ConsoleScreen>>,
     tuned: Option<Res<Tuned<Palette>>>,
     death: Option<Res<DeathSequence>>,
     scenes: Option<Res<Tuned<DeathSceneTuning>>>,
+    hud: Option<Res<HudState>>,
+    time: Res<Time>,
+    mut alarm: Local<f32>,
     mut cameras: Query<(Entity, Option<&mut ConsoleWrap>), With<IsDefaultUiCamera>>,
 ) {
+    let light = scenes
+        .as_deref()
+        .map_or_else(AlarmLight::default, |t| t.0.alarm);
+    let step = time.delta_secs() / light.rise_s;
+    *alarm = if hud.as_deref().is_some_and(air_is_critical) {
+        *alarm + step
+    } else {
+        *alarm - step
+    }
+    .clamp(0.0, 1.0);
+    let moment = match moment_of(death.as_deref(), scenes.as_deref()) {
+        Some(m) => Some(m.under(&light.at(*alarm))),
+        None => (*alarm > 0.0).then(|| light.at(*alarm)),
+    };
     let want = screen.and_then(|s| {
         let palette = palette::in_force(tuned.as_deref());
         let folded = (s.wrap > 0.0 && s.target.folds())
             .then(|| ConsoleWrap::build(&s.target, super::layout::ease(s.wrap), s.scale, &palette));
-        match moment_of(death.as_deref(), scenes.as_deref()).filter(|_| !s.menu) {
+        match moment.filter(|_| !s.menu) {
             Some(m) => Some(
                 folded
                     .unwrap_or_else(|| ConsoleWrap::flat(&s.layout, s.scale, &palette))
@@ -540,7 +573,7 @@ mod tests {
         assert_eq!(folded.light.w, 0.0, "no scene");
         let script = DeathSceneTuning::default().hull;
         // The fathometer is out, the BTR on its way, the rest still on.
-        let m = script.at(2.0);
+        let m = script.at(1.7);
         let p = folded.with_scene(&l, &m);
         assert_eq!(
             (p.src, p.inverse, p.amount),
@@ -560,15 +593,16 @@ mod tests {
         assert_eq!(on(Instrument::Sonar.index()), 1.0);
         assert_eq!(on(2 * INSTRUMENTS), 1.0, "the strip");
         // The water is in the lower part of the view, and nowhere when dry.
-        assert!(p.water.x > 900.0 && p.water.x < 1800.0, "{}", p.water.x);
-        let dry = ConsoleWrap::flat(&l, scale, &pal).with_scene(&l, &script.at(0.5));
+        assert!(p.water.x > 300.0 && p.water.x < 1800.0, "{}", p.water.x);
+        assert_eq!(p.breach, Vec4::new(1.0, 1.0, m.jets[2], 1.0));
+        let dry = ConsoleWrap::flat(&l, scale, &pal).with_scene(&l, &script.at(0.2));
         assert_eq!((dry.amount, dry.light.w), (0.0, 1.0));
         assert!(dry.water.x > 1.5 * dry.resolution.y);
     }
 
     #[test]
-    fn the_uniform_is_560_bytes_in_physical_pixels() {
-        assert_eq!(ConsoleWrap::min_size().get(), 560);
+    fn the_uniform_is_576_bytes_in_physical_pixels() {
+        assert_eq!(ConsoleWrap::min_size().get(), 576);
         let l = console(1600.0, 900.0);
         let p = ConsoleWrap::build(&l, 1.0, 2.0, &Palette::default());
         assert_eq!(p.resolution, Vec2::new(3200.0, 1800.0));
