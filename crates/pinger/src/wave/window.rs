@@ -199,16 +199,18 @@ impl WaveWorldSource {
 /// the sampled slice with the overlay on top, and the rectangles where the
 /// overlay moved this tick are in [`Self::patched`]. Both backends rewrite
 /// those cells' material in place, keeping the field ([`Self::apply_patches`]
-/// on the CPU, material copies on the GPU). An overlay may only replace
-/// water with water (non-solid cells with non-solid cells), so a patch never
-/// needs the `zero_solid` pass a resample runs.
+/// on the CPU, material copies on the GPU). A patch may only replace
+/// water with water (non-solid cells with non-solid cells), so it never
+/// needs the `zero_solid` pass a resample runs. An overlay whose solid cells
+/// come or go (a Siltback lying on its bed, Q356) sets `resampled` instead.
 #[derive(Resource, Clone, PartialEq)]
 pub struct StreamedMaterial {
     /// The material of the whole window at this tick's origin, `n * n`, in
     /// toroidal order (slot of world cell `c` is `c.toroidal_index(n)`).
     /// Shared: a tick queued for the GPU keeps the snapshot it was built with.
     pub window: Arc<Vec<Cell>>,
-    /// The material changed in place this tick (beyond the entered strips).
+    /// The material changed in place this tick (beyond the entered strips):
+    /// the depth moved, or an overlay's solid cells did.
     pub resampled: bool,
     /// World-cell rectangles (inside the window) whose material an overlay
     /// changed in place this tick, beyond the entered strips: rewrite them

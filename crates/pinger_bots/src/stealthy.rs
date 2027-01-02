@@ -39,6 +39,11 @@
 //!   [`StealthyConfig::shake_deaf_s`]. (Before this the pilot had no answer:
 //!   on the dive of 2026-12-20 a Latcher rode the hull for 190 s.)
 //!
+//! * **`siltback.rush`** (a Siltback coming up from the silt, Q356): nothing, on
+//!   purpose. It is slower than the sub at cruise, so flying on is the answer;
+//!   stopping dark beside it is not. If it takes hold it scrapes like a
+//!   Latcher, and the rule above shakes it off.
+//!
 //! Between threats an inner [`WaypointPilot`] flies the route at its cruise
 //! throttle (below cavitation), looking ahead with
 //! [`StealthyConfig::pilot`]'s ping. **Air before silence**: above

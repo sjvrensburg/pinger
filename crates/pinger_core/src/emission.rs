@@ -146,6 +146,10 @@ pub enum EmissionKind {
     /// way, loud, and its idle while it waits. A continuous source, never one
     /// of the sub's own sounds.
     AirDrone,
+    /// A Siltback rising out of the silt (Q356): sediment pouring off its
+    /// back (continuous, Low band; silent while it lies or holds on). A
+    /// creature's sound.
+    SiltbackRush,
 }
 
 impl EmissionKind {
@@ -163,6 +167,7 @@ impl EmissionKind {
                 | Self::ListenerPresence
                 | Self::ManipulatorWhine
                 | Self::AirDrone
+                | Self::SiltbackRush
         )
     }
 
@@ -190,6 +195,7 @@ impl EmissionKind {
                 | Self::ChattererClick
                 | Self::ListenerKill
                 | Self::ListenerWarning
+                | Self::SiltbackRush
         )
     }
 
@@ -241,6 +247,7 @@ impl EmissionKind {
             Self::ListenerKill => 21,
             Self::ListenerWarning => 22,
             Self::AirDrone => 23,
+            Self::SiltbackRush => 24,
         }
     }
 }
@@ -382,6 +389,8 @@ mod tests {
             EmissionKind::ChattererClick,
             EmissionKind::ListenerKill,
             EmissionKind::ListenerWarning,
+            EmissionKind::AirDrone,
+            EmissionKind::SiltbackRush,
         ];
         kinds.extend(PingKind::ALL.map(EmissionKind::Ping));
         let mut codes: Vec<u8> = kinds.iter().map(|k| k.code()).collect();
@@ -410,6 +419,8 @@ mod tests {
         assert!(EmissionKind::LatcherScrape.is_creature());
         assert!(EmissionKind::ListenerPresence.is_continuous());
         assert!(EmissionKind::ListenerPresence.is_creature());
+        assert!(EmissionKind::SiltbackRush.is_continuous());
+        assert!(EmissionKind::SiltbackRush.is_creature());
         assert!(!EmissionKind::Thrusters.is_creature());
         assert!(!EmissionKind::Impact.is_creature());
         assert!(!EmissionKind::ClatterClick.is_continuous());

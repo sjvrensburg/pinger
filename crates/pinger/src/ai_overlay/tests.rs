@@ -326,7 +326,7 @@ fn the_overlay_leaves_the_checksum_alone() {
     assert!(c.label.starts_with("LATCHER "), "{}", c.label);
     let heard = c.heard.expect("the Latcher heard the sub");
     assert!(heard.sigma_m > 0.0);
-    assert_eq!(data.rings.len(), 2);
+    assert_eq!(data.rings.len(), SPECIES.len());
     assert!(
         data.rings.iter().all(|r| r.reach.radius_m > 0.0),
         "{:?}",

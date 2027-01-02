@@ -84,6 +84,7 @@ fn every_signature_maps_to_a_sound() {
         (EmissionKind::ListenerKill, Sound::ListenerKill),
         (EmissionKind::ListenerWarning, Sound::ListenerWarning),
         (EmissionKind::AirDrone, Sound::AirDrone),
+        (EmissionKind::SiltbackRush, Sound::SiltbackRush),
     ];
     for (kind, sound) in mapped {
         assert_eq!(Sound::for_signature(signature_id(kind)), Some(sound));
@@ -251,6 +252,10 @@ fn sheet_bands_agree_with_the_simulation_bands() {
         (EmissionKind::ListenerKill, chatterer.kill.band),
         (EmissionKind::ListenerWarning, Band::Low),
         (
+            EmissionKind::SiltbackRush,
+            crate::ai::SiltbackTuning::default().rush_band,
+        ),
+        (
             EmissionKind::AirDrone,
             crate::recorders::RecorderTuning::default().drone.motor.band,
         ),
@@ -356,4 +361,24 @@ fn the_listener_has_no_onsets_and_the_latcher_scrapes_irregularly() {
         .iter()
         .fold((f32::MAX, 0.0_f32), |(a, b), r| (a.min(*r), b.max(*r)));
     assert!(max > 1.4 * min, "strokes too regular: {runs:?}");
+}
+
+/// The Siltback's pour holds its level, where the Listener's presence, in the
+/// same band, breathes: the rhythm tells them apart (the sheet's fourth
+/// column).
+#[test]
+fn the_siltback_pours_steadily_and_the_listener_breathes() {
+    let sr = 48_000;
+    let range = |sound: Sound| {
+        let levels: Vec<f32> = sound
+            .synthesize(sr)
+            .chunks_exact(sr as usize / 4)
+            .map(|w| (w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).sqrt())
+            .collect();
+        let hi = levels.iter().copied().fold(0.0, f32::max);
+        hi / levels.iter().copied().fold(f32::MAX, f32::min)
+    };
+    let (pour, breath) = (range(Sound::SiltbackRush), range(Sound::ListenerPresence));
+    assert!(pour < 1.5, "the pour swells {pour}-fold");
+    assert!(breath > 1.5 * pour, "{breath} against {pour}");
 }

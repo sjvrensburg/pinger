@@ -17,7 +17,8 @@
 //!    ([`build_nav`]), then spawn, recorders, extraction buoy, wreckage and
 //!    creatures ([`place`]). The wreckage is painted metal
 //!    ([`paint_wrecks`]) and the material proportions are checked
-//!    ([`check_proportions`]).
+//!    ([`check_proportions`]); then the Siltbacks are laid in the silt
+//!    ([`place_siltbacks`], Q356).
 //! 6. [`readability`] *(P4-07)*: the game's pings, run headless on the CPU
 //!    wave solver from every chamber's centre; seeds with a chamber the
 //!    player could not read are rejected ([`readability::measure`],
@@ -74,6 +75,7 @@ pub use nav::{LinkKind, NavLink, NavPoint, SectorNav, build_nav, open_band};
 pub use output::{GenError, GeneratedSector, GraphMetrics, SectorMetrics};
 pub use placement::{
     CreatureKind, CreaturePlacement, PlacementMetrics, Placements, Site, material_at, place,
+    place_siltbacks,
 };
 pub use readability::{
     ChamberReadability, ReadabilityAcoustics, ReadabilityFailure, ReadabilityMetrics,
@@ -140,7 +142,7 @@ pub fn generate_with(
     }
     let (mut materials, faults) = paint_materials(seed("materials"), cfg, &graph, &mut volume);
     let nav = build_nav(&graph, &carving, &volume, &thermal.thermoclines);
-    let (placements, placement_metrics, threat) = threat::place_for_threat(
+    let (mut placements, placement_metrics, threat) = threat::place_for_threat(
         &seed,
         sector,
         cfg,
@@ -159,6 +161,16 @@ pub fn generate_with(
     paint_wrecks(&mut volume, &placements.wrecks, &mut materials);
     check_proportions(&cfg.materials, &materials)?;
     volume.compact();
+    let siltbacks = place_siltbacks(
+        seed("siltbacks"),
+        sector,
+        cfg,
+        &graph,
+        &nav,
+        &volume,
+        &placements,
+    );
+    placements.creatures.extend(siltbacks);
     // The last stage: it needs no randomness (its stage seed is unused).
     let readability = readability::measure(
         &cfg.readability,

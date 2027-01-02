@@ -259,6 +259,7 @@ pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
                     depth_m: t.depth_m,
                     ceiling_m: t.ceiling_m,
                     floor_m: t.floor_m,
+                    floor_soft: t.floor_soft,
                 })
                 .collect()
         } else {
@@ -282,6 +283,7 @@ pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
                     crate::perception::EchoSurface::Floor => EchoSurface::Floor,
                 },
                 depth_m: b.depth_m,
+                soft: b.soft,
                 ping_t_s: b.ping_t_s,
                 heard_t_s: b.heard_t_s,
             })
@@ -306,6 +308,7 @@ pub fn fathometer_frame(f: &FathometerState, trace: bool) -> FathometerFrame {
                         range_m: s.range_m,
                         ceiling_m: s.ceiling_m,
                         floor_m: s.floor_m,
+                        floor_soft: s.floor_soft,
                     })
                     .collect(),
             }),

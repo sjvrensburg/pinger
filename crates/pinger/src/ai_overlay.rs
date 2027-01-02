@@ -73,11 +73,12 @@ pub fn ring_colour(species: Species) -> Color {
     match species {
         Species::Latcher => Color::srgb(0.30, 0.85, 1.0),
         Species::Listener => Color::srgb(1.0, 0.35, 0.90),
+        Species::Siltback => Color::srgb(0.85, 0.75, 0.35),
     }
 }
 
 /// Every species, in ring order.
-pub const SPECIES: [Species; 2] = [Species::Latcher, Species::Listener];
+pub const SPECIES: [Species; 3] = [Species::Latcher, Species::Listener, Species::Siltback];
 
 /// Shown? Set by the dev tooling from the F3 cycle (or directly, in tests).
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]

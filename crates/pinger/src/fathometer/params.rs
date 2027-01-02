@@ -89,10 +89,11 @@ pub struct FathometerParams {
     pub marker_below: u32,
     /// 1: Moss's current leg has a depth to mark (`leg_depth_m`).
     pub leg_on: u32,
-    /// Echo blips: `(depth_m, age_s since heard, surface (0 ceiling, 1 floor), 0)`.
+    /// Echo blips: `(depth_m, age_s since heard, surface (0 ceiling, 1 floor),
+    /// 1 if soft)`.
     pub blips: [Vec4; MAX_BLIPS],
     /// The look-ahead's samples, nearest first: `(range_m, ceiling_m,
-    /// floor_m, 0)`; an open ceiling or floor is [`NO_CEILING`] / [`NO_FLOOR`].
+    /// floor_m, 1 if that floor is soft)`; an open ceiling or floor is [`NO_CEILING`] / [`NO_FLOOR`].
     pub ahead: [Vec4; MAX_AHEAD_SAMPLES],
     /// Entries of `ahead` in use.
     pub ahead_count: u32,
@@ -166,7 +167,12 @@ impl FathometerParams {
                 EchoSurface::Ceiling => 0.0,
                 EchoSurface::Floor => 1.0,
             };
-            *slot = Vec4::new(b.depth_m, (state.now_s - b.heard_t_s) as f32, surface, 0.0);
+            *slot = Vec4::new(
+                b.depth_m,
+                (state.now_s - b.heard_t_s) as f32,
+                surface,
+                f32::from(u8::from(b.soft)),
+            );
         }
         let mut ahead = [Vec4::ZERO; MAX_AHEAD_SAMPLES];
         let profile = state.ahead.as_ref();
@@ -177,7 +183,7 @@ impl FathometerParams {
                     s.range_m,
                     s.ceiling_m.unwrap_or(NO_CEILING),
                     s.floor_m.unwrap_or(NO_FLOOR),
-                    0.0,
+                    f32::from(u8::from(s.floor_soft)),
                 );
             }
         }
@@ -232,9 +238,14 @@ impl FathometerParams {
     }
 }
 
+/// Added to a trace texel's age when its floor is soft (silt, Q356): far above
+/// any age on the strip. Keep in sync with the shader's `SOFT_FLOOR`.
+pub const SOFT_FLOOR: f32 = 4096.0;
+
 /// The trace texture's texels, newest sample first, `width` of them:
 /// `(ceiling, floor, sub depth, age_s)`, metres; an open ceiling or floor is
-/// [`NO_CEILING`] / [`NO_FLOOR`]; unused texels are open.
+/// [`NO_CEILING`] / [`NO_FLOOR`]; unused texels are open. The age of a sounding
+/// over a soft floor is raised by [`SOFT_FLOOR`].
 pub fn trace_texels(state: &FathometerState, width: usize) -> Vec<[f32; 4]> {
     let mut out = vec![[NO_CEILING, NO_FLOOR, 0.0, 0.0]; width];
     for (texel, s) in out.iter_mut().zip(state.trace.iter().rev()) {
@@ -242,7 +253,7 @@ pub fn trace_texels(state: &FathometerState, width: usize) -> Vec<[f32; 4]> {
             s.ceiling_m.unwrap_or(NO_CEILING),
             s.floor_m.unwrap_or(NO_FLOOR),
             s.depth_m,
-            (state.now_s - s.t_s) as f32,
+            (state.now_s - s.t_s) as f32 + if s.floor_soft { SOFT_FLOOR } else { 0.0 },
         ];
     }
     out
@@ -278,6 +289,7 @@ mod tests {
                     depth_m: 3050.0,
                     ceiling_m,
                     floor_m,
+                    floor_soft: floor_m.is_some(),
                 })
                 .collect(),
             depth_m: 3050.0,
@@ -299,6 +311,7 @@ mod tests {
                         EchoSurface::Floor
                     },
                     depth_m: 3000.0 + i as f32,
+                    soft: i % 2 == 1,
                     ping_t_s: 8.0,
                     heard_t_s: 9.0,
                 })
@@ -317,11 +330,13 @@ mod tests {
                         range_m: 2.0,
                         ceiling_m: Some(3031.0),
                         floor_m: None,
+                        floor_soft: false,
                     },
                     AheadSample {
                         range_m: 4.0,
                         ceiling_m: None,
                         floor_m: Some(3088.0),
+                        floor_soft: true,
                     },
                 ],
                 blocked_m: Some(6.0),
@@ -344,7 +359,7 @@ mod tests {
         assert_eq!(p.blip_count as usize, MAX_BLIPS);
         // The newest 16 blips (4..20): the first is depth 3004, a ceiling.
         assert_eq!(p.blips[0], Vec4::new(3004.0, 1.0, 0.0, 0.0));
-        assert_eq!(p.blips[1].z, 1.0);
+        assert_eq!((p.blips[1].z, p.blips[1].w), (1.0, 1.0), "a soft floor");
         assert_eq!(p.warnings, WARN_CEILING);
         assert_eq!(p.crush_depth_m, 3150.0);
         assert_eq!(p.frame, 7);
@@ -361,7 +376,7 @@ mod tests {
         assert_eq!((p.leg_on, p.leg_depth_m), (1, 3070.0));
         assert_eq!(p.ahead_count, 2);
         assert_eq!(p.ahead[0], Vec4::new(2.0, 3031.0, NO_FLOOR, 0.0));
-        assert_eq!(p.ahead[1], Vec4::new(4.0, NO_CEILING, 3088.0, 0.0));
+        assert_eq!(p.ahead[1], Vec4::new(4.0, NO_CEILING, 3088.0, 1.0));
         assert_eq!((p.ahead_age_s, p.ahead_advanced_m), (3.0, 6.0));
         assert_eq!(p.ahead_blocked_m, 6.0);
         assert_eq!((p.ahead_scale_m, p.ahead_lifetime_s), (90.0, 12.0));
@@ -381,6 +396,8 @@ mod tests {
         assert_eq!(t[0][..3], [3031.0, 3090.0, 3050.0]);
         assert_eq!(t[1][..2], [3030.0, NO_FLOOR]);
         assert!((t[1][3] - 0.2).abs() < 1e-6);
+        // A soft floor is marked in the age.
+        assert!((t[0][3] - SOFT_FLOOR - 0.1).abs() < 1e-3);
         assert_eq!(t[2][..2], [NO_CEILING, NO_FLOOR]);
     }
 }

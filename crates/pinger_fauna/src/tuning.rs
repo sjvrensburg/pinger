@@ -112,6 +112,9 @@ pub struct FaunaTuning {
     pub latcher: SpeciesTuning,
     /// The Listener (P3-06).
     pub listener: SpeciesTuning,
+    /// The Siltback (Q356): a Latcher's ears and hold, but it lies still in
+    /// the silt until a hull hums close by, and it tires of holding on.
+    pub siltback: SpeciesTuning,
     /// The Chatterer swarm (P6-12): the Listener's prey.
     pub chatterer: PreySpeciesTuning,
     /// The Listener in later sectors (Q246): entry `i` is for sector index
@@ -242,6 +245,29 @@ impl Default for FaunaTuning {
                     ..BrainTuning::default()
                 },
             },
+            // Lies in the silt, hears a hull within 25 m, is on it faster than
+            // a sub at half speed, and lets go after 30 s at the most: one
+            // that something else hunts cannot lie still for it (Q356).
+            siltback: SpeciesTuning {
+                hearing: None,
+                perception: PerceptionTuning {
+                    max_range_m: Some(25.0),
+                    kinds: Some(HULL_VIBRATION.to_vec()),
+                    sigma_k_m: 84.0,
+                    ..PerceptionTuning::default()
+                },
+                brain: BrainTuning {
+                    contact: ContactMode::Attach,
+                    attack_hold_s: Some(30.0),
+                    release_after_s: 12.0,
+                    // Right back onto its bed, where it passes for silt.
+                    arrive_radius_m: 1.0,
+                    patrol_speed_mps: 0.4,
+                    investigate_speed_mps: 2.0,
+                    hunt_speed_mps: 2.5,
+                    ..BrainTuning::default()
+                },
+            },
             // Hears the Listener (low-frequency ears like the Listener's),
             // flees silently (P6-12, Q214).
             chatterer: PreySpeciesTuning {
@@ -288,6 +314,9 @@ impl FaunaTuning {
         self.listener
             .validate()
             .map_err(|e| format!("listener.{e}"))?;
+        self.siltback
+            .validate()
+            .map_err(|e| format!("siltback.{e}"))?;
         self.chatterer
             .validate()
             .map_err(|e| format!("chatterer.{e}"))?;

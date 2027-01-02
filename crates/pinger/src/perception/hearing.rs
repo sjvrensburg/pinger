@@ -75,6 +75,7 @@
 //!   | `RecorderBeacon` | `recorder.beacon` | `BuoyBeacon` | `buoy.beacon` |
 //!   | `ChattererClick` | `chatterer.click` | `ListenerKill` | `listener.kill` |
 //!   | `ListenerWarning` | `listener.warning` | `AirDrone` | `drone.motor` |
+//!   | `SiltbackRush` | `siltback.rush` | | |
 //!
 //! * `level_db`, `snr_db`: received level and its margin over the noise,
 //!   whole dB.
@@ -354,11 +355,12 @@ pub fn signature_id(kind: EmissionKind) -> &'static str {
         EmissionKind::ListenerKill => "listener.kill",
         EmissionKind::ListenerWarning => "listener.warning",
         EmissionKind::AirDrone => "drone.motor",
+        EmissionKind::SiltbackRush => "siltback.rush",
     }
 }
 
 /// Every kind of sound, in [`signature_id`]'s table order.
-pub const SIGNATURE_KINDS: [EmissionKind; 22] = [
+pub const SIGNATURE_KINDS: [EmissionKind; 23] = [
     EmissionKind::Scrubber,
     EmissionKind::Thrusters,
     EmissionKind::Cavitation,
@@ -381,6 +383,7 @@ pub const SIGNATURE_KINDS: [EmissionKind; 22] = [
     EmissionKind::ListenerKill,
     EmissionKind::ListenerWarning,
     EmissionKind::AirDrone,
+    EmissionKind::SiltbackRush,
 ];
 
 /// The kind of sound a signature names ([`signature_id`] backwards), if

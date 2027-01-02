@@ -22,6 +22,11 @@
 //!    depth over and under the sub, `None` when open (or out of range).
 //!    Samples older than [`FathometerTuning::history_s`] (60 s) are dropped,
 //!    so the ring holds `history_s · sample_hz` samples (600).
+//!    Each sounding also says whether that floor is **soft**
+//!    ([`TraceSample::floor_soft`], Q356): silt swallows most of an echo and
+//!    smears the rest, where rock gives a hard line. So do the blips and the
+//!    look-ahead. It is the one way to tell a silt bed from above, since the
+//!    scope's level slice never cuts a flat floor.
 //! 2. **Echo blips** ([`EchoBlip`]): each own ping (a `SoundEmitted` of kind
 //!    `Ping`) sends a return up and one down, from the column at the ping's
 //!    position. A return travels `2·d` metres (`d` = distance to the ceiling or
@@ -80,8 +85,8 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::units::FIXED_TICK_HZ;
-use pinger_core::{Emission, EmissionKind, PingKind, StableHasher, TrenchPos};
-use pinger_trench::{TrenchSectorVolume, column};
+use pinger_core::{Emission, EmissionKind, MaterialId, PingKind, StableHasher, TrenchPos};
+use pinger_trench::{ColumnProfile, TrenchSectorVolume, column};
 use pinger_vessel::{MotionTuning, ResourceTuning};
 use serde::{Deserialize, Serialize};
 
@@ -277,6 +282,8 @@ pub struct TraceSample {
     /// Depth of the nearest rock below the sub, metres; `None` if open (or
     /// beyond the sounder's range).
     pub floor_m: Option<f32>,
+    /// That floor is soft: silt, which returns a weak, blurred echo (Q356).
+    pub floor_soft: bool,
 }
 
 /// Which way an echo came back from.
@@ -298,6 +305,8 @@ pub struct EchoBlip {
     /// else in the sounder's beam ([`Fathometer::add_echo`]; the blip does
     /// not say which).
     pub depth_m: f32,
+    /// A weak, blurred echo: a silt floor's (Q356).
+    pub soft: bool,
     /// When the ping started, seconds.
     pub ping_t_s: f64,
     /// When the return reached the sub, seconds (`ping_t_s + 2·d / c` at a
@@ -315,6 +324,8 @@ pub struct AheadSample {
     pub ceiling_m: Option<f32>,
     /// Depth of the floor there, likewise.
     pub floor_m: Option<f32>,
+    /// That floor is soft: silt (Q356).
+    pub floor_soft: bool,
 }
 
 /// The ceiling and floor ahead, as one ping saw them (see the
@@ -413,6 +424,7 @@ impl FathometerState {
 struct PendingEcho {
     surface: EchoSurface,
     depth_m: f32,
+    soft: bool,
     ping_t_s: f64,
     /// Round trip, metres.
     path_m: f32,
@@ -491,6 +503,7 @@ impl Fathometer {
         self.pending.push(PendingEcho {
             surface,
             depth_m,
+            soft: false,
             ping_t_s,
             path_m,
             travelled_m: 0.0,
@@ -513,11 +526,13 @@ impl Fathometer {
         if self.last_sample != Some(index) {
             self.last_sample = Some(index);
             let col = column(input.volume, input.pos.cell());
+            let floor_m = col.floor_depth(z).filter(|f| f - z <= range_m);
             s.trace.push_back(TraceSample {
                 t_s: now_s,
                 depth_m: z,
                 ceiling_m: col.ceiling_depth(z).filter(|c| z - c <= range_m),
-                floor_m: col.floor_depth(z).filter(|f| f - z <= range_m),
+                floor_m,
+                floor_soft: floor_m.is_some() && soft_floor(&col, z),
             });
         }
         let history_ticks = tuning.history_ticks();
@@ -555,6 +570,7 @@ impl Fathometer {
                 self.pending.push(PendingEcho {
                     surface,
                     depth_m,
+                    soft: surface == EchoSurface::Floor && soft_floor(&col, pz),
                     ping_t_s: ping.t,
                     path_m: 2.0 * d,
                     travelled_m: 0.0,
@@ -572,6 +588,7 @@ impl Fathometer {
                 heard.push(EchoBlip {
                     surface: e.surface,
                     depth_m: e.depth_m,
+                    soft: e.soft,
                     ping_t_s: e.ping_t_s,
                     heard_t_s: now_s - overshoot_s,
                 });
@@ -699,6 +716,7 @@ impl Fathometer {
             h.write_u64(t.t_s.to_bits()).write_f32(t.depth_m);
             opt(h, t.ceiling_m);
             opt(h, t.floor_m);
+            h.write_bool(t.floor_soft);
         }
         h.write_u64(u64::from(s.water_layer))
             .write_f32s(&[
@@ -711,6 +729,7 @@ impl Fathometer {
         for b in &s.blips {
             h.write_bool(b.surface == EchoSurface::Ceiling)
                 .write_f32(b.depth_m)
+                .write_bool(b.soft)
                 .write_u64(b.ping_t_s.to_bits())
                 .write_u64(b.heard_t_s.to_bits());
         }
@@ -718,6 +737,7 @@ impl Fathometer {
         for e in &self.pending {
             h.write_bool(e.surface == EchoSurface::Ceiling)
                 .write_f32s(&[e.depth_m, e.path_m, e.travelled_m])
+                .write_bool(e.soft)
                 .write_u64(e.ping_t_s.to_bits());
         }
         h.write_u64(self.last_sample.unwrap_or(u64::MAX));
@@ -740,9 +760,15 @@ impl Fathometer {
                 h.write_f32(sample.range_m);
                 opt(h, sample.ceiling_m);
                 opt(h, sample.floor_m);
+                h.write_bool(sample.floor_soft);
             }
         }
     }
+}
+
+/// Whether the floor under depth `z` of `col` is soft: silt.
+fn soft_floor(col: &ColumnProfile, z: f32) -> bool {
+    col.floor_material(z) == Some(MaterialId::Silt)
 }
 
 /// The look-ahead a ping of `kind` paints: the columns along its bearing at
@@ -780,14 +806,16 @@ fn look_ahead(
             blocked_m = Some(range_m);
             break;
         }
+        let floor_m = col
+            .floor_depth(pz)
+            .filter(|f| f - pz <= tuning.sounder_range_m);
         samples.push(AheadSample {
             range_m,
             ceiling_m: col
                 .ceiling_depth(pz)
                 .filter(|c| pz - c <= tuning.sounder_range_m),
-            floor_m: col
-                .floor_depth(pz)
-                .filter(|f| f - pz <= tuning.sounder_range_m),
+            floor_m,
+            floor_soft: floor_m.is_some() && soft_floor(&col, pz),
         });
     }
     Some(AheadSource {

@@ -107,6 +107,9 @@ pub enum Sound {
     /// The drone that brings the bottle of air (Q326): a slow, heavy motor
     /// and the thump of its propeller.
     AirDrone,
+    /// The Siltback rising (loop, Q356): a low, gritty, steady pour. Synth
+    /// placeholder until the user approves a take.
+    SiltbackRush,
     /// Pilot's own breath, calm (Q288): the first of three breath loops on
     /// the hull bus, crossfaded as CO2 rises ([`super::foley::BreathTuning`]).
     /// Presentation only: no emission, creatures do not hear it.
@@ -134,7 +137,7 @@ pub fn band_range_hz(band: pinger_core::Band) -> (f32, f32) {
 
 impl Sound {
     /// Every sound, in bank order.
-    pub const ALL: [Sound; 26] = [
+    pub const ALL: [Sound; 27] = [
         Sound::TestTone,
         Sound::PingTick,
         Sound::PingSweep,
@@ -157,6 +160,7 @@ impl Sound {
         Sound::ListenerKill,
         Sound::ListenerWarning,
         Sound::AirDrone,
+        Sound::SiltbackRush,
         Sound::BreathCalm,
         Sound::BreathHeavy,
         Sound::BreathLaboured,
@@ -166,10 +170,11 @@ impl Sound {
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 4] = [
+    pub const SYNTH_ONLY: [Sound; 5] = [
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
+        Sound::SiltbackRush,
         Sound::ReachTone,
     ];
 
@@ -199,6 +204,7 @@ impl Sound {
             Sound::ListenerKill => "listener_kill",
             Sound::ListenerWarning => "listener_warning",
             Sound::AirDrone => "air_drone",
+            Sound::SiltbackRush => "siltback_rush",
             Sound::BreathCalm => "breath_calm",
             Sound::BreathHeavy => "breath_heavy",
             Sound::BreathLaboured => "breath_laboured",
@@ -217,7 +223,8 @@ impl Sound {
             | Sound::ChattererClick
             | Sound::ListenerKill
             | Sound::ListenerWarning
-            | Sound::AirDrone => BusKind::Hydrophone,
+            | Sound::AirDrone
+            | Sound::SiltbackRush => BusKind::Hydrophone,
             _ => BusKind::Hull,
         }
     }
@@ -235,6 +242,7 @@ impl Sound {
                 | Sound::LatcherScrape
                 | Sound::ListenerPresence
                 | Sound::AirDrone
+                | Sound::SiltbackRush
                 | Sound::BreathCalm
                 | Sound::BreathHeavy
                 | Sound::BreathLaboured
@@ -267,7 +275,7 @@ impl Sound {
             Sound::ChattererClick => (1200.0, 2400.0),
             Sound::ListenerKill => (500.0, 1600.0),
             Sound::ListenerWarning => (120.0, 400.0),
-            Sound::AirDrone => (120.0, 500.0),
+            Sound::AirDrone | Sound::SiltbackRush => (120.0, 500.0),
             // The synth placeholder's band; the recorded takes are broader
             // (the laboured one wheezes up to ~2.6 kHz).
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => (100.0, 600.0),
@@ -300,6 +308,7 @@ impl Sound {
             "listener.kill" => Sound::ListenerKill,
             "listener.warning" => Sound::ListenerWarning,
             "drone.motor" => Sound::AirDrone,
+            "siltback.rush" => Sound::SiltbackRush,
             _ => return None,
         })
     }
@@ -332,6 +341,7 @@ impl Sound {
             Sound::ListenerKill => listener_kill(sr, &mut rng),
             Sound::ListenerWarning => listener_warning(sr, &mut rng),
             Sound::AirDrone => air_drone(sr, &mut rng),
+            Sound::SiltbackRush => siltback_rush(sr, &mut rng),
             Sound::BreathCalm | Sound::BreathHeavy | Sound::BreathLaboured => {
                 breathing(sr, &mut rng)
             }
@@ -762,6 +772,28 @@ fn air_drone(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
                 + 0.6 * (TAU * 280.0 * t).sin()
                 + 0.3 * (TAU * 420.0 * t).sin();
             (motor * (0.4 + 0.6 * thump) + 3.0 * thump * churn.process(noise(rng))) * lame
+        })
+        .collect();
+    make_loop(&mut body, frames(sr, 0.05));
+    body
+}
+
+fn siltback_rush(sr: f32, rng: &mut ChaCha8Rng) -> Vec<f32> {
+    // Sheet: Low (loop). Silt sliding off a rising back: a low, dry, steady
+    // rumble with gritty grains in it. No throb (the Listener), no beat of a
+    // propeller (the drone), no chug (the pump).
+    let n = frames(sr, 2.0);
+    let mut pour = Biquad::bandpass(250.0, 0.9, sr).then(Biquad::bandpass(250.0, 0.9, sr));
+    let mut grit = Biquad::bandpass(330.0, 1.5, sr).then(Biquad::bandpass(330.0, 1.5, sr));
+    let rate = 400.0 / sr;
+    let mut body: Vec<f32> = (0..n)
+        .map(|_| {
+            let grain = if unit(rng) < rate {
+                noise(rng) * 8.0
+            } else {
+                0.0
+            };
+            1.2 * pour.process(noise(rng)) + grit.process(grain)
         })
         .collect();
     make_loop(&mut body, frames(sr, 0.05));

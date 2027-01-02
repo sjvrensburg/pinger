@@ -661,7 +661,8 @@ pub fn voice_params(
         | Sound::ChattererClick
         | Sound::ListenerKill
         | Sound::ListenerWarning
-        | Sound::AirDrone => VoiceParams::fixed(super::settings::MUTE_DB),
+        | Sound::AirDrone
+        | Sound::SiltbackRush => VoiceParams::fixed(super::settings::MUTE_DB),
     }
 }
 

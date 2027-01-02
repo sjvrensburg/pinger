@@ -83,6 +83,7 @@ fn dive_obs() -> Observation {
                 depth_m: 3040.4,
                 ceiling_m: Some(3020.5),
                 floor_m: Some(3059.5),
+                floor_soft: false,
             }],
             depth_m: 3040.4,
             v_z_mps: 0.48,
@@ -96,6 +97,7 @@ fn dive_obs() -> Observation {
             blips: vec![FathometerBlip {
                 surface: EchoSurface::Floor,
                 depth_m: 3059.4,
+                soft: false,
                 ping_t_s: 60.0,
                 heard_t_s: 60.5,
             }],
@@ -118,6 +120,7 @@ fn dive_obs() -> Observation {
                     range_m,
                     ceiling_m,
                     floor_m,
+                    floor_soft: false,
                 })
                 .collect(),
             }),
@@ -517,6 +520,25 @@ EVENTS
 }
 
 #[test]
+fn a_silt_floor_reads_as_soft() {
+    let mut obs = dive_obs();
+    let hard = render(&obs, &opts(None));
+    assert!(!hard.contains("silt"), "{hard}");
+    let f = obs.fathometer.as_mut().expect("fathometer");
+    f.trace[0].floor_soft = true;
+    let ahead = f.ahead.as_mut().expect("ahead");
+    for x in &mut ahead.samples[1..3] {
+        x.floor_soft = true;
+    }
+    let text = render(&obs, &opts(None));
+    assert!(text.contains("(a soft, blurred floor: silt)"), "{text}");
+    assert!(
+        text.contains("soft floor (silt) between 6 and 16 m"),
+        "{text}"
+    );
+}
+
+#[test]
 fn never_names_a_creature() {
     // Q195, Q192: sounds are described, never named after what makes them.
     let cue = |sig: &str| HeardCue {
@@ -526,10 +548,15 @@ fn never_names_a_creature() {
     };
     let mut obs = dive_obs();
     let heard = obs.heard.as_mut().expect("heard");
-    heard.active = ["listener.presence", "latcher.scrape", "clatter.click"]
-        .into_iter()
-        .map(cue)
-        .collect();
+    heard.active = [
+        "listener.presence",
+        "latcher.scrape",
+        "clatter.click",
+        "siltback.rush",
+    ]
+    .into_iter()
+    .map(cue)
+    .collect();
     heard.recent = vec![cue("buoy.beacon"), cue("something.new")];
     obs.events.push(GameEvent {
         tick: 3720,
@@ -548,6 +575,7 @@ fn never_names_a_creature() {
     for name in [
         "listener",
         "latcher",
+        "siltback",
         "creature",
         "beacon",
         "recorder.",
@@ -556,6 +584,7 @@ fn never_names_a_creature() {
         assert!(!text.contains(name), "`{name}` in\n{text}");
     }
     assert!(text.contains("wet scraping over a double knock"), "{text}");
+    assert!(text.contains("low rush of pouring sediment"), "{text}");
     assert!(text.contains("unfamiliar low sound"), "{text}");
     assert!(text.contains("slow, loud high ping"), "{text}");
 }

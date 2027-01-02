@@ -511,6 +511,11 @@ keys are ignored. The heard-bearing smear on the passive sweep (always on) also 
 Two pings (Q258): `tick` (all round, about 30 m) and `sweep` (a forward cone, about 100 m, `aim_deg` clockwise from the
 heading). The third ping of earlier versions, `pulse`, is gone: a command or a recording that names it is refused as
 unknown, and `hud.sonar.ready` has no `pulse` lamp.
+**Silt is soft** (Q356): the sounding, echo and look-ahead sample of a silt floor carry `floor_soft` / `soft` = `true`
+(absent over rock), because silt swallows most of an echo and smears the rest: the strip draws it as a faint grainy
+band where rock is a hard line over hatching. On the scope silt is the dimmer wall. `siltback.rush` is a non-self Low
+cue, continuous while it lasts: something broad coming up out of the silt close by.
+
 The fathometer's clearances and look-ahead (Q257): `fathometer.clearance_up_m` / `clearance_down_m` are the metres
 of water between the hull and the ceiling / floor of the newest sounding (absent with no rock in the sounder's range).
 `fathometer.ahead` is what the last own ping saw ahead (absent before the first ping and 12 s after the last):

@@ -46,7 +46,8 @@
             lose_interest_after_s: 20.0,
             // Attached: let go after this long without hull vibration (P3-05: 8 s).
             release_after_s: 8.0,
-            // Strike mode only: seconds in Attack before the strike is over.
+            // Seconds in Attack before a strike is over, or before an attached
+            // creature lets go however loud the hull (None: it never tires).
             attack_hold_s: None,
             contact: Attach,
             // Strike mode only (unused: Attach): the struck sub's interest
@@ -202,6 +203,84 @@
                 stale_per_s: 0.05,
                 switch_margin: 0.1,
                 feed_s: 30.0,
+            ),
+        ),
+    ),
+    // The Siltback (Q356): an ambusher, a Latcher that lies still under the silt
+    // until a hull hums within 25 m, rises and holds on. Its body, its sound and
+    // what it costs the hull are creatures.ron `siltback`. Dark and still sheds
+    // it as it sheds a Latcher.
+    siltback: (
+        // Ledger masking constants (threshold_db, snr_min_db, ambient_db);
+        // None = acoustics.ron default_listener.
+        hearing: None,
+        perception: (
+            // Origin estimate: true origin + Gaussian noise per axis with
+            // sigma = sigma_k_m / 10^(snr_db / 20) (amplitude ratio), clamped.
+            // SNR 6 dB -> 42 m, 10 -> 27 m, 20 -> 8.4 m, 30 -> 2.7 m, >= 32.5 -> 2 m.
+            // 120 until Q333 took the heater away, half of what it knew of an idling sub's place.
+            sigma_k_m: 84.0,
+            sigma_min_m: 2.0,
+            sigma_max_m: 60.0,
+            // Depth sigma = sigma x this.
+            depth_sigma_scale: 1.0,
+            // A continuous source (one emission per tick) heard this long is worth
+            // one estimate at sigma; each tick's estimate is widened to match.
+            continuous_integration_s: 1.0,
+            // Only hull vibration, and only this close (the Latcher: 60 m).
+            max_range_m: Some(25.0),
+            kinds: Some([Scrubber, Thrusters, Cavitation, Pump]),
+        ),
+        brain: (
+            // A sound counts (interest, silence timer) only at or above this SNR.
+            min_snr_db: 6.0,
+            // Interest gain per sound (per second for continuous ones):
+            // clamp(base + per_db x (snr - min_snr_db), 0, max_gain_per_heard).
+            interest_base: 0.25,
+            interest_per_db: 0.005,
+            max_gain_per_heard: 0.45,
+            // Linear decay of interest (0..1) per second.
+            interest_decay_per_s: 0.02,
+            // Investigate at this interest; hunt at this one. One sound never hunts.
+            investigate_interest: 0.2,
+            hunt_interest: 0.6,
+            // T: a hunt ends after T s without a counted sound; an investigation
+            // after T s without one AND T s listening at the spot.
+            lose_interest_after_s: 20.0,
+            // Attached: let go after this long without hull vibration ...
+            release_after_s: 12.0,
+            // ... or after this long however loud the hull: a sub the Listener hunts
+            // cannot lie still for it. 30 s cost 12 % hull.
+            attack_hold_s: Some(30.0),
+            contact: Attach,
+            // Strike mode only (unused: Attach): the struck sub's interest
+            // is reset to this when the strike ends (Q225).
+            post_strike_interest: 0.0,
+            // After losing interest: hold this long (x (1 +- jitter)), then patrol / go home.
+            linger_s: 6.0,
+            linger_jitter: 0.25,
+            // Origin track: fuse estimates newer than fuse_window_s that agree within
+            // track_gate_sigmas combined sigma; the track's variance grows by
+            // track_diffusion_m2_per_s per second (the source may move).
+            fuse_window_s: 5.0,
+            track_diffusion_m2_per_s: 4.0,
+            track_gate_sigmas: 3.0,
+            // A goal within this is reached, metres.
+            arrive_radius_m: 1.0,
+            // Faster than the Latcher; a sub at speed leaves it behind.
+            patrol_speed_mps: 0.4,
+            investigate_speed_mps: 2.0,
+            hunt_speed_mps: 2.5,
+            // Moving slower than this while it has somewhere to go counts as
+            // holding at the goal (stalled short of a target in rock, Q64).
+            stall_speed_mps: 0.1,
+            // Hunts no prey (P6-12): every sound it hears is the sub's.
+            targets: (
+                prey_kinds: [],
+                prey_bias: 0.0,
+                stale_per_s: 0.05,
+                switch_margin: 0.1,
+                feed_s: 0.0,
             ),
         ),
     ),

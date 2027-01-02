@@ -1857,6 +1857,7 @@ mod tests {
                     depth_m: 100.0,
                     ceiling_m: Some(80.0),
                     floor_m: Some(104.0),
+                    floor_soft: false,
                 }],
                 ..Default::default()
             });

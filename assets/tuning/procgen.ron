@@ -288,6 +288,17 @@
         // the Listener's patrol (its home chamber last), each grazing its
         // chamber's centre and the middle of the patrol's next passage.
         prey_swarms: 3,
+        // Siltbacks (Q356): this many per sector from siltbacks_from_sector on
+        // (0: a campaign's first), each in the silt of a basin of its own,
+        // neither the entry's nor the Latcher's. It lies siltback_recorder_m from
+        // a recorder, or anywhere in a basin where no recorder has such a bed;
+        // a sector without the silt for it has none. The bed is silt, clear of
+        // rock, siltback_bed_m round its middle, which is siltback_above_silt_m up.
+        siltbacks: 1,
+        siltbacks_from_sector: 1,
+        siltback_recorder_m: (min: 12.0, max: 22.0),
+        siltback_above_silt_m: 1.1,
+        siltback_bed_m: 2.0,
     ),
     // Headless readability check (P4-07, Q97-Q99): an omni survey ping (the Pulse's wavelet, Q258) and four
     // Sweeps (N, E, S, W) fired from each chamber's centre on the CPU wave

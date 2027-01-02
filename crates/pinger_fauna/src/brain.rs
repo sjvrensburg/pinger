@@ -34,8 +34,8 @@
 //!    target), else nothing.
 //! 2. **Touch** (the game's contact test): [`Touch::Contact`] → `Contact`,
 //!    [`Touch::Dislodged`] → `Released`.
-//! 3. **Attack hold**: in [`ContactMode::Strike`], `Released` once
-//!    `attack_hold_s` has passed in Attack.
+//! 3. **Attack hold**: `Released` once `attack_hold_s` has passed in Attack: a
+//!    strike is over, or an attached creature has had enough (Q356).
 //! 4. **Silence** (`T` = `lose_interest_after_s`):
 //!    * Hunt: `T` seconds without a counted sound, wherever the creature is.
 //!      A hunt lives on fresh sounds; a sub that goes quiet is lost.
@@ -362,8 +362,9 @@ pub struct BrainTuning {
     pub lose_interest_after_s: f32,
     /// Seconds without a counted sound before letting go in Attack.
     pub release_after_s: f32,
-    /// Strike mode: seconds in Attack before the strike is over (`None`:
-    /// only touch or silence ends it).
+    /// Seconds in Attack before the strike is over, or before an attached
+    /// creature lets go however loud the hull (`None`: only touch or silence
+    /// ends it).
     pub attack_hold_s: Option<f32>,
     /// What contact does.
     pub contact: ContactMode,
@@ -1145,9 +1146,8 @@ impl Brain for CreatureBrain {
             Touch::Caught => self.apply(Stimulus::Caught, inputs, rng, &mut actions),
             Touch::None => {}
         }
-        // 3. Attack hold (strike mode).
+        // 3. Attack hold.
         if self.state == BrainState::Attack
-            && t.contact == ContactMode::Strike
             && t.attack_hold_s
                 .is_some_and(|hold| self.state_time_s >= hold)
         {

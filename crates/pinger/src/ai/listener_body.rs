@@ -92,7 +92,12 @@
 //! hull), and a Chatterer shoal is a cloud of single
 //! [`MaterialId::Shoal`] cells ([`shoal_cells`]) that rearranges every
 //! `shoal_shimmer_s` and shrinks as the shoal is eaten. Marks never replace
-//! rock or a Listener's cells. They change nothing but the wave window: no
+//! rock or a Listener's cells. A Siltback (Q356, [`siltback::marks`]) is the one
+//! creature that can be **solid**: lying on its bed it is a lump of silt cells,
+//! a wall to the wave. When solid marks come or go the snapshot is marked
+//! [`StreamedMaterial::resampled`] instead of patched, so both backends take the
+//! whole window and drop the field in cells that turned solid, exactly as
+//! when the trench's own rock changes. Marks change nothing but the wave window: no
 //! rule reads them, and the passive sweep (which reads the trench's own
 //! slice) never shows them. They are hashed with the overlay.
 //!
@@ -145,7 +150,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use pinger_acoustics::gpu::{is_solid, solid_density_min};
+use pinger_acoustics::gpu::{is_solid, pack_cell, solid_density_min};
 use pinger_acoustics::phosphor::body_echo_density;
 use pinger_acoustics::timing::WaveTiming;
 use pinger_core::units::{CELL_SIZE_M, FIXED_TICK_HZ};
@@ -161,6 +166,7 @@ use crate::acoustics::AcousticsSystems;
 use crate::ai::brain_tuning;
 use crate::ai::creature::{Creature, LINE_OF_WATER_STEP_M, Species};
 use crate::ai::prey::Prey;
+use crate::ai::siltback;
 use crate::determinism::{DeterminismSystems, StateHash};
 use crate::emission::SoundEmitted;
 use crate::perception::{EchoSurface, Fathometer, FathometerTuning, PerceptionSystems};
@@ -172,7 +178,8 @@ use crate::tuning::Tuned;
 use crate::vessel::{HullImpact, Vessel, VesselSystems};
 use crate::wave::cpu::digest;
 use crate::wave::{
-    PendingEmissions, StreamedMaterial, WaveClock, WaveSimSettings, WaveSystems, WaveWindow,
+    PendingEmissions, StreamedMaterial, WaveClock, WaveFocus, WaveSimSettings, WaveSystems,
+    WaveWindow,
 };
 use pinger_fauna::FaunaTuning;
 
@@ -241,7 +248,7 @@ pub struct ListenerBodyTuning {
     pub glints: EchoGlintTuning,
 }
 
-/// How the Latcher and the Chatterer shoals show on the scope (Q253): body
+/// How the Latcher, the Siltback and the Chatterer shoals show on the scope (Q253): body
 /// cells written into the wave window, which a ping's front outlines.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -258,6 +265,16 @@ pub struct EchoTuning {
     pub shoal_fill: f32,
     /// Seconds between rearrangements of the fish inside the cloud (> 0).
     pub shoal_shimmer_s: f32,
+    /// Length of a Siltback's outline along its heading, metres (0: Siltbacks
+    /// never show; Q356).
+    pub siltback_length_m: f32,
+    /// Width of it, metres.
+    pub siltback_width_m: f32,
+    /// No cell of a Siltback within this of the sub's centre, metres.
+    pub siltback_hull_clear_m: f32,
+    /// A Siltback lies, and shows as silt, with a floor within this under
+    /// its belly, metres.
+    pub siltback_floor_gap_m: f32,
 }
 
 impl Default for EchoTuning {
@@ -268,6 +285,10 @@ impl Default for EchoTuning {
             shoal_radius_m: 8.0,
             shoal_fill: 0.35,
             shoal_shimmer_s: 0.5,
+            siltback_length_m: 5.0,
+            siltback_width_m: 4.0,
+            siltback_hull_clear_m: 3.0,
+            siltback_floor_gap_m: 1.5,
         }
     }
 }
@@ -278,6 +299,10 @@ impl EchoTuning {
             ("echoes.band_m", self.band_m),
             ("echoes.latcher_radius_m", self.latcher_radius_m),
             ("echoes.shoal_radius_m", self.shoal_radius_m),
+            ("echoes.siltback_length_m", self.siltback_length_m),
+            ("echoes.siltback_width_m", self.siltback_width_m),
+            ("echoes.siltback_hull_clear_m", self.siltback_hull_clear_m),
+            ("echoes.siltback_floor_gap_m", self.siltback_floor_gap_m),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && (0.0..=64.0).contains(&v)) {
@@ -781,7 +806,7 @@ pub struct OverlayInput<'a> {
     /// The recent pings that can still light a body (Q334; [`echo_pings`]).
     pub pings: &'a [EchoPing],
     /// Body cells of the small creatures in the slice (a Latcher's flesh, a
-    /// shoal's fish; Q253), in any order. Cells outside the window, on rock
+    /// shoal's fish, a Siltback's silt; Q253), in any order. Cells outside the window, on rock
     /// or under a Listener are dropped; the first entry for a cell wins.
     pub marks: &'a [(CellCoord, Cell)],
 }
@@ -952,7 +977,19 @@ impl ListenerOverlay {
                     Arc::new(w)
                 });
             }
-            if changed && !whole {
+            // Solid marks came or went (a Siltback lay down or rose): the
+            // backends take the whole window, as when the trench's rock changes.
+            let solids = |m: &[(CellCoord, Cell)]| -> Vec<CellCoord> {
+                m.iter()
+                    .filter(|(_, cell)| is_solid(*cell, solid_min))
+                    .map(|(c, _)| *c)
+                    .collect()
+            };
+            let solid_changed = changed && solids(&marks) != solids(&self.marks);
+            if solid_changed {
+                material.resampled = true;
+            }
+            if changed && !whole && !solid_changed {
                 let coords = |m: &[(CellCoord, Cell)]| -> Vec<CellCoord> {
                     m.iter().map(|(c, _)| *c).collect()
                 };
@@ -1046,7 +1083,7 @@ impl ListenerOverlay {
             let marks: Vec<u32> = self
                 .marks
                 .iter()
-                .flat_map(|(c, cell)| [c.0.x as u32, c.0.y as u32, u32::from(cell.material)])
+                .flat_map(|(c, cell)| [c.0.x as u32, c.0.y as u32, pack_cell(*cell)])
                 .collect();
             h.write_u64(digest(&marks));
         }
@@ -1186,15 +1223,15 @@ fn swim_bodies(
 
 /// `FixedUpdate` ([`ListenerBodySystems::Overlay`]): write the footprints
 /// into this tick's [`StreamedMaterial`].
+#[allow(clippy::too_many_arguments)]
 fn apply_overlay(
-    settings: Res<WaveSimSettings>,
-    window: Res<WaveWindow>,
+    (settings, window, focus): (Res<WaveSimSettings>, Res<WaveWindow>, Query<&WaveFocus>),
     (clock, timing, emissions): (
         Res<WaveClock>,
         Res<Tuned<WaveTiming>>,
         Res<PendingEmissions>,
     ),
-    stream: Res<SliceStream>,
+    (stream, sector): (Res<SliceStream>, Option<Res<CurrentSector>>),
     tuning: Res<Tuned<ListenerBodyTuning>>,
     fauna: Option<Res<Tuned<crate::ai::CreatureTuning>>>,
     tick: Res<SimTick>,
@@ -1207,7 +1244,7 @@ fn apply_overlay(
     let n = settings.grid_size;
     let whole = UVec2::splat(n);
     let bodies = sorted(&bodies);
-    let marks = small_creature_marks(
+    let mut marks = small_creature_marks(
         stream.depth(),
         tick.0,
         &tuning.echoes,
@@ -1215,6 +1252,16 @@ fn apply_overlay(
         &creatures,
         &prey,
     );
+    if let (Some(t), Some(sector)) = (fauna.as_deref(), sector.as_deref()) {
+        marks.extend(siltback::marks(
+            stream.depth(),
+            focus.single().ok().map(|f| f.pos),
+            &*sector.volume,
+            &tuning.echoes,
+            &t.siltback,
+            creatures.iter(),
+        ));
+    }
     let pings = if bodies.is_empty() {
         Vec::new()
     } else {

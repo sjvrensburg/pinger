@@ -307,6 +307,7 @@ impl SectorLayout {
             .map(|c| SpawnPoint {
                 species: match c.kind {
                     CreatureKind::Latcher => Species::Latcher,
+                    CreatureKind::Siltback => Species::Siltback,
                     _ => Species::Listener,
                 },
                 at: c.home.at,
@@ -387,7 +388,11 @@ impl SectorLayout {
         if let Some(cs) = &self.creatures {
             h.write_u64(cs.len() as u64);
             for c in cs {
-                h.write_u64(u64::from(c.species == Species::Listener));
+                h.write_u64(match c.species {
+                    Species::Latcher => 0,
+                    Species::Listener => 1,
+                    Species::Siltback => 2,
+                });
                 pos(h, c.at);
                 for name in &c.patrol {
                     h.write_str(name);

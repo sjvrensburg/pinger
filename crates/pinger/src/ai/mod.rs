@@ -10,6 +10,8 @@
 //! * [`perception`]: what a creature hears this tick, through the sounds
 //!   in flight and the acoustic ledger, as `Heard`s with noisy origins.
 //! * [`latcher`]: the Latcher's attach, scrape and detach rules.
+//! * [`siltback`]: the Siltback (Q356): a lump of silt until a loud sub is
+//!   close above it, then a rush and a hold that drains the hull.
 //! * [`listener_body`]: the Listener's body effects (P3-06a): its acoustic
 //!   absence in the wave window, its ghost presence above and below, the
 //!   fathometer echo it makes, and its contact with the hull. Its brain and
@@ -58,7 +60,7 @@
 //!    [`AiSystems::Emit`] (before the passive sweep and
 //!    `AcousticsSystems::Record`, so both see this tick's sounds whatever
 //!    the executor does): creatures write their sounds (`SoundEmitted`): the
-//!    Latcher's scrape, a moving Listener's presence ([`PresenceTuning`],
+//!    Latcher's and the Siltback's scrape, a swimming Siltback's rush, a moving Listener's presence ([`PresenceTuning`],
 //!    Q60). Each adds what it wrote to `Creature::own_sounds`.
 //! 3. `AcousticsSystems::Record`: the store records the tick's sounds.
 //! 4. [`AiSystems::Think`] (after it):
@@ -79,6 +81,8 @@
 //!       `release` lets go and recoils, `strike` (the Listener) is a
 //!       [`CreatureEvent`] notification (the hit was the `ListenerContact`).
 //!       Every action is a [`CreatureEvent`].
+//!    5. **Drain** ([`siltback::drain_hull`]): a Siltback holding on takes
+//!       its share of the hull.
 //!
 //! # The Listener (P3-06)
 //! One entity: a [`Creature`] of [`Species::Listener`] (brain, ears, a
@@ -118,6 +122,7 @@ pub mod latcher;
 pub mod listener_body;
 pub mod perception;
 pub mod prey;
+pub mod siltback;
 
 pub use listener_body::{
     BodyPresence, EchoTuning, Footprint, ListenerBody, ListenerBodyPlugin, ListenerBodySystems,
@@ -143,6 +148,7 @@ use serde::{Deserialize, Serialize};
 pub use creature::{Attachment, Body, BodyTuning, Creature, CreatureId, Hull, Species};
 pub use latcher::LatcherTuning;
 pub use prey::{ChattererTuning, Prey, PreyCaught, PreyId, PreySound, SwarmSpawn};
+pub use siltback::SiltbackTuning;
 
 use crate::acoustics::{AcousticsSystems, SoundsInFlight, acoustic_env};
 use crate::command::CurrentCommands;
@@ -187,6 +193,8 @@ pub struct CreatureTuning {
     pub debug_deterrent: bool,
     /// The Latcher's body and rules.
     pub latcher: LatcherTuning,
+    /// The Siltback's body and rules (Q356).
+    pub siltback: SiltbackTuning,
     /// The Listener's movement body (its footprint and effects are
     /// `listener_body.ron`).
     pub listener: BodyTuning,
@@ -390,6 +398,7 @@ impl Default for CreatureTuning {
             ],
             debug_deterrent: false,
             latcher: LatcherTuning::default(),
+            siltback: SiltbackTuning::default(),
             listener: BodyTuning {
                 radius_m: 6.0,
                 half_height_m: Some(3.0),
@@ -424,6 +433,7 @@ impl CreatureTuning {
         match species {
             Species::Latcher => &self.latcher.body,
             Species::Listener => &self.listener,
+            Species::Siltback => &self.siltback.body,
         }
     }
 
@@ -432,6 +442,9 @@ impl CreatureTuning {
         self.latcher
             .validate()
             .map_err(|e| format!("latcher.{e}"))?;
+        self.siltback
+            .validate()
+            .map_err(|e| format!("siltback.{e}"))?;
         self.listener
             .validate()
             .map_err(|e| format!("listener.{e}"))?;
@@ -472,6 +485,7 @@ pub fn brain_tuning<'a>(
 ) -> Cow<'a, BrainTuning> {
     match species {
         Species::Latcher => Cow::Borrowed(&fauna.latcher.brain),
+        Species::Siltback => Cow::Borrowed(&fauna.siltback.brain),
         Species::Listener => {
             fauna.listener_brain_in(sector_index(layout), first_generated_sector(layout))
         }
@@ -496,6 +510,7 @@ pub fn species_tuning(fauna: &FaunaTuning, species: Species) -> &SpeciesTuning {
     match species {
         Species::Latcher => &fauna.latcher,
         Species::Listener => &fauna.listener,
+        Species::Siltback => &fauna.siltback,
     }
 }
 
@@ -599,7 +614,9 @@ impl Plugin for AiPlugin {
                     (emit_creature_sounds, prey::emit_prey_sounds)
                         .chain()
                         .in_set(AiSystems::Emit),
-                    (think, prey::think_prey).chain().in_set(AiSystems::Think),
+                    (think, siltback::drain_hull, prey::think_prey)
+                        .chain()
+                        .in_set(AiSystems::Think),
                 )
                     .run_if(in_state(AppState::Dive))
                     .run_if(resource_exists::<CurrentSector>)
@@ -748,6 +765,7 @@ pub fn clear_own_sounds(mut creatures: Query<&mut Creature>) {
 }
 
 /// `FixedUpdate` ([`AiSystems::Emit`]): attached creatures scrape the hull,
+/// a swimming Siltback rushes ([`siltback::rush`]),
 /// a moving Listener makes its presence ([`PresenceTuning`]) and a wary one
 /// its warning call ([`WarningTuning`]); each adds its
 /// sound to `own_sounds`, which [`clear_own_sounds`] emptied this tick.
@@ -769,8 +787,13 @@ pub fn emit_creature_sounds(
             }
         }
         let sound = match (c.species, c.attached.is_some()) {
-            (Species::Latcher, true) => Some(latcher::scrape(c.body.pos, tick.0, &tuning.latcher)),
+            (Species::Latcher | Species::Siltback, true) => {
+                Some(latcher::scrape(c.body.pos, tick.0, &tuning.latcher))
+            }
             (Species::Latcher, false) => None,
+            (Species::Siltback, false) => {
+                siltback::rush(c.body.pos, c.body.speed(), tick.0, &tuning.siltback)
+            }
             (Species::Listener, _) => {
                 tuning
                     .listener_presence
@@ -872,6 +895,12 @@ pub fn think(
 
         // 1. Hear.
         perception::hear(c, species, &ctx, arrivals, heard);
+        if kind_of == Species::Siltback {
+            siltback::mind_the_bed(c, &tuning.siltback);
+            if c.going_home {
+                heard.clear();
+            }
+        }
         c.heard_last_tick = heard.len() as u32;
 
         // 2. Touch.
@@ -895,6 +924,7 @@ pub fn think(
             (None, Some(f)) => {
                 if c.brain.state().engaged()
                     && c.regrip_s <= 0.0
+                    && !c.going_home
                     && creature::hull_gap_m(&f.hull, c.body.pos, body_t.radius_m)
                         <= body_t.contact_gap_m
                 {
@@ -945,10 +975,15 @@ pub fn think(
                         tuning.latcher.recoil_speed_mps,
                         tuning.latcher.regrip_after_s,
                     ),
+                    Species::Siltback => (
+                        tuning.latcher.recoil_speed_mps,
+                        tuning.siltback.regrip_after_s,
+                    ),
                     Species::Listener => (0.0, 0.0),
                 };
                 c.body.vel = f.vel + away * recoil;
                 c.regrip_s = regrip;
+                c.going_home = c.species == Species::Siltback;
             }
             debug!("tick {}: {} #{} lets go", tick.0, c.species.label(), c.id.0);
             event(CreatureEventKind::Released);

@@ -43,6 +43,14 @@
         shoal_fill: 0.35,
         // Seconds between rearrangements of the fish (the shimmer).
         shoal_shimmer_s: 0.5,
+        // A Siltback's outline, metres, along and across its heading (Q356): a lump
+        // of silt while it lies on the bed, flesh once it has risen.
+        siltback_length_m: 5.0,
+        siltback_width_m: 4.0,
+        // No cell of it this near the sub's centre: the sub's own pings start there.
+        siltback_hull_clear_m: 3.0,
+        // It lies, and shows as silt, with a floor this near under its belly.
+        siltback_floor_gap_m: 1.5,
     ),
     // What a ping draws of the body (Q303 and Q334): a swimming eel lying along the
     // footprint. It never touches the hitbox.

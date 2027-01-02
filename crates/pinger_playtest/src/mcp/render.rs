@@ -573,6 +573,9 @@ fn fathometer_line(f: &FathometerFrame) -> String {
                 .floor_m
                 .map_or("none in range".to_string(), |d| format!("{d:.1} m"));
             let _ = write!(s, "rock above {above}, below {below}");
+            if last.floor_soft {
+                s.push_str(" (a soft, blurred floor: silt)");
+            }
         }
         None => s.push_str("no soundings"),
     }
@@ -697,6 +700,15 @@ fn ahead_text(a: &FathometerAhead, now_s: f64) -> String {
     if let Some((fl, r)) = highest_floor {
         let _ = write!(s, ", highest floor {fl:.0} m at {:.0} m", from_here(r));
     }
+    let soft = || still_ahead().filter(|x| x.floor_soft).map(|x| x.range_m);
+    if let (Some(from), Some(to)) = (soft().next(), soft().next_back()) {
+        let _ = write!(
+            s,
+            ", soft floor (silt) between {:.0} and {:.0} m",
+            from_here(from),
+            from_here(to)
+        );
+    }
     // The narrowest of each stretch, so thinning never hides rock.
     let mut stretches: BTreeMap<u32, (Option<f32>, Option<f32>)> = BTreeMap::new();
     for x in still_ahead() {
@@ -770,6 +782,7 @@ fn known_sound(signature_id: &str) -> Option<&'static str> {
         "recorder.beacon" => "regular high click",
         "buoy.beacon" => "slow, loud high ping",
         "drone.motor" => "slow, heavy motor",
+        "siltback.rush" => "low rush of pouring sediment",
         "impact" => "thud",
         "hull_creak" => "groan",
         "ping.tick" | "ping.sweep" => "ping",

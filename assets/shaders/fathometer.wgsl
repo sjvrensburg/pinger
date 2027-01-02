@@ -17,7 +17,11 @@
 // (`ahead_scale_m` across), shifted by how far the sub has come since.
 // So the strip reads left to right: where the sub was, where it is, what
 // is ahead. Trace texels, newest first: (ceiling, floor, sub depth, age_s);
-// open = -1e9 / +1e9. Look-ahead samples: (range, ceiling, floor, 0).
+// open = -1e9 / +1e9. Look-ahead samples: (range, ceiling, floor, soft).
+//
+// Two kinds of floor (Q356). Rock: a hard bright line over hatching. Silt (soft:
+// `SOFT_FLOOR` added to the texel's age, or the sample's w = 1): no line and no
+// hatching, a faint grainy band that fades out downwards.
 //
 // Nothing reads the wall clock: shimmer and noise use `frame` (the fixed tick).
 
@@ -82,9 +86,20 @@ const WARN_FLOOR: u32 = 2u;
 const MAX_SCAN: i32 = 24;
 // Texels below this are an open ceiling, above `OPEN / -1` an open floor.
 const OPEN: f32 = -1.0e8;
+// keep in sync with pinger::fathometer::params::SOFT_FLOOR
+const SOFT_FLOOR: f32 = 4096.0;
 
 fn hash(p: vec2<u32>) -> f32 {
     var h = (p.x * 0x9e3779b9u) ^ (p.y * 0x85ebca6bu) ^ (params.frame * 0xc2b2ae35u);
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h) / 4294967295.0;
+}
+
+// Like `hash`, but still: the grain of a soft floor.
+fn grain_at(p: vec2<u32>) -> f32 {
+    var h = (p.x * 0x9e3779b9u) ^ (p.y * 0x85ebca6bu);
     h = (h ^ (h >> 16u)) * 0x7feb352du;
     h = (h ^ (h >> 15u)) * 0x846ca68bu;
     h = h ^ (h >> 16u);
@@ -96,6 +111,15 @@ fn line(dist_px: f32, half_px: f32) -> f32 {
     let core = 1.0 - smoothstep(half_px, half_px + 1.0, dist_px);
     let halo = 0.35 * exp(-max(dist_px - half_px, 0.0) / 2.5);
     return max(core, halo);
+}
+
+// A soft floor at depth [lo, hi], `px_per_m` to the metre: a grainy band that is
+// brightest at its top and fades out over some 14 pixels below it.
+fn soft_band(depth: f32, lo: f32, hi: f32, px_per_m: f32, px: vec2<f32>) -> f32 {
+    let above = max(lo - depth, 0.0) * px_per_m;
+    let below = max(depth - hi, 0.0) * px_per_m;
+    let grain = 0.35 + 0.65 * grain_at(vec2<u32>(u32(px.x) / 2u, u32(px.y) / 2u));
+    return 0.5 * exp(-below / 7.0) * (1.0 - smoothstep(0.0, 2.5, above)) * grain;
 }
 
 // The water layer at `depth`: the caret's layer, counted across the
@@ -207,7 +231,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let last = i32(params.sample_count) - 1;
         let k0 = clamp(i32(floor((age_lo - params.newest_age_s) / period)), 0, last);
         let k1 = clamp(i32(ceil((age_hi - params.newest_age_s) / period)), 0, last);
-        let oldest = textureLoad(trace, vec2<i32>(last, 0), 0).w;
+        let oldest = textureLoad(trace, vec2<i32>(last, 0), 0).w % SOFT_FLOOR;
         if age_lo <= oldest + period {
             var c_lo = 1.0e9;
             var c_hi = -1.0e9;
@@ -217,6 +241,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
             var s_hi = -1.0e9;
             var has_c = false;
             var has_f = false;
+            var soft = false;
             for (var k = k0; k <= min(k1, k0 + MAX_SCAN); k++) {
                 let t = textureLoad(trace, vec2<i32>(k, 0), 0);
                 if t.x > OPEN {
@@ -228,6 +253,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                     f_lo = min(f_lo, t.y);
                     f_hi = max(f_hi, t.y);
                     has_f = true;
+                    soft = t.w >= SOFT_FLOOR;
                 }
                 s_lo = min(s_lo, t.z);
                 s_hi = max(s_hi, t.z);
@@ -252,10 +278,17 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                 if floor_warn && newest_part {
                     tint = params.amber.rgb * flicker;
                 }
-                if depth > f_hi {
-                    col += params.dim.rgb * (0.08 + 0.24 * hatch);
+                if soft {
+                    if depth > f_hi {
+                        col += params.dim.rgb * 0.08;
+                    }
+                    col += tint * soft_band(depth, f_lo, f_hi, px_per_m, px);
+                } else {
+                    if depth > f_hi {
+                        col += params.dim.rgb * (0.08 + 0.24 * hatch);
+                    }
+                    col += tint * line(band_dist(depth, f_lo, f_hi) * px_per_m, 0.9);
                 }
-                col += tint * line(band_dist(depth, f_lo, f_hi) * px_per_m, 0.9);
             }
         }
     }
@@ -270,7 +303,8 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let in_trace = band_dist(px.x, x_heard - 7.0, x_heard);
         let in_caret = band_dist(px.x, trace_w + 2.0, trace_w + 9.0);
         let ticks = line(max(dy, 0.0), 0.7) * (1.0 - smoothstep(0.0, 1.5, min(in_trace, in_caret)));
-        col += params.green.rgb * ticks * fade * fade * 1.2;
+        // A soft echo comes back weak.
+        col += params.green.rgb * ticks * fade * fade * select(1.2, 0.4, b.w > 0.5);
     }
 
     // Caret column: separator, caret, v_z vector.
@@ -367,10 +401,17 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
                         lo = min(a.z, b.z);
                         hi = max(a.z, b.z);
                     }
-                    if depth > hi {
-                        col += params.dim.rgb * (0.08 + 0.24 * hatch) * bright;
+                    if a.w > 0.5 {
+                        if depth > hi {
+                            col += params.dim.rgb * 0.08 * bright;
+                        }
+                        col += params.green.rgb * soft_band(depth, lo, hi, px_per_m, px) * bright;
+                    } else {
+                        if depth > hi {
+                            col += params.dim.rgb * (0.08 + 0.24 * hatch) * bright;
+                        }
+                        col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
                     }
-                    col += params.green.rgb * line(band_dist(depth, lo, hi) * px_per_m, 0.9) * bright;
                 }
             }
         }

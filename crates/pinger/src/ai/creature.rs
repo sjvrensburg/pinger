@@ -53,6 +53,8 @@ pub enum Species {
     /// The big patrolling hunter (P3-06; the runtime moves it, its body
     /// effects and strike are P3-06's).
     Listener,
+    /// The ambusher of the silt beds (Q356).
+    Siltback,
 }
 
 impl Species {
@@ -61,6 +63,7 @@ impl Species {
         match self {
             Self::Latcher => "latcher",
             Self::Listener => "listener",
+            Self::Siltback => "siltback",
         }
     }
 
@@ -68,6 +71,7 @@ impl Species {
         match self {
             Self::Latcher => 0,
             Self::Listener => 1,
+            Self::Siltback => 2,
         }
     }
 }
@@ -328,6 +332,9 @@ pub struct Creature {
     /// Seconds before it can take hold of (touch) the hull again after
     /// letting go (0: it can).
     pub regrip_s: f32,
+    /// It is done with the sub and on its way home: it hears nothing and takes
+    /// hold of nothing until it is there (the Siltback, [`super::siltback`]).
+    pub going_home: bool,
 }
 
 impl Creature {
@@ -345,6 +352,7 @@ impl Creature {
             course: Course::default(),
             heard_last_tick: 0,
             regrip_s: 0.0,
+            going_home: false,
         }
     }
 
@@ -381,7 +389,8 @@ impl Creature {
         self.intent.hash_into(h);
         self.course.hash_into(h);
         h.write_u64(u64::from(self.heard_last_tick))
-            .write_f32(self.regrip_s);
+            .write_f32(self.regrip_s)
+            .write_bool(self.going_home);
     }
 }
 

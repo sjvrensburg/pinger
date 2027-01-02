@@ -72,11 +72,15 @@
 //!   chamber's centre, grazing it and the middle of the walk's passage to
 //!   the next chamber. No draws.
 //!
+//! * **Siltbacks** (Q356, [`place_siltbacks`]): after the wreckage is
+//!   painted, so that what it lies in is silt in the finished sector.
+//!
 //! # Determinism
 //! One `ChaCha8Rng` from the stage seed, drawn in this order: the recorder
 //! site of every non-entry chamber (chamber order), the recorder set, the
 //! buoy, the patrol, the Latcher's column, then each recorder's wreck
-//! pieces. Candidate lists are built in index order.
+//! pieces. Candidate lists are built in index order. The Siltbacks have a
+//! seed of their own (`"siltbacks"`), so they moved nothing else.
 
 use glam::Vec3;
 use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M};
@@ -119,6 +123,8 @@ pub enum CreatureKind {
     /// A Chatterer swarm (P6-12): the Listener's prey, grazing between two
     /// nodes of its patrol.
     Chatterer,
+    /// Lies in the silt until a hull hums close by (Q356).
+    Siltback,
 }
 
 /// Where a creature starts and what it patrols; P4-10 turns these into the
@@ -146,7 +152,8 @@ pub struct Placements {
     pub extraction: Site,
     /// Metal debris beside each recorder (painted by the material pass).
     pub wrecks: Vec<Wreck>,
-    /// The Latcher, then the Listener (the game's creature id order).
+    /// The Latcher, the Listener, then the Siltbacks (the game's creature id
+    /// order).
     pub creatures: Vec<CreaturePlacement>,
     /// The Chatterer swarms (P6-12), in the game's prey id order.
     #[serde(default)]
@@ -738,6 +745,91 @@ pub fn place(
         },
         metrics,
     ))
+}
+
+/// The Siltbacks of sector `sector` (Q356), for `placements` that are
+/// otherwise done and a `volume` whose materials are final. None in the
+/// sectors before `siltbacks_from_sector`, and fewer than `siltbacks` where
+/// too few chambers have the silt.
+///
+/// A chamber qualifies if it is a silt basin (as for the Latcher) and is
+/// neither the entry nor the Latcher's. A bed is a column of it whose floor is
+/// silt, with water for the body, `siltback_bed_m` all round. Beds
+/// `siltback_recorder_m` from a recorder of the chamber come first: the pilot
+/// has business there. One chamber is drawn per Siltback, then one of its beds.
+pub fn place_siltbacks(
+    seed: Seed,
+    sector: u32,
+    cfg: &GenConfig,
+    graph: &MacroGraph,
+    nav: &SectorNav,
+    volume: &TrenchSectorVolume,
+    placements: &Placements,
+) -> Vec<CreaturePlacement> {
+    let pc = &cfg.placement;
+    if sector < pc.siltbacks_from_sector || pc.siltbacks == 0 {
+        return Vec::new();
+    }
+    let latcher = placements.creature(CreatureKind::Latcher);
+    let bed = |&((x, y), floor, _): &((f32, f32), f32, f32)| {
+        let z = floor - pc.siltback_above_silt_m;
+        let r = pc.siltback_bed_m;
+        [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)]
+            .iter()
+            .all(|(dx, dy)| {
+                let p = TrenchPos::new(x + dx, y + dy, z);
+                !volume.is_solid(p) && {
+                    let floor = open_band(volume, p).1;
+                    material_at(volume, TrenchPos::new(p.x, p.y, floor + 0.5)) == MaterialId::Silt
+                }
+            })
+            .then_some(TrenchPos::new(x, y, z))
+    };
+    let mut beds: Vec<(usize, Vec<TrenchPos>)> = (0..graph.chambers.len())
+        .filter(|i| *i != graph.entry && latcher.is_none_or(|l| !l.territory.contains(i)))
+        .filter_map(|i| {
+            let b = silt_basin(volume, graph, i, pc.latcher_basin_radius);
+            let at: Vec<TrenchPos> = b.silt.iter().filter_map(bed).collect();
+            (b.coverage >= pc.latcher_min_silt && !at.is_empty()).then_some((i, at))
+        })
+        .collect();
+    let by_recorder = |i: usize, at: &TrenchPos| {
+        placements
+            .recorders
+            .iter()
+            .filter(|r| r.chamber == Some(i))
+            .any(|r| {
+                pc.siltback_recorder_m
+                    .contains((r.at.x - at.x).hypot(r.at.y - at.y))
+            })
+    };
+    let mut draw = Draw::new(seed);
+    let mut out = Vec::new();
+    while out.len() < pc.siltbacks as usize && !beds.is_empty() {
+        let near: Vec<(usize, Vec<TrenchPos>)> = beds
+            .iter()
+            .map(|(i, at)| {
+                let near = at.iter().copied().filter(|p| by_recorder(*i, p));
+                (*i, near.collect::<Vec<_>>())
+            })
+            .filter(|(_, at)| !at.is_empty())
+            .collect();
+        let pool = if near.is_empty() { &beds } else { &near };
+        let (chamber, at) = &pool[draw.index(pool.len())];
+        let (chamber, at) = (*chamber, at[draw.index(at.len())]);
+        beds.retain(|(i, _)| *i != chamber);
+        out.push(CreaturePlacement {
+            kind: CreatureKind::Siltback,
+            home: Site {
+                at,
+                chamber: Some(chamber),
+                node: nav.chamber_node(chamber),
+            },
+            patrol: Vec::new(),
+            territory: vec![chamber],
+        });
+    }
+    out
 }
 
 /// The walks of `pool` that `keep`, and `true`; none: all of `pool`, and

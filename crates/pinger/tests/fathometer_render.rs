@@ -357,3 +357,95 @@ fn gpu_strip_tints_the_water_layers() {
         "cold water is bluer: {cold:?} against warm {warm:?}"
     );
 }
+
+/// Q356: a silt floor shows as a faint band that fades downwards, a rock floor
+/// as a hard bright line. Frames go to the test tmp dir for eyeballing.
+#[test]
+#[ignore = "needs a GPU adapter (PINGER_GPU_TESTS=1)"]
+fn gpu_strip_draws_silt_softer_than_rock() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use pinger::AppState;
+    use pinger::crt::CrtTuning;
+    use pinger::perception::{LatestScreenshot, ScreenshotCapture};
+    use pinger::testing::run_until;
+    use pinger::tuning::Tuned;
+    use pinger::vessel::Vessel;
+    use pinger_vessel::{MotionTuning, ResourceTuning};
+
+    let built = catch_unwind(AssertUnwindSafe(|| {
+        headless_app_with(&LaunchOptions {
+            mode: RuntimeMode::HeadlessGpu,
+            dive: true,
+            screen_size: Some(UVec2::new(1600, 900)),
+            ..Default::default()
+        })
+    }));
+    let mut app = match built {
+        Ok(app)
+            if app
+                .world()
+                .contains_resource::<bevy::render::renderer::RenderDevice>() =>
+        {
+            app
+        }
+        _ => {
+            eprintln!("gpu_strip_draws_silt_softer_than_rock: no GPU adapter; skipped");
+            return;
+        }
+    };
+    run_until(
+        &mut app,
+        |w| *w.resource::<State<AppState>>().get() == AppState::Dive,
+        10,
+    )
+    .expect("dive entered");
+    step_fixed(&mut app, 1);
+
+    // The sub lies 15 m over the floor of `chamber` for 10 s. Gives how many of
+    // the strip's columns have a bright pixel within a metre of the floor.
+    let mut bright_columns = |chamber: usize, soft: bool, name: &str| -> usize {
+        let c = &pinger_trench::shared_test_sector().chambers[chamber];
+        let mut at = c.centre;
+        at.z = c.floor_m - 15.0;
+        let motion = app.world().resource::<Tuned<MotionTuning>>().0.clone();
+        let resources = app.world().resource::<Tuned<ResourceTuning>>().0.clone();
+        let mut q = app.world_mut().query::<&mut Vessel>();
+        *q.single_mut(app.world_mut()).expect("sub") = Vessel::new(at, 0.0, &motion, &resources);
+        step_fixed(&mut app, 600);
+        let state = app.world().resource::<Fathometer>().state().clone();
+        let last = state.trace.back().expect("a sounding");
+        assert_eq!(last.floor_soft, soft, "{name}");
+        let depth = last.floor_m.expect("a floor in range");
+        app.world_mut().insert_resource(ScreenshotCapture::Once);
+        step_fixed(&mut app, 4);
+        let shot = app
+            .world()
+            .resource::<LatestScreenshot>()
+            .0
+            .clone()
+            .expect("a screenshot");
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::write(&path, shot.to_png().expect("png")).expect("write");
+        eprintln!("strip frame: {} (floor at {depth} m)", path.display());
+        let x0 = (shot.size.x as f32 * CrtTuning::default().scope_fraction).ceil() as u32 + 4;
+        // The trace alone: the caret column and the look-ahead have marks of
+        // their own.
+        let x1 = x0 + (shot.size.x - x0) * 2 / 5;
+        let row = |m: f32| {
+            let share = (m - state.range.top_m) / (state.range.bottom_m - state.range.top_m);
+            (share * shot.size.y as f32) as u32
+        };
+        (x0..x1)
+            .filter(|&x| {
+                (row(depth - 1.0)..row(depth + 1.0))
+                    .any(|y| shot.pixel(x, y).expect("in frame")[1] > 190)
+            })
+            .count()
+    };
+    let rock = bright_columns(0, false, "fathometer-floor-rock.png");
+    let silt = bright_columns(2, true, "fathometer-floor-silt.png");
+    assert!(rock >= 8, "rock gives a bright line: {rock} columns");
+    // The step down from chamber to chamber is a bright column of its own.
+    assert!(silt <= 3, "silt gives none: {silt} columns (rock {rock})");
+}

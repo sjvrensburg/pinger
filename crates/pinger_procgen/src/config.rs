@@ -1200,6 +1200,20 @@ pub struct PlacementConfig {
     /// patrol chamber (P6-12, Q215; the game spawns at most
     /// `creatures.ron` `chatterer.swarms` of them).
     pub prey_swarms: u32,
+    /// Siltbacks per sector (Q356), each lying in the silt of a basin of
+    /// its own that is neither the entry nor the Latcher's. Fewer where
+    /// there is no such silt: no seed is rejected for it.
+    pub siltbacks: u32,
+    /// The first sector (from 0) that has any.
+    pub siltbacks_from_sector: u32,
+    /// It lies this far from a recorder of its chamber, metres (horizontal);
+    /// where none has such a bed, anywhere in a silt basin.
+    pub siltback_recorder_m: Span<f32>,
+    /// Its middle lies this far above the silt, metres (`creatures.ron`
+    /// `siltback.body.half_height_m` and a little).
+    pub siltback_above_silt_m: f32,
+    /// Its bed is silt, and clear of rock, this far round its middle, metres.
+    pub siltback_bed_m: f32,
 }
 
 impl Default for PlacementConfig {
@@ -1229,6 +1243,11 @@ impl Default for PlacementConfig {
             buoy_max_path_m: 700.0,
             contract_max_path_m: 1800.0,
             prey_swarms: 3,
+            siltbacks: 1,
+            siltbacks_from_sector: 1,
+            siltback_recorder_m: Span::new(12.0, 22.0),
+            siltback_above_silt_m: 1.1,
+            siltback_bed_m: 2.0,
         }
     }
 }
@@ -1273,6 +1292,11 @@ impl PlacementConfig {
                 self.patrol_buoy_distance_m,
             ),
             ("placement.recorder_max_drop", self.recorder_max_drop),
+            (
+                "placement.siltback_above_silt_m",
+                self.siltback_above_silt_m,
+            ),
+            ("placement.siltback_bed_m", self.siltback_bed_m),
         ] {
             if !v.is_finite() || v < 0.0 {
                 return Err(format!("{what} must be finite and >= 0, got {v}"));
@@ -1298,6 +1322,8 @@ impl PlacementConfig {
         if self.buoy_above_thermocline_m.min < 0.0 {
             return Err("placement.buoy_above_thermocline_m must be >= 0".into());
         }
+        self.siltback_recorder_m
+            .check("placement.siltback_recorder_m")?;
         self.patrol_chambers.check("placement.patrol_chambers")?;
         if self.patrol_chambers.min < 2 || self.patrol_chambers.max > 8 {
             return Err("placement.patrol_chambers must lie in 2..=8".into());

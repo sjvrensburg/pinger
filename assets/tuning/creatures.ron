@@ -57,6 +57,32 @@
         // still hears at once; this is the time a deterrent buys).
         regrip_after_s: 6.0,
     ),
+    // The Siltback (Q356): it lies on a silt bed and looks like more of it until
+    // machinery runs within 25 m (fauna.ron, siltback), then comes up and holds on.
+    siltback: (
+        // Broad and flat: it lies with its belly on the bed.
+        body: (
+            radius_m: 2.0,
+            half_height_m: Some(1.0),
+            accel_mps2: 2.0,
+            contact_gap_m: 1.2,
+        ),
+        // The pour of sediment off its back while it swims: one continuous
+        // emission per tick, heard as `siltback.rush`. Silent, and drawn as silt,
+        // below rush_min_mps.
+        rush_level_db: 120.0,
+        rush_band: Low,
+        rush_min_mps: 0.5,
+        // Hull it takes each second it holds on, percent. It is shaken off like
+        // the Latcher (latcher, above), and tires of a loud hull after
+        // fauna.ron's attack_hold_s (30 s: 12 %).
+        drain_hull_pct_s: 0.4,
+        // ... then it goes home, deaf on the way, and cannot take hold again for at
+        // least this long: the time to leave.
+        regrip_after_s: 45.0,
+        // It follows a sub no further than this from its bed, metres.
+        leash_m: 30.0,
+    ),
     // The Listener's movement body: a sphere of half its 30 x 12 m footprint's
     // width, so it fits the 18-20 m tunnels and chimney (the footprint itself,
     // listener_body.ron, may overhang rock; the void paints water only). Open

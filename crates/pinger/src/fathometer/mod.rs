@@ -606,6 +606,7 @@ mod tests {
                 range_m: 2.0,
                 ceiling_m: None,
                 floor_m: None,
+                floor_soft: false,
             }],
             blocked_m: None,
         };

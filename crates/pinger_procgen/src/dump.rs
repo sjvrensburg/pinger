@@ -421,6 +421,7 @@ const SPAWN: [u8; 3] = [60, 230, 90];
 const BUOY: [u8; 3] = [255, 220, 40];
 const RECORDER: [u8; 3] = [255, 255, 255];
 const LATCHER: [u8; 3] = [200, 80, 255];
+const SILTBACK: [u8; 3] = [170, 120, 60];
 const LISTENER: [u8; 3] = [255, 60, 120];
 const NAV: [u8; 3] = [90, 110, 130];
 
@@ -545,6 +546,11 @@ pub fn mark_placements(r: &mut Raster, sector: &GeneratedSector, show: impl Fn(T
     }
     if let Some(latcher) = pl.creature(CreatureKind::Latcher) {
         mark(latcher.home.at, 8.0, 2.5, LATCHER);
+    }
+    for c in &pl.creatures {
+        if c.kind == CreatureKind::Siltback {
+            mark(c.home.at, 6.0, 2.5, SILTBACK);
+        }
     }
     for rec in &pl.recorders {
         mark(rec.at, 7.0, 2.0, RECORDER);

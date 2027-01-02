@@ -1101,6 +1101,36 @@ fn attaching_to_a_long_silent_hull_holds_then_lets_go() {
     assert_eq!(sim.brain.state(), BrainState::LoseInterest);
 }
 
+/// An attached creature with an `attack_hold_s` lets go after it, however loud
+/// the hull is.
+#[test]
+fn a_creature_that_tires_lets_go_of_a_loud_hull() {
+    let mut sim = Sim::new(Territory::home(home()), home());
+    sim.tuning = BrainTuning {
+        contact: ContactMode::Attach,
+        attack_hold_s: Some(30.0),
+        ..BrainTuning::default()
+    };
+    let loud = |sim: &Sim| ping_from(TrenchPos::new(20.0, 0.0, 3050.0), 40.0, sim.time());
+    for _ in 0..4 {
+        let h = loud(&sim);
+        sim.hear(h);
+    }
+    assert!(sim.step(&[], Touch::Contact).actions.attach);
+    let mut ticks = 0u32;
+    loop {
+        ticks += 1;
+        assert!(ticks < 60 * 40, "it never lets go");
+        let h = loud(&sim);
+        if sim.step(&[h], Touch::None).actions.release {
+            break;
+        }
+    }
+    let held = ticks as f32 * DT;
+    assert!((held - 30.0).abs() < 0.1, "held {held} s");
+    assert_eq!(sim.brain.state(), BrainState::LoseInterest);
+}
+
 #[test]
 fn hunt_follows_every_new_sound() {
     let mut sim = Sim::new(Territory::home(home()), home());

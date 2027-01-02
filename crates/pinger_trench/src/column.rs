@@ -24,9 +24,13 @@
 
 use glam::Vec3;
 use pinger_core::units::{CELL_SIZE_M, SLICE_SPACING_M, SOLID_DENSITY_THRESHOLD};
-use pinger_core::{CellCoord, DensityField, TrenchPos};
+use pinger_core::{Cell, CellCoord, DensityField, MaterialId, TrenchPos};
 
+use crate::window::lerp_cell;
 use crate::{Thermocline, TrenchSectorVolume};
+
+/// How far below its surface a floor's material is read, metres.
+const FLOOR_PROBE_M: f32 = 0.5;
 
 /// One horizontal cell's density through every stored slice of a sector,
 /// plus the sector's thermoclines. Built by [`column()`].
@@ -41,6 +45,7 @@ pub struct ColumnProfile {
     cell: CellCoord,
     z_origin: f32,
     densities: Vec<f32>,
+    cells: Vec<Cell>,
     thermoclines: Vec<Thermocline>,
 }
 
@@ -49,12 +54,14 @@ pub struct ColumnProfile {
 /// every slice, like [`TrenchSectorVolume::get`].
 pub fn column(volume: &TrenchSectorVolume, cell: CellCoord) -> ColumnProfile {
     let (x, y) = (cell.0.x, cell.0.y);
+    let cells: Vec<Cell> = (0..volume.slice_count() as i32)
+        .map(|s| volume.get(x, y, s))
+        .collect();
     ColumnProfile {
         cell,
         z_origin: volume.z_origin(),
-        densities: (0..volume.slice_count() as i32)
-            .map(|s| volume.get(x, y, s).density_f32())
-            .collect(),
+        densities: cells.iter().map(|c| c.density_f32()).collect(),
+        cells,
         thermoclines: volume.thermoclines().to_vec(),
     }
 }
@@ -161,6 +168,18 @@ impl ColumnProfile {
         }
     }
 
+    /// What the floor under `z` is made of ([`floor_depth`](Self::floor_depth)):
+    /// the material half a metre below it, interpolated between the slices as
+    /// the wave window does it ([`lerp_cell`]), so a floor is silt here exactly
+    /// where a slice cutting into it would show silt. `None` for an open
+    /// column (or a material the game does not know).
+    pub fn floor_material(&self, z: f32) -> Option<MaterialId> {
+        let (k, t) = self.locate(self.floor_depth(z)? + FLOOR_PROBE_M);
+        let above = self.cells[k];
+        let below = self.cells.get(k + 1).copied().unwrap_or(above);
+        lerp_cell(above, below, t).material_id()
+    }
+
     /// Metres from `z` up to the ceiling ([`ceiling_depth`](Self::ceiling_depth)):
     /// `Some(0.0)` inside rock, `None` for an open column.
     pub fn distance_to_ceiling(&self, z: f32) -> Option<f32> {
@@ -256,7 +275,6 @@ mod tests {
     use super::*;
     use approx::assert_abs_diff_eq;
     use glam::IVec3;
-    use pinger_core::{Cell, MaterialId};
     use proptest::prelude::*;
 
     const Z0: f32 = 3000.0;
@@ -305,6 +323,34 @@ mod tests {
         assert!(worst <= 0.1, "flat-floor error {worst} m");
         // Measured: about 2 mm, from the u8 quantisation of the ramp.
         assert!(worst <= 0.01, "flat-floor error {worst} m");
+    }
+
+    #[test]
+    fn the_floor_knows_what_it_is_made_of() {
+        // A ramp labelled rock down to a silt bed on rock, and bare rock.
+        let mut v = flat_floor(3100.0);
+        let silt = |d: u8| Cell {
+            material: MaterialId::Silt as u8,
+            density: d,
+        };
+        let first = (0..60)
+            .find(|&s| v.get(3, 3, s).density_f32() >= SOLID_DENSITY_THRESHOLD)
+            .expect("a floor");
+        v.fill_box(
+            IVec3::new(0, 0, first),
+            IVec3::new(8, 16, first + 2),
+            silt(255),
+        );
+        let bed = column(&v, CellCoord::new(3, 3));
+        let bare = column(&v, CellCoord::new(12, 3));
+        for z in [3000.0, 3080.0, 3097.0] {
+            assert_eq!(bed.floor_material(z), Some(MaterialId::Silt), "{z}");
+            assert_eq!(bare.floor_material(z), Some(MaterialId::Rock), "{z}");
+        }
+        assert_eq!(
+            column(&water(8), CellCoord::new(3, 3)).floor_material(3001.0),
+            None
+        );
     }
 
     #[test]

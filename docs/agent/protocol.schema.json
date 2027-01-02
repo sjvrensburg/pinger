@@ -844,6 +844,10 @@
           ],
           "format": "float"
         },
+        "floor_soft": {
+          "description": "That floor is soft: silt (Q356). Absent when it is hard.",
+          "type": "boolean"
+        },
         "range_m": {
           "description": "Metres along the bearing from where the ping was made.",
           "type": "number",
@@ -870,6 +874,10 @@
           "description": "When the ping started, game seconds.",
           "type": "number",
           "format": "double"
+        },
+        "soft": {
+          "description": "A weak, blurred echo: a silt floor's (Q356). Absent when it is hard.",
+          "type": "boolean"
         },
         "surface": {
           "description": "Up or down.",
@@ -1045,6 +1053,10 @@
             "null"
           ],
           "format": "float"
+        },
+        "floor_soft": {
+          "description": "That floor is soft (Q356): silt, a weak and blurred echo, where rock\ndraws a hard line. Absent when it is hard.",
+          "type": "boolean"
         },
         "t_s": {
           "description": "Game time of the sounding, seconds.",
@@ -1470,7 +1482,7 @@
           "minimum": 0
         },
         "signature_id": {
-          "description": "What it sounds like: `scrubber`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape` and `listener.presence`, and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
+          "description": "What it sounds like: `scrubber`, `thrusters`, `cavitation`,\n`pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,\n`ping.tick`, `ping.sweep`, `manipulator.whine` (the arm\nat work), the creatures' `latcher.scrape`, `listener.presence` and\n`siltback.rush` (something big pouring up out of silt), and\nthe contract's locator beacons `recorder.beacon` and `buoy.beacon`\n(P6-02; the signature sheet of P5-05 adds more; skip unknown ones).",
           "type": "string",
           "default": ""
         },

@@ -567,6 +567,10 @@ pub struct FathometerSample {
     /// Depth of the nearest rock below, metres; absent if open or out of range.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub floor_m: Option<f32>,
+    /// That floor is soft (Q356): silt, a weak and blurred echo, where rock
+    /// draws a hard line. Absent when it is hard.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub floor_soft: bool,
 }
 
 /// Which way a vertical echo came back from.
@@ -586,6 +590,9 @@ pub struct FathometerBlip {
     pub surface: EchoSurface,
     /// Depth of the rock that returned it, metres.
     pub depth_m: f32,
+    /// A weak, blurred echo: a silt floor's (Q356). Absent when it is hard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soft: bool,
     /// When the ping started, game seconds.
     pub ping_t_s: f64,
     /// When the return reached the sub, game seconds.
@@ -687,6 +694,9 @@ pub struct FathometerAheadSample {
     /// Depth of the floor there, metres; absent if open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub floor_m: Option<f32>,
+    /// That floor is soft: silt (Q356). Absent when it is hard.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub floor_soft: bool,
 }
 
 /// Whether a hit hurt.
@@ -849,7 +859,8 @@ pub struct HeardCue {
     /// What it sounds like: `scrubber`, `thrusters`, `cavitation`,
     /// `pump`, `vent_hiss`, `flood`, `hull_creak`, `impact`,
     /// `ping.tick`, `ping.sweep`, `manipulator.whine` (the arm
-    /// at work), the creatures' `latcher.scrape` and `listener.presence`, and
+    /// at work), the creatures' `latcher.scrape`, `listener.presence` and
+    /// `siltback.rush` (something big pouring up out of silt), and
     /// the contract's locator beacons `recorder.beacon` and `buoy.beacon`
     /// (P6-02; the signature sheet of P5-05 adds more; skip unknown ones).
     pub signature_id: String,
