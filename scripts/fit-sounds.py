@@ -7,7 +7,7 @@ SEED1_DIR holds the seed-1 takes, one per sound, named after it
 (`ping_tick.wav`, ...), generated with exactly the prompts and lengths of the
 table in docs/design/signatures.md ("MOSS-SoundEffect prompts"). REDO_DIR holds
 the re-prompted takes `<name>-s<seed>.wav` (vent_hiss,
-clatter_click, condensation_drip, manipulator_whine, air_drone) and the creature
+clatter_click, condensation_drip, manipulator_whine, air_drone, siltback_rush) and the creature
 takes re-prompted to sound alive, `<name>-alive-s<seed>.wav` (chatterer_click,
 latcher_scrape, listener_presence, listener_warning, listener_kill). OUT_DIR defaults to assets/audio. The raw
 takes are not in the repository: regenerate them from the prompt and seed in
@@ -36,6 +36,12 @@ assets/LICENSES.md):
   (third-octave smoothed) `MATCH_STRENGTH` of the way to the voice's, shape
   only, at most `MATCH_CLAMP_DB` either way, between 30 Hz and 6 kHz, with
   the rumble under 28 Hz rolled off;
+* `band_hz`, `level_s`, `peak_over_rms_db` (the Siltback's rush, Q356): the
+  take is band-limited, its slow swell is evened out (gain from the RMS of
+  a `level_s` Hann window) so that it loops as one steady sound, and after
+  the cut its sharpest peaks are turned down (a 5 ms gain curve, no
+  clipping) to at most that far over the RMS. The game levels files by
+  their peak, so without this a spiky take plays too quiet;
 * everything: mono, DC removed, peak-normalised to -1 dBFS, 16-bit PCM at the
   take's rate (48 kHz). The game re-normalises on load (audio/wav.rs).
 
@@ -79,6 +85,8 @@ SOUNDS = {
     "listener_presence": ("redo:listener_presence-alive-s2.wav", dict(loop=True, length_s=12.0, start_s=(2.0,), nudge_s=0.0, xfade_s=0.25)),
     # Five whole seconds of a steady motor (Q326).
     "air_drone": ("redo:air_drone-s11.wav", dict(loop=True, length_s=5.0, start_s=(0.4,), nudge_s=0.02, xfade_s=0.1)),
+    # Three whole seconds of the belly dragged over gravel (Q356).
+    "siltback_rush": ("redo:siltback_rush-s1.wav", dict(loop=True, length_s=3.0, start_s=(3.4, 3.45, 3.5), nudge_s=0.02, xfade_s=0.1, band_hz=(130.0, 1500.0), level_s=1.0, peak_over_rms_db=11.5)),
     # --- the Listener's other sounds, matched to its voice (after it) ----
     "listener_warning": ("redo:listener_warning-alive-s3.wav", dict(keep_s=2.9, fade_s=0.15, match="listener_presence")),
     "listener_kill": ("redo:listener_kill-alive-s1.wav", dict(keep_s=1.8, fade_s=0.4, match="listener_presence")),
@@ -229,6 +237,35 @@ def make_loop(x, sr, length_s, start_s, nudge_s, xfade_s, seam="corr"):
     return y, s, L, r, law
 
 
+def steady(x, sr, band_hz, level_s):
+    """`x` within `band_hz` (gentle slopes), its slow swell evened out."""
+    f = np.fft.rfftfreq(len(x), 1 / sr)
+    lo, hi = band_hz
+    gain = 1 / np.sqrt(1 + (lo / np.maximum(f, 1.0)) ** 6) / np.sqrt(1 + (f / hi) ** 4)
+    x = np.fft.irfft(np.fft.rfft(x) * gain, len(x))
+    w = np.hanning(int(level_s * sr))
+    size = len(x) + len(w) - 1
+    swell = np.fft.irfft(np.fft.rfft(x * x, size) * np.fft.rfft(w / w.sum(), size), size)
+    swell = swell[len(w) // 2 :][: len(x)]
+    return x / np.sqrt(np.maximum(swell, 1e-8))
+
+
+def tame_peaks(y, sr, over_rms_db):
+    """A loop's peaks turned down to `over_rms_db` over its RMS, round the seam too."""
+    n = int(0.005 * sr) | 1
+    for _ in range(8):
+        top = np.sqrt(np.mean(y * y)) * 10 ** (over_rms_db / 20)
+        if np.max(np.abs(y)) <= top * 1.01:
+            break
+        need = np.minimum(1.0, top / np.maximum(np.abs(y), 1e-9))
+        wrapped = np.concatenate([need[-n:], need, need[:n]])
+        held = np.lib.stride_tricks.sliding_window_view(wrapped, n).min(axis=1)
+        w = np.hanning(n + 2)[1:-1]
+        smooth = np.convolve(held, w / w.sum(), "valid")
+        y = y * smooth[(len(smooth) - len(y)) // 2 :][: len(y)]
+    return y
+
+
 def average_spectrum_db(x, sr, n=16384):
     """Long-term average power spectrum, smoothed over a third of an octave, dB."""
     if len(x) < n:
@@ -273,9 +310,13 @@ def main():
         kind, file = src.split(":")
         x, sr = load(dirs[kind] / file)
         x = x - x.mean()
+        if "band_hz" in cfg:
+            x = steady(x, sr, cfg["band_hz"], cfg["level_s"])
         if cfg.get("loop"):
             y, s, L, r, law = make_loop(x, sr, cfg["length_s"], cfg["start_s"], cfg["nudge_s"],
                                         cfg["xfade_s"], cfg.get("seam", "corr"))
+            if "peak_over_rms_db" in cfg:
+                y = tame_peaks(y, sr, cfg["peak_over_rms_db"])
             ws, ms, wj, p99 = seam_metrics(y / np.abs(y).max(), sr)
             ok = ws <= 1.5 * ms + 1e-4 and wj <= max(p99, 3.0) + 1.0
             if not ok:

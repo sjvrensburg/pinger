@@ -107,8 +107,8 @@ pub enum Sound {
     /// The drone that brings the bottle of air (Q326): a slow, heavy motor
     /// and the thump of its propeller.
     AirDrone,
-    /// The Siltback rising (loop, Q356): a low, gritty, steady pour. Synth
-    /// placeholder until the user approves a take.
+    /// The Siltback rising (loop, Q356): a heavy belly dragged over gravel,
+    /// low, rough and steady.
     SiltbackRush,
     /// Pilot's own breath, calm (Q288): the first of three breath loops on
     /// the hull bus, crossfaded as CO2 rises ([`super::foley::BreathTuning`]).
@@ -170,11 +170,10 @@ impl Sound {
     /// The sounds that ship as their synth placeholder (no
     /// `assets/audio/<name>.wav` yet: the user generates and approves takes
     /// from the signature sheet's prompts, P6-12), besides the test tone.
-    pub const SYNTH_ONLY: [Sound; 5] = [
+    pub const SYNTH_ONLY: [Sound; 4] = [
         Sound::ChattererClick,
         Sound::ListenerKill,
         Sound::ListenerWarning,
-        Sound::SiltbackRush,
         Sound::ReachTone,
     ];
 
