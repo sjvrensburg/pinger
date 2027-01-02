@@ -1,16 +1,18 @@
 A sonar horror game. A lone salvage pilot dives into a lightless trench; every ping that lets them see tells
 something else where they are. Three dives, one sub, one spare bottle of air. Wear headphones.
 
-**New in 1.2.0**
-- Losing the sub is no longer a cut to a status screen. The cockpit dies around you, in a different way for each cause:
-  the sea breaking in, the air running out, the battery going dead.
-- The cabin turns red while the air is critical, and turns back when it is better.
-- The sounds of the cabin and Moss's voice fade when a dive ends or a line is cut short. They used to stop dead.
-- Fixed: a creature that keeps calling is now heard every time. It used to call once and go on in silence.
-- The Listener's knock now warns of a bite within 40 seconds of the last knock. A bite could come more than two minutes
-  after its warning.
-- Fixed: a recorded dive could, now and then, play back differently from how it was flown. Recordings made with 1.1.0 may
-  not play back in this version.
+**New in 1.3.0**
+- Something new lives in the silt of the second and third dives.
+- Silt and rock no longer look alike on the depth strip: rock is a hard line, silt a faint grainy band.
+- The caves have narrow clefts in their walls, and rock now stops a bite.
+- The hull takes harder knocks: three bites sink you, ramming rock costs far more, and a badly damaged hull creaks.
+- The Listener finds its way round rock. It used to get stuck on corners now and then, so it is more dangerous than it was.
+- The map from the briefing is on the pause screen too.
+- The scope shows one mark to follow at a time. With all the recorders aboard it used to show two, pointing different
+  ways. What Moss used to call a leg is now a waypoint.
+- The bottle of air fills the cabin over a minute, no longer all at once.
+- Every cave is new, also in a campaign you have already begun. Recordings made with 1.2.0 may not play back in this
+  version.
 
 **Windows 10 or 11** (64-bit): download `pinger-windows-x86_64.zip`, unpack all of it, run `pinger.exe`. Windows may
 warn about an unknown publisher, because the program is not signed: choose *More info*, then *Run anyway*.
