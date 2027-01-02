@@ -192,7 +192,7 @@
       }
     },
     "BuoyBearing": {
-      "description": "The buoy's rim mark (Q301): which way the extraction buoy hangs and\nroughly how far, **straight from the last fix of the sub**, not along\nthe passages and not from where the sub is now. From the start of the\ndive, whatever the current leg leads to. Like the leg it only changes\nwith a fix (a ping buys one), and is held while the link is down.",
+      "description": "The buoy's rim mark (Q301): which way the extraction buoy hangs and\nroughly how far, **straight from the last fix of the sub**, not along\nthe passages and not from where the sub is now. Only on the leg that\nends at the buoy (Q358). Like the leg it only changes with a fix (a ping\nbuys one), and is held while the link is down.",
       "type": "object",
       "properties": {
         "bearing_deg": {
@@ -1312,7 +1312,7 @@
           "minimum": 0
         },
         "buoy_mark": {
-          "description": "Where the extraction buoy hangs, read from the last fix (Q301): the\ncockpit's second rim mark, a ring. Absent in a sector without a buoy.",
+          "description": "Where the extraction buoy hangs, read from the last fix (Q301): a\nring on the scope's rim, which takes the place of the leg's mark. Only\non the leg that ends at the buoy (`goal` `buoy`, Q358).",
           "anyOf": [
             {
               "$ref": "#/$defs/BuoyBearing"

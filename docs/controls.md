@@ -194,8 +194,9 @@ Notes:
   extraction buoy (its slower, louder ping) for 5 s. **There is no buoy
   until the last recorder is aboard** (Q326): the way out is in the *Tern*'s
   log, split across the recorders. Then Moss drops it, it begins to ping,
-  and a ring on the scope's rim, labelled `BUOY NE 170 M / 45 DOWN`, shows
-  which way it hangs from your last fix.
+  and his legs lead there. Follow the one mark on the scope's rim: a square
+  for each leg, and on the last a ring, labelled `BUOY NE 170 M / 45 DOWN`,
+  which shows which way the buoy hangs from your last fix (Q358).
 * **The bottle of air** (Q326): one for the whole campaign. Once the oxygen
   is below 75 % the prompt reads `CALL FOR AIR - PRESS O`; from anywhere with a
   link, that sends a drone from where the dive started. It is slow and

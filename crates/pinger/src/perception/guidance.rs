@@ -123,13 +123,17 @@
 //! Besides the leg, the surface says where the **buoy** hangs
 //! ([`BuoyMark`]): the compass point and the rough distance straight from
 //! the fix (not along the passages), and how far below or above the fix it
-//! is. From the first fix of the dive, whatever the leg leads to, and
-//! refreshed on every fix. The scope shows it as a second mark on its rim,
-//! a ring. (On the lead's third dive the buoy hung 171 m from the start in
-//! a chamber the sub never entered, nothing marked it, and "return to the
-//! buoy" could not be followed.) A generated sector never starts the dive
-//! at its buoy (Q85). Since Q326 the mark is there only once the buoy is
-//! ([`RecorderState::exit`]).
+//! is, refreshed on every fix. The scope shows it as a ring on its rim. (On
+//! the lead's third dive the buoy hung 171 m from the start in a chamber the
+//! sub never entered, nothing marked it, and "return to the buoy" could not
+//! be followed.) Since Q326 there is a buoy only once the recorders are
+//! aboard ([`RecorderState::exit`]).
+//!
+//! **Only on the leg that ends at the buoy** (Q358), where the ring takes
+//! the place of the leg's mark: one mark at a time. Until then Moss's legs
+//! are the way, and the straight line to the buoy runs through rock. (With
+//! all three recorders aboard the lead had both marks on the scope, pointing
+//! different ways, and could not tell which to follow.)
 //!
 //! All of the call is built in [`Called::of`] and [`Called::text`]. A later
 //! rule that makes Moss say less with depth (the option kept open in Q259:
@@ -914,10 +918,16 @@ impl Guidance {
         self.site = site;
     }
 
-    /// One fixed tick of the buoy's mark (Q301): read again from the
-    /// [fix](Self::sub_fix) while the link is up, held while it is down.
+    /// One fixed tick of the buoy's mark (Q301), after [`step`](Self::step):
+    /// there only while the leg called ends at the buoy (Q358), read again
+    /// from the [fix](Self::sub_fix) while the link is up, held while it is
+    /// down.
     pub fn mark_buoy(&mut self, buoy: Option<TrenchPos>, link: bool, tuning: &GuidanceTuning) {
-        self.buoy = match (buoy, self.sub_fix) {
+        let last_leg = self
+            .fix
+            .as_ref()
+            .is_some_and(|f| f.target.goal == GuidanceGoal::Buoy);
+        self.buoy = match (buoy.filter(|_| last_leg), self.sub_fix) {
             (Some(buoy), Some(fix)) if link => Some(BuoyMark::of(fix, buoy, tuning)),
             (Some(_), _) => self.buoy.map(|m| BuoyMark { link: false, ..m }),
             (None, _) => None,
@@ -1272,11 +1282,18 @@ mod tests {
     #[test]
     fn the_buoys_mark_is_read_from_the_fix_and_held_without_a_link() {
         let t = GuidanceTuning::default();
+        let text = GameText::default().comms;
         let buoy = p(120.0, 118.0, 3046.0);
+        let leg = |goal| Some(Leg { pos: buoy, goal });
         let mut g = Guidance::default();
         g.mark_buoy(Some(buoy), true, &t);
         assert_eq!(g.buoy, None, "no fix yet");
         g.fix_sub(p(0.0, 0.0, 3000.0), 60);
+        // Q358: no mark on a leg that only leads towards it.
+        g.step(leg(GuidanceGoal::Waypoint), true, 60, &t, &text);
+        g.mark_buoy(Some(buoy), true, &t);
+        assert_eq!(g.buoy, None, "one mark at a time");
+        g.step(leg(GuidanceGoal::Buoy), true, 6000, &t, &text);
         g.mark_buoy(Some(buoy), true, &t);
         let first = g.buoy.expect("a mark");
         // North-east, 168 m over the ground, 46 m down.
@@ -1285,7 +1302,8 @@ mod tests {
             (45, 170, 45)
         );
         assert_eq!((first.fix_tick, first.link), (60, true));
-        assert_eq!(g.frame(), None, "no call, no frame");
+        let frame = g.frame().expect("a call");
+        assert_eq!(frame.buoy_mark, Some(first.frame()));
         // The sub moves on in silence: the mark stays. A new fix moves it.
         g.mark_buoy(Some(buoy), true, &t);
         assert_eq!(g.buoy, Some(first));

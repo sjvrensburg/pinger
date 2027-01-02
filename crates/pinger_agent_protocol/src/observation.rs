@@ -459,8 +459,9 @@ pub struct GuidanceFrame {
     pub call: String,
     /// The tick of that call.
     pub call_tick: u64,
-    /// Where the extraction buoy hangs, read from the last fix (Q301): the
-    /// cockpit's second rim mark, a ring. Absent in a sector without a buoy.
+    /// Where the extraction buoy hangs, read from the last fix (Q301): a
+    /// ring on the scope's rim, which takes the place of the leg's mark. Only
+    /// on the leg that ends at the buoy (`goal` `buoy`, Q358).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buoy_mark: Option<BuoyBearing>,
     /// Moss has turned the legs to the buoy (Q300): the sub's air only
@@ -473,9 +474,9 @@ pub struct GuidanceFrame {
 
 /// The buoy's rim mark (Q301): which way the extraction buoy hangs and
 /// roughly how far, **straight from the last fix of the sub**, not along
-/// the passages and not from where the sub is now. From the start of the
-/// dive, whatever the current leg leads to. Like the leg it only changes
-/// with a fix (a ping buys one), and is held while the link is down.
+/// the passages and not from where the sub is now. Only on the leg that
+/// ends at the buoy (Q358). Like the leg it only changes with a fix (a ping
+/// buys one), and is held while the link is down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct BuoyBearing {

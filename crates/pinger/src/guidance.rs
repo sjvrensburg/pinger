@@ -1,6 +1,6 @@
 //! Draws Moss's directions (Q255, Q259): one mark on the scope's rim, the
-//! way the current leg runs, a second one for the buoy (Q301), and the call
-//! as text in the left margin.
+//! way the current leg runs, or the buoy on the leg that ends there (Q301,
+//! Q358), and the call as text in the left margin.
 //! Rendering only: everything shown comes from the [`Guidance`] perception
 //! resource (ADR 0008 R3), which agents read as `Observation.guidance`.
 //!
@@ -17,11 +17,10 @@
 //!
 //! A hollow ring on the rim at the compass point the buoy hangs at, read
 //! from the same fix ([`BuoyMark`]), with `BUOY NE 170 M / 45 DOWN` over
-//! it. It is there from the start of the dive, whatever the leg leads to,
-//! larger than the square so the two nest when they share a compass
-//! point. On a leg that ends at the buoy the square is not drawn: the ring
-//! says the same. At the fix itself (distance 0) the ring sits on the sub.
-//! Dim and hidden as the square is.
+//! it. It takes the square's place on the leg that ends at the buoy, and is
+//! there on no other (Q358): **one mark at a time**, so there is never a
+//! choice of which to follow. At the fix itself (distance 0) the ring sits
+//! on the sub. Dim and hidden as the square is.
 //!
 //! # The comms readout
 //!
@@ -321,7 +320,8 @@ fn draw_guidance(
     let side = (tuning.marker_size * scope_h).max(6.0);
     let scope = scope.as_deref().map(|s| s.with_viewport(size));
     let buoy = guidance.buoy.as_ref();
-    // A leg that ends at the buoy: the ring says it (Q301).
+    // On the leg that ends at the buoy the ring takes the square's place;
+    // on every other there is no ring (Q358, `Guidance::mark_buoy`).
     let leg_at = fix
         .filter(|f| f.link && f.target.goal != GuidanceGoal::Buoy)
         .and_then(|f| mark_px(scope.as_ref()?, &f.called, tuning.rim_inset));

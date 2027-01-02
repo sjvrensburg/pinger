@@ -361,10 +361,13 @@ fn recovering_a_recorder_brings_the_next_call() {
     );
 }
 
+/// No recorder to fetch, and the buoy in B.
+const BUOY_AHEAD: &str =
+    "(test_sector: (recorders: [], buoy: Some((x: 300.0, y: 345.0, z: 3087.0))))";
+
 #[test]
 fn with_no_recorder_waiting_the_leg_ends_at_the_buoy() {
-    let tuning = "(test_sector: (recorders: [], buoy: Some((x: 300.0, y: 345.0, z: 3087.0))))";
-    let mut s = dive_at(4, [300.0, 330.0, 3087.0], &[("recorders", tuning)]);
+    let mut s = dive_at(4, [300.0, 330.0, 3087.0], &[("recorders", BUOY_AHEAD)]);
     s.step(5);
     let g = guidance(&s);
     assert_eq!(g.goal, GuidanceGoal::Buoy, "{g:?}");
@@ -488,7 +491,8 @@ fn guidance_is_fair_and_deterministic() {
     for leak in ["recorders", "buoy", "x_m", "y_m", "z_m", "target", "pos"] {
         assert!(!keys.contains(leak), "fair has {leak:?}");
     }
-    // The exit known from the start, so the frame has every field.
+    // On the leg to the buoy, so the frame has every field but a recorder's
+    // height, which the buoy's mark has too.
     let frame = &serde_json::to_value(full_frame()).expect("json");
     let mut frame_keys = BTreeSet::new();
     collect_keys(frame, &mut frame_keys);
@@ -502,7 +506,7 @@ fn guidance_is_fair_and_deterministic() {
         "link",
         "call",
         "call_tick",
-        // Q301: the buoy's rim mark, a compass point, a rough distance and
+        // Q301, Q358: the buoy's rim mark, a compass point, a rough distance and
         // a height from the same fix (its keys repeat the leg's, with
         // `down_m`).
         "buoy_mark",
@@ -524,9 +528,10 @@ fn guidance_is_fair_and_deterministic() {
     assert_eq!(mark_keys, mark_want);
 }
 
-/// A frame of a dive whose exit is known from the start (before Q326).
+/// A frame on the leg that ends at the buoy.
 fn full_frame() -> GuidanceFrame {
-    let s = dive_at(7, OVER_B, &[OLD_RULES]);
+    let mut s = dive_at(4, [300.0, 330.0, 3087.0], &[("recorders", BUOY_AHEAD)]);
+    s.step(5);
     guidance(&s)
 }
 
@@ -567,8 +572,12 @@ fn the_exit_is_unknown_until_every_recorder_is_aboard() {
         s.step(3 * HZ);
     }
     s.step(6 * HZ);
+    // The way leads to it by the passages: a leg, and no mark of the buoy
+    // itself yet (Q358), but its beacon sounds.
     let g = guidance(&s);
-    assert!(g.buoy_mark.is_some() && !g.turn_back, "{g:?}");
+    assert_eq!(g.goal, GuidanceGoal::Waypoint, "{g:?}");
+    assert!(g.buoy_mark.is_none() && !g.turn_back, "{g:?}");
+    assert!(s.oracle().expect("oracle").buoy.is_some());
     let lines = pinger::flow::GameText::default().moss.lines;
     let said = &s.world().resource::<MossComms>().said;
     assert!(
@@ -771,17 +780,21 @@ fn a_critical_co2_or_battery_alarm_turns_the_legs_while_it_lasts() {
 }
 
 /// Q301 (the lead's third dive: the buoy hung 171 m from the start in a
-/// chamber the sub never entered, and nothing marked it). From the first
-/// tick of a dive the frame says which way the buoy hangs from the last
-/// fix, whatever the leg leads to, and a ping reads it again.
+/// chamber the sub never entered, and nothing marked it). On the leg that
+/// ends at the buoy (Q358) the frame says which way it hangs from the last
+/// fix, and a ping reads it again.
 #[test]
-fn the_buoy_is_marked_from_the_start_and_a_ping_reads_it_again() {
-    let mut s = dive_at(7, [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0], &[OLD_RULES]);
+fn the_buoy_is_marked_on_its_own_leg_and_a_ping_reads_it_again() {
+    let mut s = dive_at(
+        7,
+        [REC_B[0] - 12.0, REC_B[1] - 12.0, 3087.0],
+        &[("recorders", BUOY_AHEAD)],
+    );
     s.step(5);
     let buoy = s.oracle().expect("oracle").buoy.expect("a buoy");
     let buoy = TrenchPos::new(buoy.x_m, buoy.y_m, buoy.z_m);
     let opened = guidance(&s);
-    assert_eq!(opened.goal, GuidanceGoal::Recorder, "{opened:?}");
+    assert_eq!(opened.goal, GuidanceGoal::Buoy, "{opened:?}");
     let mark = opened.buoy_mark.expect("the buoy's mark");
     assert_eq!(
         mark.bearing_deg,
@@ -881,6 +894,8 @@ fn follow_moss(s: &mut AgentSession, max_s: u64, ping_every_s: u64) -> Vec<Guida
             s.step(STEP);
             continue;
         };
+        // Q358: one mark at a time, the whole dive long.
+        assert_eq!(g.buoy_mark.is_some(), g.goal == GuidanceGoal::Buoy, "{g:?}");
         if calls.last().is_none_or(|c| c.leg != g.leg) {
             leg_start = (hud.depth_m, (g.distance_m as f32).max(1.0));
             calls.push(g.clone());

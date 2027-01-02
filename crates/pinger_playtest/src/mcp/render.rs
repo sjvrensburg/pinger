@@ -189,8 +189,8 @@ fn called_height(down_m: i32) -> String {
     }
 }
 
-/// Moss's guidance (Q255, Q259, Q301): the leg and the two marks on the
-/// scope's rim, as one line. Everything in it is from the sub's **last
+/// Moss's guidance (Q255, Q259, Q301): the leg, and the buoy's mark on the
+/// leg that ends there (Q358), as one line. Everything in it is from the sub's **last
 /// fix**, never from where the sub is now, and the line says so. While the
 /// link is down the cockpit draws no marks, so none are given.
 fn guidance_line(tick: u64, g: &GuidanceFrame) -> String {

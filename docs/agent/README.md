@@ -455,7 +455,8 @@ The contract (P6-02, open questions Q122–Q127): recover the 3 recorders with t
 then dock at the extraction buoy. **The recorders hold the way out** (Q326): the ship drops the sub and leaves,
 and nobody knows where it can be lifted until the *Tern*'s log, split across the three recorders, is aboard. Until
 the last recorder is aboard there is no buoy: no beacon, no `guidance.buoy_mark`, no `briefing_map.buoy`, no leg to
-it, and no `turn_back`. With the last one Moss says so (`moss.line` `exit_found`) and all of them appear.
+it, and no `turn_back`. With the last one Moss says so (`moss.line` `exit_found`), the beacon starts and the legs lead there
+(`guidance.buoy_mark` comes with the last of them, Q358).
 
 - **Finding them:** each waiting recorder's locator beacon is a non-self `recorder.beacon` cue (High
   band, a click every 1.5 s, heard from about 40 m), the buoy's a `buoy.beacon` cue (every 2.5 s, about
@@ -568,11 +569,12 @@ each one a straight line from the fix that a sub could fly. Moss keeps to the re
 far nearer by the way (`switch_ratio`, `switch_gain_m` in `guidance.ron`), and then says so once, before the call
 ("ANOTHER RECORDER IS MUCH NEARER NOW.", Q324). It is fair: the same call is on the screen (the mark
 on the scope's rim and the comms readout). It never gives a position.
-`buoy_mark` (Q301) is the cockpit's second rim mark, a ring: `{bearing_deg, distance_m, down_m, fix_tick}`, which
+`buoy_mark` (Q301) is a ring on the scope's rim: `{bearing_deg, distance_m, down_m, fix_tick}`, which
 way the extraction buoy hangs **straight from the last fix** (the compass point, the ground range to the nearest
-10 m, and how far below the fix to the nearest 5 m; negative: above). It is there from the moment the last recorder
-is aboard (Q326), whatever the leg leads to, changes only with a fix, and is a bearing through rock, not a way: the legs are the way.
-The buoy's beacon (`buoy.beacon`) starts with it.
+10 m, and how far below the fix to the nearest 5 m; negative: above). It is there only on the
+leg that ends at the buoy (`goal` `buoy`, Q358), where it takes the place of the leg's mark: the scope shows one mark at a
+time. Before that leg follow the legs; they are the way. It changes only with a fix.
+The buoy's beacon (`buoy.beacon`) sounds from the moment the last recorder is aboard (Q326).
 A generated sector hangs the buoy in a chamber other than the one the dive starts in.
 `turn_back` (Q300) belongs to dives whose exit is known from the start (`recorders.ron` `exit_in_recorders: false`:
 recordings from before Q326); otherwise it stays false, because there is nowhere to turn back to. In those it turns true,
