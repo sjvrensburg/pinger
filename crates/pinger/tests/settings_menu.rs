@@ -770,3 +770,109 @@ fn gpu_menus_draw() {
     let shot = shoot(&mut app, "paused.png");
     assert!(green(&shot) > 1000, "the pause card's text");
 }
+
+/// Q357: the pause card with its map fits the desktop, a small window, and
+/// phones and tablets held either way: the map has room, and every row and
+/// the hint are on the screen. Frames go to the test tmp dir for eyeballing.
+#[test]
+#[ignore = "needs a GPU: PINGER_GPU_TESTS=1 scripts/check.sh"]
+fn gpu_the_pause_map_fits_every_screen() {
+    use bevy::ui::UiGlobalTransform;
+    use pinger::command::PendingCommands;
+    use pinger::hud::screens::MenuRow;
+    use pinger::hud::{MapPanel, MenuCard};
+    use pinger::perception::{LatestScreenshot, ScreenshotCapture};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    for (name, w, h, touch) in [
+        ("desktop", 1920, 1080, false),
+        ("small", 960, 540, false),
+        ("phone-wide", 844, 390, true),
+        ("phone-tall", 390, 844, true),
+        ("tablet", 1024, 768, true),
+    ] {
+        let built = catch_unwind(AssertUnwindSafe(|| {
+            headless_app_with(&LaunchOptions {
+                mode: RuntimeMode::HeadlessGpu,
+                seed: 2,
+                dive: true,
+                touch,
+                screen_size: Some(UVec2::new(w, h)),
+                ..Default::default()
+            })
+        }));
+        let mut app = match built {
+            Ok(app)
+                if app
+                    .world()
+                    .contains_resource::<bevy::render::renderer::RenderDevice>() =>
+            {
+                app
+            }
+            _ => {
+                eprintln!("gpu_the_pause_map_fits_every_screen: no GPU adapter; skipped");
+                return;
+            }
+        };
+        for _ in 0..30 {
+            app.update();
+        }
+        app.world_mut()
+            .resource_mut::<PendingCommands>()
+            .push_ui(UiCommand::Select { id: "pause".into() });
+        for _ in 0..8 {
+            app.update();
+        }
+        app.world_mut().insert_resource(ScreenshotCapture::Once);
+        for _ in 0..4 {
+            app.update();
+        }
+        let shot = app
+            .world()
+            .resource::<LatestScreenshot>()
+            .0
+            .clone()
+            .expect("a screenshot");
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pause-map-{name}.png"));
+        std::fs::write(&path, shot.to_png().expect("png")).expect("write");
+        eprintln!("pause card: {}", path.display());
+
+        let screen = Rect::new(0.0, 0.0, w as f32, h as f32).inflate(0.5);
+        let world = app.world_mut();
+        let rect = |node: &ComputedNode, at: &UiGlobalTransform| {
+            Rect::from_center_size(at.translation, node.size())
+        };
+        let map = world
+            .query_filtered::<(&ComputedNode, &UiGlobalTransform), With<MapPanel>>()
+            .single(world)
+            .map(|(n, at)| rect(n, at))
+            .expect("one map");
+        assert!(
+            map.width() > 0.4 * w as f32 && map.height() > 0.3 * h as f32,
+            "{name}: the map is {map:?}"
+        );
+        let mut rows = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<MenuRow>>();
+        assert_eq!(rows.iter(world).count(), 4, "{name}");
+        // The card's own children reach from the title to the hint.
+        let card = world
+            .query_filtered::<&Children, With<MenuCard>>()
+            .single(world)
+            .expect("one card")
+            .to_vec();
+        let mut nodes = world.query::<(&ComputedNode, &UiGlobalTransform)>();
+        let all: Vec<Rect> = rows
+            .iter(world)
+            .chain(card.iter().filter_map(|e| nodes.get(world, *e).ok()))
+            .map(|(n, at)| rect(n, at))
+            .collect();
+        for r in all {
+            assert!(
+                screen.contains(r.min) && screen.contains(r.max),
+                "{name}: {r:?} is off the screen"
+            );
+        }
+        for (n, at) in rows.iter(world) {
+            assert!(rect(n, at).intersect(map).is_empty(), "{name}: on the map");
+        }
+    }
+}

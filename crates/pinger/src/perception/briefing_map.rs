@@ -1,11 +1,13 @@
 //! The briefing's map of the sector (Q324): what the support ship has
-//! charted, for the pilot to study before the descent.
+//! charted, for the pilot to study before the descent and on the pause screen.
 //!
 //! [`BriefingMap`] holds the rooms, the main passages, a low-poly wireframe
 //! of their walls ([`Wireframe`]), which rooms hold recorders, the start with
 //! its heading and the thermal layers. It is made on the briefing
 //! from the [`PreparedSector`] the dive will take over, and is gone once the
-//! briefing is left: in the dive the pilot has only memory and Moss.
+//! briefing is left. Pausing the dive brings the same map back (Q357,
+//! [`unfold_on_pause`]), and resuming puts it away: while the clock runs the
+//! pilot has only memory and Moss.
 //!
 //! # What it keeps back
 //! * The blind side passages (spurs, Q315) and the clefts (Q353) are not in
@@ -14,6 +16,8 @@
 //!   over it.
 //! * A recorder is known by its room, not its spot.
 //! * Nothing about the creatures.
+//! * On the pause screen, where the sub is and which recorders are aboard: it
+//!   is the chart as it was drawn before the descent.
 //! * Where the exit is: nobody knows it before the recorders are read (Q326,
 //!   [`RecorderTuning::exit_in_recorders`]; replays from before it show the
 //!   buoy).
@@ -32,6 +36,7 @@ use pinger_core::TrenchPos;
 use pinger_trench::{Survey, WireDetail, Wireframe};
 use serde::{Deserialize, Serialize};
 
+use crate::flow::menu::{Menu, MenuOverlay};
 use crate::recorders::{RecorderTuning, sector_sites};
 use crate::trench::{PreparedSector, SectorLayout};
 use crate::tuning::Tuned;
@@ -125,7 +130,7 @@ impl BriefingMapTuning {
     }
 }
 
-/// The map on the briefing. See the [module docs](self).
+/// The map on the briefing and the pause screen. See the [module docs](self).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct BriefingMap {
     /// The charted rooms and passages.
@@ -255,9 +260,34 @@ pub fn chart_sector(
     ));
 }
 
-/// `OnExit(Briefing)`: the pilot leaves the map behind.
+/// `OnExit(Briefing)`: the pilot puts the map away.
 pub fn put_map_away(mut commands: Commands) {
     commands.remove_resource::<BriefingMap>();
+}
+
+/// `PreUpdate` (dive), after the menus: the map is there from pausing until
+/// the clock runs again (Q357), also behind the settings. No tick runs in
+/// that time, so no rule can ever meet it.
+pub fn unfold_on_pause(
+    mut commands: Commands,
+    overlay: Res<MenuOverlay>,
+    layout: Res<SectorLayout>,
+    dive: Res<Tuned<DiveTuning>>,
+    recorders: Res<Tuned<RecorderTuning>>,
+    tuning: Res<Tuned<BriefingMapTuning>>,
+    map: Option<Res<BriefingMap>>,
+) {
+    let paused = overlay.stack().contains(&Menu::Paused);
+    if paused && map.is_none() {
+        commands.insert_resource(BriefingMap::new(
+            &layout,
+            &dive,
+            &recorders,
+            &tuning.detail(),
+        ));
+    } else if !paused && map.is_some() {
+        commands.remove_resource::<BriefingMap>();
+    }
 }
 
 #[cfg(test)]

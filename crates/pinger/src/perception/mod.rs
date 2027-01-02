@@ -21,7 +21,7 @@
 //! | [`screen`] | [`ScreenModel`] / [`screen_model`]: the screen as a `UiScreen` (title, body, items with ids, settings with ranges); [`MenuCursor`] is the human menu highlight | P6-01 |
 //! | [`console`] | [`ConsoleFocus`]: which view of the cockpit console is up (the whole console or one instrument), from `PilotAction::Focus` | Q270 |
 //! | [`thermocline`] | [`ThermoclineObservation`] / [`ThermoclineCrossed`]: thermocline crossings as felt (tick, direction, the layer's depth) and a count; [`CommsDropout`], the comms dropout hook after one | P5-04 |
-//! | [`briefing_map`] | [`BriefingMap`]: the wireframe map of the coming dive's sector, on the briefing only: rooms, main passages, recorder rooms, start, buoy, thermal layers | Q324 |
+//! | [`briefing_map`] | [`BriefingMap`]: the wireframe map of the dive's sector, on the briefing and the pause screen (Q357): rooms, main passages, recorder rooms, start, buoy, thermal layers | Q324 |
 //! | [`moss`] | [`MossComms`]: the voiced line Moss is saying (id, text, start), from perceived triggers and `moss_lines.ron` | 2026-12-18 |
 
 pub mod amber;
@@ -331,6 +331,14 @@ impl Plugin for PerceptionPlugin {
                     .run_if(resource_exists::<PreparedSector>),
             )
             .add_systems(OnExit(AppState::Briefing), briefing_map::put_map_away)
+            .add_systems(
+                PreUpdate,
+                briefing_map::unfold_on_pause
+                    .after(crate::flow::menu::MenuSystems::Layer)
+                    .run_if(in_state(AppState::Dive))
+                    .run_if(resource_exists::<crate::flow::MenuOverlay>)
+                    .run_if(resource_exists::<crate::trench::SectorLayout>),
+            )
             .init_resource::<Guidance>()
             .configure_sets(
                 FixedUpdate,

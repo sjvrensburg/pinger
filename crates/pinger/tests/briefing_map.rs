@@ -1,6 +1,7 @@
 //! Q324: the briefing's map, driven headlessly through `UiCommand`s.
 //!
-//! * the map is in the observation on the briefing and nowhere else;
+//! * the map is in the observation on the briefing, and in a dive only while
+//!   the pause screen shows (Q357);
 //! * it charts the sector the dive is then in, with the recorders in the
 //!   rooms the dive has them in;
 //! * it shows no side passage, neither as a passage nor as a hole;
@@ -17,7 +18,7 @@ use pinger::testing::{headless_app_with, run_until, sim_tick, step_fixed};
 use pinger::trench::sector::generated_survey;
 use pinger::trench::{PreparedSector, SectorLayout, SectorLoadMode, SectorSource, SectorTask};
 use pinger::{AppState, LaunchOptions, RuntimeMode};
-use pinger_agent_protocol::{Channel, Observation, UiCommand};
+use pinger_agent_protocol::{Channel, Observation, PilotCommand, UiCommand};
 use pinger_core::Seed;
 use pinger_procgen::{GenConfig, generate};
 use pinger_trench::{WireDetail, Wireframe};
@@ -70,6 +71,58 @@ fn the_map_is_on_the_briefing_and_stays_there() {
     step_fixed(&mut app, 2);
     assert_eq!(obs(&app).briefing_map, None, "not in the dive");
     assert!(!app.world().contains_resource::<BriefingMap>());
+}
+
+/// Q357: pausing unfolds the briefing's map, unchanged however far the sub has
+/// come, and it is gone again before the next tick.
+#[test]
+fn the_pause_screen_shows_the_briefings_map() {
+    let mut app = app(3, SectorLoadMode::Sync);
+    go(&mut app, "new_campaign", AppState::Briefing);
+    let charted = obs(&app).briefing_map.expect("a map on the briefing");
+    go(&mut app, "start_dive", AppState::Dive);
+    app.world_mut()
+        .resource_mut::<PendingCommands>()
+        .set_pilot(PilotCommand {
+            throttle: 1.0,
+            ..Default::default()
+        });
+    step_fixed(&mut app, 300);
+    assert_eq!(obs(&app).briefing_map, None);
+
+    let held = sim_tick(&app);
+    let select = |app: &mut App, id: &str| {
+        push(app, id);
+        app.update();
+        obs(app)
+    };
+    let paused = select(&mut app, "pause");
+    assert_eq!(paused.screen, "paused");
+    assert_eq!(paused.briefing_map.as_ref(), Some(&charted));
+    app.update();
+    // Behind the settings it is not in view, and it is there on the way back.
+    assert_eq!(select(&mut app, "settings").briefing_map, None);
+    assert_eq!(select(&mut app, "back").briefing_map, Some(charted));
+    assert_eq!(sim_tick(&app), held, "no tick ran");
+    let dive = select(&mut app, "resume");
+    assert_eq!((dive.screen.as_str(), dive.briefing_map), ("dive", None));
+    assert!(!app.world().contains_resource::<BriefingMap>());
+}
+
+/// The quick dive skips the briefing; its pause screen has the map too. Giving
+/// up from there leaves none behind.
+#[test]
+fn a_dive_without_a_briefing_has_the_map_on_its_pause_screen() {
+    let mut app = app(1, SectorLoadMode::Sync);
+    go(&mut app, "dive", AppState::Dive);
+    step_fixed(&mut app, 2);
+    push(&mut app, "pause");
+    app.update();
+    let map = obs(&app).briefing_map.expect("a map");
+    assert_eq!((map.rooms.len(), map.passages.len()), (4, 4));
+    go(&mut app, "quit_to_title", AppState::Title);
+    assert!(!app.world().contains_resource::<BriefingMap>());
+    assert_eq!(obs(&app).briefing_map, None);
 }
 
 #[test]

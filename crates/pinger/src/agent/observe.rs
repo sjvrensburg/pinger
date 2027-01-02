@@ -449,6 +449,8 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
 
     // A menu over the game (P6-04) is the screen while it is open.
     let ui = screen_model(world);
+    // Behind the settings the pause screen's map is not in view.
+    let map_on_show = matches!(ui.id.as_str(), "briefing" | "paused");
     Observation {
         tick,
         time_s: tick as f64 / FIXED_TICK_HZ,
@@ -457,8 +459,9 @@ pub fn observation(world: &World, channel: Channel, cfg: &ObsConfig) -> Observat
         ui: Some(ui),
         debrief,
         campaign: crate::perception::screen::campaign_status(world),
-        briefing_map: world
-            .get_resource::<crate::perception::BriefingMap>()
+        briefing_map: map_on_show
+            .then(|| world.get_resource::<crate::perception::BriefingMap>())
+            .flatten()
             .map(crate::perception::BriefingMap::frame),
         guidance: world
             .get_resource::<crate::perception::Guidance>()

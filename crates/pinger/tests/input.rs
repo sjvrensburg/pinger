@@ -455,6 +455,48 @@ fn left_and_right_turn_the_briefings_map() {
     assert!(queued_ui(&app).is_empty());
 }
 
+/// Q357: so they do on the pause screen, but not behind its settings, where
+/// they change the highlighted row.
+#[test]
+fn left_and_right_turn_the_map_on_the_pause_screen() {
+    use pinger::flow::Menu;
+    use pinger::hud::MapView;
+    use pinger::perception::BriefingMap;
+    use pinger::recorders::RecorderTuning;
+    use pinger::trench::SectorLayout;
+    use pinger::vessel::DiveTuning;
+    let mut app = app_with_menus();
+    app.init_resource::<MapView>();
+    go(&mut app, AppState::Dive);
+    // What pausing does in the whole game (`tests/briefing_map.rs`).
+    app.insert_resource(BriefingMap::new(
+        &SectorLayout::test(),
+        &DiveTuning::default(),
+        &RecorderTuning::default(),
+        &Default::default(),
+    ));
+    let hold = |app: &mut App, key: KeyCode| {
+        keys(app).press(key);
+        for _ in 0..4 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        keys(app).release(key);
+        app.update();
+        app.world().resource::<MapView>().yaw
+    };
+    assert_eq!(hold(&mut app, KeyCode::ArrowRight), 0.0, "not in the dive");
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(top(&app), Some(Menu::Paused));
+    let turned = hold(&mut app, KeyCode::ArrowRight);
+    assert!(turned > 0.005 && turned < 3.0, "{turned}");
+    // RESUME, then SETTINGS.
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(top(&app), Some(Menu::Settings));
+    assert_eq!(hold(&mut app, KeyCode::ArrowRight), turned);
+}
+
 /// Q338: `F11` asks for the other full-screen setting on any screen, through
 /// the command stream like every setting; no dive action can take the key.
 #[test]

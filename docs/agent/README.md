@@ -540,13 +540,14 @@ command so a replay shows what the pilot was looking at: it changes nothing in t
 does not interrupt the arm, and every other observation is the same in every view. It is in the checksum only while
 off the console, so runs that never use it keep their checksums.
 
-The briefing's map (Q324): on the `briefing` screen, and only there, `briefing_map` is the surface's chart of the
+The briefing's map (Q324): on the `briefing` screen, and in a dive on the `paused` screen (Q357), `briefing_map` is the surface's chart of the
 sector the dive will be in: `rooms` (`id`, the middle `at`, `radius_m`, `top_m`, `bottom_m`, and `recorders`, how
 many lie somewhere in that room), the main `passages` between them (`from`, `to`, `radius_m`, `path`), `start_room`,
 `start_depth_m`, `start_heading_deg`, the `buoy` (absent since Q326: nobody knows the way out yet) and the depths of the thermal layers (`layers_m`). Every place is
 `{east_m, north_m, depth_m}` **from the dive's start**, to the nearest 10 m over the ground and 5 m in depth. It does
-not chart the blind side passages, and says nothing of what lives there. A human sees the same as a turning wireframe
-and cannot take it along; an agent may remember it. Headless the map is there on the briefing's first tick; the
+not chart the blind side passages, and says nothing of what lives there. A human sees the same as a turning wireframe.
+On the pause screen it is the same chart, unchanged: nothing on it says where the sub is now or which recorders are
+aboard. While the clock runs it is not there. Headless the map is there on the briefing's first tick; the
 windowed game makes the sector while the briefing is read. The quick dive (`dive` on the title) skips it.
 
 Moss's directions (Q255, Q259): in a dive `guidance` carries the leg the surface has called, `{leg, goal,

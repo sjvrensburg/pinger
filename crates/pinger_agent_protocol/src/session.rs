@@ -536,8 +536,8 @@ pub struct Observation {
     /// while a campaign exists, on every screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub campaign: Option<CampaignStatus>,
-    /// The map of the sector (Q324), on the `briefing` screen only: it is
-    /// not there in the dive.
+    /// The map of the sector (Q324), on the `briefing` screen and, in a
+    /// dive, on the `paused` screen (Q357): not while the clock runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub briefing_map: Option<BriefingMapFrame>,
     /// Moss's guidance (Q255): the next leg toward the contract's next

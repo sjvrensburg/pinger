@@ -2165,7 +2165,7 @@
       "type": "object",
       "properties": {
         "briefing_map": {
-          "description": "The map of the sector (Q324), on the `briefing` screen only: it is\nnot there in the dive.",
+          "description": "The map of the sector (Q324), on the `briefing` screen and, in a\ndive, on the `paused` screen (Q357): not while the clock runs.",
           "anyOf": [
             {
               "$ref": "#/$defs/BriefingMapFrame"

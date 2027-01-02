@@ -33,7 +33,7 @@ select the highlighted one; agents select by id.
 | Dive | none; once the dive ends, a few seconds of death sequence, then the debrief | nothing |
 | Extraction | `continue` (skip to the debrief; it also moves on by itself) | nothing |
 | Debrief | `title`, `new_dive` (a fresh briefing; there are no saves) | the title |
-| Paused (`Esc` in a dive) | `resume`, `settings`, `abandon_dive` (to the debrief), `quit_to_title` | resume |
+| Paused (`Esc` in a dive) | `resume`, `settings`, `abandon_dive` (to the debrief), `quit_to_title`; LEFT/RIGHT (held) turn the briefing's map, which shows here too (Q357) | resume |
 | Settings | `back`, `controls`, `credits`, `reset_settings` (every setting to its default); then the settings | back |
 | Controls | `back`, `reset_controls` (every key to its default); then the dive's key bindings | back |
 | Credits | `back` (the credits and third-party notices, `assets/text/credits.ron`) | back |
@@ -48,6 +48,9 @@ The menus' own commands take no time and are not recorded; what they change
 is recorded on the first tick after they close (settings, and `abandon_dive`
 / `quit_to_title`), so a replay of a dive with pauses is the dive without
 them. The dive cannot be paused once it has ended.
+
+The pause screen shows the briefing's map (Q357), as it was drawn before the descent: it does not say where the sub is,
+which recorders are aboard or where the clefts are. It is put away when the dive goes on.
 
 ### Settings
 
@@ -145,7 +148,7 @@ mouse is one more finger, so `cargo dev -- --touch` tries them on a desktop.
 | AIR, DECOY, FLOOD, BLOW, SCRUB, THRUST, RING | `O`, `G`, `V`, `B`, `Z`, `C`, `H` |
 | MENU | `Esc` |
 | An instrument: tap for large, tap again to go back | `4` … `8`, `0` |
-| Briefing: draw a finger across the map | `←` / `→` |
+| Briefing, pause screen: draw a finger across the map | `←` / `→` |
 
 **The stick points on the scope** (the lead, 2026-12-24): up is north, whichever way the sub heads. It was a lever
 for ahead, astern and turning, and felt backwards whenever the bow pointed south. The sub takes the short way round

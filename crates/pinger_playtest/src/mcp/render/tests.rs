@@ -328,7 +328,7 @@ fn the_briefings_map_reads_as_places_from_the_start() {
     };
     let want = "\
 [s1] tick 0 (0.0 s) | screen briefing
-MAP (metres from the start; main passages only, side passages are not charted; not shown again in the dive)
+MAP (metres from the start; main passages only, side passages are not charted; in the dive it is on the pause screen)
   start: in room 0, depth 3040 m, heading 045 | thermal layers: 3100 m
   room 0: 0 E, 0 N, depth 3020-3060 m, about 90 m across
   room 1: 180 E, 90 S, depth 3040-3095 m, about 110 m across | 2 RECORDERS

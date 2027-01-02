@@ -87,7 +87,7 @@ use pinger_agent_protocol::{
 
 use crate::command::PendingCommands;
 use crate::console::ConsoleScreen;
-use crate::flow::menu::{MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
+use crate::flow::menu::{Menu, MenuOverlay, MenuSystems, PAUSE_ID, RebindCapture};
 use crate::hud::MapView;
 use crate::perception::ConsoleFocus;
 use crate::perception::console::focus_after;
@@ -823,13 +823,15 @@ fn step_setting(world: &mut World, dir: i32) {
     }
 }
 
-/// Turn the briefing's map for one frame of the key held (Q324). It only
-/// changes how the picture is seen, so it is no command.
+/// Turn the map, on the briefing (Q324) or the pause screen (Q357), for one
+/// frame of the key held. It only changes how the picture is seen, so it is
+/// no command.
 fn turn_map(world: &mut World, dir: f32) {
     if !world.contains_resource::<BriefingMap>()
         || world
             .get_resource::<MenuOverlay>()
-            .is_some_and(MenuOverlay::is_open)
+            .and_then(MenuOverlay::top)
+            .is_some_and(|menu| menu != Menu::Paused)
     {
         return;
     }

@@ -247,7 +247,7 @@ fn map_block(out: &mut String, m: &BriefingMapFrame) {
     let _ = writeln!(
         out,
         "MAP (metres from the start; main passages only, side passages are not charted; \
-         not shown again in the dive)"
+         in the dive it is on the pause screen)"
     );
     let layers: Vec<String> = m.layers_m.iter().map(|z| format!("{z} m")).collect();
     let _ = writeln!(

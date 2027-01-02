@@ -9,9 +9,9 @@
 //! through. The settings and controls menus list their settings as rows
 //! under the items (`LABEL ..... VALUE`), walked by the same cursor.
 //!
-//! The briefing has two columns: the contract and the items on the left, the
-//! map of the sector on the right ([`super::briefing_map`], Q324). Its sizes
-//! follow the screen's height, so it looks the same at every size.
+//! The briefing and the pause menu have two columns: the text and the items on
+//! the left, the map of the sector on the right ([`super::briefing_map`],
+//! Q324, Q357). Their sizes follow the screen's height, so they look the same at every size.
 //!
 //! With the touch controls on show (Q332) the card is another one: buttons and
 //! rows large enough for a finger, laid out for a phone or a tablet. On both
@@ -40,8 +40,8 @@ pub const HINT_TEXT: &str = "UP/DOWN CHOOSE    ENTER SELECT    ESC BACK";
 pub const SETTINGS_HINT_TEXT: &str =
     "UP/DOWN CHOOSE    LEFT/RIGHT CHANGE    ENTER SELECT    ESC BACK";
 
-/// The key hint on the briefing.
-pub const BRIEFING_HINT_TEXT: &str =
+/// The key hint beside the map.
+pub const MAP_HINT_TEXT: &str =
     "UP/DOWN CHOOSE    LEFT/RIGHT TURN THE MAP    ENTER SELECT    ESC BACK";
 
 /// Screen ids that get a card.
@@ -63,8 +63,8 @@ const DESIGN_SIZE: Vec2 = Vec2::new(960.0, 540.0);
 /// The hint on the settings, for fingers.
 pub const TOUCH_SETTINGS_HINT_TEXT: &str = "TAP THE LEFT OR RIGHT HALF OF A ROW TO CHANGE IT";
 
-/// The hint on the briefing, for fingers.
-pub const TOUCH_BRIEFING_HINT_TEXT: &str = "DRAG THE MAP TO TURN IT";
+/// The hint with the map, for fingers.
+pub const TOUCH_MAP_HINT_TEXT: &str = "DRAG THE MAP TO TURN IT";
 
 /// The controls menu for fingers: what is on the glass, in place of the keys.
 pub const TOUCH_HELP: [&str; 7] = [
@@ -112,6 +112,25 @@ struct Drawn {
     cursor: usize,
     touch: bool,
     size: UVec2,
+}
+
+/// Whether the card of screen `id` shows the map of the sector.
+fn shows_map(id: &str) -> bool {
+    matches!(id, "briefing" | "paused")
+}
+
+/// The map's panel in the layout `node`. Over a held dive it gets a frame: the
+/// scope shows through the card and ends there.
+fn map_panel(id: &str, node: Node, pal: &palette::Palette) -> impl Bundle {
+    let frame = if id == "paused" { px(1) } else { px(0) };
+    (
+        MapPanel,
+        Node {
+            border: UiRect::all(frame),
+            ..node
+        },
+        BorderColor::all(pal.screen_dim.color().with_alpha(0.5)),
+    )
 }
 
 /// Whether `screen` gets a card.
@@ -282,24 +301,24 @@ fn key_card(
         want.screen.id.as_str(),
         "settings" | "controls" | "credits" | "recorder"
     );
-    // The briefing's sizes are those of a 540-line screen, and grow with it.
-    let briefing = want.screen.id == "briefing";
+    // With the map the sizes are those of a 540-line screen, and grow with it.
+    let with_map = shows_map(&want.screen.id);
     let text = |size: f32| TextFont {
         font: font.clone().into(),
-        font_size: if briefing {
+        font_size: if with_map {
             FontSize::Vh(size / 5.4)
         } else {
             FontSize::Px(size * k)
         },
         ..default()
     };
-    let gap = if dense || briefing { 3.0 } else { 10.0 };
+    let gap = if dense || with_map { 3.0 } else { 10.0 };
     let root = card_root(commands, &want.screen, gap * k, pal);
     commands.spawn((
         Text::new(want.screen.title.clone()),
         text(if want.screen.id == "title" {
             96.0
-        } else if dense || briefing {
+        } else if dense || with_map {
             40.0
         } else {
             52.0
@@ -310,12 +329,12 @@ fn key_card(
             color: pal.screen_dim.color().with_alpha(0.8),
         },
         Node {
-            margin: UiRect::bottom(px(k * if dense || briefing { 6.0 } else { 18.0 })),
+            margin: UiRect::bottom(px(k * if dense || with_map { 6.0 } else { 18.0 })),
             ..default()
         },
         ChildOf(root),
     ));
-    let column = if briefing {
+    let column = if with_map {
         let row = commands
             .spawn((
                 Node {
@@ -339,15 +358,12 @@ fn key_card(
                 ChildOf(row),
             ))
             .id();
-        commands.spawn((
-            MapPanel,
-            Node {
-                width: percent(59),
-                height: percent(100),
-                ..default()
-            },
-            ChildOf(row),
-        ));
+        let node = Node {
+            width: percent(59),
+            height: percent(100),
+            ..default()
+        };
+        commands.spawn((map_panel(&want.screen.id, node, pal), ChildOf(row)));
         column
     } else {
         root
@@ -359,7 +375,7 @@ fn key_card(
     };
     // The long screens (credits, settings, controls) get smaller text.
     let (body_px, item_px, row_px) = match want.screen.id.as_str() {
-        "briefing" => (18.0, 24.0, 0.0),
+        "briefing" | "paused" => (18.0, 24.0, 0.0),
         "credits" => (16.0, 24.0, 0.0),
         "recorder" => (24.0, 28.0, 0.0),
         "settings" => (20.0, 22.0, 19.0),
@@ -378,7 +394,7 @@ fn key_card(
     }
     commands.spawn((
         Node {
-            height: px(k * if dense || briefing { 6.0 } else { 24.0 }),
+            height: px(k * if dense || with_map { 6.0 } else { 24.0 }),
             ..default()
         },
         ChildOf(column),
@@ -440,8 +456,8 @@ fn key_card(
     commands.spawn((
         Text::new(if edits_settings(&want.screen) {
             SETTINGS_HINT_TEXT
-        } else if briefing {
-            BRIEFING_HINT_TEXT
+        } else if with_map {
+            MAP_HINT_TEXT
         } else {
             HINT_TEXT
         }),
@@ -495,7 +511,7 @@ fn card_scale(size: Vec2) -> f32 {
 
 /// The card for fingers (Q332): the items as buttons, the settings as rows
 /// with their value between `<` and `>`, everything as large as the screen
-/// allows. On a phone held upright the briefing's map stands over the text.
+/// allows. On a phone held upright the map stands over the text.
 fn touch_card(
     commands: &mut Commands,
     screen: &UiScreen,
@@ -527,6 +543,7 @@ fn touch_card(
             (28.0, fitting_px(&screen.body, room, 14.0, 11.0))
         }
         "briefing" => (28.0, 14.0),
+        "paused" => (28.0, 17.0),
         "credits" => {
             let room = text_room(size, k, 28.0);
             (28.0, fitting_px(&screen.body, room, 14.0, 9.0))
@@ -546,8 +563,8 @@ fn touch_card(
         },
         ChildOf(root),
     ));
-    // The body, and on the briefing the map beside it or over it.
-    let column = if id == "briefing" {
+    // The body, and the map beside it or over it.
+    let column = if shows_map(id) {
         let area = commands
             .spawn((
                 Node {
@@ -569,14 +586,12 @@ fn touch_card(
                 ChildOf(root),
             ))
             .id();
-        let map = (
-            MapPanel,
-            Node {
-                flex_grow: 1.0,
-                flex_basis: percent(if tall { 40 } else { 50 }),
-                ..default()
-            },
-        );
+        let node = Node {
+            flex_grow: 1.0,
+            flex_basis: percent(if tall { 40 } else { 50 }),
+            ..default()
+        };
+        let map = map_panel(id, node, pal);
         let words = Node {
             flex_basis: percent(if tall { 0 } else { 48 }),
             flex_direction: FlexDirection::Column,
@@ -709,10 +724,10 @@ fn touch_card(
             ChildOf(button),
         ));
     }
-    // On a phone's side the briefing's hint stands beside the buttons.
+    // On a phone's side the map's hint stands beside the buttons.
     let (hint, parent) = match id {
-        "briefing" if form == Form::PhoneWide => (Some(TOUCH_BRIEFING_HINT_TEXT), buttons),
-        "briefing" => (Some(TOUCH_BRIEFING_HINT_TEXT), root),
+        _ if shows_map(id) && form == Form::PhoneWide => (Some(TOUCH_MAP_HINT_TEXT), buttons),
+        _ if shows_map(id) => (Some(TOUCH_MAP_HINT_TEXT), root),
         "settings" => (Some(TOUCH_SETTINGS_HINT_TEXT), root),
         _ => (None, root),
     };

@@ -1,5 +1,6 @@
 //! Draws the briefing's map (Q324): the [`BriefingMap`] as a slowly turning
-//! wireframe beside the contract, seen from above at an angle.
+//! wireframe beside the contract, and beside the pause menu (Q357), seen from
+//! above at an angle.
 //!
 //! A bright level plane sweeps up and down through it. Where the plane cuts
 //! the walls is the outline the scope draws at that depth, in the scope's own
@@ -10,8 +11,9 @@
 //!
 //! Drawing only. The lines are projected here and drawn on the CPU into one
 //! image: the game has no 3D pipeline, and a few hundred lines need none.
-//! The map turns with the tick, so a replay video shows it as the player
-//! saw it, less the turning by hand (LEFT/RIGHT, [`MapView::turn`]), which is
+//! On the briefing the map turns with the tick, so a replay video shows it as
+//! the player saw it (on the pause screen, which no replay has, no tick runs
+//! and the frames' time turns it), less the turning by hand (LEFT/RIGHT, [`MapView::turn`]), which is
 //! not a command and changes nothing but this picture.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -24,6 +26,7 @@ use bevy::text::FontSize;
 use pinger_core::TrenchPos;
 
 use super::HUD_FONT;
+use crate::flow::menu::{MenuOverlay, clock_runs};
 use crate::palette::{self, Hex, Palette};
 use crate::perception::{BriefingMap, BriefingMapTuning};
 use crate::sim::SimTick;
@@ -57,8 +60,10 @@ pub struct MapView {
     pub yaw: f32,
     /// The player has turned it by hand: it no longer turns by itself.
     pub by_hand: bool,
-    /// The tick the map appeared, and the last one drawn.
-    ticks: Option<(u64, u64)>,
+    /// The last tick drawn, while there is a map.
+    tick: Option<u64>,
+    /// Seconds since the map appeared.
+    seconds: f32,
 }
 
 impl MapView {
@@ -68,17 +73,18 @@ impl MapView {
         self.yaw = (self.yaw + angle).rem_euclid(TAU);
     }
 
-    /// Let it turn by itself until `tick`; gives the seconds since the map
-    /// appeared.
-    fn advance(&mut self, tick: u64, tuning: &BriefingMapTuning) -> f32 {
+    /// Let it turn by itself until `tick`, and `held_s` more that passed while
+    /// a menu held the clock; gives the seconds since the map appeared.
+    fn advance(&mut self, tick: u64, held_s: f32, tuning: &BriefingMapTuning) -> f32 {
         let hz = pinger_core::units::FIXED_TICK_HZ as f32;
-        let (first, last) = *self.ticks.get_or_insert((tick, tick));
-        if !self.by_hand {
-            let dt = tick.saturating_sub(last) as f32 / hz;
-            self.yaw = (self.yaw + TAU * dt / tuning.turn_s).rem_euclid(TAU);
+        if let Some(last) = self.tick.replace(tick) {
+            let dt = tick.saturating_sub(last) as f32 / hz + held_s;
+            self.seconds += dt;
+            if !self.by_hand {
+                self.yaw = (self.yaw + TAU * dt / tuning.turn_s).rem_euclid(TAU);
+            }
         }
-        self.ticks = Some((first, tick));
-        tick.saturating_sub(first) as f32 / hz
+        self.seconds
     }
 }
 
@@ -395,7 +401,7 @@ fn place_labels(labels: &[Label], size: Vec2, font_px: f32) -> Vec<Vec2> {
         .collect()
 }
 
-/// `Update`: draw the map into its panel, while the briefing shows one.
+/// `Update`: draw the map into its panel, while a card shows one.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_map(
     mut commands: Commands,
@@ -405,6 +411,7 @@ pub(super) fn draw_map(
     tuning: Option<Res<Tuned<BriefingMapTuning>>>,
     tuned_palette: Option<Res<Tuned<Palette>>>,
     tick: Res<SimTick>,
+    (time, overlay): (Res<Time<Virtual>>, Option<Res<MenuOverlay>>),
     mut view: ResMut<MapView>,
     panels: Query<(Entity, &ComputedNode), With<MapPanel>>,
     labels: Query<Entity, With<MapLabel>>,
@@ -412,7 +419,7 @@ pub(super) fn draw_map(
     mut picture: Local<Option<Handle<Image>>>,
     mut last_size: Local<Vec2>,
 ) {
-    if map.is_none() && view.ticks.is_some() {
+    if map.is_none() && view.tick.is_some() {
         *view = MapView::default();
     }
     let Ok((panel, node)) = panels.single() else {
@@ -469,7 +476,12 @@ pub(super) fn draw_map(
         return;
     };
     let tuning = tuning.map(|t| t.0).unwrap_or_default();
-    let seconds = view.advance(tick.0, &tuning);
+    let held_s = if clock_runs(overlay) {
+        0.0
+    } else {
+        time.delta_secs()
+    };
+    let seconds = view.advance(tick.0, held_s, &tuning);
     let shrink = (MAX_SIDE_PX / size.max_element()).min(1.0);
     let pixels = (size * shrink).ceil().as_uvec2().max(UVec2::ONE);
     let (canvas, mut texts) = paint(
@@ -659,14 +671,19 @@ mod tests {
     fn it_turns_by_itself_until_a_hand_turns_it() {
         let t = BriefingMapTuning::default();
         let mut v = MapView::default();
-        assert_eq!(v.advance(1000, &t), 0.0);
+        assert_eq!(v.advance(1000, 0.0, &t), 0.0);
         assert_eq!(v.yaw, 0.0, "it starts north up");
-        assert_eq!(v.advance(1600, &t), 10.0);
+        assert_eq!(v.advance(1600, 0.0, &t), 10.0);
         let turned = v.yaw;
         assert!((turned - TAU * 10.0 / t.turn_s).abs() < 1e-4);
         v.turn(-0.2);
-        v.advance(2200, &t);
+        v.advance(2200, 0.0, &t);
         assert!((v.yaw - (turned - 0.2)).abs() < 1e-4, "it stays put");
+        // On the pause screen the tick stands still and the frames turn it.
+        let mut v = MapView::default();
+        assert_eq!(v.advance(1000, 0.5, &t), 0.0);
+        assert_eq!(v.advance(1000, 0.5, &t), 0.5);
+        assert!(v.yaw > 0.0);
     }
 
     #[test]

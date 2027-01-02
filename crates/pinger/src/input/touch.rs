@@ -274,7 +274,7 @@ fn press(world: &mut World, button: Button) {
 enum Grip {
     /// A row of the list (`MenuCursor`'s count).
     Row(usize),
-    /// The briefing's map, last at this `x`.
+    /// The map (briefing, pause screen), last at this `x`.
     Map(f32),
 }
 
@@ -337,7 +337,7 @@ fn row_at(world: &mut World, px: Vec2) -> Option<(usize, bool)> {
         .map(|(row, _, at)| (row.0, px.x >= at.translation.x))
 }
 
-/// The width of the briefing's map, if `px` is on it.
+/// The width of the map, if `px` is on it.
 fn map_width_at(world: &mut World, px: Vec2) -> Option<f32> {
     let mut panels = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<MapPanel>>();
     panels
@@ -346,7 +346,7 @@ fn map_width_at(world: &mut World, px: Vec2) -> Option<f32> {
         .map(|(node, _)| node.size().x)
 }
 
-/// Turn the briefing's map as far as a finger moved: half round for a stroke
+/// Turn the map as far as a finger moved: half round for a stroke
 /// across it.
 fn turn_by(world: &mut World, dx: f32) {
     let mut panels = world.query_filtered::<&ComputedNode, With<MapPanel>>();
