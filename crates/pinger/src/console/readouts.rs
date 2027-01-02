@@ -646,8 +646,8 @@ pub fn fathometer(slot: &Slot, data: &ConsoleData, c: &Colours, focus: bool) -> 
             warn(fa.floor_warning),
         ),
         match fa.leg_m {
-            Some(d) => line("LEG", format!("{d:.0} m"), Tone::Normal),
-            None => line("LEG", "---".into(), Tone::Dim),
+            Some(d) => line("WAYPT", format!("{d:.0} m"), Tone::Normal),
+            None => line("WAYPT", "---".into(), Tone::Dim),
         },
         layer_line("LYR UP", fa.layer_above_m, hud.depth_m),
         layer_line("LYR DN", fa.layer_below_m, hud.depth_m),
@@ -1528,7 +1528,7 @@ mod tests {
                 "NOW",
                 "AHEAD 045°",
                 "RATED",
-                "LEG",
+                "WAYPT",
                 "LAYER",
                 "WALL 24 M",
                 "60 S",
@@ -1571,7 +1571,7 @@ mod tests {
             &data(&hud),
             &c,
         ));
-        for want in ["KEY", "COLD WATER", "RATED DEPTH", "MOSS'S LEG DEPTH"] {
+        for want in ["KEY", "COLD WATER", "RATED DEPTH", "WAYPOINT DEPTH"] {
             assert!(key.iter().any(|s| s == want), "{want} in {key:?}");
         }
     }

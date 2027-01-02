@@ -204,7 +204,7 @@ fn guidance_line(tick: u64, g: &GuidanceFrame) -> String {
         GuidanceGoal::Air => "the drone with your air",
     };
     let mut s = format!(
-        "GUIDANCE from your last fix, {} ago: leg {} to {goal} {}, ",
+        "GUIDANCE from your last fix, {} ago: waypoint {}, {goal}, {}, ",
         secs(tick.saturating_sub(g.fix_tick)),
         g.leg,
         called_place(g.bearing_deg, g.distance_m)

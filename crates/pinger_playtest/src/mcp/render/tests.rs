@@ -238,7 +238,7 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     };
     assert_eq!(
         guidance_line(3720, &leg),
-        "GUIDANCE from your last fix, 2.0 s ago: leg 1 to the next point on the way brg 045, \
+        "GUIDANCE from your last fix, 2.0 s ago: waypoint 1, the next point on the way, brg 045, \
          about 220 m, depth 3070 m | buoy brg 225, about 10 m, about 10 m shallower than that fix"
     );
     // A recorder is called by its height (Q291); right over it there is no
@@ -252,7 +252,7 @@ fn guidance_reads_as_the_cockpit_marks_it() {
     };
     assert_eq!(
         guidance_line(3600, &recorder),
-        "GUIDANCE from your last fix, 0.0 s ago: leg 1 to a recorder right at that fix, about \
+        "GUIDANCE from your last fix, 0.0 s ago: waypoint 1, a recorder, right at that fix, about \
          15 m deeper than that fix"
     );
     let back = GuidanceFrame {
@@ -261,7 +261,7 @@ fn guidance_reads_as_the_cockpit_marks_it() {
         ..leg.clone()
     };
     let text = guidance_line(3720, &back);
-    assert!(text.contains("to the buoy brg 045"), "{text}");
+    assert!(text.contains(", the buoy, brg 045"), "{text}");
     assert!(
         text.ends_with("| Moss has turned you back to the buoy"),
         "{text}"

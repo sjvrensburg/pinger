@@ -551,7 +551,7 @@ fn update_strip(
                 node.right = Val::Px(4.0);
                 node.top = Val::Percent(p);
                 node.margin = UiRect::top(Val::Px(-16.0));
-                "LEG".to_owned()
+                "WAYPT".to_owned()
             }),
         };
         set_text(&mut text, shown(want));

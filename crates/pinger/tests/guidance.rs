@@ -633,7 +633,7 @@ fn the_legs_lead_to_the_drone_while_it_waits() {
     assert!((20.0..=30.0).contains(&off), "{off} m from the call");
     let g = guidance(&s);
     assert_eq!(g.goal, GuidanceGoal::Air, "{g:?}");
-    assert!(g.call.contains("YOUR AIR IS ON THIS LEG"), "{g:?}");
+    assert!(g.call.contains("YOUR AIR IS NEXT"), "{g:?}");
     assert_eq!(
         g.bearing_deg,
         compass_point_deg(bearing_deg(called_at, at), 8),

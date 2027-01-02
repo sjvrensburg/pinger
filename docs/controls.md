@@ -194,14 +194,14 @@ Notes:
   extraction buoy (its slower, louder ping) for 5 s. **There is no buoy
   until the last recorder is aboard** (Q326): the way out is in the *Tern*'s
   log, split across the recorders. Then Moss drops it, it begins to ping,
-  and his legs lead there. Follow the one mark on the scope's rim: a square
-  for each leg, and on the last a ring, labelled `BUOY NE 170 M / 45 DOWN`,
+  and his waypoints lead there. Follow the one mark on the scope's rim: a square
+  for each waypoint, and for the buoy itself a ring, labelled `BUOY NE 170 M / 45 DOWN`,
   which shows which way the buoy hangs from your last fix (Q358).
 * **The bottle of air** (Q326): one for the whole campaign. Once the oxygen
   is below 75 % the prompt reads `CALL FOR AIR - PRESS O`; from anywhere with a
   link, that sends a drone from where the dive started. It is slow and
   loud, and you are not the only one who hears it. The prompt counts it
-  down (`AIR COMING 70 S`); it stops near where you called, and Moss's legs
+  down (`AIR COMING 70 S`); it stops near where you called, and Moss's waypoints
   lead to it. Take the bottle with the arm, like a recorder: about ten more
   minutes. It fills the cabin over a minute (`AIR FILLING  42 S`, Q355).
   Tunables in `assets/tuning/recorders.ron` (`drone`).
@@ -241,8 +241,8 @@ Notes:
   caret at the sub's depth; beside it two numbers, the metres of water
   above and below the hull, each amber while its warning is on. The scale
   carries a depth label every 10 m. A bright bar across the caret column,
-  dashed on to the right edge and marked `LEG`, is the depth of Moss's
-  current leg (a chevron on the top or bottom edge when it is off the
+  dashed on to the right edge and marked `WAYPT`, is the depth of Moss's
+  next waypoint (a chevron on the top or bottom edge when it is off the
   scale; gone while the link is down). Right, the look-ahead: every own
   ping also draws the ceiling and floor ahead, along the bow (a sweep:
   along its aim) at the sub's depth, filling in outward as the returns
@@ -253,14 +253,14 @@ Notes:
   after 12 s; the next ping replaces it. It is a slice along one bearing
   at one depth, as old as the ping. Tunables in
   `assets/tuning/fathometer.ron`.
-* **Moss's directions** (Q255, Q259): the surface calls the dive one leg
+* **Moss's directions** (Q255, Q259): the surface calls the dive one waypoint
   at a time. Moss knows the chart but not where the sub is, only where it
   was last **fixed**: at the start of the dive, at each of your own pings
-  and when a recorder comes aboard. The call ("NEXT LEG. NORTH-EAST, ABOUT
+  and when a recorder comes aboard. The call ("NEXT WAYPOINT. NORTH-EAST, ABOUT
   220 METRES. DEPTH 3070.") is in the left margin above the trim readout:
   one of eight compass points and a rough distance, both from that fix,
-  and the charted depth of the leg's end. To a recorder he calls the height
-  instead (Q291): "RECORDER ON THIS LEG. NORTH, ABOUT 15 METRES. ABOUT 20
+  and the charted depth of the waypoint. To a recorder he calls the height
+  instead (Q291): "THE RECORDER IS NEXT. NORTH, ABOUT 15 METRES. ABOUT 20
   METRES BELOW YOU.", and over it "RECORDER RIGHT UNDER YOU, ABOUT 20
   METRES DOWN." (to the nearest 5 m, from the fix: ping again when you
   have moved). Under it, `FIX 12 S OLD`. The
@@ -268,7 +268,7 @@ Notes:
   stale; ping and Moss works it again from where you are. The hollow
   square on the scope's rim marks the called compass point, with `NE 220 M`
   under it; it shows which way, not where, and dims once the fix is more
-  than 30 s old. Legs lead to the nearest recorder still on the floor (or
+  than 30 s old. The waypoints lead to the nearest recorder still on the floor (or
   to the bottle of air while it waits), then to the buoy. Crossing a thermocline drops the link for a couple of
   seconds: the row reads `-- NO LINK --`, the square is gone and a ping is
   not heard. Tunables in `assets/tuning/guidance.ron`, the lines in

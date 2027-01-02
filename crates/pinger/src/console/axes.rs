@@ -450,7 +450,7 @@ pub fn fathometer(slot: &Slot, data: &ConsoleData, c: &Colours) -> Vec<Draw> {
     // Moss's leg off the strip: at the edge it lies beyond (where the
     // strip's chevron points).
     if let Some(leg) = fa.leg_m {
-        marks.push((leg.clamp(top, bottom), "LEG", c.screen));
+        marks.push((leg.clamp(top, bottom), "WAYPT", c.screen));
     }
     for t in &fa.thermoclines_m {
         marks.push((*t, "LAYER", c.caution));
@@ -513,7 +513,7 @@ pub fn sonar_key(r: Rect, from: f32, f: f32, c: &Colours) -> Vec<Draw> {
         ("ECHO", Box::new(solid(c.screen))),
         ("STRONG ECHO", Box::new(solid(c.contact))),
         ("GHOST CONTOUR", Box::new(solid(c.caution))),
-        ("MOSS'S NEXT LEG", Box::new(square(c.contact))),
+        ("NEXT WAYPOINT", Box::new(square(c.contact))),
     ];
     for (i, (text, swatch)) in rows.into_iter().enumerate() {
         out.extend(key_row(
@@ -542,7 +542,7 @@ pub fn fathometer_key(r: Rect, from: f32, f: f32, c: &Colours) -> Vec<Draw> {
         ("COLD WATER", Box::new(solid(c.cold.with_alpha(0.6)))),
         ("LAYER", Box::new(rule(c.caution, w))),
         ("RATED DEPTH", Box::new(rule(c.danger, w))),
-        ("MOSS'S LEG DEPTH", Box::new(rule(c.screen, w))),
+        ("WAYPOINT DEPTH", Box::new(rule(c.screen, w))),
         ("YOUR DEPTH TRACK", Box::new(rule(c.dim, w))),
     ];
     for (i, (text, swatch)) in rows.into_iter().enumerate() {
